@@ -537,3 +537,15 @@ def test_a_number_sent_as_text_is_judged_as_the_number(sent: object) -> None:
     for op, value in approving:
         rule = Predicate(path="args.x", op=op, value=value)
         assert not match_predicate(rule, {"x": sent}, strict=True)
+
+
+def test_a_rule_that_judged_a_number_sent_as_text_logs_no_skip(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level("DEBUG", logger="ha_mcp.policy.evaluator")
+    rule = Predicate(path="args.x", op="gt", value=50)
+
+    assert match_predicate(rule, {"x": "55"})
+    assert "skipped" not in caplog.text
+    assert not match_predicate(rule, {"x": "warm"})
+    assert "skipped" in caplog.text

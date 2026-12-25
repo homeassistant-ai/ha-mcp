@@ -235,11 +235,11 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
     (
         "py/unused-global-variable",
         "src/ha_mcp/tools/util_helpers.py",
-        "_SERVICE_TO_STATE",
+        "SERVICE_TO_STATE",
         "",
         (
             "Cross-module use: util_helpers is the leaf module that owns the single "
-            "_SERVICE_TO_STATE map, imported and read by tools_service.py (ha_call_service) "
+            "SERVICE_TO_STATE map, imported and read by tools_service.py (ha_call_service) "
             "as the confirmation-state hint. "
             "CodeQL's single-file analysis misses the cross-module import, so the "
             "declaration looks dead."

@@ -3,17 +3,20 @@
 A target is whatever Assist matches: a friendly name, an area, a floor or no
 target at all reaches entities the arguments do not name. As with
 ``ha_call_service``, a condition on the entity then holds in a require-approval
-list and never in an allow list. So does one on a field sent blank, which Core
-takes as not given, and one on the domain of a call that gives none, unless its
-entity ID says it. The other fields are judged as sent.
+list and never in an allow list. So does one on the domain of a call that gives
+none, unless its entity ID says it. The other fields are judged as sent, after
+Core has said which of them it takes as given (``as_given``).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..tools.smart_search.graph import is_entity_id_shaped
 from .service_calls import UNSEEN
+
+if TYPE_CHECKING:
+    from ..client.rest_client import HomeAssistantClient
 
 ASSIST_TOOL = "ha_call_assist"
 # What the view adds to the arguments the tool takes.
@@ -34,10 +37,6 @@ def reaches_unseen(args: dict[str, Any]) -> bool:
     return bool(args.get("tool")) and _named_entity(args) is None
 
 
-def _is_blank(value: Any) -> bool:
-    return value in (None, []) or (isinstance(value, str) and not value.strip())
-
-
 def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
     """``args`` with the entity they target under ``entity_id`` too, where a
     rule for every tool reads it, or a stand-in there and in ``data.name`` for
@@ -49,15 +48,24 @@ def assist_call_view(args: dict[str, Any]) -> dict[str, Any]:
     data = args.get("data") or {}
     if not isinstance(data, dict):
         return {**args, VIEWED_ARGUMENT: named, "data": UNSEEN}
-    given = {key: value for key, value in data.items() if not _is_blank(value)}
-    domain = entity_id.partition(".")[0] if entity_id else UNSEEN
+    domain = data.get("domain") or (
+        entity_id.partition(".")[0] if entity_id else UNSEEN
+    )
     return {
         **args,
         VIEWED_ARGUMENT: named,
-        "data": {
-            **dict.fromkeys(data, UNSEEN),
-            "domain": domain,
-            **given,
-            "name": named,
-        },
+        "data": {**data, "domain": domain, "name": named},
     }
+
+
+async def as_given(client: HomeAssistantClient, args: dict[str, Any]) -> dict[str, Any]:
+    """``args`` without the fields Core takes as not given, such as a blank area,
+    which would act on more than the call says. Raises as the tool itself does
+    where the component cannot be asked."""
+    # Imported here: the tool's module needs the policy package through its base.
+    from ..tools.tools_call_assist import ask_component
+
+    data = args.get("data")
+    if not isinstance(data, dict) or not data:
+        return args
+    return {**args, "data": (await ask_component(client, read=data))["given"]}

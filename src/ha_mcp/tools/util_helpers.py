@@ -23,8 +23,8 @@ from .no_component import no_component_only
 logger = logging.getLogger(__name__)
 
 # Mapping from service name to the expected resulting primary state: the
-# confirmation HINT the server hands the component's ``call_action`` command, so
-# the component confirms only on REACHING that
+# confirmation HINT the server hands the component's ``call_action`` and
+# ``assist_control`` commands, so the component confirms only on REACHING that
 # state (skipping a multi-phase service's intermediate states and attribute-only
 # noise) and short-circuits an idempotent no-op. ``.get(service)`` is ``None`` for
 # every service without a known primary state (``set_temperature`` /

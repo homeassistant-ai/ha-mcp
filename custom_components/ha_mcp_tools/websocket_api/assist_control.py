@@ -114,11 +114,12 @@ class _ControlCall:
         self.failed.update(dict.fromkeys(entity_ids, reason))
         for entity_id in entity_ids:
             self.watched.pending.pop(entity_id, None)
+            self.watched.checks.pop(entity_id, None)
         if not self.watched.pending:
             self.watched.settled.set()
 
     @callback
-    def saw_write(self, event: Event[Any]) -> None:
+    def heard_report(self, event: Event[Any]) -> None:
         self.wrote.add(event.data["entity_id"])
 
 
@@ -207,7 +208,8 @@ def _offered(hass: HomeAssistant, tools: list[llm.Tool]) -> list[llm.IntentTool]
     script is marked as reaching outside, and a tool without a ``name`` targets
     no entity, as cancelling all timers. An intent script that replaces one of
     Core's intents keeps the metadata, so the handler is checked too. To-do
-    lists, which nothing tells from devices, have their own ha-mcp tools.
+    lists, which nothing tells from devices, have their own ha-mcp tools. A
+    custom integration's tool could run anything, ha-mcp's tools included.
     """
     return [
         tool
@@ -226,7 +228,7 @@ def _matched(hass: HomeAssistant, name: Any) -> tuple[frozenset[str], frozenset[
     """What ``name`` names, and what Core would match by it besides. One that has the form of an entity ID
     stands for no other entity: the policy gate judged it as that ID
     (policy/assist_calls.py)."""
-    # Core takes the name "all" as no name.
+    # Core's service intents take the name "all" as no name.
     if not isinstance(name, str) or name == ENTITY_MATCH_ALL or not name.strip():
         return frozenset(), frozenset()
     constraints = intent.MatchTargetsConstraints(name=name, allow_duplicate_names=True)
@@ -262,8 +264,11 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
 
     A run answers with Core's result whole, beside the states of what it acted
     on, or with what it ``raised``. Core refuses a tool that is not ``offered``
-    as one it does not have.
+    as one it does not have. ``read`` answers with the fields of a call that
+    Core takes as given, for the server's policy gate.
     """
+    if "read" in msg:
+        return {"given": _given(msg["read"])}
     args = msg.get("args", {})
     context = msg["ha_mcp_context"]
     named, namesakes = _matched(hass, args.get("name"))
@@ -291,10 +296,12 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
         }
     stops = [
         _observe(hass, call.watched),
-        hass.bus.async_listen(EVENT_STATE_CHANGED, call.saw_write),
-        hass.bus.async_listen(EVENT_STATE_REPORTED, call.saw_write, _always),
+        hass.bus.async_listen(EVENT_STATE_CHANGED, call.heard_report),
+        hass.bus.async_listen(EVENT_STATE_REPORTED, call.heard_report, _always),
     ]
+    unread: dict[str, Any] = {}
     try:
+        unread = _check_fields(tool, args)
         answer = await _run(api, tool, call)
         await _await_states(hass, call.watched, call.time_left())
     except probatio.Invalid as err:
@@ -306,6 +313,8 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             "fields": sorted(_fields(tool)),
         }
     except HomeAssistantError as err:
+        if unread:
+            return {"raised": _raised(err), "refused": True, "unread": unread}
         return {
             "raised": _failure(err),
             "refused": _sent_nothing(err, call),
@@ -322,7 +331,7 @@ async def _assist_control(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
             for entity_id in _acted_on(answer, call)
             if (state := hass.states.get(entity_id)) is not None
         ],
-        "unconfirmed": sorted({*call.watched.pending, *_silent(answer, call)}),
+        "unconfirmed": sorted(call.watched.pending),
         # Core can refuse every entity of an area and still answer with the area.
         "refused": bool(call.failed) and not call.watched.reached_action,
         "failed": call.failed,
@@ -355,15 +364,6 @@ def _acted_on(answer: dict[str, Any], call: _ControlCall) -> list[str]:
     return listed or sorted(call.targets - call.failed.keys())
 
 
-def _silent(answer: dict[str, Any], call: _ControlCall) -> set[str]:
-    """Entities Core acted on without a service, as it does for a relative
-    volume, that reported nothing meanwhile. Core waited for the device, and one
-    already at its limit reports nothing at all, so they are not waited for."""
-    if call.deadline is None:
-        return set()
-    return {*_acted_on(answer, call)} - call.targets - call.wrote
-
-
 def _failure(err: HomeAssistantError) -> dict[str, Any]:
     """What a call raised. Core names only the intent when something under it
     failed, and keeps the reason as the cause."""
@@ -386,30 +386,51 @@ async def _run(
     api: llm.APIInstance, tool: llm.IntentTool, call: _ControlCall
 ) -> dict[str, Any]:
     """Core's answer to the tool's call, on the entities ``call`` offers."""
-    args = call.watched.args
-    declared = _fields(tool)
-    _check_fields(
-        tool,
-        {
-            key: value
-            for key, value in args.items()
-            if key not in declared or not intent.is_blank_slot_value(value)
-        },
-    )
     with _heard(tool, call) as heard:
         api.tools = [heard]
-        return await _call_tool(api, tool.name, args)
+        answer = await _call_tool(api, tool.name, call.watched.args)
+    if call.deadline is not None:
+        # Core's relative volume calls no service, and a player may report later.
+        for entity_id in {*_acted_on(answer, call)} - call.targets - call.wrote:
+            call.watched.pending[entity_id] = None
+    return answer
 
 
-def _check_fields(tool: llm.IntentTool, args: dict[str, Any]) -> None:
+def _given(args: dict[str, Any]) -> dict[str, Any]:
+    """``args`` without the ones Core takes as not given."""
+    return {
+        key: value
+        for key, value in args.items()
+        if not intent.is_blank_slot_value(value)
+    }
+
+
+def _check_fields(tool: llm.IntentTool, args: dict[str, Any]) -> dict[str, Any]:
     """Check ``args`` with the schema Core publishes for the tool. Its handler
     drops a field it does not know, and an ``entity_id`` beside a ``domain``
-    would act on the whole domain."""
+    would act on the whole domain.
+
+    Returns the published schema of each field whose value crashes Core's own
+    check, as a list does its color check. Core's tool runs the same check
+    before it acts, and answers with an error of its own."""
+    declared = _fields(tool)
+    undeclared = {key: value for key, value in args.items() if key not in declared}
+    given = _given(args) | undeclared
     try:
-        tool.parameters(args)
-    except (AttributeError, TypeError) as err:
-        # Core's color validator does not expect a list.
-        raise probatio.Invalid(str(err)) from err
+        tool.parameters(given)
+    except AttributeError, TypeError:
+        return {key: declared[key] for key in given if _crashes(tool, key, given[key])}
+    return {}
+
+
+def _crashes(tool: llm.IntentTool, key: str, value: Any) -> bool:
+    try:
+        tool.parameters({key: value})
+    except AttributeError, TypeError:
+        return True
+    except probatio.Invalid:
+        pass  # it was read, and refused
+    return False
 
 
 async def _call_tool(
@@ -461,13 +482,14 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         schema={
             vol.Inclusive("tool", "call"): str,
             vol.Inclusive("args", "call"): dict,
+            vol.Optional("read"): dict,
             vol.Optional("confirm", default=False): bool,
             vol.Optional("timeout", default=0): vol.All(
                 vol.Any(int, float), vol.Range(min=0, max=CALL_SERVICE_MAX_TIMEOUT)
             ),
             # Service -> the state that confirms it, as ha_call_service has them.
             vol.Optional("service_states", default=dict): {str: str},
-            # Entity ids the call must not reach through its target.
+            # Entity ids Core is not shown: not listed for, matched or acted on.
             vol.Optional("hidden", default=list): [str],
         },
         handler=_assist_control,

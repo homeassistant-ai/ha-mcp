@@ -3,7 +3,6 @@
 import logging
 import re
 from collections.abc import Collection, Iterable, Iterator
-from contextlib import suppress
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -203,7 +202,8 @@ def _children(node: Any, *, keys: bool = False) -> Iterable[Any] | None:
 
 def _ci(x: Any, strict: bool = False) -> Any:
     """Lower-case strings for case-insensitive comparison; pass other
-    types through unchanged so type semantics (int != "1") survive.
+    types through unchanged. A text that reads as a number is compared as one
+    beside this, where the rule holds a number (``_readings``).
     Used on both sides of the equality and membership ops — security gates
     should fire whether the caller wrote 'Lock' or 'LOCK' or 'lock'.
 
@@ -229,9 +229,10 @@ def _numeric_matches(val: Any, op: str, pv: Any) -> bool:
     try:
         return bool(val > pv) if op == "gt" else bool(val < pv)
     except TypeError:
-        # Numeric rule against a non-numeric arg value — log so
-        # users can tell their "temperature > 30" rule isn't
-        # silently never firing because the arg is a string.
+        if isinstance(val, str) and _as_number(val) is not None:
+            return False  # judged as that number beside this (``_readings``)
+        # Log a value that is no number, so users can tell why their
+        # "temperature > 30" rule never fires.
         logger.debug(
             "policy: %s type-mismatch (val=%r pv=%r) — predicate skipped",
             op,
@@ -282,7 +283,8 @@ def match_predicate(
     Outside allow mode the predicate matches when ANY value at the path
     satisfies the op: each value at a wildcard, and for a list or a
     comma-separated or whitespace-padded string also each item Home
-    Assistant reads out of it (``_with_parts``).
+    Assistant reads out of it (``_with_parts``), and for a text that reads as
+    a number also that number, where the rule holds one (``_readings``).
 
     ``strict`` is allow mode, where a match APPROVES the call, so every
     ambiguity must resolve towards "no match":
@@ -341,9 +343,19 @@ def _readings(value: Any, compared: Any) -> Iterator[Any]:
     rule compares with numbers: ``"55"`` sets the same humidity as ``55``."""
     yield value
     numbers = compared if isinstance(compared, list) else [compared]
-    if isinstance(value, str) and any(type(n) in (int, float) for n in numbers):
-        with suppress(ValueError):
-            yield float(value)
+    if (
+        isinstance(value, str)
+        and any(type(n) in (int, float) for n in numbers)
+        and (number := _as_number(value)) is not None
+    ):
+        yield number
+
+
+def _as_number(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def _with_parts(values: Iterable[Any]) -> Iterator[Any]:
@@ -385,7 +397,13 @@ def match_rule(
     if tool_name == SERVICE_TOOL:
         return _match_viewed_rule(rule, args, service_call_view(args), strict=strict)
     if tool_name == ASSIST_TOOL:
-        return _match_viewed_rule(rule, args, assist_call_view(args), strict=strict)
+        return _match_viewed_rule(
+            rule,
+            args,
+            assist_call_view(args),
+            strict=strict,
+            whole=("args", "args.data"),
+        )
     captured = _with_captured_entities(tool_name, args)
     if captured is args:
         return all(match_predicate(p, args, strict=strict) for p in rule.when)
@@ -403,15 +421,21 @@ def match_rule(
 
 
 def _match_viewed_rule(
-    rule: Rule, args: dict[str, Any], view: dict[str, Any], *, strict: bool
+    rule: Rule,
+    args: dict[str, Any],
+    view: dict[str, Any],
+    *,
+    strict: bool,
+    whole: tuple[str, ...] = ("args",),
 ) -> bool:
     """``match_rule`` for a call that acts on more than ``args`` name, judged by
     its ``view``: a value the gate cannot see gates the call, and never approves
-    it (``strict``)."""
+    it (``strict``). The objects at ``whole`` are compared as the caller sent
+    them, without what the view adds."""
 
     def holds(predicate: Predicate) -> bool:
-        # Only the whole argument object is compared as the caller sent it.
         judged = args if predicate.path == "args" else view
+        compared = args if predicate.path in whole else view
         # What stands on the way to the path can hide all it would read.
         steps = _arg_segments(predicate.path)
         unseen = holds_unseen(iter_path_values(judged, predicate.path)) or any(
@@ -420,8 +444,8 @@ def _match_viewed_rule(
             for value in iter_path_values(judged, ".".join(steps[:end]))
         )
         if strict:
-            return not unseen and match_predicate(predicate, judged, strict=True)
-        return unseen or match_predicate(predicate, judged)
+            return not unseen and match_predicate(predicate, compared, strict=True)
+        return unseen or match_predicate(predicate, compared)
 
     return all(map(holds, rule.when))
 

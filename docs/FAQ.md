@@ -978,7 +978,8 @@ dimension. What it covers:
   and acts on the rest. A visible group still acts on all its members.
   `ha_call_assist` runs Home Assistant's Assist tools as if a hidden entity did
   not exist: an area, a floor or a whole domain leaves it out, and its friendly
-  name gets Home Assistant's own "No entities matched the name".
+  name gets Home Assistant's own "No entities matched the name". A visible group
+  that is named still acts on all its members here too, hidden ones included.
 - **Bare script, scene and automation keys are concealed as well.** The
   script, scene and automation config tools also accept a bare storage key
   (`unlock_house`) or config `id` (`1727266720448`) instead of the entity_id,
@@ -1235,8 +1236,9 @@ that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
 
 A `ha_call_service` request whose target Home Assistant works out while it
-runs or that holds a template, a `ha_call_assist` request that names no entity
-ID, and a `ha_config_set_scene` request with `capture_devices`, is announced with `single_use: true` and
+runs or that holds a template, a `ha_call_assist` request that runs a tool
+without naming an entity ID, and a `ha_config_set_scene` request with
+`capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's
 TTL. Approving it later does nothing, and the agent has to call the tool

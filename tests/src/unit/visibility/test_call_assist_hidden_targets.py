@@ -57,6 +57,18 @@ async def test_a_hidden_light_is_left_out_unmentioned(
     assert "light.kept" not in str(by_name)
 
 
+async def test_the_listing_does_not_tell_of_a_hidden_device_type(
+    component_core_client: HomeAssistantClient,
+    devices: Devices,
+    set_config: Callable[..., VisibilityConfig],
+) -> None:
+    enforce_hiding(set_config, "light.seen", "light.kept")
+
+    listing = await CallAssistTools(component_core_client).ha_call_assist()
+
+    assert "light__HassLightSet" not in {tool["name"] for tool in listing["tools"]}
+
+
 async def test_a_named_groups_state_does_not_show_its_hidden_member(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,

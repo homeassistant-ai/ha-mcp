@@ -1,5 +1,5 @@
-"""Devices on a real ``hass``, each the entity below Core's own ``light``,
-``switch``, ``number``, ``lock``, ``climate`` or ``media_player`` integration.
+"""Devices on a real ``hass``, each the entity below one of Core's own
+integrations (``Light`` and ``_DEVICES``).
 
 The entities subclass that integration's entity class and are added through
 ``setup_test_component_platform``, so every call goes through Core's services
@@ -7,7 +7,7 @@ and their validation. ``calls`` keeps
 what each device received. A device follows the call by default; ``behaviour``
 makes one ``stay`` as it is, settle ``on`` or ``off`` whatever was asked, be
 ``remove``d, ``fail_once`` before it follows, ``time_out`` without a word,
-``fail_late``, after the 0.2 s that an intent waits, ``follow_late``, or
+``fail_late`` (after the 0.2 s that an intent waits), ``follow_late``, or
 follow and then fail the call (``fail_after``). Core hands no call to an
 unavailable entity, so an unavailable device does its ``on``, ``off`` or
 ``remove`` when Core fires a call naming it: it comes back, or goes away,
@@ -327,13 +327,19 @@ class StreamingCamera(_Device, Camera):
     def __init__(self, devices: Devices, entity_id: str, state: str) -> None:
         Camera.__init__(self)
         super().__init__(devices, entity_id, state)
-        self._attr_is_streaming = state == "streaming"
+        self._attr_is_on = self._attr_is_streaming = state == "streaming"
+
+    async def _switch(self, command: str, on: bool) -> None:
+        def follow() -> None:
+            self._attr_is_on = self._attr_is_streaming = on
+
+        await self.receive(command, {}, follow)
+
+    async def async_turn_on(self) -> None:
+        await self._switch("turn_on", True)
 
     async def async_turn_off(self) -> None:
-        def follow() -> None:
-            self._attr_is_on = self._attr_is_streaming = False
-
-        await self.receive("turn_off", {}, follow)
+        await self._switch("turn_off", False)
 
 
 class Vacuum(_Device, StateVacuumEntity):
@@ -349,7 +355,9 @@ class Vacuum(_Device, StateVacuumEntity):
 
 
 class MediaPlayer(_Device, MediaPlayerEntity):
-    """Reports a position tick while still playing, then ``paused``."""
+    """Reports a position tick while still playing, then ``paused``. A volume
+    step only sends the volume, and the report comes after the call, as with
+    Core's cast players."""
 
     _attr_supported_features = (
         MediaPlayerEntityFeature.PAUSE
@@ -364,7 +372,15 @@ class MediaPlayer(_Device, MediaPlayerEntity):
         self._attr_media_position_updated_at = dt_util.utcnow()
 
     async def async_volume_up(self) -> None:
-        await self.receive("volume_up", {}, lambda: None)
+        def follow() -> None:
+            self._attr_volume_level = 0.6
+
+        self.devices.calls.append(Received(self.entity_id, "volume_up", {}))
+        self.hass.async_create_task(self._report_later(follow))
+
+    async def _report_later(self, follow: Callable[[], None]) -> None:
+        await asyncio.sleep(SECOND_PHASE_S)
+        await self.settle(follow)
 
     async def _paused(self) -> None:
         await asyncio.sleep(SECOND_PHASE_S)

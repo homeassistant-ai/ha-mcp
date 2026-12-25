@@ -22,6 +22,7 @@ from ..renamed_tools import current_tool_name
 from ..tool_dispatch import CALL_PROXY_META_TOOLS, is_approval_management_call
 from ..tools.helpers import raise_tool_error, safe_progress
 from .approval_queue import ApprovalQueue, PendingApproval, compute_args_hash
+from .assist_calls import ASSIST_TOOL, as_given
 from .evaluator import (
     Verdict,
     evaluate,
@@ -208,6 +209,12 @@ class PolicyMiddleware(Middleware):
         resumed = ApprovalContinuation.resume(
             context, self._queue, name, args_hash, policy
         )
+        if (
+            name == ASSIST_TOOL
+            and self._get_client is not None
+            and any(rule.tool_name in ("*", name) for rule in policy.rules)
+        ):
+            args = await as_given(self._get_client(), args)
         declared = await _declared_arguments(context, name, policy)
         if evaluate(name, args, policy, declared) != Verdict.REQUIRE_APPROVAL:
             return await call_next(context)

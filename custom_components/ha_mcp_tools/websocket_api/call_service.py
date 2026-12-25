@@ -92,7 +92,7 @@ class _Call:
     context: Context
     target: _Target = _Target()
     # Targets whose new state is still awaited -> the state that confirms, or
-    # None when any write does.
+    # None when any write does that passes ``checks``.
     pending: dict[str, str | None] = field(default_factory=dict)
     # Pending target -> what it must show besides that state.
     checks: dict[str, Callable[[State], bool]] = field(default_factory=dict)

@@ -10,9 +10,17 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
+from ha_mcp._vendor.fastmcp import Client, FastMCP
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.policy.approval_queue import ApprovalQueue
 from ha_mcp.policy.evaluator import evaluate, has_unseen_targets
-from ha_mcp.policy.model import Policy, Predicate
+from ha_mcp.policy.model import Policy, Predicate, Rule
+
+from .._switched_states import set_up_call_action
+from ._middleware_core import gate
 
 TOOL = "ha_call_assist"
 LOCK = "lock.front"
@@ -47,6 +55,7 @@ UNNAMED = [
     pytest.param(_unlock(floor="Ground"), id="floor"),
     pytest.param(_unlock(domain=["lock"]), id="domain"),
     pytest.param(_unlock(name="lock__front.a"), id="no-entity-id-to-core"),
+    pytest.param(_unlock(name=f"{LOCK}\n"), id="line-break-after-an-id"),
     pytest.param({"tool": "intent__HassTurnOff", "data": [LOCK]}, id="not-an-object"),
     pytest.param({"tool": "vacuum__HassVacuumStart"}, id="no-data"),
     pytest.param({"tool": "vacuum__HassVacuumStart", "data": None}, id="null-data"),
@@ -78,21 +87,62 @@ def test_a_rule_for_every_tool_that_names_the_lock_holds_here_too(
     assert _gated(args, rule, tool="*")
 
 
+def test_a_rule_on_the_whole_data_object_compares_it_as_sent() -> None:
+    whole = Predicate(path="args.data", op="eq", value={"name": LOCK})
+    assert _gated(_unlock(name=LOCK), whole)
+    assert _approved(_unlock(name=LOCK), whole)
+    assert not _gated(_unlock(name="light.hall"), whole)
+    assert not _approved(_unlock(name="light.hall"), whole)
+    assert _gated(_unlock(area="Hall"), whole)
+    assert not _approved(_unlock(area="Hall"), whole)
+
+
 def test_other_fields_are_judged_as_sent() -> None:
     hall = Predicate(path="args.data.area", op="eq", value="Hall")
     assert _approved(_unlock(area="Hall"), hall)
     assert not _approved(_unlock(area="Attic"), hall)
 
 
-@pytest.mark.parametrize("blank", ["", " ", None, []])
-def test_a_blank_field_is_gated_and_never_approved(blank: Any) -> None:
-    """Home Assistant takes it as not given, so the call reaches locks too."""
-    call = _unlock(area="Hall", domain=blank)
-    assert not _approved(call, Predicate(path="args.data.domain", op="exists"))
-    assert not _approved(
-        call, Predicate(path="args.data.domain", op="neq", value="lock")
+def test_an_empty_domain_list_names_no_domain() -> None:
+    lock = Predicate(path="args.data.domain", op="eq", value="lock")
+    assert _gated(_unlock(area="Hall", domain=[]), lock)
+
+
+async def test_a_blank_field_is_judged_as_home_assistant_reads_it(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Home Assistant takes it as not given, so the call reaches the locks too."""
+    await set_up_call_action(hass)
+    for domain in ("intent", "conversation"):
+        assert await async_setup_component(hass, domain, {})
+    ran: list[dict[str, Any]] = []
+    server = FastMCP("blank-field-test")
+
+    @server.tool(name=TOOL, annotations={"readOnlyHint": False})
+    async def call(tool: str, data: dict[str, Any]) -> dict[str, bool]:
+        ran.append(data)
+        return {"ran": True}
+
+    allowed = Rule(
+        tool_name=TOOL,
+        when=[Predicate(path="args.data.domain", op="neq", value="lock")],
     )
-    assert _gated(call, Predicate(path="args.data.domain", op="eq", value="lock"))
+    server.add_middleware(
+        gate(
+            Policy(rules=[allowed], rule_effect="allow"),
+            ApprovalQueue(),
+            get_client=lambda: component_core_client,
+        )
+    )
+
+    async with Client(server) as client:
+        for data in (
+            {"area": "Hall", "domain": " "},
+            {"area": "Hall", "domain": "fan"},
+        ):
+            await client.call_tool(TOOL, _unlock(**data), raise_on_error=False)
+
+    assert ran == [{"area": "Hall", "domain": "fan"}]
 
 
 def test_a_rule_on_the_domain_holds_a_call_that_does_not_give_it() -> None:

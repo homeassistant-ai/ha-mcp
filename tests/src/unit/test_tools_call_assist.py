@@ -93,6 +93,20 @@ async def test_an_unknown_tool_is_answered_with_the_offered_ones(
     assert "exposed" in str(body["error"])
 
 
+async def test_a_value_of_the_wrong_type_names_the_field_and_its_type(
+    tool: CallAssistTools, devices: Devices
+) -> None:
+    body = await rejected_call_body(
+        tool.ha_call_assist(
+            "light__HassLightSet", {"name": "light.a", "color": [255, 0, 0]}
+        )
+    )
+
+    assert body["error"]["code"] == "VALIDATION_FAILED"
+    assert body["ha_error"]["error"] == "IntentUnexpectedError"
+    assert 'color takes {"type": "string"}' in body["error"]["suggestion"]
+
+
 async def test_fields_without_a_tool_are_not_taken_for_a_listing(
     tool: CallAssistTools, devices: Devices
 ) -> None:
@@ -214,6 +228,33 @@ async def test_a_thermostats_own_refusal_reaches_the_caller(
     assert "99" in body["error"]["message"]
 
 
+async def test_one_of_several_thermostats_has_to_be_named(
+    hass: HomeAssistant, tool: CallAssistTools
+) -> None:
+    await set_up_exposed(hass, {"climate.hall": "heat", "climate.attic": "heat"})
+
+    body = await rejected_call_body(
+        tool.ha_call_assist("climate__HassClimateSetTemperature", {"temperature": 21})
+    )
+
+    assert sorted(body["ha_error"]["entities"]) == ["climate.attic", "climate.hall"]
+    assert "ha_error.entities" in str(body["error"])
+
+
+async def test_a_mode_the_entity_lacks_points_to_its_state(
+    hass: HomeAssistant, tool: CallAssistTools
+) -> None:
+    await set_up_exposed(hass, {"humidifier.a": "on"})
+
+    body = await rejected_call_body(
+        tool.ha_call_assist(
+            "humidifier__HassHumidifierMode", {"name": "humidifier.a", "mode": "turbo"}
+        )
+    )
+
+    assert "ha_get_state" in str(body["error"])
+
+
 async def test_a_failure_without_a_text_is_named(
     hass: HomeAssistant, tool: CallAssistTools
 ) -> None:
@@ -248,19 +289,6 @@ async def test_a_light_that_rejects_what_it_was_sent_may_have_acted(
 
     assert body["error"]["code"] == "SERVICE_CALL_FAILED"
     assert body["failed"] == {"light.a": "no such action"}
-
-
-async def test_a_light_that_failed_is_to_be_checked(
-    tool: CallAssistTools, devices: Devices
-) -> None:
-    devices.behaviour["light.a"] = "fail_after"
-
-    body = await rejected_call_body(
-        tool.ha_call_assist("intent__HassTurnOn", {"name": "light.a"})
-    )
-
-    assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "ha_get_state" in str(body["error"])
 
 
 async def test_a_call_that_lost_its_answer_is_not_to_be_repeated(

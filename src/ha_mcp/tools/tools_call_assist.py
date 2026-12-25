@@ -7,6 +7,7 @@ call and words the reply.
 
 from __future__ import annotations
 
+import json
 from typing import Annotated, Any, NoReturn
 
 from pydantic import Field
@@ -80,7 +81,9 @@ def _message(reply: dict[str, Any]) -> str:
     return f"{message}: {reason}" if reason else message
 
 
-def _suggestions(tool_name: str, reply: dict[str, Any]) -> list[str]:
+def _suggestions(
+    tool_name: str, data: dict[str, Any], reply: dict[str, Any]
+) -> list[str]:
     """What to do about a call that failed."""
     if "offered" in reply:
         return [_LISTING]
@@ -90,6 +93,12 @@ def _suggestions(tool_name: str, reply: dict[str, Any]) -> list[str]:
                 f"{tool_name} takes {', '.join(reply['fields'])}; an entity ID goes in "
                 "'name'"
             )
+        ]
+    if unread := reply.get("unread"):
+        return [
+            f"{field} takes {json.dumps(schema)}, as the listing has it, and got "
+            "another type"
+            for field, schema in unread.items()
         ]
     raised = reply.get("raised") or {}
     reason = raised.get("no_match_reason")
@@ -106,6 +115,8 @@ def _suggestions(tool_name: str, reply: dict[str, Any]) -> list[str]:
         return [_NOT_EXPOSED]
     if reason:
         return ["ha_search finds an entity's ID, name, area and state", _OWN_TOOLS]
+    if "name" in data:
+        return ["ha_get_state shows what the entity supports, such as its modes"]
     return [_LISTING]
 
 
@@ -128,9 +139,30 @@ def _raise_failed(
                 **context,
                 **{key: reply[was] for was, key in named.items() if reply.get(was)},
             },
-            suggestions=_suggestions(tool_name, reply),
+            suggestions=_suggestions(tool_name, context["data"], reply),
         )
     )
+
+
+async def ask_component(client: HomeAssistantClient, **params: Any) -> dict[str, Any]:
+    """The component's reply. A connection lost after sending raises
+    ``HomeAssistantConnectionError``: the call may have run."""
+    reply = None
+    if await component_serves(client):
+        try:
+            reply = await client.run_ws_command({"type": _COMMAND, **params})
+        except HomeAssistantCommandError as refusal:
+            if is_unknown_command(refusal):
+                invalidate_caps(client)
+            component_failed(_COMMAND, f"refused: {refusal}", refusal)
+    if reply is None:
+        raise_component_unusable(
+            await get_component_caps(client),
+            "Home Assistant's Assist tools cannot be called",
+        )
+    if not isinstance(reply, dict):
+        raise_malformed_reply(_COMMAND, "answered without a result")
+    return reply
 
 
 class CallAssistTools:
@@ -139,31 +171,13 @@ class CallAssistTools:
     def __init__(self, client: HomeAssistantClient) -> None:
         self._client = client
 
-    async def _ask(self, **params: Any) -> dict[str, Any]:
-        """The component's reply. A connection lost after sending raises
-        ``HomeAssistantConnectionError``: the call may have run."""
-        reply = None
-        if await component_serves(self._client):
-            try:
-                reply = await self._client.run_ws_command({"type": _COMMAND, **params})
-            except HomeAssistantCommandError as refusal:
-                if is_unknown_command(refusal):
-                    invalidate_caps(self._client)
-                component_failed(_COMMAND, f"refused: {refusal}", refusal)
-        if reply is None:
-            raise_component_unusable(
-                await get_component_caps(self._client),
-                "Home Assistant's Assist tools cannot be called",
-            )
-        if not isinstance(reply, dict):
-            raise_malformed_reply(_COMMAND, "answered without a result")
-        return reply
-
     async def _describe(self) -> dict[str, Any]:
         from ..visibility.enforcement import enforced_matcher
 
         matcher = await enforced_matcher(self._client, _TOOL)
-        reply = await self._ask(hidden=sorted(matcher.hidden) if matcher else [])
+        reply = await ask_component(
+            self._client, hidden=sorted(matcher.hidden) if matcher else []
+        )
         return {"success": True, "tools": reply["described"]}
 
     async def _call(
@@ -173,7 +187,8 @@ class CallAssistTools:
 
         context = {"tool": tool_name, "data": data}
         matcher = await enforced_matcher(self._client, _TOOL)
-        reply = await self._ask(
+        reply = await ask_component(
+            self._client,
             tool=tool_name,
             args=data,
             confirm=wait,
@@ -233,8 +248,11 @@ class CallAssistTools:
             bool,
             Field(
                 description=(
-                    "Wait up to 10 seconds for the entities to report the change. "
-                    "Those that did not are listed in unconfirmed."
+                    "Wait up to 10 seconds for the entities to report back. "
+                    "Those that did not are listed in unconfirmed: read them "
+                    "before repeating the call. The states show what was set. "
+                    "With false, a device that fails after the reply is not "
+                    "reported either."
                 ),
             ),
         ] = True,
@@ -257,8 +275,9 @@ class CallAssistTools:
         type is exposed to Assist.
 
         Caveats: without 'name', 'area' or 'floor' a call can act on every
-        exposed entity in the home, and Home Assistant takes a blank field as
-        one not given. Needs the ha_mcp_tools component.
+        exposed entity of the tool's device type, or of the given 'domain', and
+        Home Assistant takes a blank field as one not given. Needs the
+        ha_mcp_tools component.
 
         Examples:
         - ha_call_assist()
