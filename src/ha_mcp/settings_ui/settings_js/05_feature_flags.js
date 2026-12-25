@@ -474,7 +474,6 @@ function renderSubFlagRows(flags, parentEl, subFieldNames, { cssClass, gates }) 
 // comma-joined, so a tool added to the list later starts ticked. A reload
 // rebuilds the list, and an unsaved edit wins over the loaded value.
 function toolChecklist(f, legendText) {
-  const value = String(_advancedDirty[f.field] ?? f.value ?? '');
   const group = document.createElement('fieldset');
   group.className = 'tool-checklist';
   group.dataset.advField = f.field;
@@ -496,7 +495,7 @@ function toolChecklist(f, legendText) {
     label.append(input, code);
     group.appendChild(label);
   });
-  tickTools(group, value);
+  tickTools(group, _advancedDirty[f.field] ?? f.value);
   return group;
 }
 
@@ -617,8 +616,10 @@ function renderAdvancedSubSection(section, cssClass, gates) {
       let v;
       if (f.type === 'int') v = parseInt(inputEl.value, 10);
       else if (f.type === 'float') v = parseFloat(inputEl.value);
-      else if (multiline) v = inputEl.value.split(/[,\r\n]+/).map(s => s.trim()).filter(Boolean).join(',');
-      else v = inputEl.value;
+      else if (multiline) {
+        v = inputEl.value.split(/[,\r\n]+/).map(s => s.trim()).filter(Boolean).join(',');
+        inputEl.value = listEditorText(v);
+      } else v = inputEl.value;
       commitAdvancedEdit(f.field, v);
     });
     control.appendChild(inputEl);

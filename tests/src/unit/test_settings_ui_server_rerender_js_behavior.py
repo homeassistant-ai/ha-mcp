@@ -753,23 +753,68 @@ def test_an_advanced_save_that_may_have_landed_is_sent_again(
     ]
 
 
-def test_a_refused_key_list_shows_the_saved_keys_one_per_line(
-    settings_script: str,
+@pytest.mark.parametrize("typed", ["x\ny", "x, y"])
+def test_a_refused_key_list_goes_back_while_it_has_the_focus(
+    typed: str, settings_script: str
 ) -> None:
     assert (
         _run(
             settings_script,
             f"""
-            {_REFUSE_999}
+            _advancedFields.forEach(f => {{ if (f.section === 'beta_yamlkeys') {{
+              f.type = 'str'; f.value = 'a,b'; }} }});
+            renderAdvancedSubRows();
+            window.fetch = globalThis.fetch = async (url, init) => init
+              ? answer(400, {{error: {{message: 'refused'}}}})
+              : answer(200, {{fields: _advancedFields}});
             const keys = document.querySelector('[data-adv-field="extra_yaml_write_keys"]');
-            _advancedFields.find(f => f.field === 'extra_yaml_write_keys').value = 'a,b';
-            edit(keys, '999', 'change');
-            duration().focus();
+            edit(keys, {json.dumps(typed)}, 'change');
+            keys.focus();
             await saveAdvancedSettings();
             shown = keys.value;
             """,
         )
         == "a\nb"
+    )
+
+
+@pytest.mark.parametrize(
+    ("read", "expected"),
+    [
+        ("answer(200, {fields: [{field: 'fuzzy_threshold', value: 70}]})", "70"),
+        (
+            """answer(200, {fields: [{field: 'fuzzy_threshold', value: 50}],
+                           warnings: ['start values']})""",
+            "60",
+        ),
+        ("answer(500, {})", "60"),
+    ],
+    ids=["read", "last-start", "not-read"],
+)
+def test_a_refusal_shows_what_an_unanswered_save_left_on_the_server(
+    read: str, expected: str, settings_script: str
+) -> None:
+    """Without a usable read, the last value the page knows stands in."""
+    assert (
+        _run(
+            settings_script,
+            f"""
+            {_REFUSE_999}
+            const works = reply;
+            reply = async () => {{ throw new Error('offline'); }};
+            duration().focus();
+            edit(field, '70', 'change');
+            await saveAdvancedSettings();
+            reply = works;
+            const post = globalThis.fetch;
+            window.fetch = globalThis.fetch = async (url, init) =>
+              init ? post(url, init) : {read};
+            edit(field, '999', 'change');
+            await saveAdvancedSettings();
+            shown = field.value;
+            """,
+        )
+        == expected
     )
 
 

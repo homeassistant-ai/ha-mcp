@@ -70,7 +70,11 @@ function showAdvancedValue(field, value) {
   if (!input) return;
   if (input.type === 'checkbox') input.checked = !!value;
   else if (input.type === 'fieldset') tickTools(input, value);
-  else input.value = LIST_EDITOR_FIELDS.has(field) ? listEditorText(value) : value;
+  else input.value = advancedText(field, value);
+}
+
+function advancedText(field, value) {
+  return LIST_EDITOR_FIELDS.has(field) ? listEditorText(value) : String(value ?? '');
 }
 
 // The text a row shows. A dropdown lists every choice and a textarea holds the
@@ -310,7 +314,7 @@ async function saveAdvancedSettings() {
     if (needsRestart) markRestartRequired();
     if (failures.length) {
       showToast(failures.join(' '), {isError: true});
-    } else if (anySaved) {
+    } else {
       // The toast names the restart too, so the requirement is never silent.
       showToast(needsRestart
         ? t('status.saved_restart', {}, 'Saved. Restart required.')
@@ -360,13 +364,25 @@ async function postAdvancedSetting(name, value) {
   // CONNECTION_FAILED also covers a lost answer from the Supervisor.
   if (error?.code !== 'CONNECTION_FAILED' && _advancedDirty[name] === value) {
     delete _advancedDirty[name];
-    const input = document.querySelector(`[data-adv-field="${name}"]`);
-    const retyping = input === document.activeElement
-      && input.type !== 'checkbox' && input.value !== String(value);
-    if (!retyping) showAdvancedValue(name, _advancedFields.find(f => f.field === name).value);
+    await showHeldValue(name, value);
   }
   return error?.message || (typeof error === 'string' && error)
     || t('errors.save_failed', {}, 'Save failed');
+}
+
+// Puts the server's value back into a field after ``refused`` was, unless the
+// user has changed the field again. An earlier save whose answer was lost may have
+// landed, so the server is asked; if that fails, the last known value stands in.
+async function showHeldValue(name, refused) {
+  const {data} = await fetchAdvancedSettings();
+  const field = _advancedFields.find(f => f.field === name);
+  // With warnings, app options are the ones from the last start.
+  const held = !data?.warnings && data?.fields?.find(f => f.field === name);
+  if (held) field.value = held.value;
+  const input = document.querySelector(`[data-adv-field="${name}"]`);
+  const retyping = input === document.activeElement
+    && input.type !== 'checkbox' && input.value !== advancedText(name, refused);
+  if (!(name in _advancedDirty) && !retyping) showAdvancedValue(name, field.value);
 }
 
 loadFeatureFlags();
