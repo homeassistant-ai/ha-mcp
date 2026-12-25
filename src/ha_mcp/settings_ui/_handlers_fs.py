@@ -103,11 +103,11 @@ async def _get_fs_custom_paths(
     blurb (issue #1567).
 
     Always 200s with an ``available`` flag: when filesystem tools are off,
-    the component is missing/outdated, or HA is unreachable or refuses the
-    token, ``available``
-    is False with a human-readable ``reason`` so the UI can show a disabled
-    section instead of an error. ``load_failed`` tells a failure from tools
-    that are off.
+    the app's saved options cannot be read, the component is missing/outdated,
+    or HA is unreachable or refuses the token, ``available`` is False with a
+    human-readable ``reason`` so the UI can show a disabled section instead of
+    an error. ``load_failed`` tells a failure from tools known to be off or
+    waiting for a restart.
     """
     from ..tools.tools_filesystem import is_filesystem_tools_enabled
     from ..tools.util_helpers import unwrap_service_response
@@ -126,7 +126,9 @@ async def _get_fs_custom_paths(
 
     if not is_filesystem_tools_enabled():
         # The app reads a saved switch only when it starts.
-        saved, _warnings = await saved_settings(server)
+        saved, warnings = await saved_settings(server)
+        if warnings:
+            return _unavailable(" ".join(warnings))
         return _unavailable(
             "Filesystem tools are switched on, but need a restart before custom "
             "directories can be configured."

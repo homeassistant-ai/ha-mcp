@@ -112,6 +112,25 @@ async def test_file_tools_switched_on_ask_for_the_restart_they_need(
     assert reason in body["reason"]
 
 
+async def test_file_tools_are_not_called_off_when_the_saved_options_are_unknown(
+    monkeypatch: pytest.MonkeyPatch,
+    supervisor: Supervisor,
+    core_client: HomeAssistantClient,
+) -> None:
+    """The app started with the tools off; they may be switched on by now."""
+    with_env(
+        monkeypatch, ENABLE_BETA_FEATURES="true", HAMCP_ENABLE_FILESYSTEM_TOOLS="false"
+    )
+    in_app(monkeypatch, supervisor)
+    supervisor.reply(*SELF_INFO, status=503, text="Supervisor busy")
+
+    body = await _get(monkeypatch, core_client, PATHS)
+
+    assert body["available"] is False
+    assert body["load_failed"] is True
+    assert "saved values could not be read" in body["reason"]
+
+
 class TestBackupConfigSave:
     async def test_a_save_keeps_every_other_option_and_leaves_the_restart_to_the_user(
         self,
