@@ -106,6 +106,14 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
             "        return script\n"
             "    return g\n"
         ),
+        (
+            "def f(page, public):\n"
+            "    script = '__page.'\n"
+            "    if public:\n"
+            "        script += 'public'\n"
+            "    script += '_rows'\n"
+            "    return page.load(script)\n"
+        ),
         "def f(build):\n    return build.module_body('1')\n",
         "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
         "def f(build):\n    return build.export_definitions('1')\n",
@@ -136,6 +144,7 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "nonlocal-through-a-function",
         "comprehensions-first-iterable",
         "default-value",
+        "added-to-in-a-branch",
         "source",
         "snippet",
         "definitions",
