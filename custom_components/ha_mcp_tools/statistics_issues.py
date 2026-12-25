@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -25,7 +26,7 @@ from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_text import frontend_strings
 from .overview_insights import frontend_sources
-from .page_host import CoreAnswers, HostedPage, core_answers
+from .page_host import CoreAnswers, HostedPage, core_answers, kept_page
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -92,6 +93,18 @@ def _fix(page: HostedPage) -> dict[str, Any]:
     }
 
 
+class _RepairsPage(HostedPage):
+    """The Repairs page, kept: a click on a repair opens its dialog."""
+
+    def __init__(self, build: FrontendBuild) -> None:
+        super().__init__(build, SOURCE)
+        try:
+            self.load(_REPAIRS_JS)
+        except BaseException:
+            self.close()
+            raise
+
+
 def _statistics_issues(
     build: FrontendBuild,
     answers: CoreAnswers,
@@ -101,18 +114,10 @@ def _statistics_issues(
     # The build's static files sit beside its modules, as card_page reads them.
     strings = frontend_strings(build.root, shown["language"], "config")
     listed = json.loads(answers(json.dumps({"type": "repairs/list_issues"})))
-    found = {}
-    page = None
-    try:
-        if "error" in listed:  # Core's refusal, or its timeout
-            raise ValueError(listed["error"].get("message") or listed["error"]["code"])
-        rows = {
-            row["issue_id"]: row
-            for row in listed["result"]["issues"]
-            if row["domain"] == SENSOR_DOMAIN
-        }
-        page = HostedPage(build, SOURCE)
-        page.load(_REPAIRS_JS)
+    rows: dict[str, dict[str, Any]] = {}
+
+    def read(page: _RepairsPage) -> dict[str, Any]:
+        found = {}
         # One the Repairs page no longer lists has no dialog to read.
         for issue_id in filter(rows.__contains__, issue_ids):
             texts = _open(page, answers, shown, strings, rows[issue_id])
@@ -129,6 +134,19 @@ def _statistics_issues(
                 "text": texts["text"],
                 "fixes": fixes,
             }
+        return found
+
+    try:
+        if "error" in listed:  # Core's refusal, or its timeout
+            raise ValueError(listed["error"].get("message") or listed["error"]["code"])
+        rows.update(
+            (row["issue_id"], row)
+            for row in listed["result"]["issues"]
+            if row["domain"] == SENSOR_DOMAIN
+        )
+        found = kept_page(build, _RepairsPage).use(
+            time.monotonic() + cd.CARD_WORK_SECONDS, read
+        )
     except ValueError as err:
         return {
             "status": "unavailable",
@@ -137,9 +155,6 @@ def _statistics_issues(
                 f"frontend's dialog for them could not be read ({err})"
             ),
         }
-    finally:
-        if page is not None:
-            page.close()
     return {"status": "available", "issues": found}
 
 

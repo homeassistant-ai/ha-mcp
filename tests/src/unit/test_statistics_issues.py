@@ -9,6 +9,7 @@ and the text and fixes come from the installed frontend through the component.
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock
@@ -460,3 +461,25 @@ async def test_the_fallback_setting_keeps_the_repairs_of_a_failed_command(
 
     assert issue_id in _rows(result["repairs"]["issues"])
     assert "Timeout" in " ".join(result["warnings"])
+
+
+async def test_the_repairs_page_is_kept_between_reads(
+    hass: HomeAssistant, repairs: None, component_core_client: HomeAssistantClient
+) -> None:
+    """Made again for every read, it cost each one most of a second."""
+    await _units_changed(hass, component_core_client)
+    await _health(component_core_client)
+    build = await card_definitions.async_frontend_build(hass)
+
+    def pages() -> list[Any]:
+        return [
+            kept.use(time.monotonic() + 30, lambda page: page)
+            for kept in build.kept_pages.values()
+        ]
+
+    before = await hass.async_add_executor_job(pages)
+    result, _sent = await _health(component_core_client)
+    after = await hass.async_add_executor_job(pages)
+
+    assert before and all(a is b for a, b in zip(after, before, strict=True))
+    assert all("statistics_issue" in row for row in result["repairs"]["issues"])

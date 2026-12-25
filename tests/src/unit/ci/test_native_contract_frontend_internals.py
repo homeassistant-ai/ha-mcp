@@ -45,6 +45,32 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         ),
         "def f(page):\n    return page.load('__page ._rows')\n",
         "def f(page):\n    return page.load('__page. _rows')\n",
+        (
+            "def f(page):\n"
+            "    class Scripts:\n"
+            "        script = '__page._rows'\n"
+            "        page.load(script)\n"
+        ),
+        (
+            "def init():\n"
+            "    global SCRIPT\n"
+            "    SCRIPT = '__page.shadowRoot._rows'\n"
+            "def f(page):\n    return page.load(SCRIPT)\n"
+        ),
+        (
+            "def outer(page):\n"
+            "    script = 'ok'\n"
+            "    def init():\n"
+            "        nonlocal script\n"
+            "        script = '__page.shadowRoot._rows'\n"
+            "    init()\n"
+            "    return page.load(script)\n"
+        ),
+        "def f(page):\n    return page.load('__page.' + '_rows')\n",
+        (
+            "def f(page):\n"
+            "    return page.load('function f() { return __page.' + '_rows; }')\n"
+        ),
         "def f(build):\n    return build.module_body('1')\n",
         "def f(build):\n    return build.export_where('1', lambda c: 'x' in c)\n",
         "def f(build):\n    return build.export_definitions('1')\n",
@@ -65,6 +91,11 @@ _COMPONENT = "custom_components/ha_mcp_tools/page_under_test.py"
         "local-script-over-parameter",
         "space-before-dot",
         "space-after-dot",
+        "class-body-script",
+        "global-script",
+        "nonlocal-script",
+        "joined-script",
+        "joined-marked-script",
         "source",
         "snippet",
         "definitions",
@@ -96,8 +127,31 @@ def test_code_tied_to_the_frontends_inside_is_reported(
             "script = '__page._rows'\n"
             "def f(page):\n    script = '__page.rows'\n    return page.load(script)\n"
         ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page, build):\n    script = build()\n    return page.load(script)\n"
+        ),
+        (
+            "script = '__page._rows'\n"
+            "def f(page, scripts):\n"
+            "    for script in scripts:\n        page.load(script)\n"
+        ),
+        "def f(page, name):\n    return page.load('page.' + name + '_rows')\n",
+        (
+            "class Scripts:\n"
+            "    script = '__page._rows'\n"
+            "    def f(self, page):\n        return page.load(script)\n"
+        ),
     ],
-    ids=["parameter", "another-functions-script", "local-over-module"],
+    ids=[
+        "parameter",
+        "another-functions-script",
+        "local-over-module",
+        "local-value-over-module",
+        "loop-name-over-module",
+        "joined-with-a-value",
+        "class-name-in-a-method",
+    ],
 )
 def test_a_script_name_is_read_where_the_call_binds_it(
     repo: Path, capsys: pytest.CaptureFixture[str], source: str

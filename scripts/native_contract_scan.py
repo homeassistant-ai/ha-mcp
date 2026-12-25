@@ -63,6 +63,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, NamedTuple
 
+from script_names import ScriptNames, text_of  # type: ignore[import-not-found]
 from stand_in_syntax import literal_text  # type: ignore[import-not-found]
 
 _string: Callable[[ast.AST], str | None] = literal_text
@@ -109,14 +110,6 @@ _JAVASCRIPT = re.compile(r"\bfunction\b|=>|\bdocument\.|\bthis\\?\.")
 # A page's methods that run their text argument as JavaScript, marked or not.
 JAVASCRIPT_RUNNERS = frozenset({"load", "call", "_run"})
 _PRIVATE_MEMBER = re.compile(r"[\w$)\]]\s*(?:\\|\?)?\.\s*(_[A-Za-z][\w$]*)")
-
-
-def _text_of(node: ast.expr) -> str | None:
-    """A string constant's text, or an f-string's with ``x`` for each value."""
-    if isinstance(node, ast.JoinedStr):
-        parts = [v.value if isinstance(v, ast.Constant) else "x" for v in node.values]
-        return "".join(map(str, parts))
-    return _string(node)
 
 
 PROSE_KEYS = frozenset(
@@ -546,9 +539,9 @@ class _Scanner(ast.NodeVisitor):
         self.docstrings: set[int] = set()
         # This file's functions whose call is a refusal.
         self.refusers: set[str] = set()
-        # The texts each scope of this file (the module, a function) gives a
-        # name, and the scopes around the code being read, innermost last.
-        self.named_texts: dict[int, dict[str, set[str]]] = {}
+        # The texts this file's scopes give names, and the scopes around the
+        # code being read, innermost last.
+        self.names = ScriptNames(ast.Module(body=[], type_ignores=[]))
         self.scopes: list[ast.AST] = []
         # Per enclosing function: the names holding something it read, and the
         # comparisons of an input with those, by the name each is kept under.
@@ -583,13 +576,9 @@ class _Scanner(ast.NodeVisitor):
             for name in targets
         }
         self.read.append((read, mismatches))
-        # A class body's names are not those of its methods.
-        scoped = not isinstance(node, ast.ClassDef)
-        if scoped:
-            self.scopes.append(node)
+        self.scopes.append(node)
         self.generic_visit(node)
-        if scoped:
-            self.scopes.pop()
+        self.scopes.pop()
         self.read.pop()
         self.frozen -= frozen
         self.stack.pop()
@@ -600,7 +589,7 @@ class _Scanner(ast.NodeVisitor):
 
     def visit_Module(self, node: ast.Module) -> None:
         self.scopes = [node]
-        self._name_texts(node, node)
+        self.names = ScriptNames(node)
         if self.results:
             self._constants(node.body)
             self.refusers = {
@@ -610,37 +599,6 @@ class _Scanner(ast.NodeVisitor):
                 and _only_refuses(child)
             }
         self.generic_visit(node)
-
-    def _name_texts(self, node: ast.AST, scope: ast.AST) -> None:
-        """Record the texts each scope gives a name."""
-        for child in ast.iter_child_nodes(node):
-            targets: list[ast.expr] = []
-            if isinstance(child, ast.Assign):
-                targets, value = child.targets, child.value
-            elif isinstance(child, ast.AnnAssign) and child.value:
-                targets, value = [child.target], child.value
-            text = _text_of(value) if targets else None
-            for target in targets:
-                if text is not None and isinstance(target, ast.Name):
-                    named = self.named_texts.setdefault(id(scope), {})
-                    named.setdefault(target.id, set()).add(text)
-            inner = isinstance(
-                child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-            )
-            self._name_texts(child, child if inner else scope)
-
-    def _texts_named(self, name: str) -> set[str]:
-        """Every text the nearest scope that binds ``name`` gives it; none for
-        a parameter, which is its caller's."""
-        for scope in reversed(self.scopes):
-            if texts := self.named_texts.get(id(scope), {}).get(name):
-                return texts
-            arguments = getattr(scope, "args", None)
-            if isinstance(arguments, ast.arguments) and any(
-                isinstance(a, ast.arg) and a.arg == name for a in ast.walk(arguments)
-            ):
-                return set()
-        return set()
 
     def _constants(self, body: list[ast.stmt]) -> None:
         for statement in body:
@@ -760,7 +718,7 @@ class _Scanner(ast.NodeVisitor):
 
     def visit_JoinedStr(self, node: ast.JoinedStr) -> None:
         # Read as one text: a member may follow an inserted value.
-        self._javascript(node, _text_of(node) or "")
+        self._javascript(node, text_of(node) or "")
         for value in node.values:
             if isinstance(value, ast.FormattedValue):
                 self.generic_visit(value)  # its value and its format
@@ -785,15 +743,18 @@ class _Scanner(ast.NodeVisitor):
         ):
             for argument in [*node.args, *(k.value for k in node.keywords)]:
                 texts = (
-                    self._texts_named(argument.id)
+                    self.names.texts(self.scopes, argument.id)
                     if isinstance(argument, ast.Name)
-                    else {_text_of(argument) or ""}
+                    else {text_of(argument) or ""}
                 )
-                # A text with a mark of JavaScript is found as any other is.
+                whole = self.names.joined | (
+                    texts if isinstance(argument, ast.BinOp) else set()
+                )
+                # One string with a mark of JavaScript is found as any other is.
                 names = [
                     name
                     for text in texts
-                    if not _JAVASCRIPT.search(text)
+                    if text in whole or not _JAVASCRIPT.search(text)
                     for name in _PRIVATE_MEMBER.findall(text)
                 ]
                 for name in sorted(set(names)):
