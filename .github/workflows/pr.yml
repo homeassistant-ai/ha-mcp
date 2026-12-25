@@ -252,13 +252,25 @@ jobs:
         fi
 
     - name: HACS validation
+      id: hacs
       if: success() || failure()
+      # HACS reads hacs.json with one download from GitHub's raw file host and
+      # reports the file as invalid when that download is refused, so a failed
+      # run is tried once more below and only the second result fails the lane.
+      continue-on-error: true
       uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
       with:
         category: integration
         # A fork has issues off and no topics. HACS skips these repository
         # settings checks for a pull request from a fork, but not when the
         # workflow runs in the fork itself.
+        ignore: ${{ github.event.repository.fork && 'archived description issues topics' || '' }}
+
+    - name: HACS validation (second try)
+      if: (success() || failure()) && steps.hacs.outcome == 'failure'
+      uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
+      with:
+        category: integration
         ignore: ${{ github.event.repository.fork && 'archived description issues topics' || '' }}
 
     - name: Hassfest
