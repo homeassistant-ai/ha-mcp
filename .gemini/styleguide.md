@@ -264,7 +264,7 @@ These rules apply to the docstrings of tools the PR adds or changes, not to tool
 **Flag MEDIUM severity when a new or modified tool docstring:**
 - Does not start with an action verb (`Returns...` should be `Get...`; valid verbs: `Get`, `List`, `Search`, `Create`, `Update`, `Delete`, `Remove`, `Execute`, `Call`, `Manage`, or the tool's own verb when its name is an accepted natural-name exception, such as `Read` for `ha_read_file`)
 - Is missing entirely or is still a placeholder
-- References a non-existent tool (e.g., `ha_get_domain_docs` -- the correct name is `ha_get_skill_guide`)
+- References a non-existent tool (e.g., `ha_get_domain_docs` -- the correct name is `ha_get_skill_guide`). In any text of the server or component, a call written as `ha_name(param=...)` whose tool or parameter does not exist fails `tests/src/unit/test_tool_calls_in_texts.py`.
 - Embeds a full parameter schema instead of deferring to `ha_get_skill_guide`
 - Is a workflow-entry tool but gives no hint about the next natural tool to call
 - Multi-line docstring does not follow this structure: (1) what the tool does, (2) when NOT to use it with preferred alternatives, (3) when to use it, and (4) caveats.

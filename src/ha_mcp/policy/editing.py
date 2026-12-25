@@ -32,7 +32,7 @@ class PolicyCaller(NamedTuple):
 
     @property
     def get_call(self) -> str:
-        """The example call that reads the current policy, e.g. ``ha_x('get')``."""
+        """The example call that reads the current policy, tool and action."""
         return f"{self.tool}('{self.get_action}')"
 
 
