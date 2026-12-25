@@ -11,18 +11,16 @@ import itertools
 import json
 import re
 from collections.abc import Iterator
-from contextlib import contextmanager
 from importlib.resources import files
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from starlette.requests import Request
 
 from ha_mcp.settings_ui import MANDATORY_TOOLS, render_settings_html
 from ha_mcp.transforms import DEFAULT_PINNED_TOOLS
 
-from ._js_harness import missing_dep
 from ._settings_ui_app import settings_world as settings_world
+from ._settings_ui_browser import served_page
 
 if TYPE_CHECKING:
     from playwright.sync_api import Page
@@ -246,49 +244,6 @@ class TestPolicyScopeNotice:
         assert "ha_call_service" in notice
 
 
-@contextmanager
-def _served_page(
-    language: str, width: int, height: int, **context: Any
-) -> Iterator[Page]:
-    """The served page, script included, in Chromium."""
-    page = render_settings_html(
-        Request(
-            {
-                "type": "http",
-                "headers": [],
-                "query_string": f"ha_lang={language}".encode(),
-            }
-        )
-    )
-    url = "http://settings.test/mcp/settings"
-    try:
-        from playwright.sync_api import Error, sync_playwright
-    except ImportError:
-        missing_dep("playwright not installed — run `uv sync --group dev`")
-    with sync_playwright() as playwright:
-        try:
-            browser = playwright.chromium.launch(args=["--no-sandbox"])
-        except Error as error:
-            missing_dep(
-                "Chromium did not start — run `uv run playwright install "
-                f"chromium` to enable the viewport tests\n{error}"
-            )
-        with browser:
-            document = browser.new_page(
-                viewport={"width": width, "height": height}, **context
-            )
-            document.route(
-                "**/*",
-                lambda route: (
-                    route.fulfill(body=page, content_type="text/html")
-                    if route.request.url == url
-                    else route.abort()
-                ),
-            )
-            document.goto(url)
-            yield document
-
-
 class TestNarrowLayout:
     """#3472, #3445, #3522: the page fits a phone and stays usable on it."""
 
@@ -301,30 +256,30 @@ class TestNarrowLayout:
         English one does not.
         """
         language = getattr(request, "param", "de")
-        with _served_page(language, 320, 800, has_touch=True) as document:
+        with served_page(language, 320, 800, has_touch=True) as document:
             yield document
 
     @pytest.fixture
     def desktop(self) -> Iterator[Page]:
-        with _served_page("de", 1600, 800) as document:
+        with served_page("de", 1600, 800) as document:
             yield document
 
     @pytest.fixture
     def landscape_phone(self) -> Iterator[Page]:
         """A touch screen wider than the narrow layout's breakpoint."""
-        with _served_page("de", 844, 390, has_touch=True) as document:
+        with served_page("de", 844, 390, has_touch=True) as document:
             yield document
 
     @pytest.fixture
     def zoomed_desktop(self) -> Iterator[Page]:
         """A 1280px window at 200% zoom: a phone's width, but with a mouse."""
-        with _served_page("de", 640, 400) as document:
+        with served_page("de", 640, 400) as document:
             yield document
 
     @pytest.fixture
     def large_print_window(self) -> Iterator[Page]:
         """A mouse, a narrow window, 150% text and a title that takes three lines."""
-        with _served_page("es", 320, 700) as document:
+        with served_page("es", 320, 700) as document:
             document.evaluate("localStorage.setItem('ha-mcp-font-size', '150')")
             yield document
 

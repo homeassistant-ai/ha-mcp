@@ -1122,7 +1122,7 @@
     }
     .feature-info, .adv-info { display: contents; }
     :is(.feature-info, .adv-info) > *,
-    .feature-row > .feature-help, .backup-field-locked, .backup-field-help,
+    .feature-row > :is(.feature-help, .feature-locked-note), .backup-field-locked, .backup-field-help,
     .policy-rule-lifetime span:last-child { grid-column: 1 / -1; margin: 0; }
     :is(.feature-info, .adv-info) > :is(.feature-name, .adv-name),
     .backup-field-label { grid-area: 1 / 1; min-width: 0; }

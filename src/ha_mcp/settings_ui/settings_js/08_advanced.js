@@ -105,6 +105,9 @@ function applyServerSearch() {
 }
 
 document.getElementById('serverSearch').addEventListener('input', applyServerSearch);
+// Typing scrolls either search field back into view, but leaves it under the tabs.
+document.querySelectorAll('.search').forEach(field =>
+  field.addEventListener('input', () => field.scrollIntoView({block: 'nearest'})));
 // Loads and saves rebuild rows, so the filter is applied to the new ones.
 new MutationObserver(applyServerSearch)
   .observe(document.getElementById('panel-server'), {childList: true, subtree: true});
