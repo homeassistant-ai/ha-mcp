@@ -304,6 +304,7 @@ Home Assistant has its own [MCP server](https://www.home-assistant.io/integratio
 | Create helpers | Some, such as groups and templates | Yes, also toggles, timers and schedules |
 | Look at camera pictures | No | Yes |
 | Install apps and Marketplace downloads | No | Yes |
+| Wait for your approval before it uses certain tools | No | Yes, if you turn it on |
 
 *Compared with Home Assistant 2026.12.*
 
