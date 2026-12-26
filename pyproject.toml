@@ -7,7 +7,7 @@ build-backend = "uv_build"
 
 [project]
 name = "ha-mcp"
-version = "9.5.0"
+version = "10.0.0"
 description = "Configure and automate Home Assistant with Claude, ChatGPT, and other AI assistants."
 readme = "README.md"
 # Home Assistant's interpreter: the ha_mcp_tools component runs this code

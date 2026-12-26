@@ -42,5 +42,5 @@
         "fastmcp.custom_components.ha_mcp_tools"
     ],
     "requirements": [],
-    "version": "9.5.0"
+    "version": "10.0.0"
 }
