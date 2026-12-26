@@ -573,6 +573,9 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **[@lumpen-mya](https://github.com/lumpen-mya)** — Excluded templated targets from automation reference lookups.
 - **[@moamen-ui](https://github.com/moamen-ui)** — Added Arabic translations.
 - **[@mariomaz87](https://github.com/mariomaz87)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
+- **[@shloksangwan](https://github.com/shloksangwan)** — Fixed blocking-call warnings when Home Assistant shuts down.
+- **[@ukanuk](https://github.com/ukanuk)** — Added an optional instance digit in tool names to tell multiple Home Assistant servers apart.
+- **[@Goldloli](https://github.com/Goldloli)** — Fitted the settings page to phone screens and showed full tool summaries.
 ---
 
 ## 💬 Community
