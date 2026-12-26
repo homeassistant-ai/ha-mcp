@@ -142,22 +142,37 @@ class TestToolDocsSync:
             back = tool_count_sites.update_counts(count, relative, content=grown)
             assert back == text
 
+    @pytest.mark.parametrize("new", ["2099.1.2", "2099.1.0b0"])
     def test_a_new_minimum_changes_every_place_the_docs_state_it(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, new: str
     ) -> None:
         old = tool_count_sites.minimum_home_assistant()
-        monkeypatch.setattr(
-            tool_count_sites, "minimum_home_assistant", lambda: "2099.1.2"
-        )
         tools = [*_tools(), {**_tools()[0], "name": "ha_one_more"}]
+        before = extract_tools.generated_files(tools)
+        monkeypatch.setattr(tool_count_sites, "minimum_home_assistant", lambda: new)
         written = extract_tools.generated_files(tools)
         # README and FAQ also state the tool count; one write must keep the other.
         assert "`ha_one_more`" in written[extract_tools.README_PATH]
         assert f"{len(tools)} comprehensive" in written[REPO_ROOT / "docs/FAQ.md"]
         for relative, patterns in tool_count_sites.MINIMUM_SITES.items():
-            text = written[REPO_ROOT / relative]
-            assert text.count("2099.1.2") == len(patterns), relative
-            assert f"Home Assistant {old}" not in text, relative
+            path = REPO_ROOT / relative
+            assert written[path].count(new) == len(patterns), relative
+            assert f"Home Assistant {old}" not in written[path], relative
+            back = tool_count_sites.update_minimum(old, relative, content=written[path])
+            assert back == before[path], relative
+
+    def test_the_site_types_no_minimum_version(self) -> None:
+        """Its pages read ``hacs.json``; a typed copy went stale there before."""
+        typed = [
+            f"{path.relative_to(REPO_ROOT).as_posix()}: {match}"
+            for path in (REPO_ROOT / "site" / "src").rglob("*")
+            if path.suffix in {".astro", ".js", ".ts"}
+            for match in re.findall(
+                r"Home Assistant \d{4}\.[\w.]+ or newer",
+                path.read_text(encoding="utf-8"),
+            )
+        ]
+        assert not typed, typed
 
 
 class TestExtractToolsScriptRobustness:
@@ -238,9 +253,9 @@ class TestExtractToolsScriptRobustness:
     def test_a_count_whose_sentence_is_gone_fails_instead_of_staying_stale(
         self,
     ) -> None:
-        with pytest.raises(ValueError, match="COUNT_SITES"):
+        with pytest.raises(ValueError, match="comprehensive tools"):
             tool_count_sites.update_counts(1, "docs/FAQ.md", content="# FAQ\n")
-        with pytest.raises(ValueError, match="MINIMUM_SITES"):
+        with pytest.raises(ValueError, match="recommended, Home Assistant"):
             tool_count_sites.update_minimum("1.0", "docs/FAQ.md", content="# FAQ\n")
 
     def test_a_generated_file_that_is_gone_is_reported_not_raised(

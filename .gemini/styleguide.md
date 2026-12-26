@@ -316,8 +316,9 @@ documentation. `sync-tool-docs.yml` regenerates them after merge; use
 The same run writes the tool count wherever the docs and the site state it
 (`COUNT_SITES` in `scripts/tool_count_sites.py`), so a pull request that adds a
 tool types no count anywhere; a new sentence that states the count gets an entry
-there. The minimum Home Assistant version works the same way: the docs get it
-from `hacs.json` (`MINIMUM_SITES`), and the site reads `hacs.json` itself.
+there. The run also writes the minimum Home Assistant version from `hacs.json`
+into the docs (`MINIMUM_SITES`); the site reads `hacs.json` itself. A pull
+request that changes that version runs the script and commits the result.
 
 A tool returns a dict of its result fields, which FastMCP sends as the MCP
 result's `structuredContent`; failure is signalled by raising `ToolError`

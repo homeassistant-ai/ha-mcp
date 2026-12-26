@@ -11,6 +11,8 @@ import pytest
 
 from ._astro_setup_wizard import (
     CAPTURE_WIZARD_OUTPUT,
+    SETUP_ASTRO,
+    SITE,
     _build_wizard_dom,
     _click,
     _section_has_hidden_class,
@@ -102,6 +104,11 @@ def test_method_in_the_url_selects_its_tile(
     setup_script: str, wizard_vars: dict[str, Any]
 ) -> None:
     """The README and the landing page link here with ``?method=ha-component``."""
+    pages = (SITE.parents[1] / "README.md", SITE / "pages" / "index.astro")
+    for page in pages:
+        linked = re.findall(r"/setup/?\?method=([\w-]+)", page.read_text("utf-8"))
+        assert set(linked) == {"ha-component"}, page.name
+    assert 'data-server-method="ha-component"' in SETUP_ASTRO.read_text("utf-8")
     result = run_script(
         setup_script,
         initial_html=_build_wizard_dom(wizard_vars),

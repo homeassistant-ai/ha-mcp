@@ -129,9 +129,9 @@ The component's second entry type, the **File & YAML services entry** (**HA-MCP 
 
 The integration is the recommended way. If you prefer the **app (add-on)**, **Docker** or **uvx**, the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) has the steps. Run only one HA-MCP server per Home Assistant.
 
-> **Install the integration here too.** Without it, HA-MCP can do much less. Next to one of these servers, add its **HA-MCP File & YAML Tools** entry, not **HA-MCP Server**. [How the two work together](docs/FAQ.md#using-it-next-to-the-app-docker-or-another-server)
+> **Install the integration with these too.** Without it, HA-MCP can do much less. When you add it in Home Assistant, choose **HA-MCP File & YAML Tools**, not **HA-MCP Server**. [How the two work together](docs/FAQ.md#using-it-next-to-the-app-docker-or-another-server)
 
-Want people to sign in through your own identity provider, such as Authentik or Keycloak? See [OIDC Mode](docs/oidc.md).
+Running your own server and want people to sign in through an identity provider such as Authentik or Keycloak? See [OIDC Mode](docs/oidc.md).
 
 ### Settings
 

@@ -132,23 +132,34 @@ def test_tracked_markdown_local_links_resolve() -> None:
 
 def test_absolute_links_to_repository_sections_resolve() -> None:
     """Code, site and docs link sections by URL, which the check above skips."""
-    tracked = subprocess.run(
+    result = subprocess.run(
         [
             "git",
             "-c",
             f"safe.directory={ROOT}",
             "grep",
-            "-Ih",
-            f"{REPO_URL}.*#",
+            "-Ilz",
+            REPO_URL,
             "--",
             ":!*CHANGELOG.md",
         ],
         cwd=ROOT,
         check=True,
         capture_output=True,
-        encoding="utf-8",
-    ).stdout
-    links = set(REPO_ANCHOR_RE.findall("\n".join((tracked, *RELEASED_ANCHORS))))
+    )
+    texts = [
+        (ROOT / os.fsdecode(raw)).read_text(encoding="utf-8")
+        for raw in result.stdout.split(b"\0")
+        if raw
+    ]
+    # Python code splits a long URL over adjacent string literals.
+    linked = re.sub(r'"\s*\n\s*"', "", "\n".join((*texts, *RELEASED_ANCHORS)))
+    links = set(REPO_ANCHOR_RE.findall(linked))
+    # ``LLM_API_DOCS_URL`` of the integration, a split one: the search reaches it.
+    assert (
+        "docs/in-process-server.md",
+        "chat-with-the-toolset-from-home-assistant-conversation-agents--voice",
+    ) in links
     failures = [
         f"{path or 'README.md'}#{anchor}"
         for path, anchor in sorted(links)
