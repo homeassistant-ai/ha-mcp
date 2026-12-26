@@ -514,7 +514,7 @@ def _apply_advanced_overrides(settings: Settings) -> None:
     (``ADDON_SYNCED_ADVANCED_FIELDS``) are in the addon ``config.yaml``
     schemas. For those, ``start.py`` exports the env var on every boot and the
     env-var-wins check in ``_apply_one_advanced_override`` skips them. All other advanced
-    fields (code_mode_* sub-numerics, mcp_server_*, log_level, debug,
+    fields (code_mode_* sub-numerics, mcp_server_*, log_level,
     enabled_tool_modules, fuzzy_threshold, etc.) are NOT in any addon
     schema; the override file is the authoritative source and applies
     in either deployment mode.
