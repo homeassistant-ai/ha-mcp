@@ -130,6 +130,7 @@ class TestToolDocsSync:
                 "'python scripts/extract_tools.py' to regenerate."
             )
         stated = {REPO_ROOT / relative for relative in tool_count_sites.COUNT_SITES}
+        stated |= {REPO_ROOT / path for path in tool_count_sites.MINIMUM_SITES}
         assert stated | {extract_tools.README_PATH} <= written.keys()
 
     def test_one_more_tool_changes_every_stated_count(self) -> None:
@@ -140,6 +141,23 @@ class TestToolDocsSync:
             assert grown != text, relative
             back = tool_count_sites.update_counts(count, relative, content=grown)
             assert back == text
+
+    def test_a_new_minimum_changes_every_place_the_docs_state_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        old = tool_count_sites.minimum_home_assistant()
+        monkeypatch.setattr(
+            tool_count_sites, "minimum_home_assistant", lambda: "2099.1.2"
+        )
+        tools = [*_tools(), {**_tools()[0], "name": "ha_one_more"}]
+        written = extract_tools.generated_files(tools)
+        # README and FAQ also state the tool count; one write must keep the other.
+        assert "`ha_one_more`" in written[extract_tools.README_PATH]
+        assert f"{len(tools)} comprehensive" in written[REPO_ROOT / "docs/FAQ.md"]
+        for relative, patterns in tool_count_sites.MINIMUM_SITES.items():
+            text = written[REPO_ROOT / relative]
+            assert text.count("2099.1.2") == len(patterns), relative
+            assert f"Home Assistant {old}" not in text, relative
 
 
 class TestExtractToolsScriptRobustness:
@@ -222,6 +240,8 @@ class TestExtractToolsScriptRobustness:
     ) -> None:
         with pytest.raises(ValueError, match="COUNT_SITES"):
             tool_count_sites.update_counts(1, "docs/FAQ.md", content="# FAQ\n")
+        with pytest.raises(ValueError, match="MINIMUM_SITES"):
+            tool_count_sites.update_minimum("1.0", "docs/FAQ.md", content="# FAQ\n")
 
     def test_a_generated_file_that_is_gone_is_reported_not_raised(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Nav from '../components/Nav.astro';
+import hacs from '../../../hacs.json';
 
 const base = import.meta.env.BASE_URL;
 
@@ -598,13 +599,14 @@ nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp
 
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">How do I install it?</h3>
-          <p class="text-slate-300 mb-3"><strong class="text-white">Using the Marketplace (recommended, Home Assistant 2026.12 or newer):</strong></p>
+          <p class="text-slate-300 mb-3"><strong class="text-white">Using the Marketplace (recommended, Home Assistant {hacs.homeassistant} or newer):</strong></p>
           <p class="text-slate-300 mb-3">
             <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration" class="inline-block" target="_blank" rel="noopener noreferrer">
               <img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open your Home Assistant instance and open a repository in the Marketplace." />
             </a>
           </p>
           <p class="text-slate-300 mb-3">Open the built-in <strong>Marketplace</strong>: accept its first-run warning, search for <strong>HA-MCP</strong>, and <strong>Install</strong>. The main repository is in the default catalog; installs and updates need no connected GitHub account or custom repository.</p>
+          <p class="text-slate-300 mb-3">The current stable Home Assistant release is officially supported, and the <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dev-channel.md" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">dev channel</a> usually supports the current beta.</p>
           <p class="text-slate-300 mb-3">After installing, restart Home Assistant. Then open <strong class="text-white">Settings</strong> &gt; <strong class="text-white">Devices &amp; Services</strong> &gt; <strong class="text-white">Add Integration</strong> and search for <strong class="text-white">HA-MCP</strong>, then pick the entry type: <strong class="text-white">HA-MCP Server</strong> (the in-process server &mdash; the recommended install) or <strong class="text-white">HA-MCP File &amp; YAML Tools</strong> (the file/YAML services described above).</p>
           <p class="text-slate-300"><strong class="text-white">Manual install:</strong> Download <code class="bg-slate-800 px-1 rounded">ha_mcp_tools.zip</code> from the <a href="https://github.com/homeassistant-ai/ha-mcp/releases/latest" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">latest release</a> and extract it into <code class="bg-slate-800 px-1 rounded">custom_components/ha_mcp_tools/</code> in your HA config directory. Don't copy the folder from the repository: files it needs are only in the ZIP. The file <code class="bg-slate-800 px-1 rounded">manifest.json</code> must end up directly in <code class="bg-slate-800 px-1 rounded">ha_mcp_tools</code>. Restart Home Assistant, then add the integration as described above.</p>
         </div>

@@ -95,7 +95,7 @@ Prefer to be guided? The **Setup Wizard** shows these steps for your AI app: Cla
 
 **A separate account is safer.** A token on your own account works from anywhere if it leaks, and the server's changes show under your name. Instead, you can create an account just for HA-MCP under **Settings → People → Add person** with **Allow login**, **Local access only** and **Administrator** on. In step 2, enter its user name and password instead of a token; HA-MCP creates its token. Never use your own login for this.
 
-**Supported versions.** Of the versions from 2026.12.1 on, the current stable release is supported, and the next beta while one is out. See [compatibility details](docs/in-process-server.md#requirements).
+**Supported versions.** HA-MCP needs Home Assistant 2026.12.1 or newer. The current stable Home Assistant release is officially supported, and the [dev channel](docs/dev-channel.md) usually supports the current beta. See [compatibility details](docs/in-process-server.md#requirements).
 
 **Marketplace.** Accept its first-run warning when you open it for the first time. HA-MCP is in the default catalog, so installing it and receiving its updates do not require connecting GitHub or adding a custom repository. Already installed from the earlier `homeassistant-ai/ha-mcp-integration` repository? It keeps receiving the same releases. Keep GitHub connected in the Marketplace for its background checks on that custom repository. Older installed releases may still appear as **HA-MCP Custom Component**; searching for **HA-MCP** matches both names.
 
@@ -127,76 +127,11 @@ The component's second entry type, the **File & YAML services entry** (**HA-MCP 
 
 ### Other installation methods
 
-Using the integration? Skip this section. Run only one HA-MCP server per Home Assistant.
+The integration is the recommended way. If you prefer the **app (add-on)**, **Docker** or **uvx**, the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) has the steps. Run only one HA-MCP server per Home Assistant.
 
-> **Install the integration here too.** It is highly recommended for the app, Docker and every other server: without it, HA-MCP can do much less. New features are built for the integration, and the reduced replacements used without it are no longer improved. Next to one of these servers, add its **HA-MCP File & YAML Tools** entry, not **HA-MCP Server**.
+> **Install the integration here too.** Without it, HA-MCP can do much less. Next to one of these servers, add its **HA-MCP File & YAML Tools** entry, not **HA-MCP Server**. [How the two work together](docs/FAQ.md#using-it-next-to-the-app-docker-or-another-server)
 
-<details>
-<summary><b>🔌 Add the integration to an app, Docker or other server</b></summary>
-
-1. [Install HA-MCP from the Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration) and restart Home Assistant.
-2. Go to **Settings → Devices & Services → Add Integration**, search for **HA-MCP** and choose **HA-MCP File & YAML Tools**.
-3. Keep the server and the integration on the same version. After a server update, update HA-MCP in the Marketplace too and restart Home Assistant.
-
-The entry does not turn on the file and YAML tools by itself. They stay off until you enable these [beta features](docs/beta.md). [More about the integration next to another server →](docs/FAQ.md#using-it-next-to-the-app-docker-or-another-server)
-
-</details>
-
-<details>
-<summary><b>🏠 Home Assistant app (add-on)</b></summary>
-
-Prefer to run ha-mcp as a Home Assistant **app (add-on)**? On **Home Assistant OS** and **Supervised** installs it is a close second — no access token to manage, and it works with Claude Desktop, Claude.ai, ChatGPT, and any other MCP client on your local network or configured for remote access.
-
-1. Add the repository to your Home Assistant instance:
-
-   [![Add Repository](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-ai%2Fha-mcp)
-
-   If that opens the App store without an add-repository dialog (a [known Home Assistant issue](https://github.com/home-assistant/my.home-assistant.io/issues/698)), add it manually: **Settings → Apps → Install app → ⋮ → Repositories**, then paste `https://github.com/homeassistant-ai/ha-mcp`.
-
-2. Install **"Home Assistant MCP Server"** from **Settings → Apps → Install app** and click **Start**.
-3. Open the **Logs** tab to find your unique MCP URL.
-4. Connect your AI client to that URL — **no token or credential setup needed**.
-
-[Full app documentation →](homeassistant-addon/DOCS.md)
-
-</details>
-
-<details>
-<summary><b>🐳 Docker, PyPI and other standalone servers</b></summary>
-
-These standalone servers run outside Home Assistant, for advanced setups such as a separate host or a server you manage yourself. The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) generates the exact client-specific config for each.
-
-Running the server on the same machine as your AI client? Unless another machine needs to connect, bind it to that machine: `MCP_HOST=127.0.0.1` for uvx/pip, or `-p 127.0.0.1:8086:8086` for Docker. See [SECURITY.md](SECURITY.md#local-network-is-the-trusted-zone-for-standard-mode).
-
-- **Docker (HTTP server):** run `ghcr.io/homeassistant-ai/ha-mcp` in HTTP mode, pointed at your Home Assistant URL and a long-lived token (an administrator's is recommended; non-admin tokens work with limitations), and connect your client to its secret URL. See the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) for the full command and per-client config.
-- **PyPI / uvx (HTTP server):** run the published `ha-mcp` package with `uvx --python 3.14 --from ha-mcp@latest ha-mcp-web` (or run `ha-mcp-web` after installing with pip) as a streamable-HTTP server the same way. Details in the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/).
-- **Local stdio (deprecated and unsupported):** the AI client launches HA-MCP directly. Existing users can [migrate their settings](https://homeassistant-ai.github.io/ha-mcp/setup/#migrate-local-stdio) to the integration (recommended) or to a standalone server.
-- **OIDC authentication:** gate remote access behind an external identity provider (Authentik, Keycloak, Auth0, etc.) instead of a secret URL — all authenticated users share the server's Home Assistant credentials. See [OIDC Mode](docs/oidc.md).
-
-</details>
-
-<details>
-<summary><b>🌐 Remote access (Nabu Casa / Webhook Proxy app / OpenAI Tunnel)</b></summary>
-
-> **Using the HA-MCP Server entry of the integration?** You do not need the **Webhook Proxy** — that entry has its own built-in webhook for remote access (see **Get Started** above). The proxy is for the **app** (it can also front another external server via its `mcp_server_url` option). The **OpenAI Tunnel** below is different: it applies to **any** install method when Home Assistant isn't publicly reachable at all (no Nabu Casa or reverse proxy).
-
-Already have **Nabu Casa** or another reverse proxy pointing at your Home Assistant? The Webhook Proxy app routes MCP traffic through your existing setup — no separate tunnel or port forwarding needed.
-
-1. Install the **MCP Server app** (see above) and the **Webhook Proxy** app from the same store
-2. Start the webhook proxy and **restart Home Assistant** when prompted
-3. Copy the webhook URL from the app logs:
-   ```
-   MCP Server URL (remote): https://xxxxx.ui.nabu.casa/api/webhook/mcp_xxxxxxxx
-   ```
-4. Configure your AI client with that URL
-
-For other remote access methods (Cloudflare Tunnel, custom reverse proxy), see the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/).
-
-**ChatGPT / Codex behind a firewall (OpenAI Tunnel).** ChatGPT connectors normally require a publicly reachable URL. If you can't (or don't want to) expose one, the community [OpenAI Tunnel for HA-MCP](https://github.com/norpol/hass-codex-tunnel-mcp) integration by [@norpol](https://github.com/norpol) runs OpenAI's [`tunnel-client`](https://github.com/openai/tunnel-client) inside Home Assistant and connects your local MCP server URL to an OpenAI-hosted tunnel over an outbound-only connection — no port forwarding, reverse proxy, or public URL. Point it at your ha-mcp URL, then attach the ChatGPT connector to the same tunnel ID. See the [FAQ entry](https://homeassistant-ai.github.io/ha-mcp/faq/#openai-tunnel) and [#1811](https://github.com/homeassistant-ai/ha-mcp/issues/1811).
-
-[Webhook proxy documentation →](https://github.com/homeassistant-ai/ha-mcp/blob/master/homeassistant-addon-webhook-proxy/DOCS.md)
-
-</details>
+Want people to sign in through your own identity provider, such as Authentik or Keycloak? See [OIDC Mode](docs/oidc.md).
 
 ### Settings
 

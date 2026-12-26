@@ -65,8 +65,9 @@ use private imports, with three exceptions covered by
 
 ## Requirements
 
-The minimum is Home Assistant 2026.12.1. Of the versions that meet it, ha-mcp
-supports the current stable release, and the next beta while one is out.
+The minimum is Home Assistant 2026.12.1. The current stable Home Assistant
+release is officially supported. The [dev channel](dev-channel.md) usually
+supports the current beta.
 The Marketplace enforces the minimum in `hacs.json`.
 
 ## Setup

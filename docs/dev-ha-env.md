@@ -99,7 +99,9 @@ Run it **from your fork only**. The job refuses to run in
    example built on the vendored FastMCP client, so it negotiates protocol
    versions, follows pagination and prints whole results (structured content
    and errors included) as a real client receives them; agents can modify it
-   as needed. It runs from a clone of this repository and needs `uv`:
+   as needed. It runs from a clone of this repository and needs `uv` and a C++
+   compiler (`g++` on Debian and Ubuntu, the Xcode command-line tools on macOS),
+   because a development dependency builds from source:
    ```bash
    uv run python .github/dev-ha-env/mcpshim.py dev-ha-env-urls.txt tools
    uv run python .github/dev-ha-env/mcpshim.py dev-ha-env-urls.txt describe ha_search

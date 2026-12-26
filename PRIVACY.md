@@ -49,7 +49,8 @@ When you use ha-mcp, your MCP client accesses data from your Home Assistant inst
 
 - **Your Home Assistant instance** — via the URL and token you provide
 - **Your MCP client** — the AI app that connects to ha-mcp
-- **PyPI and GitHub** — to check for new ha-mcp versions and to read release notes
+- **PyPI and GitHub** — to check for new ha-mcp versions and to read the release notes of pending updates, not only ha-mcp's own
+- **home-assistant.io** — to read the release notes of a pending Home Assistant update
 - **A telemetry server** — *planned future feature, not currently active*; when active it would follow your Home Assistant analytics/telemetry setting, which you can override (opt out)
 
 ## Data Security

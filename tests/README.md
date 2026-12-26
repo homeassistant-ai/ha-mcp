@@ -59,8 +59,8 @@ uvx --from git+https://github.com/homeassistant-ai/ha-mcp.git@branchname ha-mcp-
 Replace `branchname` with the branch you want to exercise (for example,
 `feature/manual-test-instructions`). If you are working from a fork, swap
 `homeassistant-ai` with your GitHub username to target your repository in both
-commands. When using these commands, adapt the corresponding `uvx` setup in
-[README.md → Other installation methods](../README.md#other-installation-methods)
+commands. When using these commands, adapt the corresponding `uvx` setup from the
+[Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/?method=uvx)
 so your environment variables and client configuration match the guidance in the
 main installation instructions. This ensures your manual testing matches the
 code under review.

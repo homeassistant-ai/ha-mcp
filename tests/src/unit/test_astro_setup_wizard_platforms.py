@@ -13,6 +13,7 @@ from ._astro_setup_wizard import (
     CAPTURE_WIZARD_OUTPUT,
     _build_wizard_dom,
     _click,
+    _section_has_hidden_class,
 )
 from ._astro_setup_wizard import setup_script as setup_script
 from ._astro_setup_wizard import wizard_vars as wizard_vars
@@ -95,6 +96,23 @@ def test_standalone_start_command_runs_the_http_server(
         package = argv[argv.index("--from") + 1]
         assert package.split("@")[0] == "ha-mcp"
         assert argv[-1] == "ha-mcp-web"
+
+
+def test_method_in_the_url_selects_its_tile(
+    setup_script: str, wizard_vars: dict[str, Any]
+) -> None:
+    """The README and the landing page link here with ``?method=ha-component``."""
+    result = run_script(
+        setup_script,
+        initial_html=_build_wizard_dom(wizard_vars),
+        prelude="window.history.replaceState({}, '', '?method=ha-component');",
+    )
+    _assert_clean_init(result)
+    selected = re.findall(
+        r'<button data-server-method="([^"]+)" class="selected"', result.dom
+    )
+    assert selected == ["ha-component"]
+    assert not _section_has_hidden_class(result.dom, "section-client")
 
 
 def test_scope_hover_leaving_restores_the_selected_diagram(
