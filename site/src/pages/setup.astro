@@ -395,7 +395,7 @@ const clientsData = clients.map(c => ({ ...c, logo: withBase(c.logo) }));
 
         <!-- Environment Variables -->
         <div class="bg-amber-900/20 border border-amber-700/50 rounded-xl p-4 mb-6">
-          <h3 class="font-medium text-amber-300 mb-2">Replace these placeholders (delete the surrounding <code class="bg-amber-900/30 px-1 rounded">{{ }}</code> braces too):</h3>
+          <h3 class="font-medium text-amber-300 mb-2">Replace these placeholders (delete the surrounding <code class="bg-amber-900/30 px-1 rounded">{'{{ }}'}</code> braces too):</h3>
           <ul class="text-sm text-amber-200/80 space-y-1" id="replace-hints">
             <!-- Filled by JS -->
           </ul>
