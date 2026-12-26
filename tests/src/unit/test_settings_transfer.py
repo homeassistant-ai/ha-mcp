@@ -344,7 +344,8 @@ def test_an_export_with_removed_settings_still_imports(tmp_path):
         "max_retries": 5,
     }
     assert restore_server_settings(tmp_path, archive) is not None
-    assert export_server_settings(tmp_path)["features"] == {"log_level": "DEBUG"}
+    stored = json.loads((tmp_path / "feature_flags.json").read_text())
+    assert stored == {"log_level": "DEBUG"}
 
 
 @pytest.mark.parametrize("contents", ["{", "[]"])
