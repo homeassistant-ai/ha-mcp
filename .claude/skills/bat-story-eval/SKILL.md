@@ -65,10 +65,10 @@ Your job is to catch regressions. For each changed code path NOT covered by sele
 
 **Guidelines**: Always create at least 1 custom story. Each must test a distinct regression hypothesis — don't create stories that overlap. Stop when you've covered the risky gaps.
 
-Write each as `/tmp/custom_c<NN>.yaml` using the standard story format:
+Write each as `/tmp/custom_x<NN>.yaml` using the standard story format:
 
 ```yaml
-id: c01
+id: x01  # c*, s* and t* are catalog ids
 title: "Short description of what is being tested"
 category: custom
 weight: 5
@@ -151,7 +151,7 @@ Verify each immediately after running.
 
 ```bash
 uv run python tests/uat/stories/run_story.py \
-  /tmp/custom_c01.yaml \
+  /tmp/custom_x01.yaml \
   --agents <agent> --ha-url http://localhost:PORT --ha-token TOKEN \
   --branch <baseline> \
   --results-file local/uat-results.jsonl
@@ -276,7 +276,7 @@ record["eval_trend"] = "stable"  # or "new", "improved", "decreased"
 ```
 Diff: <baseline>..HEAD — N files changed in src/ha_mcp/
 Selected pre-built: s01, s03, s05 (3 stories — tools_automation.py, tools_search.py changed)
-Custom stories: c01, c02 (2 stories — covering error handling, fuzzy search threshold)
+Custom stories: x01, x02 (2 stories — covering error handling, fuzzy search threshold)
 Skipped: s02, s04, s06-s12 (tools unchanged)
 ```
 
@@ -300,7 +300,7 @@ don't expose it.)
 For EACH custom story, output a full section:
 
 ```
-#### c01: [Title]
+#### x01: [Title]
 
 **Rationale**: [What changed in the diff and why this tests it]
 
