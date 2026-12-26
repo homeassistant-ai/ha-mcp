@@ -104,11 +104,14 @@ class TestSettingsMatrix:
     async def test_set_keeps_the_other_saved_settings(
         self, dev_tools: DevTools
     ) -> None:
-        write_overrides({"debug": True})
+        write_overrides({"hacs_refresh_after_update": True})
         await dev_tools.ha_dev_manage_mcp_server(
             action="set", setting="log_level", value="ERROR"
         )
-        assert stored_overrides() == {"debug": True, "log_level": "ERROR"}
+        assert stored_overrides() == {
+            "hacs_refresh_after_update": True,
+            "log_level": "ERROR",
+        }
 
     async def test_set_refuses_a_setting_pinned_by_its_env_var(
         self, dev_tools: DevTools, monkeypatch: pytest.MonkeyPatch
@@ -158,7 +161,7 @@ class TestSettingsMatrix:
         [
             ("fuzzy_threshold", 500, "between"),
             ("log_level", "VERBOSE", "one of"),
-            ("debug", 3.14, "expects bool"),
+            ("hacs_refresh_after_update", 3.14, "expects bool"),
             ("mcp_server_name", "a\x00b", "null byte"),
             ("fuzzy_threshold", "many", "expects int"),
             ("individual_config_timeout", "nan", "between"),
@@ -360,10 +363,13 @@ class TestSettingsMatrix:
                 action="set", setting="log_level", value="DEBUG"
             ),
             dev_tools.ha_dev_manage_mcp_server(
-                action="set", setting="debug", value=True
+                action="set", setting="hacs_refresh_after_update", value=True
             ),
         )
-        assert stored_overrides() == {"log_level": "DEBUG", "debug": True}
+        assert stored_overrides() == {
+            "log_level": "DEBUG",
+            "hacs_refresh_after_update": True,
+        }
 
 
 class TestUnreadableOverrideFile:

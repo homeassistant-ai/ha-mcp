@@ -65,10 +65,6 @@ def _parse_lenient(
     Returns the parsed value and ``None``, or ``None`` and why the value
     is invalid.
     """
-    if setting.choices is not None:
-        if v in setting.choices:
-            return v, None
-        return None, f"must be one of {', '.join(setting.choices)}"
     if isinstance(v, bool):
         return None, "not a number"
     try:
@@ -121,16 +117,6 @@ class Settings(BaseSettings):
             lenient=True,
         ),
     ] = Field(30, alias="HA_TIMEOUT")
-    max_retries: Annotated[
-        int,
-        Setting(
-            surface="advanced",
-            section="connection",
-            restart_required=True,
-            range=(0, 20),
-            lenient=True,
-        ),
-    ] = Field(3, alias="HA_MAX_RETRIES")
 
     # False = skip TLS verification (self-signed / hostname mismatch). Trusted networks only.
     verify_ssl: Annotated[
@@ -252,12 +238,6 @@ class Settings(BaseSettings):
         ),
     ] = Field(0, alias="HA_TOOL_CONCURRENCY")
 
-    # WebSocket configuration (essential for async operations)
-    enable_websocket: Annotated[
-        bool,
-        Setting(surface="advanced", section="operations", restart_required=True),
-    ] = Field(True, alias="ENABLE_WEBSOCKET")
-
     # Base URL of the screenshot engine (e.g. ``http://puppet:10000``,
     # ``http://wpe-screenshot-engine:8080`` or a docker-compose sidecar). A
     # connection string, NOT a beta toggle, so it is not a feature flag. Left
@@ -304,13 +284,6 @@ class Settings(BaseSettings):
         ),
     ] = Field("", alias="HAMCP_INSTANCE_IDENTIFIER")
 
-    # Dashboard partial update tools (python_transform, find_card)
-    # These are token-efficient alternatives to full config replacement.
-    # Disable when using clients with programmatic tool use (future).
-    enable_dashboard_partial_tools: Annotated[
-        bool, Setting(surface="advanced", section="tools_surface")
-    ] = Field(True, alias="ENABLE_DASHBOARD_PARTIAL_TOOLS")
-
     # MCP Server configuration
     mcp_server_name: Annotated[
         str,
@@ -323,19 +296,6 @@ class Settings(BaseSettings):
         Setting(surface="advanced", section="diagnostics", restart_required=True),
     ] = Field(default=_PACKAGE_VERSION, alias="MCP_SERVER_VERSION")
 
-    # Environment configuration
-    environment: Annotated[
-        str,
-        Setting(
-            surface="advanced",
-            section="diagnostics",
-            restart_required=True,
-            choices=("development", "production"),
-            lenient=True,
-        ),
-    ] = Field("development", alias="ENVIRONMENT")
-
-    # Development/Debug configuration
     log_level: Annotated[
         str,
         Setting(
@@ -345,10 +305,6 @@ class Settings(BaseSettings):
             choices=("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"),
         ),
     ] = Field("INFO", alias="LOG_LEVEL")
-    debug: Annotated[
-        bool,
-        Setting(surface="advanced", section="diagnostics", restart_required=True),
-    ] = Field(False, alias="DEBUG")
 
     # Opt-in HTTP experiments, applied at app construction (restart required).
     http_transport_diagnostics: Annotated[
@@ -867,9 +823,9 @@ class Settings(BaseSettings):
         warning instead of failing startup.
 
         Empty or missing gives the default silently. A value that does not
-        parse, is outside the range (and is not the off value) or is not
-        one of the choices gives the default with a warning. Whole-number
-        fields also reject fractions rather than truncating them.
+        parse or is outside the range (and is not the off value) gives the
+        default with a warning. Whole-number fields also reject fractions
+        rather than truncating them.
         """
         field_name = info.field_name
         if field_name is None:  # always set for field_validator; defensive

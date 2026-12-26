@@ -112,7 +112,7 @@ def _check_setting(name: str, field: FieldInfo, setting: Setting) -> None:
             "an off value without a range",
         ),
         (
-            setting.lenient and setting.range is None and setting.choices is None,
+            setting.lenient and setting.range is None,
             "lenient parsing with nothing to check",
         ),
         (

@@ -573,8 +573,6 @@ def _stdio_env(container_info: dict[str, Any], config_dir: Path) -> dict[str, st
         "HAMCP_ENV_FILE": os.environ.get("HAMCP_ENV_FILE", "tests/.env.test"),
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
-        # Fail quickly against a disposable HA if connection setup is broken.
-        "HA_MAX_RETRIES": "1",
         # Unset also enables the sidecar; spell this out because stdio visibility
         # E2E requires the web settings endpoint to participate in the sequence.
         "HA_MCP_DISABLE_SETTINGS_UI": "false",

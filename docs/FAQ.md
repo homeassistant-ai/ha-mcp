@@ -452,7 +452,7 @@ downgrade workaround.
 #### HTTP transport diagnostics
 
 If the hang does not match the above, for HTTP connections (including a local
-stdio-to-HTTP bridge) **Settings → Advanced → Diagnostics** offers two
+stdio-to-HTTP bridge) **Server Settings → Diagnostics** offers two
 independent experiments. Both default to **off** and require a server restart:
 
 - **HTTP transport diagnostics** (`HAMCP_HTTP_TRANSPORT_DIAGNOSTICS=true`):

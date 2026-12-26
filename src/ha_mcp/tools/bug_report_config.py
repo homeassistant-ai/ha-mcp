@@ -17,8 +17,6 @@ _CONFIG_TOGGLE_FIELDS: tuple[str, ...] = (
     "read_only_mode",
     "legacy_component_fallback",
     "enable_tool_security_policies",
-    "enable_websocket",
-    "enable_dashboard_partial_tools",
     "enable_tool_search",
     "tool_search_max_results",
     "enable_yaml_config_editing",

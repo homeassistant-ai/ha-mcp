@@ -25,7 +25,6 @@ def http_launcher_env(ha_url: str, config_dir: Path) -> dict[str, str]:
         "HOMEASSISTANT_URL": ha_url,
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
-        "HA_MAX_RETRIES": "1",
         "ENABLE_STRICT_MANDATORY_BPS": "false",
         "HA_MCP_CONFIG_DIR": str(config_dir),
         "MCP_HOST": "127.0.0.1",

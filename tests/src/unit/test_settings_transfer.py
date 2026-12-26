@@ -333,6 +333,20 @@ def test_entries_the_server_ignores_do_not_block_moving_settings(tmp_path, caplo
     assert export_server_settings(tmp_path) == changed
 
 
+def test_an_export_with_removed_settings_still_imports(tmp_path):
+    archive = export_server_settings(tmp_path)
+    archive["features"] = {
+        "log_level": "DEBUG",
+        "debug": True,
+        "enable_dashboard_partial_tools": False,
+        "enable_websocket": False,
+        "environment": "production",
+        "max_retries": 5,
+    }
+    assert restore_server_settings(tmp_path, archive) is not None
+    assert export_server_settings(tmp_path)["features"] == {"log_level": "DEBUG"}
+
+
 @pytest.mark.parametrize("contents", ["{", "[]"])
 def test_unreadable_stored_file_is_reported_as_local(tmp_path, contents):
     (tmp_path / "feature_flags.json").write_text(contents)

@@ -38,7 +38,7 @@ _PANELS = (
 # a policy rule. "env" locks a setting and adds the note that says so.
 _ADVANCED: list[dict[str, Any]] = [
     {"field": "verify_ssl", "type": "bool", "value": True, "origin": "env"},
-    {"field": "enable_websocket", "type": "bool", "value": True},
+    {"field": "hacs_refresh_after_update", "type": "bool", "value": True},
     {"field": "ha_tool_concurrency", "type": "int", "value": 0},
     {"field": "log_level", "type": "str", "value": "INFO", "choices": ["INFO"]},
     {"field": "ipv6_allowed_networks", "type": "str", "value": ""},
@@ -549,7 +549,7 @@ class TestNarrowLayout:
         ("panel", "editable", "locked"),
         [
             ("tools", "tool:ha_made_up_2:enabled", "tool:ha_made_up_1:enabled"),
-            ("server", "adv:enable_websocket", "adv:verify_ssl"),
+            ("server", "adv:hacs_refresh_after_update", "adv:verify_ssl"),
             (
                 "backups",
                 "backup:enable_auto_backup",

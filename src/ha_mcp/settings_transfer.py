@@ -61,6 +61,17 @@ _FEATURE_TYPES = {row.field: row.ftype for row in FEATURE_FLAG_FIELDS}
 _FEATURE_TYPES.update(
     {row.field: row.ftype for row in ADVANCED_SETTINGS_FIELDS if row.editable}
 )
+# Removed settings that had no effect. An export from a version that still had
+# them must stay importable.
+_REMOVED_SETTINGS = frozenset(
+    {
+        "debug",
+        "enable_dashboard_partial_tools",
+        "enable_websocket",
+        "environment",
+        "max_retries",
+    }
+)
 _BACKUP_TYPES = {row.field: row.ftype for row in BACKUP_OVERRIDE_FIELDS}
 _REVISIONED_DEFAULTS: dict[str, Policy | VisibilityConfig] = {
     "policy": Policy(),
@@ -196,7 +207,7 @@ def _validate_overrides(
     for name, value in values.items():
         if (error := _override_error(name, value, types)) is None:
             kept[name] = value
-        elif strict:
+        elif strict and name not in _REMOVED_SETTINGS:
             raise ValueError(error)
         else:
             _drop(file_key, repr(name))
@@ -257,8 +268,8 @@ def validate_server_settings(
 ) -> dict[str, Any]:
     """Validate the complete document and strip destination-owned edit revisions.
 
-    An uploaded document is strict. A stored one (``strict=False``) drops the
-    entries the runtime loaders would also skip.
+    An uploaded document is strict, except for removed settings. A stored one
+    (``strict=False``) drops the entries the runtime loaders would also skip.
     """
     if not isinstance(settings, dict) or settings.keys() != _FILES.keys():
         raise ValueError("Expected the complete set of server settings")

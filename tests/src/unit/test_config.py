@@ -946,26 +946,16 @@ def test_backup_override_min_age_days_accepts_in_range(
     assert get_global_settings().snapshot_delete_min_age_days == 30
 
 
-@pytest.mark.parametrize(
-    ("env", "value", "field", "default"),
-    [
-        ("HA_TIMEOUT", "900", "timeout", 30),
-        ("ENVIRONMENT", "staging", "environment", "development"),
-    ],
-    ids=["outside the range", "not one of the choices"],
-)
-def test_bad_lenient_env_value_warns_and_keeps_the_default(
-    env: str, value: str, field: str, default: object, caplog
-) -> None:
+def test_bad_lenient_env_value_warns_and_keeps_the_default(caplog) -> None:
     """An env value the web UI would refuse must not stop the server either:
     the setting keeps its default and the log says which value was ignored."""
     from ha_mcp.config import Settings
 
     with caplog.at_level("WARNING", logger="ha_mcp.config_settings"):
-        settings = Settings(_env_file=None, **{env: value})  # type: ignore[arg-type]
+        settings = Settings(_env_file=None, HA_TIMEOUT=900)
 
-    assert getattr(settings, field) == default
-    assert f"{field}={value!r}" in caplog.text
+    assert settings.timeout == 30
+    assert "timeout=900" in caplog.text
 
 
 def test_unknown_log_level_fails_at_startup() -> None:
