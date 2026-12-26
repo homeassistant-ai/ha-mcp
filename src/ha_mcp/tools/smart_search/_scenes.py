@@ -516,7 +516,7 @@ class SceneSearchMixin(ConfigFetchMixin):
                 "status is unknown; this result is not exhaustive. Lower "
                 "HAMCP_INDIVIDUAL_FETCH_BATCH_SIZE and/or raise "
                 "HAMCP_INDIVIDUAL_CONFIG_TIMEOUT (or the matching fields in "
-                "the web Settings UI's Advanced section)."
+                "the web Settings UI's Server Settings tab)."
             )
         if skipped:
             reason_parts.append(
@@ -525,7 +525,7 @@ class SceneSearchMixin(ConfigFetchMixin):
                 "Pass `config_time_budget=` on `ha_search` to raise the "
                 "per-call limit (or, for the default, set "
                 "HAMCP_SCENE_CONFIG_TIME_BUDGET or the matching field in the "
-                "web Settings UI's Advanced section)."
+                "web Settings UI's Server Settings tab)."
             )
         if scene_stats["integration_skipped"]:
             # Informational, not an unknown-match-status condition: these

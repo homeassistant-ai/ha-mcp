@@ -374,7 +374,7 @@ class HistoryTools:
         offset > 0. Use has_more and next_offset from the response to paginate.
         summary=True does not combine with offset > 0.
         Administrators can optionally enable recorder workload guardrails in
-        Advanced settings. When enabled, oversized entity/time workloads are
+        Server Settings. When enabled, oversized entity/time workloads are
         rejected before the recorder query is issued; narrow the time range or
         entity list to stay within the budget. Calendar statistics may first
         read HA's configured timezone so the estimate follows local calendar
@@ -748,7 +748,7 @@ def _validate_query_workload(
     context, suggestions = violation
 
     suggestions.append(
-        "An administrator can disable history query guardrails in Advanced settings after evaluating the workload risk."
+        "An administrator can disable history query guardrails in Server Settings after evaluating the workload risk."
     )
     raise_tool_error(
         create_error_response(

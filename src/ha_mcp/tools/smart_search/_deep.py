@@ -1319,7 +1319,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     "is not exhaustive. Pass `config_time_budget=` on "
                     "`ha_search` to raise the per-call limit (or, for the "
                     f"default, set {budget_env} or the matching field in "
-                    "the web Settings UI's Advanced section). That trades "
+                    "the web Settings UI's Server Settings tab). That trades "
                     "latency for completeness rather than removing the cost: "
                     "Home Assistant serializes these per-id config reads, so "
                     "the ceiling is its throughput, and on a large instance "
@@ -1366,7 +1366,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     "match status is unknown; this result is not exhaustive. "
                     "Lower HAMCP_INDIVIDUAL_FETCH_BATCH_SIZE and/or raise "
                     "HAMCP_INDIVIDUAL_CONFIG_TIMEOUT (or the matching fields "
-                    "in the web Settings UI's Advanced section)."
+                    "in the web Settings UI's Server Settings tab)."
                 )
         reasons.extend(
             _graph_partial_reasons(

@@ -227,7 +227,7 @@ async def _opted_in(settings: Any, marker: dict[str, Any] | None) -> bool:
     setattr(settings, SETTING, True)
     logger.info(
         "Marketplace auto-refresh is opt-in now; it stays on for this install, which "
-        "already used it (turn it off under Advanced settings)"
+        "already used it (turn it off under Server Settings)"
     )
     return True
 

@@ -278,7 +278,7 @@ hours without a GitHub connection. Custom repositories, including the
 `homeassistant-ai/ha-mcp-integration` distribution mirror, still need a GitHub
 connection for the Marketplace's 48-hour background checks. To have a newly
 updated server ask for a repository refresh right away, turn on **Refresh the component in the Marketplace after an update** in
-the settings panel's Advanced settings (Operations). Installs that already did
+the settings panel under **Server Settings → Operations**. Installs that already did
 this before it became optional keep it on.
 
 **Development builds** follow the main branch. To receive them, turn on the
