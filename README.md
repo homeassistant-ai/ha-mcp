@@ -576,6 +576,12 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **[@shloksangwan](https://github.com/shloksangwan)** — Fixed blocking-call warnings when Home Assistant shuts down.
 - **[@ukanuk](https://github.com/ukanuk)** — Added an optional instance digit in tool names to tell multiple Home Assistant servers apart.
 - **[@Goldloli](https://github.com/Goldloli)** — Fitted the settings page to phone screens and showed full tool summaries.
+- **[@balloob](https://github.com/balloob)** — Stopped the Renovate workflow from running on forks (#2991).
+- **[@JoAdo07](https://github.com/JoAdo07)** — Original work on folding `ha_bulk_control` into `ha_call_service` (#3430).
+- **[@Space-Venom](https://github.com/Space-Venom)** — Fixed OAuth sign-in behind reverse proxies that block unencoded callback URLs (#2318).
+- **[@Tipo-4ek](https://github.com/Tipo-4ek)** — Original work on consolidating the HACS tools (#1045).
+- **[@bharat](https://github.com/bharat)** — Responsible disclosures: `python_transform` sandbox hardening (#1462), unauthenticated access to app settings routes and to YAML backups under `www/`.
+- **[@lavkumarv](https://github.com/lavkumarv)** — Responsible disclosure: `python_transform` sandbox hardening (#1462).
 ---
 
 ## 💬 Community
