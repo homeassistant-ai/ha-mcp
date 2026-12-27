@@ -209,7 +209,7 @@ function getBadgeInfo(annotations: Record<string, any>) {
                   </svg>
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
-                      <code class="text-sm font-medium text-brand">{tool.name}</code>
+                      <code class="text-sm font-medium text-brand break-all">{tool.name}</code>
                       {tool.title && <span class="text-sm text-slate-400">{tool.title}</span>}
                       <span class={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium border ${badge.color}`}>
                         {badge.label}
@@ -266,7 +266,7 @@ function getBadgeInfo(annotations: Record<string, any>) {
                             const fold = foldDescription(description);
                             return (
                             <div class="flex items-start gap-2 text-sm">
-                              <code class="text-amber-400 shrink-0">{name}</code>
+                              <code class="text-amber-400 shrink-0 max-w-[50%] break-all">{name}</code>
                               {required.includes(name) && (
                                 <span class="text-red-400 text-xs mt-0.5">required</span>
                               )}
@@ -307,13 +307,13 @@ function getBadgeInfo(annotations: Record<string, any>) {
                     )}
 
                     {/* Metadata */}
-                    <div class="flex items-center gap-4 text-xs text-slate-600">
+                    <div class="flex flex-wrap items-center gap-x-4 text-xs text-slate-600">
                       <span>Category: <span class="text-slate-400">{cat}</span></span>
                       {tool.source_file && (
                         <span>Source: <a
                           href={`https://github.com/homeassistant-ai/ha-mcp/blob/master/src/ha_mcp/tools/${tool.source_file}`}
                           target="_blank" rel="noopener noreferrer"
-                          class="text-slate-400 hover:text-brand transition-colors"
+                          class="text-slate-400 hover:text-brand transition-colors break-all"
                         >{tool.source_file}</a></span>
                       )}
                     </div>
