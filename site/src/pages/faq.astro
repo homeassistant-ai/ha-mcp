@@ -405,7 +405,7 @@ source ~/.zshrc
             <li>Claude Desktop custom connector: disconnect and reconnect it. Claude Desktop does not refetch the list on its own, not even for a new conversation (<a href="https://github.com/anthropics/claude-ai-mcp/issues/1182" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">anthropics/claude-ai-mcp#1182</a>).</li>
             <li>claude.ai custom connector: use <strong>Refresh tools list</strong> in the connector's settings. A conversation that is already open keeps its old list, so start a new one.</li>
             <li>A server in <code class="bg-slate-800 px-1 rounded">claude_desktop_config.json</code>: quit and reopen Claude Desktop.</li>
-            <li>Claude Code: run <code class="bg-slate-800 px-1 rounded">/mcp</code> and reconnect the server.</li>
+            <li>Claude Code: fetches the list again by itself after a call that uses a removed or renamed name. To see new tools before that, run <code class="bg-slate-800 px-1 rounded">/mcp</code> and reconnect the server.</li>
             <li>ChatGPT: see the <a href="#chatgpt-stale-tools" class="text-blue-400 hover:underline">next entry</a>.</li>
           </ul>
         </div>

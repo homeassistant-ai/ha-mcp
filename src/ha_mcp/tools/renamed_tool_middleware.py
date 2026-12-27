@@ -39,6 +39,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 )
 
 from ..client.rest_client import HomeAssistantError
+from ..mcp_client_context import refresh_client_tool_list
 from ..renamed_tools import (
     RENAMED_TOOLS,
     adapt_retired_arguments,
@@ -146,6 +147,7 @@ class RenamedToolAliasMiddleware(Middleware):
         if not renames:
             return await call_next(context)
 
+        await refresh_client_tool_list(context.fastmcp_context)
         result = await call_next(
             context.copy(
                 message=context.message.model_copy(

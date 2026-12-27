@@ -18,7 +18,8 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     Middleware,
     MiddlewareContext,
 )
-from ha_mcp._vendor.mcp_types import ClientCapabilities
+from ha_mcp._vendor.mcp_types import ClientCapabilities, ToolListChangedNotification
+from ha_mcp._vendor.mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,21 @@ def _client_info_from_user_agent() -> dict[str, str]:
         "version": version or "unknown",
         "title": "from HTTP User-Agent",
     }
+
+
+async def refresh_client_tool_list(ctx: Any) -> None:
+    """Tell a client whose call shows an outdated tool list to fetch it again.
+
+    The notice travels with the answer to that call: a 2026-07-28 client that
+    holds no ``subscriptions/listen`` stream can be reached no other way. It
+    never fails the call it travels with.
+    """
+    if protocol_version(ctx) not in MODERN_PROTOCOL_VERSIONS:
+        return
+    try:
+        await ctx.send_notification(ToolListChangedNotification())
+    except Exception:
+        logger.warning("Could not send the tool list notice", exc_info=True)
 
 
 def describe_mcp_client(ctx: Any) -> dict[str, Any]:

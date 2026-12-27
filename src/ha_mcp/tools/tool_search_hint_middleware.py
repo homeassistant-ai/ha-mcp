@@ -34,6 +34,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 
 from ..error_wording import unknown_tool
 from ..errors import ErrorCode, create_error_response
+from ..mcp_client_context import refresh_client_tool_list
 from ..policy.middleware import PROXY_META_TOOLS
 from ..tool_catalog import tool_search_active
 from .helpers import raise_tool_error
@@ -61,6 +62,8 @@ class ToolSearchHintMiddleware(Middleware):
             #  - require the full catalog (on a search connection the names
             #    resolve, so a miss is a different, real problem to not mask).
             top_level_miss = unknown_tool(exc, name)
+            if top_level_miss:
+                await refresh_client_tool_list(context.fastmcp_context)
             if top_level_miss and name in PROXY_META_TOOLS and not tool_search_active():
                 logger.info(
                     "Stale tool-search call for %r on a full-catalog connection "
