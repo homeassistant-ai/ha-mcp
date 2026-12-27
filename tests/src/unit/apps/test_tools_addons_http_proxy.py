@@ -756,6 +756,27 @@ class TestRefusedRequests:
         assert ("leave_front_door_open" in suggestion) is front_door_offered
 
     @pytest.mark.parametrize(
+        ("host_network", "port_named"), [(True, "host port"), (False, "container port")]
+    )
+    async def test_only_a_host_network_app_is_told_to_map_its_port(
+        self, core_route: Route, host_network: bool, port_named: str
+    ) -> None:
+        """An app on the bridge network answers on its container port without a
+        host port; one on the host network opens no port until it has one."""
+        core_route.supervisor.running(
+            network={"1880/tcp": None}, host_network=host_network
+        )
+        core_route.target.status = 403
+
+        result = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x")
+        )
+
+        suggestion = result["suggestion"]
+        assert f"with its {port_named} in addon_config.ports" in suggestion
+        assert ("Configuration > Network" in suggestion) is host_network
+
+    @pytest.mark.parametrize(
         ("status", "front_door", "offered"),
         [
             (401, False, True),

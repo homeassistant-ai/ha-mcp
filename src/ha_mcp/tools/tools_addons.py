@@ -893,12 +893,17 @@ def _ingress_refusal_suggestion(addon: dict[str, Any], slug: str, status: int) -
         f"say why: ha_get_logs(source='supervisor', slug='{slug}')."
     ]
     if status == 403 and addon.get("network"):
+        # On the host network an app listens on the host port, and only once it
+        # has one; on the bridge network on the container port, mapped or not.
+        port = (
+            "its host port in addon_config.ports. Without one, it may first need "
+            "mapping under the app's Configuration > Network."
+            if addon.get("host_network")
+            else "its container port in addon_config.ports."
+        )
         parts.append(
             "Some apps accept a direct port instead: "
-            f"ha_manage_app(slug='{slug}', path='...', port=<port>), with the "
-            "container port in addon_config.ports, or the host port if host_network "
-            "is true. One without a host port may first need mapping under the "
-            "app's Configuration > Network."
+            f"ha_manage_app(slug='{slug}', path='...', port=<port>), with {port}"
         )
         if _front_door_state(addon) is False:
             parts.append(
