@@ -24,7 +24,6 @@ from homeassistant.components.hassio.ingress import HassIOIngress
 from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantCommandError
-from ha_mcp.redaction import REDACTED_SET
 
 from .._command_faults import registry_lookup_failing
 from .._core_client import free_port
@@ -35,7 +34,6 @@ from .._tools_addons_core import app_route as app_route
 from .._tools_addons_core import bridge_route as bridge_route
 from .._tools_addons_core import core_route as core_route
 from .._tools_addons_core import core_supervisor as core_supervisor
-from .._tools_addons_core import fresh_secrets as fresh_secrets
 from .._tools_addons_core import quick_app_http as quick_app_http
 from .._tools_addons_core import supervisor as supervisor
 from .._tools_addons_core import target_app as target_app
@@ -790,20 +788,43 @@ class TestRefusedRequests:
             assert "app's own authentication and access-control" in suggestion
         assert "ingress session" not in suggestion.lower()
 
-    async def test_an_ingress_403_shows_only_redacted_options(
-        self, core_route: Route, redact_on: None, fresh_secrets: None
+    @pytest.mark.parametrize(
+        ("status", "direct_port", "front_door", "shown"),
+        [
+            (403, False, "unexposed", None),
+            (403, False, "absent", {"leave_front_door_open": False}),
+            (401, True, True, {"leave_front_door_open": True}),
+        ],
+    )
+    async def test_a_refusal_never_shows_the_apps_other_options(
+        self,
+        core_route: Route,
+        status: int,
+        direct_port: bool,
+        front_door: object,
+        shown: dict[str, bool] | None,
     ) -> None:
+        """The caller asked for a page, not the options, so a password among them
+        stays out of the error with secret redaction off too."""
+        app = _front_door(front_door)
+        password = {"name": "github_pat", "type": "string", "format": "password"}
         core_route.supervisor.running(
-            options={"github_pat": "github_pat_LIVESECRETVALUE"},
-            schema=[{"name": "github_pat", "type": "string", "format": "password"}],
+            options={**app["options"], "github_pat": "github_pat_LIVESECRETVALUE"},
+            schema=[*app["schema"], password],
         )
-        core_route.target.status = 403
+        core_route.target.status = status
 
         result = await rejected_call_body(
-            manage(core_route.client, slug=SLUG, path="/x")
+            manage(
+                core_route.client,
+                slug=SLUG,
+                path="/x",
+                port=core_route.target.port if direct_port else None,
+            )
         )
 
-        assert result["addon_config"]["options"] == {"github_pat": REDACTED_SET}
+        assert "LIVESECRETVALUE" not in str(result)
+        assert result["addon_config"].get("options") == shown
 
 
 class TestTransform:

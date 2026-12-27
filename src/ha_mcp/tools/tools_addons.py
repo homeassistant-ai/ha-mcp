@@ -834,13 +834,17 @@ def _build_http_result(
 
 
 def _addon_config_for_http_hint(addon: dict[str, Any]) -> dict[str, Any]:
-    """Return the app settings that can explain a refusal."""
-    return {
-        "options": addon.get("options"),
+    """Return the app settings that can explain a refusal. Of its options only the
+    front door: the others can hold passwords, and the caller asked for a page."""
+    config: dict[str, Any] = {
         "ports": addon.get("network") or None,
         "host_network": addon.get("host_network"),
         "ingress_port": addon.get("ingress_port"),
     }
+    front_door = _front_door_state(addon)
+    if front_door is not None:
+        config["options"] = {"leave_front_door_open": front_door}
+    return config
 
 
 def _direct_port_auth_suggestion(slug: str) -> str:

@@ -914,6 +914,20 @@ class TestFailedConnections:
 
         assert (result["messages"], result["closed_by"]) == ([], "server_closed")
         assert ("hint" in result) is route.in_app
+        # Through ingress this is Core's own close; Core drops the app's.
+        assert result["close_code"] == 1000
+
+    async def test_an_app_that_closes_with_a_reason_has_it_returned(
+        self, core_route: Route
+    ) -> None:
+        """An app may refuse a login only this way; without the reason the call
+        reads as a plain success with no messages."""
+        core_route.target.close_with = (4001, b"Invalid or expired token")
+
+        result = await _collect(core_route, port=core_route.target.port)
+
+        assert (result["closed_by"], result["close_code"]) == ("server_closed", 4001)
+        assert result["close_reason"] == "Invalid or expired token"
 
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True

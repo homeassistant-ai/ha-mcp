@@ -109,6 +109,9 @@ class WsSession:
     sent: int
     subprotocol: str | None
     body_sent: bool = True
+    # What the peer closed with, when it ended the session.
+    close_code: int | None = None
+    close_text: str | None = None
 
 
 def apply_response_transform(
@@ -355,10 +358,20 @@ def _shaped_messages(session: WsSession, call: WsCall) -> tuple[Any, dict[str, A
     return messages, details
 
 
+def _closing(session: WsSession) -> dict[str, Any]:
+    """The close code and reason as sent: an app may explain a refusal only there."""
+    details: dict[str, Any] = {}
+    if session.close_code is not None:
+        details["close_code"] = session.close_code
+    if session.close_text:
+        details["close_reason"] = session.close_text
+    return details
+
+
 def _session_details(
     call: WsCall, session: WsSession, closed_by: str
 ) -> dict[str, Any]:
-    details: dict[str, Any] = {}
+    details: dict[str, Any] = _closing(session)
     warnings: list[str] = []
     if call.subprotocols is not None:
         details["subprotocol"] = session.subprotocol
@@ -454,6 +467,7 @@ def build_ws_result(
         "message": f"WebSocket response ({serialized} bytes serialized) exceeds "
         f"{MAX_RESPONSE_SIZE // 1024}KB limit.",
         **{key: result[key] for key in _KEPT_WHEN_TOO_LARGE if key in result},
+        **_closing(session),
         **_already_sent(call, session, result),
         "truncated": True,
         "hint": "Lower message_limit, raise message_offset, set summarize=True, "
@@ -570,6 +584,16 @@ async def run_ws_session(
             ws, limits, pending, sent
         )
         subprotocol = ws.subprotocol
+        closed = reason == "server_closed"
+        close_code = ws.close_code if closed else None
+        close_text = ws.close_reason if closed else None
     return WsSession(
-        frames, reason, round(time.monotonic() - start, 2), sent, subprotocol, delivered
+        frames,
+        reason,
+        round(time.monotonic() - start, 2),
+        sent,
+        subprotocol,
+        delivered,
+        close_code,
+        close_text,
     )
