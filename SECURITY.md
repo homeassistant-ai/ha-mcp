@@ -31,6 +31,47 @@ Consequences:
   variable through any normal MCP or HA API call. See
   [python_sandbox.py](src/ha_mcp/utils/python_sandbox.py) for the explicit
   "not a security boundary" note.
+- Tool responses can contain secrets that Home Assistant stores. The client may
+  read them, so they are returned as Home Assistant returns them. See
+  [Secret redaction is opt-in](#secret-redaction-is-opt-in).
+
+### Secret redaction is opt-in
+
+`redact_secrets` is **off by default** because the AI behind an authenticated
+client is considered part of the trusted principal above. The setting is there
+for anyone who disagrees with that policy, or who does not want secrets in AI
+conversation transcripts. Turn it on with the `redact_secrets` app (add-on)
+option, the `REDACT_SECRETS` environment variable, or **Redact Secrets** in the
+web settings UI.
+
+While it is on, tool responses carry a marker (`<redacted: set>` or
+`<redacted: empty>`) in place of:
+
+- app options and integration fields marked as passwords, and private keys in
+  app options
+- webhook ids
+- the Home Assistant backup encryption key
+- the default code of a lock or alarm panel
+
+Passwords and keys redacted this way are also removed from later tool
+responses.
+
+Anything else can be added by name in `redact_app_option_keys`, separated by
+commas or new lines:
+
+- `access_token`: that app option, and that field in any tool response
+- `app:backup_password`: that option in any app
+- `app_slug:backup_password`: that option in one app
+- `camera.front_door:access_token`: that field in one entity's record
+
+A secret that is neither listed above nor named there is not detected.
+
+Redaction keeps secrets from reaching the AI incidentally. It is not a boundary
+against a client that sets out to read one: direct file access tools may not
+honor it consistently, and app options read through Supervisor's own API with
+`ha_call_service` are returned as stored. The
+[app documentation](homeassistant-addon/DOCS.md#redact_secrets) has the full
+behavior and its exceptions.
 
 ### Custom dashboard cards are the user's own code
 
@@ -589,6 +630,13 @@ versions redirect to any spec-valid callback.
   this is a configuration or usage issue, not a security vulnerability.
   Tool visibility controls (`ENABLED_TOOL_MODULES`, group toggles) exist for
   this purpose.
+- Secrets returned to an authenticated client, such as the Home Assistant backup
+  encryption key, a network key, app options or webhook ids: the client is a
+  trusted principal, and redaction is opt-in and covers only what
+  [Secret redaction is opt-in](#secret-redaction-is-opt-in) lists and the names
+  the user adds. If one of those is still returned with `redact_secrets` on, and
+  the app documentation does not name it as an exception, that is a bug: open a
+  regular issue.
 - Reports about the File & YAML Tools caller token (`_ha_mcp_token`) itself. It guards against accidental direct service calls. Administrators can read it by design, and it grants no Home Assistant access on its own.
 - Prompt injection that only travels through read-only tool return values —
   the MCP client controls what the LLM sees and acts on; hardening that path
