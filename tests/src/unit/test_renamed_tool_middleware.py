@@ -255,8 +255,8 @@ async def test_a_retired_parameter_name_does_not_override_the_current_one():
 
 @pytest.mark.asyncio
 async def test_the_first_call_with_a_retired_parameter_name_is_audible(caplog):
-    """The alias hides the stale tool list from the client, so the server log
-    is the only place that shows a client is still sending the old name."""
+    """The call succeeds, so the server log is the operator's only sign that a
+    client is still sending the old name."""
     mcp = _make_mcp()
 
     with caplog.at_level(logging.DEBUG, logger="ha_mcp.tools.renamed_tool_middleware"):

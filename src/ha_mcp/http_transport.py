@@ -92,8 +92,9 @@ class HttpTransportFastMCP(FastMCP):
     """
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
-        # ha-mcp publishes no change events. A client holding the stream open
-        # only notices a restart sooner and gives up before the server is back.
+        # ha-mcp publishes nothing on this stream; ``refresh_client_tool_list``
+        # answers on the call instead. A client holding the stream open only
+        # notices a restart sooner and gives up before the server is back.
         fastmcp.settings.enable_subscriptions_listen = False
         super().__init__(*args, **kwargs)
 

@@ -369,7 +369,8 @@ the update until its user refreshes it, and many never do. Keep the old name
 callable for those clients without listing it: add a retired tool name to
 `RENAMED_TOOLS` and a retired parameter name to `RENAMED_PARAMETERS` in
 `src/ha_mcp/renamed_tools.py`. `RenamedToolAliasMiddleware` then serves the
-call under the current name, adds a warning with the refresh steps to the
+call under the current name, sends the notice that makes some clients fetch
+the list again, adds a warning with the refresh steps to the
 result and logs the first use. Never declare the old name in the tool's schema
 or register it as a second tool; either puts it back in `tools/list`. A tool
 folded into another goes in `RENAMED_TOOLS` as well. Do not adapt its old

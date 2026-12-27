@@ -11,8 +11,9 @@ reported with the closest declared parameter, if one resembles it (a config
 key passed top-level on a config-writing tool is told to move inside
 ``config`` instead), the full parameter list, and, for any other name, a
 suggestion for the case where the client's tool list is older than the
-server's. The automation and script tools' config keys are read from Core
-through the ``ha_mcp_tools`` component when it serves them.
+server's, sent with the tool list notice (``refresh_client_tool_list``). The
+automation and script tools' config keys are read from Core through the
+``ha_mcp_tools`` component when it serves them.
 """
 
 from __future__ import annotations

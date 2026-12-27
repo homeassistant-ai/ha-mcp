@@ -14,9 +14,10 @@ re-reads ``context.message``), so rewriting the name or an argument key here
 dispatches the call to the current tool. The old names are never registered
 or declared, so they stay out of ``tools/list`` and cost no tokens.
 
-The call is served, so nothing else tells that client its list is stale: the
-result carries a warning with the refresh steps, and the server log records
-the first use of each old name.
+The call is served, so no error tells that client its list is stale: it is sent
+the tool list notice (``refresh_client_tool_list``), the result carries a
+warning with the refresh steps, and the server log records the first use of
+each old name.
 
 A retired call whose argument the current tool drops has Core judge that
 argument first (``adapt_retired_call``); the search proxies call it too.
@@ -132,11 +133,14 @@ class RenamedToolAliasMiddleware(Middleware):
         if name != called:
             self._announce(called, called, name)
             renames.append((called, name))
+            await refresh_client_tool_list(context.fastmcp_context)
             # ``adapt_retired_call`` maps the retired signature onto the
             # current one; a plain rename forwards the arguments as they are.
             arguments = await adapt_retired_call(called, arguments, self._get_client)
         retired_parameters = retired_parameters_used(name, arguments)
         if retired_parameters:
+            if not renames:
+                await refresh_client_tool_list(context.fastmcp_context)
             arguments = {
                 retired_parameters.get(key, key): value
                 for key, value in (arguments or {}).items()
@@ -147,7 +151,6 @@ class RenamedToolAliasMiddleware(Middleware):
         if not renames:
             return await call_next(context)
 
-        await refresh_client_tool_list(context.fastmcp_context)
         result = await call_next(
             context.copy(
                 message=context.message.model_copy(

@@ -48,6 +48,7 @@ from ha_mcp._vendor.fastmcp.tools import Tool
 
 from .config import get_global_settings, is_embedded_mode
 from .errors import ErrorCode, create_error_response
+from .mcp_client_context import refresh_client_tool_list
 from .renamed_tools import current_tool_name
 from .tool_dispatch import CALL_PROXY_META_TOOLS, coerce_proxy_arguments
 from .tools.helpers import raise_tool_error
@@ -725,5 +726,7 @@ class ReadOnlyMiddleware(Middleware):
             return await call_next(context)
 
         logger.info("read-only mode blocked call to write tool %s", name)
+        # The mode hides this tool, so the client's list predates the mode.
+        await refresh_client_tool_list(context.fastmcp_context)
         _raise_read_only_error(name)
         return None  # py/mixed-returns: unreachable, _raise_read_only_error raises

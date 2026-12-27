@@ -35,6 +35,7 @@ from ha_mcp._vendor.mcp.types import ToolAnnotations
 
 from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
 from ..instance_identifier import canonical_tool_name, expose_tool_name
+from ..mcp_client_context import refresh_client_tool_list
 from ..renamed_tools import (
     add_stale_list_warning,
     current_tool_name,
@@ -820,7 +821,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
             canonical = canonical_tool_name(name)
             name = current_tool_name(canonical)
             # The middleware only sees the resolved name on the re-dispatch,
-            # so the stale-list warning for a retired one is added here.
+            # so the notice and warning for a retired one are sent here.
             # An instance prefix is not a rename: compare the canonical name.
             renames = [(requested, name)] if name != canonical else []
 
@@ -876,6 +877,8 @@ class CategorizedSearchTransform(BM25SearchTransform):
                         _raise_non_object_arguments(nested, proxy_name, inner_name)
                     requested, arguments = requested_inner, nested or {}
 
+            if renames:
+                await refresh_client_tool_list(ctx)
             # A retired name folded into an action-dispatched tool (#2329)
             # needs the action its old signature never carried, and Core
             # judges a name the current tool drops. When the call was
