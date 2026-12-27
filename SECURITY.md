@@ -47,17 +47,17 @@ web settings UI.
 While it is on, tool responses carry a marker (`<redacted: set>` or
 `<redacted: empty>`) in place of:
 
-- app options and integration fields marked as passwords, and private keys in
-  app options
+- app options and integration fields marked as passwords, and PEM private keys
+  in app options
 - webhook ids
 - the Home Assistant backup encryption key
 - the default code of a lock or alarm panel
 
 Passwords and keys redacted this way are also removed from later tool
-responses.
+responses, except values shorter than 6 characters.
 
-Anything else can be added by name in `redact_app_option_keys`, separated by
-commas or new lines:
+Anything else, such as a private key in another format, can be added by name in
+`redact_app_option_keys`, separated by commas or new lines:
 
 - `access_token`: that app option, and that field in any tool response
 - `app:backup_password`: that option in any app
@@ -66,10 +66,10 @@ commas or new lines:
 
 A secret that is neither listed above nor named there is not detected.
 
-Redaction keeps secrets from reaching the AI incidentally. It is not a boundary
-against a client that sets out to read one: direct file access tools may not
-honor it consistently, and app options read through Supervisor's own API with
-`ha_call_service` are returned as stored. The
+Redaction reduces how often secrets reach the AI incidentally. It is not a
+boundary against a client that sets out to read one: direct file access tools
+may not honor it consistently, and app options read through Supervisor's own API
+with `ha_call_service` are returned as stored. The
 [app documentation](homeassistant-addon/DOCS.md#redact_secrets) has the full
 behavior and its exceptions.
 
