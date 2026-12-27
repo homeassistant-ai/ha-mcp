@@ -37,23 +37,18 @@ The integration always comes before other ways to install. Every main section st
 
 ---
 
-![Demo with Claude Desktop](https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/demo.webp)
+![Demo: an AI assistant creates a garage door alert, adds a dashboard card, and fixes the alert after a phone change](https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/demo.webp)
 
 ---
 
 ## 💬 What Can You Do With It?
 
-Just talk to your AI assistant. Some examples:
+Just talk to your AI assistant. More things you can ask for:
 
-| You Say | What Happens |
-|---------|--------------|
-| *"Create an automation that turns on the porch light at sunset"* | Creates the automation with proper triggers and actions |
-| *"Add a weather card to my dashboard"* | Adds the card to your dashboard |
-| *"The motion sensor automation isn't working, debug it"* | Analyzes execution traces, identifies the issue, suggests fixes |
-| *"Make my morning routine automation also turn on the coffee maker"* | Reads the existing automation, adds the new action, updates it |
-| *"Create a script that sets movie mode: dim lights, close blinds, turn on TV"* | Creates a reusable script with the sequence of actions |
-
-Spend less time configuring, more time enjoying your smart home.
+- *"Turn on the porch light at sunset"*
+- *"Add a weather card to my dashboard"*
+- *"The motion sensor automation isn't working, find out why"*
+- *"Make a movie mode: dim the lights, close the blinds, turn on the TV"*
 
 ---
 
