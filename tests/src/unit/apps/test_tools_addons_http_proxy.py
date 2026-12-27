@@ -699,24 +699,29 @@ class TestRefusedRequests:
         assert route.target.requests == []
 
     @pytest.mark.parametrize("status", [401, 403])
-    @pytest.mark.parametrize(
-        "routed_client", ["core_route", "bridge_route"], indirect=True
-    )
     async def test_an_ingress_refusal_names_no_port_or_option_the_app_lacks(
-        self, routed_client: Route, status: int
+        self, core_route: Route, status: int
     ) -> None:
-        """Core opened the session for this call, so neither it nor the HA
-        token is the cause either."""
-        route = routed_client
-        route.supervisor.running(**_front_door("unexposed"), network=None)
-        route.target.status = status
+        """Core opened the session for this call, so the hint blames neither the
+        session nor the HA token."""
+        core_route.supervisor.running(**_front_door("unexposed"), network=None)
+        core_route.target.status = status
 
-        result = await rejected_call_body(manage(route.client, slug=SLUG, path="/x"))
+        result = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x")
+        )
 
         assert result["status_code"] == status
         suggestion = result["suggestion"]
         assert "app (add-on) itself may have refused" in suggestion
-        for wrong in ("port", "leave_front_door_open", "session", "HA token"):
+        assert f"ha_get_logs(source='supervisor', slug='{SLUG}')" in suggestion
+        for wrong in (
+            "port=",
+            "direct port",
+            "leave_front_door_open",
+            "session",
+            "HA token",
+        ):
             assert wrong not in suggestion
 
     @pytest.mark.parametrize(
@@ -724,10 +729,11 @@ class TestRefusedRequests:
         [
             (403, "absent", True, True),
             (403, True, True, False),
+            (403, "unexposed", True, False),
             (401, "absent", False, False),
         ],
     )
-    async def test_an_ingress_403_offers_the_port_and_front_door_the_app_has(
+    async def test_only_an_ingress_403_offers_the_port_and_the_shut_front_door(
         self,
         core_route: Route,
         status: int,
@@ -747,7 +753,8 @@ class TestRefusedRequests:
         suggestion = result["suggestion"]
         assert "app (add-on) itself may have refused" in suggestion
         assert ("addon_config.ports" in suggestion) is port_offered
-        assert ("addon_config" in result) is port_offered
+        ports = result.get("addon_config", {}).get("ports")
+        assert ports == ({"1880/tcp": None} if port_offered else None)
         assert ("leave_front_door_open" in suggestion) is front_door_offered
 
     @pytest.mark.parametrize(

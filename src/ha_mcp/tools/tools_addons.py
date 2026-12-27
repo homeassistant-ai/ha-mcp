@@ -370,7 +370,8 @@ def _raise_ws_handshake_failure(
     status: int | None,
     error: str,
 ) -> NoReturn:
-    """Report an app's refused WebSocket handshake, whichever route carried it."""
+    """Report a refused WebSocket handshake: the app's on a direct port, otherwise
+    that of Core or a proxy in front of it."""
     suggestions = [
         "Check that the app (add-on) supports WebSocket on this path",
         f"Use ha_get_app(slug='{slug}') to inspect its ports and options",
@@ -484,7 +485,9 @@ async def _call_addon_ws(
                     port=port,
                 )
 
-        result = build_ws_result(slug, addon_name, ws_url, headers, call, session)
+        result = build_ws_result(
+            slug, addon_name, ws_url, headers, call, session, ingress=not port
+        )
         return {**result, "state": addon.get("state")}
 
 
@@ -877,8 +880,9 @@ def _direct_port_suggestion(addon: dict[str, Any], slug: str) -> str:
 
 def _ingress_refusal_suggestion(addon: dict[str, Any], slug: str, status: int) -> str:
     """Core opened the ingress session for this call, so the refusal is not about
-    the session or the HA token. A 403 also names the direct port and the front
-    door, each only where Supervisor lists it for this app."""
+    the session or the HA token. Only a 403 names the port the app lists, and the
+    front door when that is shut: a direct port does not get past the app's own
+    login, the usual 401."""
     parts = [
         "The app (add-on) itself may have refused this request, for example over a "
         "missing login or header of its own, or an Nginx IP restriction. Its log may "
@@ -887,9 +891,10 @@ def _ingress_refusal_suggestion(addon: dict[str, Any], slug: str, status: int) -
     if status == 403 and addon.get("network"):
         parts.append(
             "Some apps accept a direct port instead: "
-            f"ha_manage_app(slug='{slug}', path='...', port=<port>), see "
-            "addon_config.ports. One without a host port may first need mapping "
-            "under the app's Configuration > Network."
+            f"ha_manage_app(slug='{slug}', path='...', port=<port>), with the "
+            "container port in addon_config.ports, or the host port if host_network "
+            "is true. One without a host port may first need mapping under the "
+            "app's Configuration > Network."
         )
         if _front_door_state(addon) is False:
             parts.append(

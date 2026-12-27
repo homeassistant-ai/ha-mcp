@@ -402,9 +402,12 @@ def build_ws_result(
     headers: Mapping[str, str],
     call: WsCall,
     session: WsSession,
+    *,
+    ingress: bool,
 ) -> dict[str, Any]:
     """The tool's result for a completed WebSocket session, whichever route
-    carried it."""
+    carried it. Core's ingress accepts the connection before it reaches the app,
+    so there an app's refusal is a close with nothing received."""
     messages, details = _shaped_messages(session, call)
     closed_by = session.close_reason
     if closed_by == "message_cap":
@@ -426,6 +429,12 @@ def build_ws_result(
         **details,
         **_session_details(call, session, closed_by),
     }
+    if ingress and not session.frames and closed_by == "server_closed":
+        result["hint"] = (
+            "HA-MCP hint: the app (add-on) may have refused this connection. "
+            "Supervisor may have logged it: ha_get_logs(source='system_service', "
+            "slug='supervisor', search='ingress')."
+        )
     if call.debug:
         result["_debug"] = {
             "ws_url": ws_url,

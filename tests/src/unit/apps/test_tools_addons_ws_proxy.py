@@ -69,6 +69,7 @@ class TestTheRoute:
         result = await _collect(core_route, "hello")
 
         assert result["messages"] == ["hello"]
+        assert "hint" not in result
         [seen] = core_route.target.requests
         assert seen.path == "/ws"
         seen.assert_core_ingress_mount()
@@ -912,6 +913,23 @@ class TestFailedConnections:
         )
 
         assert (result["messages"], result["closed_by"]) == ([], "server_closed")
+        assert ("hint" in result) is route.in_app
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_a_handshake_refused_behind_ingress_is_not_a_silent_success(
+        self, routed_client: Route
+    ) -> None:
+        """Core's ingress accepts the connection before it reaches the app, so
+        the refusal only shows as a close with nothing received."""
+        routed_client.target.ws_status = 401
+
+        result = await _collect(routed_client)
+
+        assert (result["messages"], result["closed_by"]) == ([], "server_closed")
+        assert "may have refused" in result["hint"]
+        assert "slug='supervisor'" in result["hint"]
 
     @pytest.mark.parametrize(
         ("status", "front_door", "offered"), [(401, "absent", True), (403, True, False)]
