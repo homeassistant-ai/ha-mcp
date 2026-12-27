@@ -53,8 +53,9 @@ While it is on, tool responses carry a marker (`<redacted: set>` or
 - the Home Assistant backup encryption key
 - the default code of a lock or alarm panel
 
-Passwords and keys redacted this way are also removed from later tool
-responses, except values shorter than 6 characters.
+Passwords and keys redacted this way are also removed from later tool responses
+until the server restarts, except values shorter than 6 characters. After a
+restart, the server learns a value again when it next redacts it.
 
 Anything else, such as a private key in another format, can be added by name in
 `redact_app_option_keys`, separated by commas or new lines:
