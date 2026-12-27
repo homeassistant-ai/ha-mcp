@@ -294,7 +294,9 @@ time or response-size inputs that the wrapper has already bounded.
 A safeguard protects a write, bounds a read's workload or enforces a
 permission. A check that refuses input Core accepts is not one for that
 reason alone: where no real client or installation reaches the case it guards,
-it is a handwritten rule, and it is deleted with its test.
+it is a handwritten rule, and it is deleted with its test. A configuration Home
+Assistant cannot load is such a case: report Home Assistant's error, and do not
+make a tool work around it.
 
 HA-MCP estimates recorder scans as a safety policy. Core aligns calendar
 periods inside its query and, since 2026.12, exposes per-entity and
