@@ -936,7 +936,7 @@ class TestFailedConnections:
             )
         )
 
-        primary = body["error"]["suggestions"][0]
+        primary = body["error"]["suggestion"]
         assert ("options={'leave_front_door_open': True}" in primary) is offered
         assert ("app's own authentication" in primary) is not offered
 

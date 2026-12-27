@@ -375,9 +375,10 @@ def _raise_ws_handshake_failure(
         "Check that the app (add-on) supports WebSocket on this path",
         f"Use ha_get_app(slug='{slug}') to inspect its ports and options",
     ]
-    # 401/403 means auth was rejected, not a path-shape problem.
-    if status in (401, 403):
-        suggestions = _ws_auth_error_suggestions(addon, slug, port, status)
+    # 401/403 means auth was rejected, not a path-shape problem. Through ingress
+    # an app's refusal never gets here: Core has accepted the handshake by then.
+    if port and status in (401, 403):
+        suggestions = [_direct_port_suggestion(addon, slug)]
     raise_tool_error(
         create_error_response(
             ErrorCode.SERVICE_CALL_FAILED,
@@ -386,29 +387,6 @@ def _raise_ws_handshake_failure(
             context={"slug": slug, "path": path},
         )
     )
-
-
-def _ws_auth_error_suggestions(
-    addon: dict[str, Any], slug: str, port: int | None, status: int
-) -> list[str]:
-    """Return route-appropriate guidance for a rejected WS handshake."""
-    if port:
-        # Prefer the caller-resolved slug; fall back to the app dictionary, then a
-        # placeholder, so the suggestion never renders slug=''.
-        slug_val = slug or addon.get("slug") or "<slug>"
-        if _front_door_state(addon) is False:
-            primary = _direct_port_auth_suggestion(slug_val)
-        else:
-            primary = _direct_port_rejection_suggestion()
-    else:
-        primary = (
-            "The ingress session may have expired or your HA token may lack the "
-            "required scope. Verify the token has admin rights and try again."
-        )
-    return [
-        primary,
-        f"Status {status} from the WebSocket handshake.",
-    ]
 
 
 async def _call_addon_ws(
@@ -853,7 +831,7 @@ def _build_http_result(
 
 
 def _addon_config_for_http_hint(addon: dict[str, Any]) -> dict[str, Any]:
-    """Return the app settings that can explain direct-access failures."""
+    """Return the app settings that can explain a refusal."""
     return {
         "options": addon.get("options"),
         "ports": addon.get("network") or None,
@@ -891,6 +869,36 @@ def _direct_port_rejection_suggestion() -> str:
     )
 
 
+def _direct_port_suggestion(addon: dict[str, Any], slug: str) -> str:
+    if _front_door_state(addon) is False:
+        return _direct_port_auth_suggestion(slug)
+    return _direct_port_rejection_suggestion()
+
+
+def _ingress_refusal_suggestion(addon: dict[str, Any], slug: str, status: int) -> str:
+    """Core opened the ingress session for this call, so the refusal is not about
+    the session or the HA token. A 403 also names the direct port and the front
+    door, each only where Supervisor lists it for this app."""
+    parts = [
+        "The app (add-on) itself may have refused this request, for example over a "
+        "missing login or header of its own, or an Nginx IP restriction. Its log may "
+        f"say why: ha_get_logs(source='supervisor', slug='{slug}')."
+    ]
+    if status == 403 and addon.get("network"):
+        parts.append(
+            "Some apps accept a direct port instead: "
+            f"ha_manage_app(slug='{slug}', path='...', port=<port>), see "
+            "addon_config.ports. One without a host port may first need mapping "
+            "under the app's Configuration > Network."
+        )
+        if _front_door_state(addon) is False:
+            parts.append(
+                "That port may also need 'leave_front_door_open', which removes its "
+                "login; enable it only if the user accepts that."
+            )
+    return " ".join(parts)
+
+
 def _add_http_error_hints(
     result: dict[str, Any],
     response: httpx.Response,
@@ -904,54 +912,16 @@ def _add_http_error_hints(
         # Prefer the caller-resolved slug (authoritative); fall back to the
         # app dictionary, then a placeholder only if neither is populated.
         slug_val = slug or addon.get("slug") or "<slug>"
-        if response.status_code == 401:
-            if direct_port:
-                result["addon_config"] = _addon_config_for_http_hint(addon)
-                if _front_door_state(addon) is False:
-                    result["suggestion"] = _direct_port_auth_suggestion(slug_val)
-                else:
-                    result["suggestion"] = _direct_port_rejection_suggestion()
-            else:
-                # An ingress 401 is a credential/session problem. Keep network
-                # configuration out of that result so the caller fixes the HA
-                # token or ingress session instead of weakening app authentication.
-                result["suggestion"] = (
-                    "Authentication failed. The ingress session may have expired, "
-                    "or your HA token may lack the required scope. Verify the "
-                    "token has admin rights and try again."
-                )
-        elif response.status_code == 403:
-            # A direct-port 403 is app-level access control; an ingress 403 is
-            # typically an Nginx IP ACL blocking direct access — a network
-            # configuration problem. Attach addon_config either way so the LLM
-            # can see the port mapping.
+        if response.status_code not in (401, 403):
+            return
+        if direct_port or response.status_code == 403:
             result["addon_config"] = _addon_config_for_http_hint(addon)
-            if direct_port:
-                if _front_door_state(addon) is False:
-                    result["suggestion"] = _direct_port_auth_suggestion(slug_val)
-                else:
-                    result["suggestion"] = _direct_port_rejection_suggestion()
-            else:
-                ports_dict = addon.get("network") or {}
-                unmapped = sorted(k for k, v in ports_dict.items() if v is None)
-                if unmapped:
-                    example_proto = unmapped[0]
-                    example_port = example_proto.split("/", 1)[0]
-                    addon_label = addon.get("name") or slug_val
-                    result["suggestion"] = (
-                        f"Map {example_proto} to a host port in the HA UI "
-                        f"('{addon_label}' → Configuration → Network), restart the "
-                        f"app, then retry with ha_manage_app(slug='{slug_val}', "
-                        f"path='...', port={example_port})."
-                    )
-                else:
-                    result["suggestion"] = (
-                        "This app (add-on) may be restricting connections (for example an Nginx IP restriction). "
-                        "Try using the 'port' parameter to connect to the app's direct access port "
-                        "(see addon_config.ports above) with 'leave_front_door_open' enabled. "
-                        "Example: ha_manage_app(slug='...', path='...', port=<direct_port>). "
-                        "The user may need to change app settings in the HA UI and restart the app."
-                    )
+        if direct_port:
+            result["suggestion"] = _direct_port_suggestion(addon, slug_val)
+        else:
+            result["suggestion"] = _ingress_refusal_suggestion(
+                addon, slug_val, response.status_code
+            )
 
 
 async def _call_addon_api(
