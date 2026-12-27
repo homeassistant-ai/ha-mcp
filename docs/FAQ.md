@@ -470,7 +470,8 @@ independent experiments. Both default to **off** and require a server restart:
 - **JSON responses instead of streaming** (`HAMCP_HTTP_JSON_RESPONSE=true`):
   asks FastMCP to return a single JSON response instead of an SSE stream.
   This affects all HTTP clients connected to that server and removes streamed
-  progress notifications from those responses. Tool results are unchanged.
+  notifications from those responses: progress, and the notice that makes some
+  clients refresh an outdated tool list. Tool results are unchanged.
 
 Diagnostics can help distinguish an incomplete upload from an incomplete
 response. `response_complete=True` means the ASGI server accepted the final
@@ -503,14 +504,14 @@ The version should match the [latest release](https://github.com/homeassistant-a
 
 ### A tool rejects as unknown a parameter your client's tool list shows (stale tool list)
 
-An AI client stores the server's tool list and keeps using it until the connection is refreshed. After an update renames a tool parameter, the client still offers the old name. Where the change is a plain rename, ha-mcp still serves the call and adds a warning to the result saying the tool list is stale: 9.1.0 renamed `identifier` to `entity_id` on the automation tools, and releases after 9.1.0 accept `identifier` this way. Otherwise the tool rejects the old name with `VALIDATION_FAILED` and `unknown parameter`, listing the current names under `Valid parameters`. Newly enabled tools stay missing for the same reason. Restarting ha-mcp or Home Assistant does not refresh the client.
+An AI client stores the server's tool list and usually keeps using it until the connection is refreshed. After an update renames a tool parameter, the client still offers the old name. Where the change is a plain rename, ha-mcp still serves the call and adds a warning to the result saying the tool list is stale: 9.1.0 renamed `identifier` to `entity_id` on the automation tools, and releases after 9.1.0 accept `identifier` this way. Otherwise the tool rejects the old name with `VALIDATION_FAILED` and `unknown parameter`, listing the current names under `Valid parameters`. Newly enabled tools stay missing for the same reason. Restarting ha-mcp or Home Assistant does not refresh the client.
 
 **Solution:** refresh the connection in the client, then start a new conversation:
 
 - Claude Desktop custom connector: disconnect and reconnect it. Claude Desktop does not refetch the list on its own, not even for a new conversation ([anthropics/claude-ai-mcp#1182](https://github.com/anthropics/claude-ai-mcp/issues/1182)).
 - claude.ai custom connector: use **Refresh tools list** in the connector's settings. A conversation that is already open keeps its old list, so start a new one.
 - A server in `claude_desktop_config.json`: quit and reopen Claude Desktop.
-- Claude Code: run `/mcp` and reconnect the server.
+- Claude Code: run `/mcp` and reconnect the server. Current versions also refresh on their own after a call that uses a removed or renamed tool or parameter.
 - ChatGPT: see the next entry.
 
 ### ChatGPT doesn't show new or newly enabled tools (stale tool list)

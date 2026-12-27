@@ -8,19 +8,13 @@ reconnect attempts before the server is back and stays disconnected.
 
 from __future__ import annotations
 
-import pytest
-
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.server import HomeAssistantSmartMCPServer
 
 
 async def test_clients_are_not_invited_to_hold_a_stream_that_stays_silent(
-    monkeypatch: pytest.MonkeyPatch,
+    server: HomeAssistantSmartMCPServer,
 ) -> None:
-    monkeypatch.setenv("HOMEASSISTANT_URL", "http://127.0.0.1:9")
-    monkeypatch.setenv("HOMEASSISTANT_TOKEN", "unused")
-    server = HomeAssistantSmartMCPServer()
-
     # A pinned protocol version would skip the capability exchange.
     async with Client(server.mcp) as client:
         assert client.protocol_version == "2026-07-28"

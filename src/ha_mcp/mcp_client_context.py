@@ -18,7 +18,8 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     Middleware,
     MiddlewareContext,
 )
-from ha_mcp._vendor.mcp_types import ClientCapabilities
+from ha_mcp._vendor.mcp_types import ClientCapabilities, ToolListChangedNotification
+from ha_mcp._vendor.mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,26 @@ def _client_info_from_user_agent() -> dict[str, str]:
         "version": version or "unknown",
         "title": "from HTTP User-Agent",
     }
+
+
+async def refresh_client_tool_list(ctx: Any) -> None:
+    """Tell a client whose tool list may be outdated to fetch it again.
+
+    The notice travels with the answer to the call. MCP 2026-07-28 describes it
+    only on a ``subscriptions/listen`` stream, which ha-mcp does not offer
+    (#3538). Sending it here departs from that on purpose: FastMCP supports it
+    and Claude Code acts on it. A client that ignores it, or speaks an older
+    protocol, still gets the advice to reconnect. The notice never fails the
+    call it travels with.
+    """
+    if protocol_version(ctx) not in MODERN_PROTOCOL_VERSIONS:
+        return
+    try:
+        await ctx.send_notification(ToolListChangedNotification())
+    except Exception:
+        logger.warning(
+            "Could not tell the client to refresh its tool list", exc_info=True
+        )
 
 
 def describe_mcp_client(ctx: Any) -> dict[str, Any]:

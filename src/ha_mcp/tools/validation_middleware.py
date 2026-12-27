@@ -11,8 +11,9 @@ reported with the closest declared parameter, if one resembles it (a config
 key passed top-level on a config-writing tool is told to move inside
 ``config`` instead), the full parameter list, and, for any other name, a
 suggestion for the case where the client's tool list is older than the
-server's. The automation and script tools' config keys are read from Core
-through the ``ha_mcp_tools`` component when it serves them.
+server's, sent with the tool list notice (``refresh_client_tool_list``). The
+automation and script tools' config keys are read from Core through the
+``ha_mcp_tools`` component when it serves them.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 
 from ..client.exceptions import HomeAssistantError
 from ..errors import create_validation_error
+from ..mcp_client_context import refresh_client_tool_list
 from ..renamed_tools import CLIENT_TOOL_LIST_REFRESH_STEPS
 from ..utils.usage_logger import log_tool_call
 from .component_advice import component_unasked_warning, component_unusable_warning
@@ -275,6 +277,26 @@ def _type_hint(errs: Sequence[ErrorDetails]) -> str:
     )
 
 
+def _group_by_argument(errors: Sequence[ErrorDetails]) -> dict[str, list[ErrorDetails]]:
+    """Group validation errors by the real argument path.
+
+    A union param like `str | list[str]` emits one error per arm with loc
+    (param, "str"), (param, "list[str]"); without grouping the user saw
+    `param.str` / `param.list[str]` instead of `param` (#1601). We keep the
+    param name plus any numeric list indices (so a bad element still reports
+    `monday.1`) but drop the non-numeric union-arm tags.
+    """
+    grouped: dict[str, list[ErrorDetails]] = {}
+    for err in errors:
+        loc = [str(p) for p in err.get("loc", ()) if p != "__root__"]
+        if loc:
+            key = ".".join([loc[0], *(p for p in loc[1:] if p.isdigit())])
+        else:
+            key = ""
+        grouped.setdefault(key, []).append(err)
+    return grouped
+
+
 class ValidationErrorMiddleware(Middleware):
     """Convert argument-validation failures into structured ToolErrors."""
 
@@ -320,20 +342,7 @@ class ValidationErrorMiddleware(Middleware):
             if not isinstance(pydantic_exc, PydanticValidationError):
                 raise
             errors = pydantic_exc.errors(include_url=False)
-            # Group by the real argument path. A union param like
-            # `str | list[str]` emits one error per arm with loc (param, "str"),
-            # (param, "list[str]"); without grouping the user saw `param.str` /
-            # `param.list[str]` instead of `param` (#1601). We keep the param
-            # name plus any numeric list indices (so a bad element still reports
-            # `monday.1`) but drop the non-numeric union-arm tags.
-            grouped: dict[str, list[ErrorDetails]] = {}
-            for err in errors:
-                loc = [str(p) for p in err.get("loc", ()) if p != "__root__"]
-                if loc:
-                    key = ".".join([loc[0], *(p for p in loc[1:] if p.isdigit())])
-                else:
-                    key = ""
-                grouped.setdefault(key, []).append(err)
+            grouped = _group_by_argument(errors)
 
             valid_parameters = (
                 await _tool_parameter_names(context)
@@ -380,6 +389,8 @@ class ValidationErrorMiddleware(Middleware):
                 message += f"{separator}Valid parameters: {listing}."
                 error_context = {"valid_parameters": valid_parameters}
             _record_rejection(tool_name, supplied, message)
+            if undeclared_names:
+                await refresh_client_tool_list(context.fastmcp_context)
             raise_tool_error(
                 create_validation_error(
                     message,

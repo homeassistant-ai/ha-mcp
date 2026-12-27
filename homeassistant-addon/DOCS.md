@@ -283,7 +283,8 @@ The app has minimal configuration - most settings are automatic.
 > conversation. Symptom if you skip this:
 > newly enabled tools don't appear in the client at all, and tools the
 > server no longer exposes still show as available but return `Unknown
-> tool` when called. ChatGPT sometimes keeps serving the stale list even
+> tool` when called. Some clients, such as Claude Code, refresh on their
+> own after such a call. ChatGPT sometimes keeps serving the stale list even
 > after the connector is removed and re-added under the same name — if
 > tools are still missing after a refresh, delete the connector and create
 > a new one with a **different name**. The
