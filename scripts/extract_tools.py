@@ -817,8 +817,6 @@ def update_docs(tools: list[dict], *, content: str | None = None) -> str:
     Args:
         tools: Extracted tool metadata.
         content: File content to use instead of reading DOCS_PATH from disk.
-            Pass this when the caller has already read the file (e.g. check_sync)
-            to avoid a redundant read. When None, reads DOCS_PATH internally.
     """
     docs = content if content is not None else DOCS_PATH.read_text(encoding="utf-8")
     if DOCS_START_MARKER not in docs or DOCS_END_MARKER not in docs:
@@ -880,8 +878,6 @@ def update_readme(tools: list[dict], *, content: str | None = None) -> str:
     Args:
         tools: Extracted tool metadata.
         content: File content to use instead of reading README_PATH from disk.
-            Pass this when the caller has already read the file (e.g. check_sync)
-            to avoid a redundant read. When None, reads README_PATH internally.
     """
     readme = content if content is not None else README_PATH.read_text(encoding="utf-8")
     table = generate_readme_table(tools)
@@ -918,12 +914,16 @@ def generated_files(tools: list[dict]) -> dict[Path, str]:
     files = {
         TOOLS_JSON_PATH: generate_tools_json(tools),
         DOCS_PATH: update_docs(tools),
+        README_PATH: update_readme(tools),
     }
     for relative in tool_count_sites.COUNT_SITES:
         path = REPO_ROOT / relative
-        content = update_readme(tools) if path == README_PATH else None
-        files[path] = tool_count_sites.update_counts(
-            len(tools), relative, content=content
+        files[path] = tool_count_sites.update_counts(len(tools), relative)
+    minimum = tool_count_sites.minimum_home_assistant()
+    for relative in tool_count_sites.MINIMUM_SITES:
+        path = REPO_ROOT / relative
+        files[path] = tool_count_sites.update_minimum(
+            minimum, relative, content=files.get(path)
         )
     return files
 

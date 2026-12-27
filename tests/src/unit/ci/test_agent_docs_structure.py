@@ -14,6 +14,16 @@ ROOT_AGENTS = ROOT / "AGENTS.md"
 LINK_RE = re.compile(r"(?<!!)\[[^]]+\]\(\s*(?:<([^>]+)>|([^\s)]+))")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 EXPLICIT_ID_RE = re.compile(r"\s*\{#([^}]+)\}\s*$")
+NAMED_ANCHOR_RE = re.compile(r'<a name="([^"]+)">')
+REPO_URL = "https://github.com/homeassistant-ai/ha-mcp"
+# The file (none for the README) and the anchor of a link to this repository.
+REPO_ANCHOR_RE = re.compile(rf"{REPO_URL}(?:/blob/master/([\w./-]+\.md))?#([\w-]+)")
+# Links in released versions, which outlive the text that carries them here.
+RELEASED_ANCHORS = (
+    f"{REPO_URL}#-installation",
+    f"{REPO_URL}#smaller-or-local-llms-ollama-etc",
+    f"{REPO_URL}#per-url-tool-catalog",
+)
 
 
 def _tracked_markdown() -> list[Path]:
@@ -72,7 +82,7 @@ def _github_slug(text: str) -> str:
 
 
 def _anchors(path: Path) -> set[str]:
-    """Collect generated heading anchors and explicit ``{#id}`` anchors."""
+    """Collect heading anchors, explicit ``{#id}`` and ``<a name>`` anchors."""
     anchors: set[str] = set()
     occurrences: dict[str, int] = {}
     in_fence = False
@@ -82,6 +92,7 @@ def _anchors(path: Path) -> set[str]:
             continue
         if in_fence:
             continue
+        anchors.update(NAMED_ANCHOR_RE.findall(line))
         match = HEADING_RE.match(line)
         if not match:
             continue
@@ -117,6 +128,45 @@ def test_tracked_markdown_local_links_resolve() -> None:
                         f"{target.relative_to(ROOT)}"
                     )
     assert not failures, "\n".join(failures)
+
+
+def test_absolute_links_to_repository_sections_resolve() -> None:
+    """Code, site and docs link sections by URL, which the check above skips."""
+    result = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"safe.directory={ROOT}",
+            "grep",
+            "-Ilz",
+            REPO_URL,
+            "--",
+            ":!*CHANGELOG.md",
+        ],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    texts = [
+        (ROOT / os.fsdecode(raw)).read_text(encoding="utf-8")
+        for raw in result.stdout.split(b"\0")
+        if raw
+    ]
+    # Python code splits a long URL over adjacent string literals.
+    linked = re.sub(r'"\s*\n\s*"', "", "\n".join((*texts, *RELEASED_ANCHORS)))
+    links = set(REPO_ANCHOR_RE.findall(linked))
+    # ``LLM_API_DOCS_URL`` of the integration, a split one: the search reaches it.
+    assert (
+        "docs/in-process-server.md",
+        "chat-with-the-toolset-from-home-assistant-conversation-agents--voice",
+    ) in links
+    failures = [
+        f"{path or 'README.md'}#{anchor}"
+        for path, anchor in sorted(links)
+        if not (target := ROOT / (path or "README.md")).is_file()
+        or anchor not in _anchors(target)
+    ]
+    assert not failures, f"linked by URL, but missing: {failures}"
 
 
 def test_root_instruction_graph_and_claude_alias() -> None:

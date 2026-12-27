@@ -159,7 +159,7 @@ export function pushUiClientSteps(ctx, instructions) {
               <li>Enable tool search (app option <code class="bg-amber-900/30 px-1 rounded">enable_tool_search</code>, or <code class="bg-amber-900/30 px-1 rounded">ENABLE_TOOL_SEARCH=true</code>): the full catalog is deferred behind a search interface so tools load on demand instead of all at once.</li>
               <li>Raise your model's context window above the default (in Ollama, <code class="bg-amber-900/30 px-1 rounded">num_ctx</code>) so the tool definitions and your conversation fit.</li>
             </ul>
-            <p class="text-amber-200/80 text-xs mt-1"><a href="https://github.com/homeassistant-ai/ha-mcp#smaller-or-local-llms-ollama-etc" target="_blank" rel="noopener noreferrer" class="text-amber-300 hover:underline">Smaller or local LLM setup →</a></p>
+            <p class="text-amber-200/80 text-xs mt-1"><a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/tool-discovery.md#smaller-or-local-llms-ollama-etc" target="_blank" rel="noopener noreferrer" class="text-amber-300 hover:underline">Smaller or local LLM setup →</a></p>
           </div>
         </div>`;
   } else if (state.client.id === 'copilot-cli') {

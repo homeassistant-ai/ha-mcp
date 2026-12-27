@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Nav from '../components/Nav.astro';
+import hacs from '../../../hacs.json';
 
 const base = import.meta.env.BASE_URL;
 
@@ -88,22 +89,22 @@ const withBase = (path: string) => {
               <tbody class="text-slate-400">
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Tools</td>
-                  <td class="py-2">~15 basic tools</td>
+                  <td class="py-2">Two built-in sets: Device control, and Home Assistant for administrators</td>
                   <td class="py-2 text-brand">85 comprehensive tools</td>
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Focus</td>
-                  <td class="py-2">Device control</td>
+                  <td class="py-2">Controlling, checking and organizing your home</td>
                   <td class="py-2 text-brand">Full system administration</td>
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Automations</td>
-                  <td class="py-2">Limited</td>
+                  <td class="py-2">Read, run and trace</td>
                   <td class="py-2 text-brand">Create, edit, debug, trace</td>
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Dashboards</td>
-                  <td class="py-2">No</td>
+                  <td class="py-2">Energy settings only</td>
                   <td class="py-2 text-brand">Full dashboard management</td>
                 </tr>
                 <tr>
@@ -114,6 +115,7 @@ const withBase = (path: string) => {
               </tbody>
             </table>
           </div>
+          <p class="text-slate-400 text-sm mt-3">Compared with Home Assistant 2026.12.</p>
           <p class="text-slate-300 mt-3">Using Home Assistant’s built-in MCP server (<code class="bg-slate-800 px-1 rounded">/api/mcp</code> or <code class="bg-slate-800 px-1 rounded">/api/mcp/&lt;api-id&gt;</code>) to connect an external client to ha-mcp is unsupported. The ha-mcp tools listed under <strong>Settings → System → AI</strong> are intended for Home Assistant conversation agents, including Assist chat and voice.</p>
           <p class="text-slate-300 mt-3">If you installed the ha-mcp app, use the MCP server URL from the app logs. For the embedded server, copy the connect URL from the <strong>HA-MCP Server</strong> entry’s <strong>Configure</strong> screen. For Docker and other installations, follow the <a href={withBase('/setup')} class="text-blue-400 hover:underline">Setup Wizard</a>.</p>
         </div>
@@ -597,15 +599,16 @@ nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp
 
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">How do I install it?</h3>
-          <p class="text-slate-300 mb-3"><strong class="text-white">Using the Marketplace (recommended, Home Assistant 2026.12 or newer):</strong></p>
+          <p class="text-slate-300 mb-3"><strong class="text-white">Using the Marketplace (recommended, Home Assistant {hacs.homeassistant} or newer):</strong></p>
           <p class="text-slate-300 mb-3">
             <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration" class="inline-block" target="_blank" rel="noopener noreferrer">
               <img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open your Home Assistant instance and open a repository in the Marketplace." />
             </a>
           </p>
           <p class="text-slate-300 mb-3">Open the built-in <strong>Marketplace</strong>: accept its first-run warning, search for <strong>HA-MCP</strong>, and <strong>Install</strong>. The main repository is in the default catalog; installs and updates need no connected GitHub account or custom repository.</p>
+          <p class="text-slate-300 mb-3">The current stable Home Assistant release is officially supported, and the <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dev-channel.md" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">dev channel</a> usually supports the current beta.</p>
           <p class="text-slate-300 mb-3">After installing, restart Home Assistant. Then open <strong class="text-white">Settings</strong> &gt; <strong class="text-white">Devices &amp; Services</strong> &gt; <strong class="text-white">Add Integration</strong> and search for <strong class="text-white">HA-MCP</strong>, then pick the entry type: <strong class="text-white">HA-MCP Server</strong> (the in-process server &mdash; the recommended install) or <strong class="text-white">HA-MCP File &amp; YAML Tools</strong> (the file/YAML services described above).</p>
-          <p class="text-slate-300"><strong class="text-white">Manual install:</strong> Copy <code class="bg-slate-800 px-1 rounded">custom_components/ha_mcp_tools/</code> from the <a href="https://github.com/homeassistant-ai/ha-mcp" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">repository</a> into your HA config's <code class="bg-slate-800 px-1 rounded">custom_components/</code> directory. Restart Home Assistant, then add the integration as described above.</p>
+          <p class="text-slate-300"><strong class="text-white">Manual install:</strong> Download <code class="bg-slate-800 px-1 rounded">ha_mcp_tools.zip</code> from the <a href="https://github.com/homeassistant-ai/ha-mcp/releases/latest" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">latest release</a> and extract it into <code class="bg-slate-800 px-1 rounded">custom_components/ha_mcp_tools/</code> in your HA config directory. Don't copy the folder from the repository: files it needs are only in the ZIP. The file <code class="bg-slate-800 px-1 rounded">manifest.json</code> must end up directly in <code class="bg-slate-800 px-1 rounded">ha_mcp_tools</code>. Restart Home Assistant, then add the integration as described above.</p>
         </div>
 
         <div class="faq-item">
@@ -631,13 +634,14 @@ nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp
               </tbody>
             </table>
           </div>
+          <p class="text-slate-300 mt-3"><code class="bg-slate-800 px-1 rounded">ENABLE_BETA_FEATURES=true</code> must be on as well, otherwise neither flag has an effect. You can also switch all of them on the <a href="#tool-settings-page" class="text-blue-400 hover:underline">settings page</a>.</p>
           <p class="text-slate-400 text-sm mt-3">The component itself is installed through the Marketplace &mdash; search for <strong>HA-MCP</strong> in the catalog (no feature flag required). An AI agent can drive that install with the generic store tools; then add the <strong class="text-white">HA-MCP File &amp; YAML Tools</strong> entry from <strong class="text-white">Settings &gt; Devices &amp; Services &gt; Add Integration</strong>.</p>
         </div>
 
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">Do I still need the app or the webhook proxy if I use the custom component?</h3>
           <p class="text-slate-300"><strong class="text-green-400">No.</strong> The custom component's <strong class="text-white">HA-MCP Server</strong> entry runs the whole ha-mcp server inside Home Assistant and is completely independent of the Home Assistant app. For remote access it registers its own built-in Home Assistant webhook, so you do not need the separate Webhook Proxy app either.</p>
-          <p class="text-slate-400 text-sm mt-2">The app remains a fully supported alternative on Home Assistant OS and Supervised &mdash; pick whichever install you prefer; you never need to run both.</p>
+          <p class="text-slate-400 text-sm mt-2">The app remains a supported alternative on Home Assistant OS and Supervised, together with the component: add its HA-MCP File &amp; YAML Tools entry there. Without it, HA-MCP can do much less. Pick whichever install you prefer; you never need to run both.</p>
         </div>
       </div>
     </section>

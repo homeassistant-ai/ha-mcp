@@ -119,10 +119,23 @@ class TestToolDocsSync:
                 "Run 'python scripts/extract_tools.py' to regenerate."
             )
 
-    def test_every_generated_file_is_what_the_catalog_gives(self) -> None:
+    def test_every_generated_file_is_what_the_catalog_gives(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A count typed by hand went stale on master the moment a tool was
         added (#3525): the generator writes each one, so the sync that updates
-        tools.json updates them with it."""
+        tools.json updates them with it.
+
+        The minimum version is the one the README states, not ``hacs.json``:
+        a pull request that raises it passes, and the sync writes the docs."""
+        stated_minimum = re.search(
+            tool_count_sites.MINIMUM_SITES["README.md"][0],
+            extract_tools.README_PATH.read_text(encoding="utf-8"),
+        )
+        assert stated_minimum is not None
+        monkeypatch.setattr(
+            tool_count_sites, "minimum_home_assistant", stated_minimum.group
+        )
         written = extract_tools.generated_files(_tools())
         for path, content in written.items():
             assert path.read_text(encoding="utf-8") == content, (
@@ -130,7 +143,8 @@ class TestToolDocsSync:
                 "'python scripts/extract_tools.py' to regenerate."
             )
         stated = {REPO_ROOT / relative for relative in tool_count_sites.COUNT_SITES}
-        assert stated <= written.keys()
+        stated |= {REPO_ROOT / path for path in tool_count_sites.MINIMUM_SITES}
+        assert stated | {extract_tools.README_PATH} <= written.keys()
 
     def test_one_more_tool_changes_every_stated_count(self) -> None:
         count = len(_tools())
@@ -140,6 +154,38 @@ class TestToolDocsSync:
             assert grown != text, relative
             back = tool_count_sites.update_counts(count, relative, content=grown)
             assert back == text
+
+    @pytest.mark.parametrize("new", ["2099.1.2", "2099.1.0b0"])
+    def test_a_new_minimum_changes_every_place_the_docs_state_it(
+        self, monkeypatch: pytest.MonkeyPatch, new: str
+    ) -> None:
+        old = tool_count_sites.minimum_home_assistant()
+        tools = [*_tools(), {**_tools()[0], "name": "ha_one_more"}]
+        before = extract_tools.generated_files(tools)
+        monkeypatch.setattr(tool_count_sites, "minimum_home_assistant", lambda: new)
+        written = extract_tools.generated_files(tools)
+        # README and FAQ also state the tool count; one write must keep the other.
+        assert "`ha_one_more`" in written[extract_tools.README_PATH]
+        assert f"{len(tools)} comprehensive" in written[REPO_ROOT / "docs/FAQ.md"]
+        for relative, patterns in tool_count_sites.MINIMUM_SITES.items():
+            path = REPO_ROOT / relative
+            assert written[path].count(new) == len(patterns), relative
+            assert f"Home Assistant {old}" not in written[path], relative
+            back = tool_count_sites.update_minimum(old, relative, content=written[path])
+            assert back == before[path], relative
+
+    def test_the_site_types_no_minimum_version(self) -> None:
+        """Its pages read ``hacs.json``; a typed copy went stale there before."""
+        typed = [
+            f"{path.relative_to(REPO_ROOT).as_posix()}: {match}"
+            for path in (REPO_ROOT / "site" / "src").rglob("*")
+            if path.suffix in {".astro", ".js", ".ts"}
+            for match in re.findall(
+                r"Home Assistant \d{4}\.[\w.]+ or newer",
+                path.read_text(encoding="utf-8"),
+            )
+        ]
+        assert not typed, typed
 
 
 class TestExtractToolsScriptRobustness:
@@ -220,8 +266,10 @@ class TestExtractToolsScriptRobustness:
     def test_a_count_whose_sentence_is_gone_fails_instead_of_staying_stale(
         self,
     ) -> None:
-        with pytest.raises(ValueError, match="COUNT_SITES"):
+        with pytest.raises(ValueError, match="comprehensive tools"):
             tool_count_sites.update_counts(1, "docs/FAQ.md", content="# FAQ\n")
+        with pytest.raises(ValueError, match="recommended, Home Assistant"):
+            tool_count_sites.update_minimum("1.0", "docs/FAQ.md", content="# FAQ\n")
 
     def test_a_generated_file_that_is_gone_is_reported_not_raised(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

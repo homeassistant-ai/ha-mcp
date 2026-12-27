@@ -314,8 +314,12 @@ generated README table, `site/src/data/tools.json`, and the Home Assistant app
 documentation. `sync-tool-docs.yml` regenerates them after merge; use
 `python scripts/extract_tools.py` only when local generated output is needed.
 The same run writes the tool count wherever the docs and the site state it
-(`COUNT_SITES` in that script), so a pull request that adds a tool types no
-count anywhere; a new sentence that states the count gets an entry there.
+(`COUNT_SITES` in `scripts/tool_count_sites.py`), so a pull request that adds a
+tool types no count anywhere; a new sentence that states the count gets an entry
+there. The run also writes the minimum Home Assistant version from `hacs.json`
+into the docs (`MINIMUM_SITES`); the site reads `hacs.json` itself. A pull
+request that changes that version leaves the docs alone: the tests do not
+compare them with `hacs.json`, and the sync writes them after merge.
 
 A tool returns a dict of its result fields, which FastMCP sends as the MCP
 result's `structuredContent`; failure is signalled by raising `ToolError`

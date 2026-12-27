@@ -65,8 +65,9 @@ use private imports, with three exceptions covered by
 
 ## Requirements
 
-The minimum is Home Assistant 2026.12.1. Of the versions that meet it, ha-mcp
-supports the current stable release, and the next beta while one is out.
+The minimum is Home Assistant 2026.12.1. The current stable Home Assistant
+release is officially supported. The [dev channel](dev-channel.md) usually
+supports the current beta.
 The Marketplace enforces the minimum in `hacs.json`.
 
 ## Setup
@@ -85,9 +86,11 @@ Searching for **HA-MCP** finds either name.
    repository. Keep it on that one repository: the Marketplace allows one
    listing per integration, so do not also download the main repository over
    it (`ha_manage_hacs` routes a download of either to the installed one). Or,
-   without the Marketplace, copy the `custom_components/ha_mcp_tools` directory from this repository
-   into your Home Assistant `config/custom_components/` directory (so you end up
-   with `config/custom_components/ha_mcp_tools/`). Restart Home Assistant.
+   without the Marketplace, download `ha_mcp_tools.zip` from the
+   [latest release](https://github.com/homeassistant-ai/ha-mcp/releases/latest) and
+   extract it into `config/custom_components/ha_mcp_tools/`. Don't copy the folder
+   from this repository: files it needs are only in the ZIP. The file
+   `manifest.json` must end up directly in `ha_mcp_tools`. Restart Home Assistant.
 2. **Add the in-process server entry.** Go to **Settings → Devices & Services →
    Add Integration**, search for **HA-MCP**, and choose **HA-MCP Server** on
    the menu that appears. The server acts with an
@@ -271,7 +274,7 @@ Configure screen holds its extra file paths and extra YAML write keys.)
 
 ### Server updates
 
-Update the integration under **Settings → System → Updates**, then restart Home Assistant. The Marketplace download includes the matching server. For a manual update, copy the complete component directory and restart.
+Update the integration under **Settings → System → Updates**, then restart Home Assistant. The Marketplace download includes the matching server. For a manual update, replace the complete component directory with the contents of the new release's `ha_mcp_tools.zip` and restart.
 
 HA-MCP is in the default catalog, which the Marketplace refreshes every six
 hours without a GitHub connection. Custom repositories, including the
@@ -502,10 +505,11 @@ different **Server port**), then reload the entry (save the options, or use
 
 **The bundled server cannot be imported.** Open **Settings → System → Repairs**
 to see the import error. Redownload the installed HA-MCP version from the
-Marketplace, then restart Home Assistant.
+Marketplace, or for a manual install replace the component directory with the
+contents of that release's `ha_mcp_tools.zip`. Then restart Home Assistant.
 
 **Nothing happens after updating the component.** Home Assistant loads custom
-integration code at startup. After the Marketplace or a manual copy delivers a
+integration code at startup. After the Marketplace or a manual update delivers a
 new version, **restart Home Assistant** for the update to take effect.
 
 **Claude Code cannot sign in with `ha_auth` over `http://`.** Claude Code

@@ -116,7 +116,7 @@ function getBadgeInfo(annotations: Record<string, any>) {
             class="w-full px-4 py-2.5 bg-white/[0.03] border border-white/[0.06] rounded-lg text-white placeholder-slate-500 focus:outline-none focus:border-brand/50 focus:ring-1 focus:ring-brand/25"
           />
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
           <button data-filter="all" class="filter-btn active px-4 py-2 rounded-lg text-sm font-medium bg-brand/20 text-brand border border-brand/30 hover:bg-brand/30 transition-colors">
             All
           </button>
@@ -158,7 +158,7 @@ function getBadgeInfo(annotations: Record<string, any>) {
       </div>
       <div class="flex items-center gap-4">
         <p id="results-count" class="text-sm text-slate-500"></p>
-        <div class="flex items-center gap-3 ml-auto">
+        <div class="flex flex-wrap items-center gap-3 ml-auto">
           <span class="text-sm text-slate-400">Group:</span>
           <button id="group-category" class="group-btn text-base text-brand font-medium hover:text-brand-light transition-colors">Category</button>
           <span class="design-only hidden text-slate-600">|</span>
@@ -209,7 +209,7 @@ function getBadgeInfo(annotations: Record<string, any>) {
                   </svg>
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2 flex-wrap">
-                      <code class="text-sm font-medium text-brand">{tool.name}</code>
+                      <code class="text-sm font-medium text-brand break-all">{tool.name}</code>
                       {tool.title && <span class="text-sm text-slate-400">{tool.title}</span>}
                       <span class={`inline-flex px-1.5 py-0.5 rounded text-[10px] font-medium border ${badge.color}`}>
                         {badge.label}
@@ -237,7 +237,7 @@ function getBadgeInfo(annotations: Record<string, any>) {
                     {/* Full description */}
                     <div>
                       <h3 class="text-xs font-medium text-slate-500 uppercase tracking-wider mb-1">Description</h3>
-                      <p class="desc-display text-sm text-slate-300 whitespace-pre-line">{tool.description}</p>
+                      <p class="desc-display break-words text-sm text-slate-300 whitespace-pre-line">{tool.description}</p>
                       <textarea
                         class="desc-edit hidden w-full bg-slate-900/50 border border-slate-700/50 text-slate-300 text-sm rounded-lg p-3 resize-none focus:outline-none focus:border-violet-500/50 focus:ring-1 focus:ring-violet-500/25 whitespace-pre-line"
                         rows="4"
@@ -266,12 +266,12 @@ function getBadgeInfo(annotations: Record<string, any>) {
                             const fold = foldDescription(description);
                             return (
                             <div class="flex items-start gap-2 text-sm">
-                              <code class="text-amber-400 shrink-0">{name}</code>
+                              <code class="text-amber-400 shrink-0 max-w-[50%] break-all">{name}</code>
                               {required.includes(name) && (
                                 <span class="text-red-400 text-xs mt-0.5">required</span>
                               )}
                               <span class="text-slate-600">-</span>
-                              <span class="text-slate-400">
+                              <span class="min-w-0 break-words text-slate-400">
                                 {fold.folded ? (
                                   <details class="group inline">
                                     <summary class="cursor-pointer marker:text-slate-600">{fold.lead}<span class="group-open:hidden">…</span></summary>
@@ -307,13 +307,13 @@ function getBadgeInfo(annotations: Record<string, any>) {
                     )}
 
                     {/* Metadata */}
-                    <div class="flex items-center gap-4 text-xs text-slate-600">
+                    <div class="flex flex-wrap items-center gap-x-4 text-xs text-slate-600">
                       <span>Category: <span class="text-slate-400">{cat}</span></span>
                       {tool.source_file && (
                         <span>Source: <a
                           href={`https://github.com/homeassistant-ai/ha-mcp/blob/master/src/ha_mcp/tools/${tool.source_file}`}
                           target="_blank" rel="noopener noreferrer"
-                          class="text-slate-400 hover:text-brand transition-colors"
+                          class="text-slate-400 hover:text-brand transition-colors break-all"
                         >{tool.source_file}</a></span>
                       )}
                     </div>

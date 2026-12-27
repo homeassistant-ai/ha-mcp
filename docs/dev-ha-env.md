@@ -65,8 +65,12 @@ Run it **from your fork only**. The job refuses to run in
      -f platform=docker -f server=embedded \
      -f public_key="$(openssl pkey -in devenv-key.pem -pubout | openssl base64 -A)"
    ```
-4. Once the run reaches "Keep running", download and decrypt the URLs:
+4. Once the run reaches "Keep running", download and decrypt the URLs. The first
+   command lists your latest runs; use the ID of the one you started. The second
+   one shows the step it is at:
    ```bash
+   gh run list -R <you>/ha-mcp --workflow dev-ha-env.yml --limit 5
+   gh run view <run-id> -R <you>/ha-mcp --json jobs --jq '.jobs[].steps[] | select(.status=="in_progress").name'
    gh run download <run-id> -R <you>/ha-mcp -n dev-ha-env-urls
    openssl pkeyutl -decrypt -inkey devenv-key.pem -pkeyopt rsa_padding_mode:oaep -in dev-ha-env-urls.enc -out dev-ha-env-urls.txt
    cat dev-ha-env-urls.txt
@@ -95,7 +99,9 @@ Run it **from your fork only**. The job refuses to run in
    example built on the vendored FastMCP client, so it negotiates protocol
    versions, follows pagination and prints whole results (structured content
    and errors included) as a real client receives them; agents can modify it
-   as needed:
+   as needed. It runs from a clone of this repository and needs `uv` and a C++
+   compiler (`g++` on Debian and Ubuntu, the Xcode command-line tools on macOS),
+   because a development dependency builds from source:
    ```bash
    uv run python .github/dev-ha-env/mcpshim.py dev-ha-env-urls.txt tools
    uv run python .github/dev-ha-env/mcpshim.py dev-ha-env-urls.txt describe ha_search

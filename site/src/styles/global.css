@@ -43,6 +43,8 @@ h1, h2, h3, h4, h5, h6 {
 
 code {
   font-family: 'Fira Code', 'Menlo', 'Monaco', 'Lucida Console', monospace;
+  /* Long names break instead of widening the page on phones. */
+  overflow-wrap: break-word;
 }
 
 .code-block {

@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/ha_mcp/tools/**'
       - 'scripts/extract_tools.py'
+      - 'hacs.json'
   # Allow a manual resync against the current master tip — e.g. to recover
   # after a push race dropped a sync commit — without having to land an
   # unrelated tool change just to re-trigger.
