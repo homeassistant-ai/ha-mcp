@@ -75,6 +75,18 @@ async def _refreshes_after(
             {"scene_id": "x", "config": {}},
             id="tool hidden by Read Only Mode",
         ),
+        pytest.param(
+            "READ_ONLY_MODE",
+            "ha_call_write_tool",
+            {"name": "ha_config_set_scene", "arguments": {}},
+            id="write proxy hidden by Read Only Mode",
+        ),
+        pytest.param(
+            "READ_ONLY_MODE",
+            "ha_call_delete_tool",
+            {"name": "ha_manage_backup", "arguments": {"action": "delete"}},
+            id="delete proxy to a tool Read Only Mode allows in part",
+        ),
     ],
 )
 async def test_an_outdated_call_refreshes_the_clients_tools(

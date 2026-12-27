@@ -486,6 +486,19 @@ def _raise_read_only_error(
     )
 
 
+async def _refuse_proxied_write(
+    context: MiddlewareContext, name: str, **details: str
+) -> NoReturn:
+    """Refuse a write sent through a call proxy.
+
+    The mode hides every call proxy but the read one, so a client that still
+    calls another has an outdated tool list.
+    """
+    if context.message.name != "ha_call_read_tool":
+        await refresh_client_tool_list(context.fastmcp_context)
+    _raise_read_only_error(name, **details)
+
+
 def read_only_error_response(
     name: str, *, blocked_operation: str | None = None, allowed: str | None = None
 ) -> dict[str, Any]:
@@ -696,8 +709,11 @@ class ReadOnlyMiddleware(Middleware):
                     inner_name,
                     blocked,
                 )
-                _raise_read_only_error(
-                    inner_name, blocked_operation=blocked, allowed=exemption.allowed
+                await _refuse_proxied_write(
+                    context,
+                    inner_name,
+                    blocked_operation=blocked,
+                    allowed=exemption.allowed,
                 )
             if await self._classify(inner_name) != "write":
                 # 'read' is allowed; 'unknown' falls through to the
@@ -706,7 +722,7 @@ class ReadOnlyMiddleware(Middleware):
             logger.info(
                 "read-only mode blocked proxied call to write tool %s", inner_name
             )
-            _raise_read_only_error(inner_name)
+            await _refuse_proxied_write(context, inner_name)
 
         exemption = READ_ONLY_EXEMPT_TOOLS.get(name)
         if exemption is not None:
