@@ -1,8 +1,10 @@
 """Build docs/img/demo.webp from a real, throwaway Home Assistant.
 
-    git submodule update --init
     uv run playwright install chromium
     uv run python scripts/demo_video/make_demo.py
+
+If Chromium misses system libraries on Ubuntu, Debian or in WSL, run
+"uv run playwright install-deps chromium" once.
 
 Starts a fresh Home Assistant on 127.0.0.1:18133 with a simulated garage door,
 replays the HA-MCP calls in story.json (an AI assistant made them in a test
@@ -53,8 +55,10 @@ class HomeAssistant:
     """The throwaway instance, driven through its own REST and WebSocket APIs."""
 
     client: Any  # HA-MCP's own client, set once the server exists
+    process: subprocess.Popen[bytes] | None = None
 
     async def start(self) -> None:
+        self.http = aiohttp.ClientSession()
         shutil.rmtree(CONFIG, ignore_errors=True)
         CONFIG.mkdir(parents=True)
         shutil.copy(HERE / "configuration.yaml", CONFIG)
@@ -73,8 +77,7 @@ class HomeAssistant:
                 stderr=subprocess.STDOUT,
                 env={**os.environ, "HOME": str(CONFIG)},
             )
-        self.http = aiohttp.ClientSession()
-        await self._wait_until_up()
+        await self._wait_until_up(self.process)
         client = {"client_id": f"{URL}/"}
         user = {
             "name": "Alex",
@@ -101,24 +104,28 @@ class HomeAssistant:
             await asyncio.sleep(1)
         raise RuntimeError(f"Startup did not finish, see {CONFIG}/output.log")
 
-    async def _wait_until_up(self) -> None:
+    async def _wait_until_up(self, process: subprocess.Popen[bytes]) -> None:
         for _ in range(60):
-            if self.process.poll() is not None:
+            if process.poll() is not None:
                 break
             try:
                 async with self.http.get(f"{URL}/manifest.json") as response:
                     if response.ok:
                         return
             except aiohttp.ClientError:
-                pass
+                pass  # Not listening yet, try again.
             await asyncio.sleep(1)
         raise RuntimeError(f"Home Assistant did not start, see {CONFIG}/output.log")
 
     async def stop(self) -> None:
         await self.http.close()
-        if self.process.poll() is None:
+        if self.process:
             self.process.terminate()
-            self.process.wait(30)
+            try:
+                self.process.wait(30)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait()
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         async with self.http.request(method, URL + path, **kwargs) as response:
@@ -280,9 +287,8 @@ async def tell_story(ha: HomeAssistant, mcp: HaMcp, page: Page) -> None:
 
 async def capture() -> None:
     # On a busy port, Home Assistant would open its default port to the network.
-    with socket.socket() as probe:
-        if probe.connect_ex(("127.0.0.1", 18133)) == 0:
-            raise RuntimeError("Port 18133 is in use, stop that program first")
+    # This raises "Address already in use" first.
+    socket.create_server(("127.0.0.1", 18133)).close()
     # After a failed run, --render-only must not mix old and new screenshots.
     for old in WORK.glob("*.png"):
         old.unlink()
