@@ -119,10 +119,23 @@ class TestToolDocsSync:
                 "Run 'python scripts/extract_tools.py' to regenerate."
             )
 
-    def test_every_generated_file_is_what_the_catalog_gives(self) -> None:
+    def test_every_generated_file_is_what_the_catalog_gives(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """A count typed by hand went stale on master the moment a tool was
         added (#3525): the generator writes each one, so the sync that updates
-        tools.json updates them with it."""
+        tools.json updates them with it.
+
+        The minimum version is the one the README states, not ``hacs.json``:
+        a pull request that raises it passes, and the sync writes the docs."""
+        stated_minimum = re.search(
+            tool_count_sites.MINIMUM_SITES["README.md"][0],
+            extract_tools.README_PATH.read_text(encoding="utf-8"),
+        )
+        assert stated_minimum is not None
+        monkeypatch.setattr(
+            tool_count_sites, "minimum_home_assistant", stated_minimum.group
+        )
         written = extract_tools.generated_files(_tools())
         for path, content in written.items():
             assert path.read_text(encoding="utf-8") == content, (
