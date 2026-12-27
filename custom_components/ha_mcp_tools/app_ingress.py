@@ -95,6 +95,7 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
             sent = int(await _sent(ws, pending[0], left))
     messages: list[dict[str, str]] = []
     size = 0
+    close_text = None
     while (reason := _stop_reason(msg, start, len(messages), size)) is None:
         sending = sent < len(pending)
         try:
@@ -117,6 +118,7 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
             continue
         if frame.type in closed:
             reason = "server_closed"
+            close_text = frame.extra
             break
         if (data := _received(frame)) is not None:
             messages.append(data[0])
@@ -125,6 +127,8 @@ async def _collect(ws: Any, msg: dict[str, Any], start: float) -> dict[str, Any]
         "messages": messages,
         "total_size": size,
         "close_reason": reason,
+        "close_code": ws.close_code if reason == "server_closed" else None,
+        "close_text": close_text,
         "elapsed": round(time.monotonic() - start, 2),
         "protocol": ws.protocol,
         "sent": sent,

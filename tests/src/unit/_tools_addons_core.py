@@ -174,6 +174,8 @@ class TargetApp:
     # It reads an HTTP request and closes the connection unanswered.
     closes: bool = False
     ws_status: int | None = None
+    # The code and reason it closes a WebSocket with.
+    close_with: tuple[int, bytes] = (1000, b"")
     # Seconds it takes to answer the WebSocket handshake.
     ws_delay: float = 0
     # The subprotocols it speaks; offered none of them, it closes silently.
@@ -238,7 +240,8 @@ class TargetApp:
             await _send_frame(ws, frame)
         if self.stay_open:
             await self._converse(ws)
-        await ws.close()
+        code, reason = self.close_with
+        await ws.close(code=code, message=reason)
         return ws
 
     async def _converse(self, ws: web.WebSocketResponse) -> None:

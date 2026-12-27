@@ -177,4 +177,6 @@ def ingress_ws_session(result: dict[str, Any]) -> WsSession:
         result["sent"],
         result["protocol"],
         result["body_sent"],
+        result["close_code"],
+        result["close_text"],
     )

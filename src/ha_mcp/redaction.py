@@ -4,13 +4,14 @@ When ``Settings.redact_secrets`` is on (``redact_secrets`` addon option,
 ``REDACT_SECRETS`` env var, or the Server Settings web-UI toggle), four
 surfaces stop returning operator secrets verbatim:
 
-1. **Add-on options** (``ha_get_app`` detail form, ``ha_manage_app``'s
-   proxy-mode 403 hints): every ``options`` value whose Supervisor-serialized
-   ``schema`` entry carries ``format: "password"`` is replaced with a
-   set/empty sentinel. The schema is authoritative — keys without a schema
-   entry are never touched, and option names are never guessed at. The only
-   name-based match is the operator's own ``redact_app_option_keys`` list;
-   listed options and PEM private-key values are treated as password fields.
+1. **Add-on options** (``ha_get_app`` detail form): every ``options`` value
+   whose Supervisor-serialized ``schema`` entry carries ``format: "password"``
+   is replaced with a set/empty sentinel. The schema is authoritative — keys
+   without a schema entry are never touched, and option names are never guessed
+   at. The only name-based match is the operator's own
+   ``redact_app_option_keys`` list; listed options and PEM private-key values
+   are treated as password fields. ``ha_manage_app``'s 401 and 403 errors hold
+   no option but ``leave_front_door_open``, with the flag off too.
    The options Supervisor prints when it refuses them are replaced as a whole,
    in the response of any tool. What ``ha_call_service`` reads through
    ``supervisor/api``, such as an options check, keeps them.

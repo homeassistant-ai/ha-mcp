@@ -24,7 +24,6 @@ from homeassistant.components.hassio.ingress import HassIOIngress
 from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import HomeAssistantCommandError
-from ha_mcp.redaction import REDACTED_SET
 
 from .._command_faults import registry_lookup_failing
 from .._core_client import free_port
@@ -35,7 +34,6 @@ from .._tools_addons_core import app_route as app_route
 from .._tools_addons_core import bridge_route as bridge_route
 from .._tools_addons_core import core_route as core_route
 from .._tools_addons_core import core_supervisor as core_supervisor
-from .._tools_addons_core import fresh_secrets as fresh_secrets
 from .._tools_addons_core import quick_app_http as quick_app_http
 from .._tools_addons_core import supervisor as supervisor
 from .._tools_addons_core import target_app as target_app
@@ -698,19 +696,85 @@ class TestRefusedRequests:
         assert result.get("status_code") == 405, result
         assert route.target.requests == []
 
-    async def test_an_ingress_401_points_at_the_session_not_the_app(
-        self, core_route: Route
+    @pytest.mark.parametrize("status", [401, 403])
+    async def test_an_ingress_refusal_names_no_port_or_option_the_app_lacks(
+        self, core_route: Route, status: int
     ) -> None:
-        core_route.supervisor.running()
-        core_route.target.status = 401
+        """Core opened the session for this call, so the hint blames neither the
+        session nor the HA token."""
+        core_route.supervisor.running(**_front_door("unexposed"), network=None)
+        core_route.target.status = status
 
         result = await rejected_call_body(
             manage(core_route.client, slug=SLUG, path="/x")
         )
 
-        assert result["status_code"] == 401
-        assert "ingress session may have expired" in result["suggestion"]
-        assert "addon_config" not in result
+        assert result["status_code"] == status
+        suggestion = result["suggestion"]
+        assert "app (add-on) itself may have refused" in suggestion
+        assert f"ha_get_logs(source='supervisor', slug='{SLUG}')" in suggestion
+        for wrong in (
+            "port=",
+            "direct port",
+            "leave_front_door_open",
+            "session",
+            "HA token",
+        ):
+            assert wrong not in suggestion
+
+    @pytest.mark.parametrize(
+        ("status", "front_door", "port_offered", "front_door_offered"),
+        [
+            (403, "absent", True, True),
+            (403, True, True, False),
+            (403, "unexposed", True, False),
+            (401, "absent", False, False),
+        ],
+    )
+    async def test_only_an_ingress_403_offers_the_port_and_the_shut_front_door(
+        self,
+        core_route: Route,
+        status: int,
+        front_door: object,
+        port_offered: bool,
+        front_door_offered: bool,
+    ) -> None:
+        core_route.supervisor.running(
+            **_front_door(front_door), network={"1880/tcp": None}
+        )
+        core_route.target.status = status
+
+        result = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x")
+        )
+
+        suggestion = result["suggestion"]
+        assert "app (add-on) itself may have refused" in suggestion
+        assert ("addon_config.ports" in suggestion) is port_offered
+        ports = result.get("addon_config", {}).get("ports")
+        assert ports == ({"1880/tcp": None} if port_offered else None)
+        assert ("leave_front_door_open" in suggestion) is front_door_offered
+
+    @pytest.mark.parametrize(
+        ("host_network", "port_named"), [(True, "host port"), (False, "container port")]
+    )
+    async def test_only_a_host_network_app_is_told_to_map_its_port(
+        self, core_route: Route, host_network: bool, port_named: str
+    ) -> None:
+        """An app on the bridge network answers on its container port without a
+        host port; one on the host network opens no port until it has one."""
+        core_route.supervisor.running(
+            network={"1880/tcp": None}, host_network=host_network
+        )
+        core_route.target.status = 403
+
+        result = await rejected_call_body(
+            manage(core_route.client, slug=SLUG, path="/x")
+        )
+
+        suggestion = result["suggestion"]
+        assert f"with its {port_named} in addon_config.ports" in suggestion
+        assert ("Configuration > Network" in suggestion) is host_network
 
     @pytest.mark.parametrize(
         ("status", "front_door", "offered"),
@@ -745,56 +809,43 @@ class TestRefusedRequests:
             assert "app's own authentication and access-control" in suggestion
         assert "ingress session" not in suggestion.lower()
 
-    async def test_an_ingress_403_points_at_the_ip_restriction(
-        self, core_route: Route
+    @pytest.mark.parametrize(
+        ("status", "direct_port", "front_door", "shown"),
+        [
+            (403, False, "unexposed", None),
+            (403, False, "absent", {"leave_front_door_open": False}),
+            (401, True, True, {"leave_front_door_open": True}),
+        ],
+    )
+    async def test_a_refusal_never_shows_the_apps_other_options(
+        self,
+        core_route: Route,
+        status: int,
+        direct_port: bool,
+        front_door: object,
+        shown: dict[str, bool] | None,
     ) -> None:
-        core_route.supervisor.running()
-        core_route.target.status = 403
-
-        result = await rejected_call_body(
-            manage(core_route.client, slug=SLUG, path="/x")
-        )
-
-        assert "Nginx IP restriction" in result["suggestion"]
-        assert set(result["addon_config"]) == {
-            "options",
-            "ports",
-            "host_network",
-            "ingress_port",
-        }
-
-    async def test_an_ingress_403_names_the_lowest_unmapped_port(
-        self, core_route: Route
-    ) -> None:
-        network = {"9000/tcp": None, "1880/tcp": None, "9999/tcp": 9999}
-        core_route.supervisor.running(network=network)
-        core_route.target.status = 403
-
-        result = await rejected_call_body(
-            manage(core_route.client, slug=SLUG, path="/x")
-        )
-
-        suggestion = result["suggestion"]
-        assert "Map 1880/tcp to a host port" in suggestion
-        assert "Configuration → Network" in suggestion
-        assert f"ha_manage_app(slug='{SLUG}', path='...', port=1880)" in suggestion
-        assert "9999" not in suggestion
-        assert "Nginx" not in suggestion
-
-    async def test_an_ingress_403_shows_only_redacted_options(
-        self, core_route: Route, redact_on: None, fresh_secrets: None
-    ) -> None:
+        """The caller asked for a page, not the options, so a password among them
+        stays out of the error with secret redaction off too."""
+        app = _front_door(front_door)
+        password = {"name": "github_pat", "type": "string", "format": "password"}
         core_route.supervisor.running(
-            options={"github_pat": "github_pat_LIVESECRETVALUE"},
-            schema=[{"name": "github_pat", "type": "string", "format": "password"}],
+            options={**app["options"], "github_pat": "github_pat_LIVESECRETVALUE"},
+            schema=[*app["schema"], password],
         )
-        core_route.target.status = 403
+        core_route.target.status = status
 
         result = await rejected_call_body(
-            manage(core_route.client, slug=SLUG, path="/x")
+            manage(
+                core_route.client,
+                slug=SLUG,
+                path="/x",
+                port=core_route.target.port if direct_port else None,
+            )
         )
 
-        assert result["addon_config"]["options"] == {"github_pat": REDACTED_SET}
+        assert "LIVESECRETVALUE" not in str(result)
+        assert result["addon_config"].get("options") == shown
 
 
 class TestTransform:

@@ -69,6 +69,7 @@ class TestTheRoute:
         result = await _collect(core_route, "hello")
 
         assert result["messages"] == ["hello"]
+        assert "hint" not in result
         [seen] = core_route.target.requests
         assert seen.path == "/ws"
         seen.assert_core_ingress_mount()
@@ -912,6 +913,37 @@ class TestFailedConnections:
         )
 
         assert (result["messages"], result["closed_by"]) == ([], "server_closed")
+        assert ("hint" in result) is route.in_app
+        # Through ingress this is Core's own close; Core drops the app's.
+        assert result["close_code"] == 1000
+
+    async def test_an_app_that_closes_with_a_reason_has_it_returned(
+        self, core_route: Route
+    ) -> None:
+        """An app may refuse a login only this way; without the reason the call
+        reads as a plain success with no messages."""
+        core_route.target.close_with = (4001, b"Invalid or expired token")
+
+        result = await _collect(core_route, port=core_route.target.port)
+
+        assert (result["closed_by"], result["close_code"]) == ("server_closed", 4001)
+        assert result["close_reason"] == "Invalid or expired token"
+
+    @pytest.mark.parametrize(
+        "routed_client", ["core_route", "bridge_route"], indirect=True
+    )
+    async def test_a_handshake_refused_behind_ingress_is_not_a_silent_success(
+        self, routed_client: Route
+    ) -> None:
+        """Core's ingress accepts the connection before it reaches the app, so
+        the refusal only shows as a close with nothing received."""
+        routed_client.target.ws_status = 401
+
+        result = await _collect(routed_client)
+
+        assert (result["messages"], result["closed_by"]) == ([], "server_closed")
+        assert "may have refused" in result["hint"]
+        assert "slug='supervisor'" in result["hint"]
 
     @pytest.mark.parametrize(
         ("status", "front_door", "offered"), [(401, "absent", True), (403, True, False)]
@@ -936,7 +968,7 @@ class TestFailedConnections:
             )
         )
 
-        primary = body["error"]["suggestions"][0]
+        primary = body["error"]["suggestion"]
         assert ("options={'leave_front_door_open': True}" in primary) is offered
         assert ("app's own authentication" in primary) is not offered
 

@@ -876,6 +876,11 @@ exceptions:
   reason: Discloses an HA-MCP response or workload bound.
 - path: src/ha_mcp/tools/addon_ws_messages.py
   rule: result-prose
+  symbol: build_ws_result
+  expr: 'result[''hint''] = "HA-MCP hint: the app (add-on) may have refused this connection. Supervisor may have logged it: ha_get_logs(source=''system_service'', slug=''supervisor'', search=''ingress'')."'
+  reason: HA-MCP's own hint beside closed_by, marked as its own; Core's ingress passes no refusal on, and the hint names the call that reads Supervisor's.
+- path: src/ha_mcp/tools/addon_ws_messages.py
+  rule: result-prose
   symbol: summarize_ws_messages.flush
   expr: '{''note'': f''{elided_count} non-signal messages elided; pass summarize=False for full output''}'
   reason: Discloses an HA-MCP response or workload bound.
