@@ -9,7 +9,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from homeassistant.components.scene import DATA_COMPONENT, Scene
+from homeassistant.components.scene import Scene
+from homeassistant.components.scene.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import setup_test_component_platform

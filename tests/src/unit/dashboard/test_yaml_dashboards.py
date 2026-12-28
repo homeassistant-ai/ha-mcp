@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
+from homeassistant.components.system_log.const import DOMAIN as SYSTEM_LOG
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component

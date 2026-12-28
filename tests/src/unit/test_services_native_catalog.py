@@ -99,7 +99,6 @@ SERVICES_YAML: dict[str, Any] = {
         },
     },
     "untitled": {"fields": {"some_key": {"selector": {"text": None}}}},
-    "empty_nested_field": {"fields": {"section": {"fields": {"bad": None}}}},
     "nulls": {
         "description": None,
         "fields": {"field_1": {"description": None, "selector": {"text": None}}},
@@ -404,10 +403,13 @@ async def test_discarded_field_metadata_is_labelled_incomplete(
 async def test_an_empty_nested_field_is_reported_with_placeholders_too(
     hass: HomeAssistant, list_services: Any
 ) -> None:
-    """Core's services.yaml schema accepts a section's field without a value."""
+    """A runtime description reaches the catalog unvalidated, a section's field
+    without a value included."""
     hass.services.async_register(
         DOMAIN, "empty_nested_field", _no_op, description_placeholders=PLACEHOLDERS
     )
+    fields = {"section": {"fields": {"bad": None}}}
+    async_set_service_schema(hass, DOMAIN, "empty_nested_field", {"fields": fields})
 
     result = await list_services(domain=DOMAIN, detail_level="full")
 

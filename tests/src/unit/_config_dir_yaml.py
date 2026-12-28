@@ -8,13 +8,26 @@ each test a temporary config directory, so the files are its own.
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 from homeassistant import config as conf_util
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import dump
+
+
+def core_config_editor() -> ModuleType:
+    """The Core module that reads the files its config API edits. Before 2027.1
+    that is the API's own view module; drop that once 2027.1 is released."""
+    since_2027_1 = "homeassistant.helpers.config_editor"
+    found = importlib.util.find_spec(since_2027_1) is not None
+    return importlib.import_module(
+        since_2027_1 if found else "homeassistant.components.config.view"
+    )
 
 
 async def write_config_files(hass: HomeAssistant, files: dict[str, str]) -> None:

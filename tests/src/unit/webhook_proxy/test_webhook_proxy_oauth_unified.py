@@ -611,11 +611,12 @@ def test_revocation_caps_the_unverified_parse(component: ModuleType) -> None:
 
 
 @pytest.mark.parametrize("refresh_token_is_valid", [True, False])
-async def test_core_refresh_answers_are_relayed_byte_identical(
+async def test_a_refresh_answer_never_hands_out_cores_own_refresh_token(
     component: ModuleType, core_auth: CoreAuth, refresh_token_is_valid: bool
 ) -> None:
-    """Core's real answer to a refresh, success or invalid_grant, carries no
-    refresh_token to wrap and is relayed untouched."""
+    """Since 2027.1 Core names the refresh token in its answer to a refresh; an
+    unwrapped one would lose the identity Core bound it to. An answer without
+    one, invalid_grant included, is relayed untouched."""
     indirect = submodule(component, "oauth_indirect")
     tokens = await core_auth.tokens_for(LOOPBACK_CLIENT, LOOPBACK_REDIRECT)
     refresh_token = tokens["refresh_token"] if refresh_token_is_valid else "not-a-token"
@@ -634,7 +635,13 @@ async def test_core_refresh_answers_are_relayed_byte_identical(
         KEY, body, "https://a.example", "cid"
     )
 
-    assert rewritten is body
+    named = json.loads(body).get("refresh_token")
+    if named is None:
+        assert rewritten is body
+    else:
+        handed_out = json.loads(rewritten)["refresh_token"]
+        assert handed_out != named
+        assert indirect.core_token_for_revocation(KEY, handed_out) == named
 
 
 @pytest.mark.parametrize(

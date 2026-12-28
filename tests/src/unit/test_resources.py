@@ -113,7 +113,6 @@ def wheel_files(tmp_path_factory: pytest.TempPathFactory) -> set[str]:
             shutil.which("uv") or "uv",
             "build",
             "--wheel",
-            "--offline",
             "--out-dir",
             str(out),
             str(_REPO_ROOT),

@@ -30,6 +30,13 @@ async def test_successful_strict_description_has_no_loss_warning(
     assert "warnings" not in result
 
 
+def _alternatives(schema: dict[str, Any]) -> list[dict[str, Any]]:
+    """The object schemas of a union, whose members can be unions themselves."""
+    if "anyOf" not in schema:
+        return [schema]
+    return [found for option in schema["anyOf"] for found in _alternatives(option)]
+
+
 async def test_nested_unsupported_validator_cannot_be_marked_complete(
     recorder_mock: Recorder, hass: HomeAssistant
 ) -> None:
@@ -43,12 +50,19 @@ async def test_nested_unsupported_validator_cannot_be_marked_complete(
     assert result["status"] == "available"
     assert result["description_complete"] is False
     assert result["warnings"]
-    sources: list[dict[str, Any]] = result["schema"]["properties"]["energy_sources"][
-        "items"
-    ]["anyOf"]
-    by_type = {source["properties"]["type"]["const"]: source for source in sources}
-    assert len(by_type) > 1
-    assert "properties" in by_type["grid"]["properties"]["power_config"]
+    # Core 2027.1 renamed the list, and the field with the plain validator.
+    fields = result["schema"]["properties"]
+    listed = fields.get("sources") or fields["energy_sources"]
+    sources = _alternatives(listed["items"])
+    assert len(sources) > 1
+    configs = [
+        source["properties"][name]
+        for source in sources
+        for name in ("power_config", "rate_config")
+        if name in source["properties"]
+    ]
+    assert configs
+    assert all("properties" in config for config in configs)
 
 
 async def test_info_advertises_contract_for_the_server_consumer(

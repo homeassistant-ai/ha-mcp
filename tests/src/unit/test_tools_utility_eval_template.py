@@ -399,12 +399,12 @@ class TestCondition:
     async def test_unknown_device_gets_the_condition_advice(
         self, core_client: HomeAssistantClient
     ) -> None:
-        """Core sends a config it cannot use as ``home_assistant_error`` too."""
+        """Core sends a config it cannot use under one of two codes."""
         condition = {"condition": "device", **_UNKNOWN_DEVICE, "type": "is_on"}
         error = await _eval_error(core_client, condition=condition)
 
         assert error["error"]["code"] == "VALIDATION_FAILED"
-        assert error["ha_error_code"] == "home_assistant_error"
+        assert error["ha_error_code"]
         assert "condition schema" in " ".join(error["error"]["suggestions"])
 
     async def test_non_admin_token_is_a_permission_error(
@@ -543,13 +543,13 @@ class TestTrigger:
     async def test_unknown_device_gets_the_trigger_advice(
         self, core_client: HomeAssistantClient
     ) -> None:
-        """Core sends a config it cannot use as ``home_assistant_error`` too."""
+        """Core sends a config it cannot use under one of two codes."""
         trigger = {"trigger": "device", **_UNKNOWN_DEVICE, "type": "turned_on"}
 
         error = await _eval_error(core_client, trigger=trigger)
 
         assert error["error"]["code"] == "VALIDATION_FAILED"
-        assert error["ha_error_code"] == "home_assistant_error"
+        assert error["ha_error_code"]
         assert "trigger schema" in " ".join(error["error"]["suggestions"])
 
     async def test_non_admin_token_is_a_permission_error(

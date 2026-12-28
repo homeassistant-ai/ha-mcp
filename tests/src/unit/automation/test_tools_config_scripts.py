@@ -398,8 +398,9 @@ async def test_a_transform_reads_its_hash_back_without_the_registry(
 async def test_a_transform_returns_the_hash_of_the_config_core_stored(
     tools: ConfigScriptTools,
 ) -> None:
-    """Core stores a ``service:`` step as ``action:``: the transform returns the
-    hash of what Core stored, which the next hash-checked write must match."""
+    """Core before 2027.1 stores a ``service:`` step as ``action:``: the transform
+    returns the hash of what Core stored, which the next hash-checked write must
+    match."""
     current = await tools.ha_config_get_script(script_id=KEY)
 
     result = await tools.ha_config_set_script(
@@ -414,7 +415,7 @@ async def test_a_transform_returns_the_hash_of_the_config_core_stored(
     )
 
     stored = await tools.ha_config_get_script(script_id=KEY)
-    assert "action" in stored["config"]["sequence"][-1]
+    assert {"action", "service"} & stored["config"]["sequence"][-1].keys()
     assert result["config_hash"] == stored["config_hash"]
 
 

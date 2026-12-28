@@ -19,7 +19,8 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from homeassistant import config as conf_util
-from homeassistant.components.scene import DATA_COMPONENT, Scene
+from homeassistant.components.scene import Scene
+from homeassistant.components.scene.const import DATA_COMPONENT
 from homeassistant.core import (
     Event,
     EventStateChangedData,

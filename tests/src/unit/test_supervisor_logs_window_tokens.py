@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from homeassistant.components.api import DATA_LOGGING
+from homeassistant.const import KEY_DATA_LOGGING
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.journal_window import EPOCH, WindowToken
@@ -178,7 +178,7 @@ def error_log_file(hass: HomeAssistant, tmp_path: Path) -> None:
     """
     log = tmp_path / "home-assistant.log"
     log.write_text("a line\n", encoding="utf-8")
-    hass.data[DATA_LOGGING] = str(log)
+    hass.data[KEY_DATA_LOGGING] = str(log)
 
 
 class TestIgnoredParameterOnCore:

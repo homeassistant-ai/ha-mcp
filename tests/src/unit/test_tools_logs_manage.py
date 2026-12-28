@@ -21,11 +21,11 @@ from homeassistant.components.recorder.models import StatisticData
 from homeassistant.components.recorder.statistics import (
     statistics_during_period,
 )
-from homeassistant.components.recorder.util import session_scope
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.recorder import get_instance as recorder_instance
+from homeassistant.helpers.recorder import session_scope
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.components.recorder.common import (

@@ -11,6 +11,7 @@ from __future__ import annotations
 import copy
 import importlib
 import logging
+import re
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -126,10 +127,12 @@ async def test_validation_reports_what_cores_repair_issue_says(
 
     got = await _command(component_ws, action="validate", config=_BAD_TRIGGER)
 
-    # Core 2026.12 also lists each error with its path (tested below).
+    # Core also lists each error with its path (tested below), and since 2027.1
+    # the repair issue names the file and line, which a proposal does not have.
+    in_file = r" \(automations\.yaml, line \d+\)"
     assert {key: got[key] for key in ("status", "error")} == {
         "status": "failed_triggers",
-        "error": issue.translation_placeholders["error"],
+        "error": re.sub(in_file, "", issue.translation_placeholders["error"]),
     }
 
 

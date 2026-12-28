@@ -28,7 +28,8 @@ from homeassistant.components.hassio.entity import (
     HassioOSEntity,
     HassioSupervisorEntity,
 )
-from homeassistant.components.update import DATA_COMPONENT, UpdateEntity
+from homeassistant.components.update import UpdateEntity
+from homeassistant.components.update.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util

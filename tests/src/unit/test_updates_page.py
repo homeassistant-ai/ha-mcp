@@ -48,21 +48,23 @@ INSTALL = UpdateEntityFeature.INSTALL
 async def template_update(hass: HomeAssistant, name: str) -> str:
     """An installable update entity of Core's template integration, made
     through its config flow; its entity_id."""
-    result = await hass.config_entries.flow.async_init(
-        "template", context={"source": "user"}
-    )
-    for answer in (
-        {"next_step_id": "update"},
+    flow = hass.config_entries.flow
+    result = await flow.async_init("template", context={"source": "user"})
+    result = await flow.async_configure(result["flow_id"], {"next_step_id": "update"})
+    form = result["data_schema"]
+    assert form is not None
+    install = {"install": [{"event": "lamp_installed"}]}
+    # Since 2027.1 the form keeps the install action in a section.
+    in_section = "install_options" in form.schema
+    result = await flow.async_configure(
+        result["flow_id"],
         {
             "name": name,
             "installed_version": "1.0",
             "latest_version": "2.0",
-            "install": [{"event": "lamp_installed"}],
+            **({"install_options": install} if in_section else install),
         },
-    ):
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], answer
-        )
+    )
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     [entity] = er.async_entries_for_config_entry(

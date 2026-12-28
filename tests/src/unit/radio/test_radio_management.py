@@ -19,6 +19,8 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.components.websocket_api.const import ERR_HOME_ASSISTANT_ERROR
 from homeassistant.core import HomeAssistant
+from matter_server.client.models.node import MatterNode
+from matter_server.common.models import MatterNodeData
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client import websocket_client
@@ -192,8 +194,10 @@ def slow_commissioning(
     here after 0.3 s, past a default wait cut to 0.1 s (matter set up)."""
     monkeypatch.setattr(websocket_client, "DEFAULT_COMMAND_WAIT_TIMEOUT", 0.1)
 
-    async def commission(*_: Any, **__: Any) -> None:
+    async def commission(*_: Any, **__: Any) -> MatterNodeData:
         await asyncio.sleep(0.3)
+        node: MatterNode = matter_server.get_node.return_value
+        return node.node_data
 
     matter_server.commission_with_code.side_effect = commission
     return matter_server
