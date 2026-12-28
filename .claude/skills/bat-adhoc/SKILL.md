@@ -4,6 +4,8 @@ description: Run bot acceptance tests to validate MCP tools work correctly from 
 disable-model-invocation: true
 argument-hint: [scenario-description or --help]
 allowed-tools: Bash, Read, Write
+metadata:
+  internal: true
 ---
 
 # BAT - Bot Acceptance Testing
