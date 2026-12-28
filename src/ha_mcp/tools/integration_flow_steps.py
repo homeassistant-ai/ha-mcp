@@ -18,6 +18,7 @@ the component (an app or standalone server on a Home Assistant without it)
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any, NoReturn
 
 from .._vendor.fastmcp.exceptions import ToolError
@@ -268,6 +269,14 @@ def _submission(
     return form_submission(fields, values, keep_shown=target.edits_existing)
 
 
+def _named_fields(fields: Any) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Each form field with its name, a section's own as ``section.field``."""
+    for field in fields or []:
+        yield field["name"], field
+        if isinstance(inner := field.get("schema"), list):
+            yield from ((f"{field['name']}.{f['name']}", f) for f in inner)
+
+
 def _hidden_warnings(
     step: dict[str, Any], values: dict[str, Any], outcome: FlowOutcome
 ) -> list[str]:
@@ -286,9 +295,9 @@ def _hidden_warnings(
     if not ignored:
         return []
     shown_when = {
-        field["name"]: field["visible"]
-        for field in _form_fields(step) or []
-        if field.get("name") in ignored and "visible" in field
+        name: field["visible"]
+        for name, field in _named_fields(_form_fields(step))
+        if name in ignored and "visible" in field
     }
     return [
         (

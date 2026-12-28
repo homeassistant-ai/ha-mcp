@@ -166,7 +166,7 @@
     {
       "description": "Of the npm packages, only the Z-Wave mock's: every other package.json keeps its own pins.",
       "matchManagers": ["npm"],
-      "matchFileNames": ["!tests/zwave_mock/package.json"],
+      "matchFileNames": ["!tests/zwave_mock/**"],
       "enabled": false
     },
     {

@@ -581,11 +581,13 @@ def entry(hass: HomeAssistant, probe: None) -> MockConfigEntry:
     return config_entry
 
 
+@pytest.mark.parametrize("in_section", [False, True], ids=["field", "in_section"])
 async def test_an_answer_core_drops_because_its_field_is_hidden_is_named(
     hass: HomeAssistant,
     flow_step_client: HomeAssistantClient,
     probe: None,
     monkeypatch: pytest.MonkeyPatch,
+    in_section: bool,
 ) -> None:
     """Core stores the other answers and says nothing: history_stats given a
     start and an end without ``period: custom`` counts today instead."""
@@ -601,23 +603,32 @@ async def test_an_answer_core_drops_because_its_field_is_hidden_is_named(
                 ): selector.TextSelector(),
             }
         )
+        if in_section:
+            window = data_entry_flow.section(schema)
+            schema = probatio.Schema({probatio.Required("window"): window})
         return flow.async_show_form(step_id="user", data_schema=schema)
 
     monkeypatch.setattr(_ProbeFlow, "async_step_user", step_user)
+
+    def placed(answers: dict[str, str]) -> dict[str, Any]:
+        return {"window": answers} if in_section else answers
 
     outcomes = [
         await advance_flow(
             flow_step_client,
             FlowTarget("config", _PROBE),
-            config={"period": period, "start": "00:00"},
+            config=placed({"period": period, "start": "00:00"}),
         )
         for period in ("today", "custom")
     ]
 
     stored = [dict(e.data) for e in hass.config_entries.async_entries(_PROBE)]
-    assert stored == [{"period": "today"}, {"period": "custom", "start": "00:00"}]
+    assert stored == [
+        placed({"period": "today"}),
+        placed({"period": "custom", "start": "00:00"}),
+    ]
     (warning,) = outcomes[0].warnings
-    assert "start" in warning
+    assert ("window.start" if in_section else "start") in warning
     assert '"value": "custom"' in warning
     assert outcomes[1].warnings == []
 

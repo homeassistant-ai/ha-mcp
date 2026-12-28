@@ -69,14 +69,14 @@ try {
   }
   // Core raises the schema its Z-Wave client asks for: the mock must follow.
   assert.ok(repository.enabledManagers.includes('npm'));
-  for (const [packageFile, enabled] of [
-    ['tests/zwave_mock/package.json', true], ['tests/js/package.json', false],
-  ]) {
+  for (const [folder, enabled] of [['tests/zwave_mock', true], ['tests/js', false]]) {
     const config = await applyPackageRules({
       ...getConfig(), ...repository, depName: '@zwave-js/server', packageName: '@zwave-js/server',
-      datasource: 'npm', manager: 'npm', packageFile,
+      datasource: 'npm', manager: 'npm', packageFile: `${folder}/package.json`,
+      // The npm manager names them, and a rule's file names match these too.
+      lockFiles: [`${folder}/package-lock.json`],
     });
-    assert.equal(config.enabled !== false, enabled, `${packageFile}: npm updates`);
+    assert.equal(config.enabled !== false, enabled, `${folder}: npm updates`);
   }
   // Renovate merges this object into each alert-driven update; keep native
   // ungrouped security fixes eligible even if the fix requires a major bump.
