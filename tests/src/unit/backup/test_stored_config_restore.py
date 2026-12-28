@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 import yaml
+from homeassistant.components.recorder import Recorder
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigEntryState,
@@ -81,9 +82,12 @@ async def _edited(hass: HomeAssistant, entry: ConfigEntry) -> None:
     before = dict(entry.options)
     form = await hass.config_entries.options.async_init(entry.entry_id)
     answers = {k: v for k, v in _ANSWERS[entry.domain].items() if k != "name"}
-    await hass.config_entries.options.async_configure(
-        form["flow_id"], {**answers, **_EDITS[entry.domain]}
-    )
+    answers |= _EDITS[entry.domain]
+    assert form["data_schema"] is not None
+    if "after_sun" in form["data_schema"].schema:  # since 2027.1
+        del answers["after_time"]
+        answers |= {"after": "sun", "after_sun": "sunset"}
+    await hass.config_entries.options.async_configure(form["flow_id"], answers)
     await hass.async_block_till_done()
     assert entry.options != before
 
@@ -122,6 +126,51 @@ async def test_a_helper_whose_form_does_not_take_its_stored_options_is_restored(
     (restored,) = hass.config_entries.async_entries(domain)
     assert restored.options == saved
     assert restored.state is ConfigEntryState.LOADED
+    assert result["verification_status"] == "matched"
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["changed", "deleted"])
+async def test_a_backup_without_the_option_that_shows_its_others_is_restored(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    manager: bm.BackupManager,
+    deleted: bool,
+) -> None:
+    """Since 2027.1 history_stats counts today, and drops the start and end,
+    without ``period: custom``, which an older backup does not have."""
+    hass.states.async_set("binary_sensor.door", "on")
+    window = {"start": "{{ today_at() }}", "end": "{{ now() }}"}
+    flows = hass.config_entries.flow
+    step = await flows.async_init("history_stats", context={"source": "user"})
+    asked = {"name": "Open", "entity_id": "binary_sensor.door", "type": "time"}
+    step = await flows.async_configure(step["flow_id"], asked)
+    step = await flows.async_configure(step["flow_id"], {"state": ["on"]})
+    assert step["data_schema"] is not None
+    since_2027_1 = "period" in step["data_schema"].schema
+    period = {"period": "custom"} if since_2027_1 else {}
+    step = await flows.async_configure(step["flow_id"], {**window, **period})
+    entry: ConfigEntry = step["result"]
+    await hass.async_block_till_done()
+    saved = dict(entry.options)
+    path = await _captured(manager, entry)
+    data = yaml.safe_load(path.read_text())
+    data["config"]["options"].pop("period", None)
+    path.write_text(yaml.safe_dump(data))
+    forget_stored_version(path)
+    if deleted:
+        await hass.config_entries.async_remove(entry.entry_id)
+    else:
+        changed = {**saved, "end": "{{ now() - timedelta(hours=1) }}"}
+        if since_2027_1:
+            changed = {k: v for k, v in saved.items() if k not in window}
+            changed["period"] = "today"
+        hass.config_entries.async_update_entry(entry, options=changed)
+    await hass.async_block_till_done()
+
+    result = await manager.restore_snapshot(path.name)
+
+    (restored,) = hass.config_entries.async_entries("history_stats")
+    assert restored.options == saved
     assert result["verification_status"] == "matched"
 
 

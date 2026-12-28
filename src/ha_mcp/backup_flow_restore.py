@@ -64,13 +64,14 @@ async def verify_readback(
     expected: Any,
     keys: tuple[str, ...],
     *,
-    any_layout: bool = False,
+    implied: dict[str, Any] | None = None,
 ) -> Literal["matched", "mismatched", "unavailable"]:
     """Bound readback after a dispatched apply, including uncertain replies.
 
-    ``any_layout``: the snapshot does not say which layout it is in, and Core
-    stores a form's answers in the current one (2027.1 moved those of template
-    and time-of-day helpers), so the same values under other keys match too.
+    ``implied`` is given for a snapshot that does not say which layout it is in.
+    Core stores a form's answers in the current one (2027.1 moved those of
+    template and time-of-day helpers), so the same values under other keys match
+    too, with or without the answers the replay added (``implied``).
     """
     try:
         async with asyncio.timeout(5):
@@ -80,7 +81,9 @@ async def verify_readback(
         return "unavailable"
     actual = {key: restored[key] for key in keys} if restored is not None else None
     if json_equal(expected, actual) or (
-        any_layout and _values(expected) == _values(actual)
+        implied is not None
+        and _values(actual)
+        in (_values(expected), sorted(_values(expected) + _values(implied)))
     ):
         return "matched"
     logger.warning("Flow helper restore step=readback reason=mismatch")

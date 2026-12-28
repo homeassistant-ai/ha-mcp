@@ -121,6 +121,8 @@ class _OptionsFlowProgress:
     fixed: dict[str, Any] | None = None
     current_step: dict[str, Any] = field(default_factory=dict)
     consumed: set[str] = field(default_factory=set)
+    # Answers the snapshot lacks and the forms asked for (``_implied_answers``).
+    implied: dict[str, Any] = field(default_factory=dict)
     error_type: ClassVar[type[OptionsFlowError]] = OptionsFlowError
     operation: ClassVar[str] = "Options restore"
 
@@ -398,6 +400,24 @@ async def _menu_branch_from_snapshot(
     return str(config.pop(keys[0]))
 
 
+def _implied_answers(step: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+    """What fields the snapshot lacks must hold for the form to show the ones it
+    has, as Core declares it (``visible``). Core drops a hidden answer, and a
+    snapshot from before 2027.1 has no ``period: custom`` for its ``start``."""
+    conditions = [
+        field.get("visible")
+        for field in step.get("data_schema") or []
+        if isinstance(field, dict) and config.get(field.get("name", "")) is not None
+    ]
+    return {
+        shown["field"]: shown["value"]
+        for shown in conditions
+        # A condition with an operator names no single value.
+        if isinstance(shown, dict) and shown.keys() == {"field", "value"}
+        if config.get(shown["field"]) is None
+    }
+
+
 def _snapshot_answers(step: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """The snapshot's values for the fields a form declares.
 
@@ -448,7 +468,9 @@ async def replay_snapshot(
             payload = {"next_step_id": await menu_branch(step)}
             menu_branch = None
         elif step_type == _FlowType.FORM:
-            payload = _snapshot_answers(step, progress.config)
+            implied = _implied_answers(step, progress.config)
+            progress.implied.update(implied)
+            payload = _snapshot_answers(step, {**progress.config, **implied})
         else:
             return step
         answered = step if step_type == _FlowType.FORM else None
@@ -459,15 +481,21 @@ async def replay_snapshot(
 
 
 async def recreate_flow_helper(
-    client: Any, helper_type: str, options: dict[str, Any]
+    client: Any,
+    helper_type: str,
+    options: dict[str, Any],
+    *,
+    implied: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create a deleted helper again from its complete options snapshot.
 
     Every option must be taken by a creation form, or name the creation
     menu's branch. An uncertain or completed creation flow is left open for
-    reconciliation.
+    reconciliation. ``implied`` receives the answers the snapshot implied.
     """
     progress = _CreationFlowProgress(options)
+    if implied is not None:
+        progress.implied = implied
     try:
         _reject_redaction_sentinels(options)
         progress.apply_status = "unknown"
@@ -584,6 +612,7 @@ async def restore_config_entry_options(
     *,
     expected_domain: str | None = None,
     fixed_options: dict[str, Any] | None = None,
+    implied: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Put a complete options snapshot back through the entry's options flow.
 
@@ -598,11 +627,13 @@ async def restore_config_entry_options(
     an uncertain or completed restore flow is not aborted.
 
     ``expected_domain`` refuses an entry of another domain (``None`` accepts
-    any).
+    any). ``implied`` receives the answers the snapshot implied.
     """
     progress = _OptionsFlowProgress(
         entry_id, config=dict(options), fixed=dict(fixed_options or {})
     )
+    if implied is not None:
+        progress.implied = implied
     try:
         return await _restore_config_entry_options(
             client, entry_id, expected_domain, progress

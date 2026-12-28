@@ -246,12 +246,14 @@ async def restore_flow_helper(
             f"{label} helper could not be checked; restore was not attempted: {err}"
         ) from err
     options = _flow_options(snapshot.get("options"), helper_type)
+    version = stored_version(snapshot)
+    implied: dict[str, Any] | None = {} if version is None else None
     verify = partial(
         verify_readback,
         partial(fetch_flow_helper, client, entry_id, helper_type),
         {"entry_id": entry_id, "options": options},
         ("entry_id", "options"),
-        any_layout=(version := stored_version(snapshot)) is None,
+        implied=implied,
     )
     if version is not None:
         fields = {"entry_id": entry_id, "options": options, **version}
@@ -269,6 +271,7 @@ async def restore_flow_helper(
             options,
             expected_domain=helper_type,
             fixed_options=current["options"],
+            implied=implied,
         ),
         verify,
     )
@@ -344,7 +347,10 @@ async def _flow_recreation_preflight(
 
 
 async def _create_again(
-    client: Any, snapshot: dict[str, Any], helper_type: str
+    client: Any,
+    snapshot: dict[str, Any],
+    helper_type: str,
+    implied: dict[str, Any] | None,
 ) -> dict[str, Any]:
     """The helper's entry as it was stored; from an older snapshot, or for a
     helper that holds more than options, through the ordinary helper flow."""
@@ -355,7 +361,7 @@ async def _create_again(
             return await recreate_stored_entry(client, helper_type, options, stored)
     # A menu-rooted creation flow is answered from the snapshot's options (a
     # template's template_type names its branch).
-    return await recreate_flow_helper(client, helper_type, options)
+    return await recreate_flow_helper(client, helper_type, options, implied=implied)
 
 
 async def _recreate_flow_helper(
@@ -364,6 +370,7 @@ async def _recreate_flow_helper(
     """Create the deleted helper again; never retry uncertain writes."""
     label = flow_label(helper_type)
     snapshot = _flow_snapshot_for_restore(entry_id, snapshot, helper_type)
+    implied: dict[str, Any] | None = {} if stored_version(snapshot) is None else None
     try:
         saved = await _flow_recreation_preflight(
             client, entry_id, snapshot, helper_type
@@ -378,7 +385,7 @@ async def _recreate_flow_helper(
             reason="recreation_preflight_unavailable",
         ) from err
     try:
-        result = await _create_again(client, snapshot, helper_type)
+        result = await _create_again(client, snapshot, helper_type, implied)
     except CreationFlowError as err:
         log_flow_failure("create_entry", err)
         identity: dict[str, Any] = (
@@ -440,7 +447,7 @@ async def _recreate_flow_helper(
             partial(fetch_flow_helper, client, new_entry_id, helper_type),
             expected,
             keys,
-            any_layout=stored_version(snapshot) is None,
+            implied=implied,
         )
         if verification != "matched":
             raise BackupRestoreError(
