@@ -10,13 +10,17 @@ Starts a fresh Home Assistant on 127.0.0.1:18133 with a simulated garage door,
 replays the HA-MCP calls in story.json (an AI assistant made them in a test
 run), takes the screenshots, and renders them next to the recreated chat.
 
-To change a scene, edit it in story.json and run the last command again. After
+To change a scene, edit it in story.json and run make_demo.py again. After
 changing only chat texts, durations or page.html, add --render-only: it reuses
 the screenshots of the last run in local/demo-video/. To use an installed
-Chromium instead of Playwright's own, set CHROMIUM to its path. A new scene or
-screenshot also needs its steps in tell_story().
+Chromium instead of Playwright's own, set CHROMIUM to its path.
+
+tell_story() takes the screenshots. It names the automation and the phones, and
+the texts it waits for on each page. Change it too when you rename one of these
+in story.json, or add a scene or screenshot.
 """
 
+import argparse
 import asyncio
 import io
 import json
@@ -24,7 +28,6 @@ import logging
 import os
 import shutil
 import socket
-import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -39,7 +42,8 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 WORK = REPO / "local" / "demo-video"
 CONFIG = WORK / "config"
-URL = "http://127.0.0.1:18133"
+PORT = 18133
+URL = f"http://127.0.0.1:{PORT}"
 STORY: list[dict[str, Any]] = json.loads((HERE / "story.json").read_text("utf-8"))
 
 
@@ -55,7 +59,7 @@ class HomeAssistant:
     """The throwaway instance, driven through its own REST and WebSocket APIs."""
 
     client: Any  # HA-MCP's own client, set once the server exists
-    process: subprocess.Popen[bytes] | None = None
+    process: asyncio.subprocess.Process | None = None
 
     async def start(self) -> None:
         self.http = aiohttp.ClientSession()
@@ -63,18 +67,22 @@ class HomeAssistant:
         CONFIG.mkdir(parents=True)
         shutil.copy(HERE / "configuration.yaml", CONFIG)
         (CONFIG / "automations.yaml").write_text("[]")
+        # The first storage version: Home Assistant fills in all other settings.
+        network = {"server_host": ["127.0.0.1"], "server_port": PORT}
+        (CONFIG / ".storage").mkdir()
+        (CONFIG / ".storage" / "http").write_text(
+            json.dumps({"version": 1, "key": "http", "data": network})
+        )
         with (CONFIG / "output.log").open("w") as log:
-            self.process = subprocess.Popen(  # noqa: ASYNC220
-                [
-                    sys.executable,
-                    "-m",
-                    "homeassistant",
-                    "-c",
-                    str(CONFIG),
-                    "--skip-pip",
-                ],
+            self.process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "homeassistant",
+                "-c",
+                str(CONFIG),
+                "--skip-pip",
                 stdout=log,
-                stderr=subprocess.STDOUT,
+                stderr=asyncio.subprocess.STDOUT,
                 env={**os.environ, "HOME": str(CONFIG)},
             )
         await self._wait_until_up(self.process)
@@ -104,9 +112,9 @@ class HomeAssistant:
             await asyncio.sleep(1)
         raise RuntimeError(f"Startup did not finish, see {CONFIG}/output.log")
 
-    async def _wait_until_up(self, process: subprocess.Popen[bytes]) -> None:
+    async def _wait_until_up(self, process: asyncio.subprocess.Process) -> None:
         for _ in range(60):
-            if process.poll() is not None:
+            if process.returncode is not None:
                 break
             try:
                 async with self.http.get(f"{URL}/manifest.json") as response:
@@ -119,13 +127,13 @@ class HomeAssistant:
 
     async def stop(self) -> None:
         await self.http.close()
-        if self.process:
+        if self.process and self.process.returncode is None:
             self.process.terminate()
             try:
-                self.process.wait(30)
-            except subprocess.TimeoutExpired:
+                await asyncio.wait_for(self.process.wait(), 30)
+            except TimeoutError:
                 self.process.kill()
-                self.process.wait()
+                await self.process.wait()
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         async with self.http.request(method, URL + path, **kwargs) as response:
@@ -160,14 +168,15 @@ class HomeAssistant:
 
     async def furnish(self) -> None:
         """What Alex already has before the first question."""
-        # Notes about this throwaway setup (port, installation type), not the story.
+        # About this throwaway setup, not the story. Not reported in a container.
         for issue in await self.repairs():
-            await self.command(
-                "repairs/ignore_issue",
-                domain=issue["domain"],
-                issue_id=issue["issue_id"],
-                ignore=True,
-            )
+            if issue["issue_id"] == "deprecated_method":
+                await self.command(
+                    "repairs/ignore_issue",
+                    domain=issue["domain"],
+                    issue_id=issue["issue_id"],
+                    ignore=True,
+                )
         await self.add_phone("Alex phone")
         sunset = {"trigger": "sun", "event": "sunset"}
         night = {"trigger": "time", "at": "23:00:00"}
@@ -225,9 +234,10 @@ class HaMcp:
         key = current_strict_bps_ack_key()
         flow_id = ""
         for call in STORY[scene]["calls"]:
-            # These differ in every run: the key, the repair flow, the config hash.
+            # The key and the repair flow differ in every run.
             filled = json.dumps(call["args"]).replace("$KEY", key)
             args = json.loads(filled.replace("$FLOW", flow_id))
+            # A write needs the hash of the config it changes.
             if source := call.get("config_hash_from"):
                 current = await self.tool(source["tool"], source["args"])
                 args["config_hash"] = current["config_hash"]
@@ -288,7 +298,7 @@ async def tell_story(ha: HomeAssistant, mcp: HaMcp, page: Page) -> None:
 async def capture() -> None:
     # On a busy port, Home Assistant would open its default port to the network.
     # This raises "Address already in use" first.
-    socket.create_server(("127.0.0.1", 18133)).close()
+    socket.create_server(("127.0.0.1", PORT)).close()
     # After a failed run, --render-only must not mix old and new screenshots.
     for old in WORK.glob("*.png"):
         old.unlink()
@@ -323,10 +333,6 @@ async def capture() -> None:
             login = {**ha.tokens, "hassUrl": URL, "clientId": f"{URL}/", "expires": 0}
             stored = json.dumps(json.dumps(login))
             await page.add_init_script(f"localStorage.setItem('hassTokens', {stored})")
-            # Home Assistant asks once to confirm the port from configuration.yaml.
-            await page.goto(f"{URL}/config/repairs")
-            await page.get_by_role("button", name="Confirm").click(timeout=20_000)
-            await asyncio.sleep(1)
             await ha.furnish()
             await tell_story(ha, HaMcp(client), page)
     finally:
@@ -405,11 +411,19 @@ async def render() -> None:
     print(f"{target}: {len(images)} frames, {seconds} s, {size:.2f} MB")
 
 
-async def main() -> None:
-    if "--render-only" not in sys.argv:
+async def main(render_only: bool) -> None:
+    if not render_only:
         await capture()
     await render()
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--render-only",
+        action="store_true",
+        help="reuse the screenshots of the last run",
+    )
+    asyncio.run(main(parser.parse_args().render_only))

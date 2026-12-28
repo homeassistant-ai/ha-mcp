@@ -6,9 +6,6 @@ homeassistant:
   latitude: 45.5
   longitude: -73.6
   language: en
-http:
-  server_host: 127.0.0.1
-  server_port: 18133
 frontend:
 config:
 repairs:
