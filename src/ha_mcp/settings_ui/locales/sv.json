@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP-transportdiagnostik",
     "advanced.http_transport_diagnostics.help": "Experimentell. Aktivera automatiskt INFO-loggning för HTTP-diagnostik medan servern körs, utan nyttolaster eller autentiseringsuppgifter. Andra loggare förblir oförändrade; uttryckliga åsidosättningar och filter för Home Assistant-loggaren gäller fortfarande. Bekräftar inte klientmottagning. Endast HTTP.",
     "advanced.http_json_response.label": "JSON-svar i stället för strömning",
-    "advanced.http_json_response.help": "Experimentell. Returnera ett enda JSON-svar i stället för en SSE-ström. Påverkar alla HTTP-klienter på denna server och inaktiverar strömmad förloppsrapportering för dessa svar. Endast HTTP.",
+    "advanced.http_json_response.help": "Experimentell. Returnera ett enda JSON-svar istället för en SSE-ström. Påverkar alla HTTP-klienter på den här servern och inaktiverar strömmad förloppsindikering och uppdateringsmeddelanden för verktygslistor för dessa svar. Endast HTTP.",
     "advanced.log_level.label": "Loggnivå",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Maximal varaktighet för kodläge (s)",

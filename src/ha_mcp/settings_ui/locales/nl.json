@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP-transportdiagnostiek",
     "advanced.http_transport_diagnostics.help": "Experimenteel. Schakel automatisch INFO-logboekregistratie in voor HTTP-diagnostiek terwijl de server draait, zonder payloads of inloggegevens. Andere loggers blijven ongewijzigd; expliciete Home Assistant-loggeroverchrijvingen en -filters zijn nog steeds van toepassing. Bevestigt ontvangst door client niet. Alleen HTTP.",
     "advanced.http_json_response.label": "JSON-responsen in plaats van streamen",
-    "advanced.http_json_response.help": "Experimenteel. Retourneer een enkel JSON-antwoord in plaats van een SSE-stream. Heeft invloed op alle HTTP-clients op deze server en schakelt gestreamde voortgang voor deze antwoorden uit. Alleen HTTP.",
+    "advanced.http_json_response.help": "Experimenteel. Retourneer één enkele JSON-respons in plaats van een SSE-stream. Heeft invloed op alle HTTP-clients op deze server en schakelt gestreamde voortgang en meldingen voor het verversen van de toollijst voor deze reacties uit. Alleen HTTP.",
     "advanced.log_level.label": "Logniveau",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Code-modus max. duur (s)",

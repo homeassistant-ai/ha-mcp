@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP aktarım tanılaması",
     "advanced.http_transport_diagnostics.help": "Deneysel. Sunucu çalışırken, yükler veya kimlik bilgileri olmadan HTTP tanılaması için INFO günlüğünü otomatik olarak etkinleştirir. Diğer günlüğe kaydediciler değişmeden kalır; açık Home Assistant günlüğe kaydedici geçersiz kılmaları ve filtreleri geçerliliğini korur. İstemci alındısını onaylamaz. Yalnızca HTTP.",
     "advanced.http_json_response.label": "Akış yerine JSON yanıtları",
-    "advanced.http_json_response.help": "Deneysel. Bir SSE akışı yerine tek bir JSON yanıtı döndürür. Bu sunucudaki tüm HTTP istemcilerini etkiler ve bu yanıtlar için akışlı ilerlemeyi devre dışı bırakır. Yalnızca HTTP.",
+    "advanced.http_json_response.help": "Deneysel. Bir SSE akışı yerine tek bir JSON yanıtı döndürür. Bu sunucudaki tüm HTTP istemcilerini etkiler ve bu yanıtlar için akışlı ilerlemeyi ve araç listesi yenileme bildirimlerini devre dışı bırakır. Yalnızca HTTP.",
     "advanced.log_level.label": "Günlük (log) seviyesi",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Kod modu maksimum süresi (s)",

@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP ötürülməsinin diaqnostikası",
     "advanced.http_transport_diagnostics.help": "Eksperimental. Yüklər və ya etimadnamələr olmadan, server işləyərkən HTTP diaqnostikası üçün INFO jurnalını avtomatik olaraq aktivləşdirin. Digər jurnalçılar dəyişməz qalır; açıq Home Assistant jurnalçı üstələmələri və filtrləri hələ də tətbiq olunur. Müştəri tərəfindən alındığını təsdiqləmir. Yalnız HTTP.",
     "advanced.http_json_response.label": "Axın əvəzinə JSON cavabları",
-    "advanced.http_json_response.help": "Eksperimental. SSE axını əvəzinə tək bir JSON cavabı qaytarın. Bu serverdəki bütün HTTP müştərilərinə təsir edir və bu cavablar üçün axınlı gedişatı söndürür. Yalnız HTTP.",
+    "advanced.http_json_response.help": "Eksperimental. SSE axını əvəzinə tək bir JSON cavabı qaytarır. Bu serverdəki bütün HTTP müştərilərinə təsir edir və bu cavablar üçün axınlı irəliləyişi və alət siyahısının yenilənməsi bildirişlərini deaktiv edir. Yalnız HTTP.",
     "advanced.log_level.label": "Jurnal səviyyəsi",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Kod rejimində maksimum müddət (s)",

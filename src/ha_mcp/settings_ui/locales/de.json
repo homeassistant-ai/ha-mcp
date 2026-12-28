@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP-Transportdiagnostik",
     "advanced.http_transport_diagnostics.help": "Experimentell. Aktiviere automatisch die INFO-Protokollierung für HTTP-Diagnosen, während der Server läuft, ohne Payloads oder Anmeldeinformationen. Andere Logger bleiben unverändert; explizite Logger-Überschreibungen und -Filter von Home Assistant gelten weiterhin. Bestätigt nicht den Empfang durch den Client. Nur HTTP.",
     "advanced.http_json_response.label": "JSON-Antworten anstelle von Streaming",
-    "advanced.http_json_response.help": "Experimentell. Gib eine einzelne JSON-Antwort anstelle eines SSE-Streams zurück. Betrifft alle HTTP-Clients auf diesem Server und deaktiviert den gestreamten Fortschritt für diese Antworten. Nur HTTP.",
+    "advanced.http_json_response.help": "Experimentell. Gibt eine einzige JSON-Antwort anstelle eines SSE-Streams zurück. Betrifft alle HTTP-Clients auf diesem Server und deaktiviert gestreamte Fortschritte und Benachrichtigungen zur Aktualisierung der Tool-Liste für diese Antworten. Nur HTTP.",
     "advanced.log_level.label": "Protokollierungsstufe",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Code-Modus max. Dauer (s)",

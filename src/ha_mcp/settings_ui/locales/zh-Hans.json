@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP 传输诊断",
     "advanced.http_transport_diagnostics.help": "实验性。在服务器运行期间自动为 HTTP 诊断启用 INFO 级别的日志记录，不包含有效负载或凭据。其他日志记录器保持不变；显式的 Home Assistant 日志记录器覆盖和过滤器仍然有效。不确认客户端是否收到。仅限 HTTP。",
     "advanced.http_json_response.label": "使用 JSON 响应代替流式传输",
-    "advanced.http_json_response.help": "实验性。返回单个 JSON 响应，而不是 SSE 流。影响此服务器上的所有 HTTP 客户端，并禁用这些响应的流式进度。仅限 HTTP。",
+    "advanced.http_json_response.help": "实验性功能。返回单个 JSON 响应而不是 SSE 流。会影响此服务器上的所有 HTTP 客户端，并禁用这些响应的流式进度和工具列表刷新通知。仅限 HTTP。",
     "advanced.log_level.label": "日志级别",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL。",
     "advanced.code_mode_max_duration.label": "代码模式最大时长（秒）",

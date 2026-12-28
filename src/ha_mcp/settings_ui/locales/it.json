@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "Diagnostica del trasporto HTTP",
     "advanced.http_transport_diagnostics.help": "Sperimentale. Abilita automaticamente la registrazione dei log INFO per la diagnostica HTTP durante l'esecuzione del server, senza payload o credenziali. Gli altri sistemi di log rimangono invariati; le personalizzazioni e i filtri espliciti del logger di Home Assistant continuano ad applicarsi. Non conferma la ricezione da parte del client. Solo HTTP.",
     "advanced.http_json_response.label": "Risposte JSON anziché in streaming",
-    "advanced.http_json_response.help": "Sperimentale. Restituisce una singola risposta JSON anziché un flusso SSE. Influisce su tutti i client HTTP su questo server e disabilita l'avanzamento in streaming per queste risposte. Solo HTTP.",
+    "advanced.http_json_response.help": "Sperimentale. Restituisce una singola risposta JSON anziché un flusso SSE. Influisce su tutti i client HTTP su questo server e disabilita i progressi in streaming e gli avvisi di aggiornamento dell'elenco degli strumenti per queste risposte. Solo HTTP.",
     "advanced.log_level.label": "Livello di log",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Durata massima della modalità codice (s)",
