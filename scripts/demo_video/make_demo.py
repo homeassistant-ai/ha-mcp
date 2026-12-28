@@ -15,9 +15,11 @@ changing only chat texts, durations or page.html, add --render-only: it reuses
 the screenshots of the last run in local/demo-video/. To use an installed
 Chromium instead of Playwright's own, set CHROMIUM to its path.
 
+furnish() sets up what exists before the first scene, including the first phone.
 tell_story() takes the screenshots. It names the automation and the phones, and
-the texts it waits for on each page. Change it too when you rename one of these
-in story.json, or add a scene or screenshot.
+the texts it waits for on each page. If you rename one of these in story.json,
+rename it in both functions, wherever they use it. A new scene or screenshot
+needs its steps in tell_story().
 """
 
 import argparse
