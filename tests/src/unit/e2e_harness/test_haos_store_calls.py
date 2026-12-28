@@ -3,6 +3,7 @@ list: a reload pulls every repository again, and a hung fetch stalls it."""
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, Mock, call, patch
 
@@ -12,9 +13,11 @@ from tests.haos_image_build.build_image import (
     HAWebSocket,
     OAuthCredentials,
     WSCommandError,
+    main,
 )
-from tests.haos_image_build.store_calls import ensure_listed
+from tests.haos_image_build.store_calls import add_repository, ensure_listed
 
+_REPO = "https://github.com/homeassistant-ai/ha-mcp"
 _LOOKUP = call("/store/addons/local_ha_mcp_dev", method="get", timeout=30.0)
 _RELOAD = call("/store/reload", method="post", timeout=120.0)
 
@@ -61,3 +64,37 @@ def test_a_stalled_reload_logs_the_supervisor_log_tail(
         ensure_listed(ws, "local_ha_mcp_dev")
 
     assert "Update app ... from github" in caplog.text
+
+
+def test_a_repository_haos_already_ships_counts_as_added() -> None:
+    ws = _ws(
+        WSCommandError(f"Can't add {_REPO}, already in the store", code="unknown_error")
+    )
+
+    add_repository(ws, _REPO)
+
+    assert ws.supervisor_api.call_count == 1
+
+
+def test_a_stalled_clone_builds_the_image_once_more_on_a_fresh_disk(
+    tmp_path: Path,
+) -> None:
+    """Supervisor has no timeout on the clone, so the add never answered and
+    the bake failed (PR #3557)."""
+    disk = tmp_path / "haos-test-image.qcow2"
+    disks_found: list[bool] = []
+
+    def build(_work_dir: Path, _output: Path) -> None:
+        disks_found.append(disk.is_file())
+        disk.touch()
+        if len(disks_found) == 1:
+            add_repository(_ws(TimeoutError("timed out in 120.0s")), _REPO)
+
+    with (
+        patch("tests.haos_image_build.build_image.build", build),
+        patch("tests.haos_image_build.build_image.Path.exists", return_value=True),
+        patch("tests.haos_image_build.store_calls.log_supervisor_tail"),
+    ):
+        assert main(["--work-dir", str(tmp_path)]) == 0
+
+    assert disks_found == [False, False]

@@ -78,8 +78,7 @@ is `started`. `start.py:_sibling_is_running` matches the sibling by exact slug o
   `_Released <date>_` line below it: Home Assistant shows an app update's release
   notes from the line that is exactly the new version up to the first line that
   starts with the installed one (installed `3.0.7.dev1` stops at `## 3.0.7.dev10`
-  too), and the whole file when no line is the new version (#3301). Stable's
-  headings move to this form on its next promote PR.
+  too), and the whole file when no line is the new version (#3301).
 
 ## Promotion (dev -> stable)
 When the dev flavor is ready to become stable, run the `Webhook Proxy — Promote Dev to
