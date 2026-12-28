@@ -58,6 +58,8 @@ class FlowOutcome:
     entry_updated: bool | None = None
     warnings: list[str] = field(default_factory=list)
     new_flows: list[dict[str, Any]] = field(default_factory=list)
+    # The answers Core left out, because the form hides their fields.
+    hidden_answers: list[str] = field(default_factory=list)
 
     @property
     def is_open(self) -> bool:

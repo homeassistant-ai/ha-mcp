@@ -226,7 +226,9 @@ class TestTemplateHelperCaptureRestore:
                 for row in persisted["helpers"]
                 if row.get("entry_id") == entry_id
             )
-            assert edited_options["additional_options"]["availability"] == "{{ true }}"
+            # Core 2027.1 stores a section's fields beside the others.
+            section = edited_options.get("additional_options", edited_options)
+            assert section["availability"] == "{{ true }}"
             if template_type == "sensor":
                 assert edited_options["unit_of_measurement"] == "W"
             assert await wait_for_entity_state(

@@ -45,6 +45,7 @@ OptionsRestoreReason = Literal[
     "identity_changed",
     "validation_failed",
     "flow_aborted",
+    "migration_failed",
 ]
 _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
     "unsupported_form": "Options restore requires an authoritative options form",
@@ -53,6 +54,9 @@ _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
     "stored ones (set at creation); restore refused",
     "validation_failed": "Home Assistant rejected the restored options as invalid",
     "flow_aborted": "Home Assistant aborted the options restore",
+    "migration_failed": "Home Assistant could not migrate the snapshot's older "
+    "options, so the previous ones are stored again; restart Home Assistant to load "
+    "them",
 }
 
 
@@ -93,6 +97,8 @@ class CreationFlowError(OptionsFlowError):
         "unsupported_fields": "Snapshot fields are not accepted by the creation form",
         "validation_failed": "Home Assistant rejected the recreated helper as invalid",
         "flow_aborted": "Home Assistant aborted the helper recreation",
+        "migration_failed": "Home Assistant could not migrate the snapshot's older "
+        "options, so the helper was not created",
     }
 
 

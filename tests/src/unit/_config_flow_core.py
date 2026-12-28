@@ -192,6 +192,8 @@ def add_options_entry(
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=SERVER_ENTRY_TITLE,
+        version=HaMcpToolsConfigFlow.VERSION,
+        minor_version=HaMcpToolsConfigFlow.MINOR_VERSION,
         data={
             CONF_ENTRY_TYPE: ENTRY_TYPE_SERVER,
             **({DATA_WEBHOOK_ID: WEBHOOK_ID} if data is None else data),

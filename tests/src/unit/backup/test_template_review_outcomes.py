@@ -21,13 +21,18 @@ from ha_mcp import backup_flow_helpers
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
+from .._backup_core import forget_stored_version
 from .._command_faults import received
 from .._template_helper_core import (
     create_template_sensor,
     set_template_state,
     state_template,
 )
-from ._template_backup_core import degrade_secret_scrub, real_snapshot
+from ._template_backup_core import (
+    degrade_secret_scrub,
+    older_snapshot,
+    real_snapshot,
+)
 from ._template_backup_core import manager as manager
 from ._template_backup_core import settings as settings
 from ._template_backup_core import template_entry as template_entry
@@ -211,7 +216,7 @@ async def test_unavailable_verification_logs_safe_local_cause(
 ) -> None:
     """secrets.yaml breaks after the options flow ran: the readback refuses to
     read unscrubbed options, and the log names that local cause."""
-    source = await real_snapshot(manager, template_entry)
+    source = await older_snapshot(manager, template_entry)
     await set_template_state(hass, template_entry, "before")
     native = backup_flow_helpers.restore_config_entry_options
 
@@ -243,6 +248,7 @@ async def test_unknown_recreation_logs_step_and_type_without_remote_payload(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """The answer to the creation flow's menu gets no reply."""
+    forget_stored_version(deleted_template.manager.backup_dir / deleted_template.name)
     monkeypatch.setattr(
         component_core_client,
         "submit_config_flow_step",

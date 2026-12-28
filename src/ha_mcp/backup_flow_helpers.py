@@ -3,8 +3,8 @@
 A flow helper (``helper_<type>`` for a type Core runs a config flow for, such
 as ``derivative`` or ``min_max``) stores its settings in the config entry's
 options instead of a storage collection. Its snapshot is read through the
-component without starting a flow, and its restore writes the options back
-through the options flow, or creates the entry again when it is gone.
+component without starting a flow, and its restore puts the options back as they
+were stored (``backup_stored_config``), or creates the entry again when it is gone.
 
 ``backup_helpers`` decides whether a helper is one of these and takes this
 module's ``flow_helper_handler`` for its snapshots.
@@ -46,6 +46,7 @@ from .backup_manager import (
     MandatoryBackupError,
     safe_failure_detail,
 )
+from .backup_stored_config import put_back, recreate_stored_entry, stored_version
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools.config_entry_flow import (
@@ -162,6 +163,8 @@ async def fetch_flow_helper(client: Any, entity_id: str, helper_type: str) -> An
         return {
             "entry_id": entry_id,
             "options": _flow_options(record.get("options"), helper_type),
+            # The title and version Core stores the options under.
+            "stored": record["stored"],
             # Core's rows as it lists them; a restore reads their entity_id,
             # unique_id and name.
             "entities": [
@@ -222,9 +225,10 @@ async def restore_flow_helper(
 ) -> Any:
     """Restore a flow helper's options, or recreate an authoritatively absent one.
 
-    The snapshot goes through the helper's options flow. A snapshot option
-    none of its forms offers (fixed at creation, like a template's type) must
-    still match the stored one, or the restore is refused unapplied.
+    The options go back as Core stored them. An older snapshot, which records no
+    version, goes through the helper's options flow: a snapshot option none of
+    its forms offers (fixed at creation, like a template's type) must still match
+    the stored one, or the restore is refused unapplied.
     """
     label = flow_label(helper_type)
     snapshot = _flow_snapshot_for_restore(entity_id, config, helper_type)
@@ -242,6 +246,20 @@ async def restore_flow_helper(
             f"{label} helper could not be checked; restore was not attempted: {err}"
         ) from err
     options = _flow_options(snapshot.get("options"), helper_type)
+    verify = partial(
+        verify_readback,
+        partial(fetch_flow_helper, client, entry_id, helper_type),
+        {"entry_id": entry_id, "options": options},
+        ("entry_id", "options"),
+        any_layout=(version := stored_version(snapshot)) is None,
+    )
+    if version is not None:
+        fields = {"entry_id": entry_id, "options": options, **version}
+        restored = await put_back(
+            client, f"{label} helper", "stored_options_restore", fields, verify
+        )
+        if restored is not None:
+            return restored
     return await apply_and_verify(
         f"{label} helper",
         partial(
@@ -252,12 +270,7 @@ async def restore_flow_helper(
             expected_domain=helper_type,
             fixed_options=current["options"],
         ),
-        partial(
-            verify_readback,
-            partial(fetch_flow_helper, client, entry_id, helper_type),
-            {"entry_id": entry_id, "options": options},
-            ("entry_id", "options"),
-        ),
+        verify,
     )
 
 
@@ -330,10 +343,25 @@ async def _flow_recreation_preflight(
     return saved
 
 
+async def _create_again(
+    client: Any, snapshot: dict[str, Any], helper_type: str
+) -> dict[str, Any]:
+    """The helper's entry as it was stored; from an older snapshot, or for a
+    helper that holds more than options, through the ordinary helper flow."""
+    options = dict(snapshot["options"])
+    if stored_version(snapshot) is not None:
+        stored: dict[str, Any] = snapshot["stored"]
+        if stored["options_only"]:
+            return await recreate_stored_entry(client, helper_type, options, stored)
+    # A menu-rooted creation flow is answered from the snapshot's options (a
+    # template's template_type names its branch).
+    return await recreate_flow_helper(client, helper_type, options)
+
+
 async def _recreate_flow_helper(
     client: Any, entry_id: str, snapshot: dict[str, Any], helper_type: str
 ) -> dict[str, Any]:
-    """Create through the ordinary helper flow; never retry uncertain writes."""
+    """Create the deleted helper again; never retry uncertain writes."""
     label = flow_label(helper_type)
     snapshot = _flow_snapshot_for_restore(entry_id, snapshot, helper_type)
     try:
@@ -350,11 +378,7 @@ async def _recreate_flow_helper(
             reason="recreation_preflight_unavailable",
         ) from err
     try:
-        # A menu-rooted creation flow is answered from the snapshot's options
-        # (a template's template_type names its branch).
-        result = await recreate_flow_helper(
-            client, helper_type, dict(snapshot["options"])
-        )
+        result = await _create_again(client, snapshot, helper_type)
     except CreationFlowError as err:
         log_flow_failure("create_entry", err)
         identity: dict[str, Any] = (
@@ -406,13 +430,17 @@ async def _recreate_flow_helper(
         "original_entry_id": entry_id,
         "restore_mode": "recreated",
     }
-    expected = {"entry_id": new_entry_id, "options": snapshot["options"]}
+    # Options Core migrated read back in their new layout.
+    keys = ("entry_id",) if result.get("migrated") else ("entry_id", "options")
+    created = {"entry_id": new_entry_id, "options": snapshot["options"]}
+    expected = {key: created[key] for key in keys}
     mapping: list[dict[str, str]] = []
     try:
         verification = await verify_readback(
             partial(fetch_flow_helper, client, new_entry_id, helper_type),
             expected,
-            ("entry_id", "options"),
+            keys,
+            any_layout=stored_version(snapshot) is None,
         )
         if verification != "matched":
             raise BackupRestoreError(

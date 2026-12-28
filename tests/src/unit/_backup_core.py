@@ -198,6 +198,23 @@ def place_snapshot(
     return target
 
 
+def forget_stored_version(path: Path) -> None:
+    """Leave a snapshot as a release that did not record the stored version
+    wrote it: only the item's forms can restore it."""
+    data = yaml.safe_load(path.read_text())
+    del data["config"]["stored"]
+    path.write_text(yaml.safe_dump(data))
+
+
+def set_stored_version(path: Path, minor_version: int, **options: Any) -> None:
+    """The snapshot as a Core release of another entry version stored it."""
+    data = yaml.safe_load(path.read_text())
+    data["config"]["stored"]["minor_version"] = minor_version
+    if options:
+        data["config"]["options"].update(options)
+    path.write_text(yaml.safe_dump(data))
+
+
 def break_backup_dir(
     settings: config.Settings, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> Path:

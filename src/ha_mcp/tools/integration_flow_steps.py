@@ -226,6 +226,7 @@ def _outcome(reply: dict[str, Any]) -> FlowOutcome:
         entry_reason=entry.get("reason"),
         entry_updated=entry.get("updated"),
         new_flows=list(reply.get("new_flows") or []),
+        hidden_answers=list(reply.get("hidden_answers") or []),
         warnings=warnings,
     )
 
@@ -265,6 +266,36 @@ def _submission(
         declared = {f.get("name") for f in fields if isinstance(f, dict)}
         values = {**{k: v for k, v in defaults.items() if k in declared}, **values}
     return form_submission(fields, values, keep_shown=target.edits_existing)
+
+
+def _hidden_warnings(
+    step: dict[str, Any], values: dict[str, Any], outcome: FlowOutcome
+) -> list[str]:
+    """Names the caller's own ``values`` for ``step`` that Core left out, with
+    the condition Core shows each field under."""
+    given = {
+        *values,
+        *(
+            f"{name}.{inner}"
+            for name, value in values.items()
+            if isinstance(value, dict)
+            for inner in value
+        ),
+    }
+    ignored = [name for name in outcome.hidden_answers if name in given]
+    if not ignored:
+        return []
+    shown_when = {
+        field["name"]: field["visible"]
+        for field in _form_fields(step) or []
+        if field.get("name") in ignored and "visible" in field
+    }
+    return [
+        (
+            f"Home Assistant left out {', '.join(ignored)}, hidden on the form for "
+            f"the other answers. Shown when: {json.dumps(shown_when)}"
+        )
+    ]
 
 
 def _judged(target: FlowTarget, outcome: FlowOutcome) -> FlowOutcome:
@@ -354,6 +385,7 @@ async def advance_flow(
         pending.insert(0, (menu_choice, {}))
     # Each reply names only the flows its own command opened.
     opened = list(outcome.new_flows)
+    left_out: list[str] = []
     for index, (choice, values) in enumerate(pending):
         open_id, current = outcome.flow_id, outcome.step
         if open_id is None:
@@ -375,11 +407,12 @@ async def advance_flow(
                 if all(new.get("flow_id") != seen.get("flow_id") for seen in opened)
             ]
             _judged(target, outcome)
+            left_out += _hidden_warnings(current, values, outcome)
         except ToolError as refused:
             applied = sum(1 for kept, _ in pending[:index] if kept is None)
             _raise_with_progress(refused, applied=applied, step=current)
     outcome.new_flows = opened
-    outcome.warnings = [*route.warnings, *outcome.warnings]
+    outcome.warnings = [*route.warnings, *left_out, *outcome.warnings]
     outcome.step = redacted_step(outcome.step)
     return outcome
 

@@ -8,6 +8,7 @@ whether the snapshot is in place.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -51,10 +52,26 @@ def log_flow_failure(step: str, error: BaseException) -> None:
     )
 
 
+def _values(config: Any) -> list[str]:
+    """Every value in ``config``, whatever keys and mappings hold it."""
+    if not isinstance(config, dict):
+        return [json.dumps(config, sort_keys=True)]
+    return sorted(value for item in config.values() for value in _values(item))
+
+
 async def verify_readback(
-    read: Callable[[], Awaitable[Any]], expected: Any, keys: tuple[str, ...]
+    read: Callable[[], Awaitable[Any]],
+    expected: Any,
+    keys: tuple[str, ...],
+    *,
+    any_layout: bool = False,
 ) -> Literal["matched", "mismatched", "unavailable"]:
-    """Bound readback after a dispatched apply, including uncertain replies."""
+    """Bound readback after a dispatched apply, including uncertain replies.
+
+    ``any_layout``: the snapshot does not say which layout it is in, and Core
+    stores a form's answers in the current one (2027.1 moved those of template
+    and time-of-day helpers), so the same values under other keys match too.
+    """
     try:
         async with asyncio.timeout(5):
             restored = await read()
@@ -62,7 +79,9 @@ async def verify_readback(
         log_flow_failure("readback", err)
         return "unavailable"
     actual = {key: restored[key] for key in keys} if restored is not None else None
-    if json_equal(expected, actual):
+    if json_equal(expected, actual) or (
+        any_layout and _values(expected) == _values(actual)
+    ):
         return "matched"
     logger.warning("Flow helper restore step=readback reason=mismatch")
     return "mismatched"

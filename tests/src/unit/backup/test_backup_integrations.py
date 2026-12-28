@@ -47,7 +47,7 @@ from ha_mcp.config import Settings
 from ha_mcp.redaction import REDACTED_SET
 
 from .._backup_core import backup_settings as backup_settings
-from .._backup_core import manage_backup
+from .._backup_core import forget_stored_version, manage_backup, set_stored_version
 from .._component_frames import dropped, pooled
 
 _DOMAIN = "backup_planes"
@@ -101,6 +101,7 @@ class _PlanesOptionsFlow(OptionsFlow):
 
 class _PlanesConfigFlow(ConfigFlow):
     VERSION = 1
+    MINOR_VERSION = 2
 
     @staticmethod
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
@@ -162,6 +163,7 @@ def _entry(
 ) -> MockConfigEntry:
     entry = MockConfigEntry(
         domain=_DOMAIN,
+        minor_version=_PlanesConfigFlow.MINOR_VERSION,
         options={"int": 11} if options is None else options,
         data={"scenario": scenario},
         disabled_by=disabled_by,
@@ -323,6 +325,7 @@ async def test_a_refused_restore_without_handler_guidance_gets_the_generic_hint(
     with no guidance of its handler's."""
     entry = _entry(hass, scenario="keeps_its_own")
     name = await _backed_up(component_core_client, entry)
+    forget_stored_version(Path(backup_settings.auto_backup_dir) / name)
     hass.config_entries.async_update_entry(entry, options={"int": 42})
 
     error = await _refused_restore(component_core_client, name)
@@ -451,6 +454,62 @@ async def test_restore_puts_back_differing_options_then_the_enabled_state(
         "ha_mcp_tools/config_entries",
         _DISABLE,
     ]
+
+
+@pytest.mark.parametrize("options", [{"at": {"int": 1}}, {}], ids=["nested", "empty"])
+async def test_options_the_form_does_not_take_go_back_as_stored(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    received: list[dict[str, Any]],
+    backup_settings: Settings,
+    options: dict[str, Any],
+) -> None:
+    entry = _entry(hass, options=options)
+    name = await _backed_up(component_core_client, entry)
+    hass.config_entries.async_update_entry(entry, options={"int": 42})
+
+    await manage_backup(
+        component_core_client, scope="edits", action="restore", backup_name=name
+    )
+
+    assert entry.options == options
+    assert "options_flow" not in _types(received)
+
+
+async def test_an_older_snapshot_of_an_unchanged_entry_shows_no_difference(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    planes: _Planes,
+    backup_settings: Settings,
+) -> None:
+    entry = _entry(hass)
+    name = await _backed_up(component_core_client, entry)
+    forget_stored_version(Path(backup_settings.auto_backup_dir) / name)
+
+    manager = bm.get_backup_manager(component_core_client, backup_settings)
+    diff = await manager.diff_snapshot(name)
+
+    assert diff["unchanged"] is True
+
+
+async def test_options_core_would_migrate_with_the_entry_data_go_through_the_form(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    received: list[dict[str, Any]],
+    backup_settings: Settings,
+) -> None:
+    """A migration can read the entry's data, which no backup holds."""
+    entry = _entry(hass)
+    name = await _backed_up(component_core_client, entry)
+    set_stored_version(Path(backup_settings.auto_backup_dir) / name, 1)
+    hass.config_entries.async_update_entry(entry, options={"int": 42})
+
+    await manage_backup(
+        component_core_client, scope="edits", action="restore", backup_name=name
+    )
+
+    assert "options_flow" in _types(received)
+    assert entry.options == {"int": 11}
 
 
 @pytest.mark.parametrize("options", [{"int": 11}, {}], ids=["non-empty", "empty"])
@@ -601,6 +660,7 @@ async def test_restore_holds_the_entry_write_guard(
     manager = bm.get_backup_manager(component_core_client, backup_settings)
     taken = await manager.maybe_snapshot("integration", entry.entry_id, force=True)
     assert taken is not None
+    forget_stored_version(taken)
     hass.config_entries.async_update_entry(entry, options={"int": 42})
 
     async def write() -> None:

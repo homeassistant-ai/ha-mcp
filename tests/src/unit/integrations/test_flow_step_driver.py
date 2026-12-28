@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 
 import probatio
 import pytest
+from homeassistant import data_entry_flow
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -578,6 +579,47 @@ def entry(hass: HomeAssistant, probe: None) -> MockConfigEntry:
     )
     config_entry.add_to_hass(hass)
     return config_entry
+
+
+async def test_an_answer_core_drops_because_its_field_is_hidden_is_named(
+    hass: HomeAssistant,
+    flow_step_client: HomeAssistantClient,
+    probe: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core stores the other answers and says nothing: history_stats given a
+    start and an end without ``period: custom`` counts today instead."""
+
+    async def step_user(flow: ConfigFlow, user_input: Any = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return flow.async_create_entry(title="Probe", data=user_input)
+        schema = probatio.Schema(
+            {
+                probatio.Required("period"): selector.TextSelector(),
+                data_entry_flow.Optional(
+                    "start", visible={"field": "period", "value": "custom"}
+                ): selector.TextSelector(),
+            }
+        )
+        return flow.async_show_form(step_id="user", data_schema=schema)
+
+    monkeypatch.setattr(_ProbeFlow, "async_step_user", step_user)
+
+    outcomes = [
+        await advance_flow(
+            flow_step_client,
+            FlowTarget("config", _PROBE),
+            config={"period": period, "start": "00:00"},
+        )
+        for period in ("today", "custom")
+    ]
+
+    stored = [dict(e.data) for e in hass.config_entries.async_entries(_PROBE)]
+    assert stored == [{"period": "today"}, {"period": "custom", "start": "00:00"}]
+    (warning,) = outcomes[0].warnings
+    assert "start" in warning
+    assert '"value": "custom"' in warning
+    assert outcomes[1].warnings == []
 
 
 async def test_a_form_returned_with_errors_raises_them_and_stays_open(

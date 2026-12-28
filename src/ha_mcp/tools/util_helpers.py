@@ -164,6 +164,10 @@ BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     "config/category_registry/create": "ha_config_set_category",
     "config/category_registry/delete": "ha_config_remove_category",
     "config/category_registry/update": "ha_config_set_category",
+    # Written as given: the restore takes the safety backup and reads them back.
+    "ha_mcp_tools/stored_entry_recreate": "ha_manage_backup",
+    "ha_mcp_tools/stored_options_restore": "ha_manage_backup",
+    "ha_mcp_tools/stored_subentry_restore": "ha_manage_backup",
 }
 
 

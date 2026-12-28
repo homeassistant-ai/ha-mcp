@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.json import json_bytes
 
 from ..component_command import ComponentCommand
+from ..stored_config import stored_version
 from .registry import _mapping_values, _plainify
 from .secrets import _load_secret_scrub, _scrub_secret_values
 
@@ -83,9 +84,12 @@ def _do_config_entries(
             entries = entries[:1]
     result: dict[str, Any] = {
         "entries": [
-            _config_entry_row(
-                e, secret_values, params.get("include_subentry_data", False)
-            )
+            {
+                **_config_entry_row(
+                    e, secret_values, params.get("include_subentry_data", False)
+                ),
+                **(stored_version(e) if params.get("include_version") else {}),
+            }
             for e in entries
         ]
     }
@@ -225,6 +229,8 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Exclusive("first_enabled", "entry_selection"): bool,
             vol.Optional("domain"): vol.Any(str, None),
             vol.Optional("include_subentry_data", default=False): bool,
+            # For backups: the version the options and data are stored under.
+            vol.Optional("include_version", default=False): bool,
             vol.Optional("type_filter"): [str],
         },
         handler=_config_entries,

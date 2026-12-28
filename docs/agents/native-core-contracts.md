@@ -212,9 +212,15 @@ flow tool sends a partial answer as given, so a one-field edit can reset the
 fields left out. A submit to a form that edits something existing therefore
 goes over the values the form shows (`config_entry_flow_form`). A step Core
 returns is returned whatever its type: a progress step is not waited on, and
-an abort's reason is not classified. A backup restore is the exception to
-one step per call: it replays a stored snapshot into the flow's forms and is
-verified by readback.
+an abort's reason is not classified.
+
+What an integration stores need not look like what its form takes, and a form
+drops the answers its other answers hide. Stored options or subentry data go
+back through `hass.config_entries` with the version they were stored under, so
+Core migrates an older one; never answer a form with them. A backup restore
+does this through the component's `stored_config` commands. Only a snapshot
+without that version, or one whose version Core cannot take back without the
+entry's data, is still replayed into the flow's forms and read back.
 
 Some API meanings are not discoverable as schemas: Core declares Energy
 statistic references as plain strings. The optional metadata enrichment uses

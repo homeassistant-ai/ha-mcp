@@ -14,6 +14,7 @@ from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp.client.rest_client import HomeAssistantClient
 
+from .._backup_core import forget_stored_version
 from .._template_helper_core import create_template_sensor
 
 
@@ -55,6 +56,14 @@ def degrade_secret_scrub(hass: HomeAssistant) -> None:
 async def real_snapshot(manager: bm.BackupManager, entry: ConfigEntry) -> Path:
     path = await manager.maybe_snapshot("helper_template", entry.entry_id, force=True)
     assert path is not None
+    return path
+
+
+async def older_snapshot(manager: bm.BackupManager, entry: ConfigEntry) -> Path:
+    """A snapshot from before the stored version was recorded: it is restored
+    through the helper's forms."""
+    path = await real_snapshot(manager, entry)
+    forget_stored_version(path)
     return path
 
 
