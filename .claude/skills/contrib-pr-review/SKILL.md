@@ -3,6 +3,8 @@ name: contrib-pr-review
 description: Accept-or-reject review of a PR someone else opened, usually an outside contributor's fork PR, ending in a draft review for your approval. Checks security, test coverage, live-test evidence, size and intent. Use whenever a PR's author is not you, even if the request only says "look at PR <number>" or "is this PR ok". Triggers on "review PR <number>", "review this contribution", "/contrib-pr-review <number>". Not for your own PRs (use my-pr-checker), and not for a bug-only review of a diff (use code-review).
 argument-hint: "<pr-number>"
 allowed-tools: Bash, Read, Grep, Glob, WebFetch
+metadata:
+  internal: true
 ---
 
 # Contribution PR Review
