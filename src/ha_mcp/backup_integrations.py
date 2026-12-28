@@ -201,13 +201,15 @@ async def _restore_options(
     snapshot records no version or one the entry has moved on from."""
     options = config["options"]
     label = f"{config.get('domain')} integration"
+    version = stored_version(config)
+    implied: dict[str, Any] | None = {} if version is None else None
     verify = partial(
         verify_readback,
         partial(_read_options, client, entity_id),
         {"options": options},
         ("options",),
+        implied=implied,
     )
-    version = stored_version(config)
     # Another domain's entry and HA-MCP's own are the options flow's to refuse.
     same_domain = current["domain"] == config.get("domain")
     if version and same_domain and not is_component_domain(current["domain"]):
@@ -223,6 +225,7 @@ async def _restore_options(
             options,
             expected_domain=config.get("domain"),
             fixed_options=current["options"],
+            implied=implied,
         ),
         verify,
     )

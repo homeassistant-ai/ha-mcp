@@ -44,10 +44,11 @@ async def manager(
     return snapshot_manager
 
 
-async def _captured(manager: bm.BackupManager, entry: ConfigEntry) -> Path:
-    path = await manager.maybe_snapshot(
-        f"helper_{entry.domain}", entry.entry_id, force=True
-    )
+async def _captured(
+    manager: bm.BackupManager, entry: ConfigEntry, domain: str | None = None
+) -> Path:
+    domain = domain or f"helper_{entry.domain}"
+    path = await manager.maybe_snapshot(domain, entry.entry_id, force=True)
     assert path is not None
     return path
 
@@ -129,11 +130,20 @@ async def test_a_helper_whose_form_does_not_take_its_stored_options_is_restored(
     assert result["verification_status"] == "matched"
 
 
-@pytest.mark.parametrize("deleted", [False, True], ids=["changed", "deleted"])
+@pytest.mark.parametrize(
+    ("domain", "deleted"),
+    [
+        ("helper_history_stats", False),
+        ("helper_history_stats", True),
+        # What enabling or disabling the entry takes; it recreates nothing.
+        ("integration", False),
+    ],
+)
 async def test_a_backup_without_the_option_that_shows_its_others_is_restored(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     manager: bm.BackupManager,
+    domain: str,
     deleted: bool,
 ) -> None:
     """Since 2027.1 history_stats counts today, and drops the start and end,
@@ -152,7 +162,7 @@ async def test_a_backup_without_the_option_that_shows_its_others_is_restored(
     entry: ConfigEntry = step["result"]
     await hass.async_block_till_done()
     saved = dict(entry.options)
-    path = await _captured(manager, entry)
+    path = await _captured(manager, entry, domain)
     data = yaml.safe_load(path.read_text())
     data["config"]["options"].pop("period", None)
     path.write_text(yaml.safe_dump(data))
@@ -171,7 +181,8 @@ async def test_a_backup_without_the_option_that_shows_its_others_is_restored(
 
     (restored,) = hass.config_entries.async_entries("history_stats")
     assert restored.options == saved
-    assert result["verification_status"] == "matched"
+    # An integration's restore raises when it could not confirm the options.
+    assert result.get("verification_status", "matched") == "matched"
 
 
 async def test_an_option_fixed_at_creation_goes_back(
