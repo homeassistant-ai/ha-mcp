@@ -84,6 +84,8 @@ Start with this button, then follow the three steps:
    - **Remote access through Home Assistant** for an app that connects over the internet, such as claude.ai or ChatGPT. **Secret URL** is the simplest choice. This needs Nabu Casa (a paid subscription) or another way to reach your Home Assistant from outside.
 3. **Connect your AI app.** Copy the connect URL from the entry's **Configure** screen and treat it like a password. For an app at home, take the one marked **(direct access)**; it needs **Network access: Local network** from step 2. For remote access, take the `https://` one with the address you use away from home. With your own domain instead of Nabu Casa, first enter it there under **External URL**, save, and open the screen again. The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/?method=ha-component) shows where to paste it. Then ask your assistant: *"Can you see my Home Assistant?"*
 
+Already running HA-MCP as an app (add-on), with Docker or uvx? Add the integration too, but in step 2 choose **HA-MCP File & YAML Tools** instead of **HA-MCP Server**. You can skip step 3.
+
 Prefer to be guided? The **Setup Wizard** shows these steps for your AI app: Claude, ChatGPT, Gemini CLI, Open WebUI, VS Code, Cursor and more.
 
 <p>
