@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Roboto; src: url(Roboto-Regular.woff2); font-weight: 400; }
+@font-face { font-family: Roboto; src: url(Roboto-Bold.woff2); font-weight: 700; }
+* { box-sizing: border-box; margin: 0; }
+body { width: 845px; padding: 16px; background: #ecf4f7; color: #112643; font: 400 17px/1.45 Roboto; }
+#steps { display: flex; gap: 8px; margin-bottom: 12px; }
+.step { flex: 1; display: flex; gap: 11px; align-items: center; padding: 9px 12px; border-radius: 11px; color: #4c6176; }
+.step.now { background: #d3e9ec; color: #0c4650; font-weight: 700; }
+.tick { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 2px solid #7f9cab; border-radius: 50%; }
+.tick svg { visibility: hidden; }
+.done .tick { background: #04815f; border-color: #04815f; }
+.done .tick svg { visibility: visible; }
+#app { display: flex; background: #fff; border: 1px solid #cddde4; border-radius: 16px; overflow: hidden; }
+#left { width: 380px; }
+#right { width: 431px; border-left: 1px solid #cddde4; }
+h2 { height: 52px; padding: 0 18px; display: flex; gap: 10px; align-items: center; border-bottom: 1px solid #cddde4; font-size: 19px; }
+h2 img { height: 28px; }
+#chat { padding: 22px 18px; display: grid; gap: 22px; }
+#user { min-height: 51px; margin-left: 44px; padding: 13px 16px; background: #e1f1f3; border-radius: 14px 14px 4px 14px; }
+#answer { display: grid; grid-template-columns: 34px 1fr; gap: 12px; }
+#answer img { width: 34px; }
+#reply.working { color: #54687c; }
+#screen { position: relative; height: 390px; }
+#screen img { position: absolute; inset: 0; width: 430px; height: 390px; }
+footer { height: 22px; padding-top: 8px; color: #54687c; font-size: 13px; text-align: right; }
+</style>
+<div id="steps"></div>
+<div id="app">
+  <div id="left">
+    <h2><svg width="28" height="28" viewBox="0 0 24 24" fill="#006775"><path d="M4 3h16a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/></svg>Your AI app</h2>
+    <div id="chat"><div id="user"></div><div id="answer"><img src="robot.svg"><div id="reply"></div></div></div>
+  </div>
+  <div id="right">
+    <h2><img src="home-assistant.png">Home Assistant</h2>
+    <div id="screen"><img id="under"><img id="over"></div>
+  </div>
+</div>
+<footer>Chat recreated. Home Assistant is real. Waiting time shortened.</footer>
+<script>
+const el = (id) => document.getElementById(id);
+const TICK = '<span class="tick"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#fff" stroke-width="2.4"><path d="M2 7.5l3.3 3.3L12 3.8"/></svg></span>';
+async function show(f) {
+  el("steps").innerHTML = f.titles.map((t, i) =>
+    `<div class="step ${i === f.scene ? "now" : ""} ${i < f.done ? "done" : ""}">${TICK}${t}</div>`).join("");
+  el("user").textContent = f.user;
+  el("user").style.visibility = f.user ? "visible" : "hidden";
+  el("reply").textContent = f.reply;
+  el("reply").className = f.working ? "working" : "";
+  el("answer").style.visibility = f.reply ? "visible" : "hidden";
+  el("under").src = f.under + ".png";
+  el("over").src = f.over + ".png";
+  el("over").style.opacity = f.opacity;
+  await Promise.all([...document.images].map((i) => i.decode()));
+  await document.fonts.ready;
+}
+</script>
+</html>

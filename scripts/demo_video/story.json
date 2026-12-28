@@ -1,0 +1,168 @@
+[
+  {
+    "title": "Create an automation",
+    "user": "Alert me if the garage stays open for 10 minutes.",
+    "working": "Creating the automation…",
+    "working_ms": 1500,
+    "reply": "Done. Your phone gets a notification when the garage door has been open for 10 minutes.",
+    "views": [
+      {
+        "shot": "automations"
+      },
+      {
+        "shot": "automation",
+        "ms": 5000
+      }
+    ],
+    "calls": [
+      {
+        "tool": "ha_config_set_automation",
+        "args": {
+          "config": {
+            "alias": "Garage door left open alert",
+            "description": "Notifies Alex when the garage door has been open for 10 minutes.",
+            "triggers": [
+              {
+                "trigger": "garage_door.opened",
+                "target": {
+                  "entity_id": "cover.garage_door"
+                },
+                "options": {
+                  "for": {
+                    "minutes": 10
+                  }
+                }
+              }
+            ],
+            "actions": [
+              {
+                "action": "notify.mobile_app_alex_phone",
+                "data": {
+                  "title": "Garage door open",
+                  "message": "The garage door has been open for 10 minutes."
+                }
+              }
+            ],
+            "mode": "single"
+          },
+          "BestPracticeKey": "$KEY",
+          "MandatoryBPS": false
+        }
+      }
+    ]
+  },
+  {
+    "title": "Add a dashboard card",
+    "user": "Show the garage door on my dashboard too.",
+    "working": "Adding the card…",
+    "working_ms": 1500,
+    "reply": "I added it to “My home”, under a new “Garage” heading.",
+    "views": [
+      {
+        "shot": "dashboard-before"
+      },
+      {
+        "shot": "dashboard-after",
+        "ms": 4000
+      }
+    ],
+    "calls": [
+      {
+        "tool": "ha_config_set_dashboard",
+        "config_hash_from": {
+          "tool": "ha_config_get_dashboard",
+          "args": {
+            "url_path": "my-home"
+          }
+        },
+        "args": {
+          "url_path": "my-home",
+          "patch": [
+            {
+              "op": "add",
+              "path": "/views/0/sections/-",
+              "value": {
+                "type": "grid",
+                "cards": [
+                  {
+                    "type": "heading",
+                    "heading": "Garage"
+                  },
+                  {
+                    "type": "tile",
+                    "entity": "cover.garage_door"
+                  }
+                ]
+              }
+            }
+          ],
+          "BestPracticeKey": "$KEY",
+          "MandatoryBPS": false
+        }
+      }
+    ]
+  },
+  {
+    "title": "Fix what broke",
+    "user": "I got a new phone. Why did my garage alerts stop?",
+    "working": "Checking Home Assistant…",
+    "working_ms": 3000,
+    "reply": "They were still going to your old phone. I switched them to the new one.",
+    "views": [
+      {
+        "shot": "repairs-before"
+      },
+      {
+        "shot": "automation-fixed",
+        "ms": 4500
+      },
+      {
+        "shot": "repairs-after",
+        "ms": 3500
+      }
+    ],
+    "calls": [
+      {
+        "tool": "ha_config_set_automation",
+        "config_hash_from": {
+          "tool": "ha_config_get_automation",
+          "args": {
+            "entity_id": "automation.garage_door_left_open_alert"
+          }
+        },
+        "args": {
+          "entity_id": "automation.garage_door_left_open_alert",
+          "python_transform": "config[\"actions\"][0][\"action\"] = \"notify.mobile_app_alex_new_phone\"",
+          "BestPracticeKey": "$KEY",
+          "MandatoryBPS": false
+        }
+      },
+      {
+        "tool": "ha_manage_updates",
+        "args": {
+          "action": "fix_repair",
+          "repairs": [
+            {
+              "domain": "automation",
+              "issue_id": "automation.garage_door_left_open_alert_service_not_found_notify.mobile_app_alex_phone"
+            }
+          ]
+        }
+      },
+      {
+        "tool": "ha_manage_updates",
+        "args": {
+          "action": "fix_repair",
+          "repairs": [
+            {
+              "domain": "automation",
+              "issue_id": "automation.garage_door_left_open_alert_service_not_found_notify.mobile_app_alex_phone"
+            }
+          ],
+          "flow_id": "$FLOW",
+          "config": {}
+        }
+      }
+    ]
+  }
+]
