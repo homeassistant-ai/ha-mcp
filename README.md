@@ -21,6 +21,7 @@
   <p align="center"><b>HA-MCP connects your AI assistant to Home Assistant.</b></p>
   <p align="center">Say what you want in plain words, and Claude, ChatGPT or another assistant builds, changes and troubleshoots your smart home for you.</p>
 
+  <!-- ha-marketplace:exclude-start -->
   <p align="center">
     <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&amp;repository=ha-mcp&amp;category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open HA-MCP in the Home Assistant Marketplace" height="40"></a>
   </p>
@@ -28,12 +29,14 @@
   <p align="center">
     <a href="https://homeassistant-ai.github.io/ha-mcp/setup/"><img src="https://img.shields.io/badge/Open_Setup_Wizard-4A90D9?style=for-the-badge" alt="Open Setup Wizard"></a>
   </p>
+  <!-- ha-marketplace:exclude-end -->
 </div>
 
 <!-- How this page is built. Please keep it friendly, inviting and simple.
 Top: one paragraph each for the key sentence, the explanation, the main button and the second way.
 Sections: a heading, one or two plain sentences, then the content. Details go into a collapsed block, long ones into docs/.
-The integration always comes before other ways to install. Every main section starts after a horizontal line. A sentence above a button says what the button is for. -->
+The integration always comes before other ways to install. Every main section starts after a horizontal line. A sentence above a button says what the button is for.
+The Home Assistant Marketplace leaves out the parts between the ha-marketplace markers. Without its end marker, a part hides the text after it too. -->
 
 ---
 
@@ -67,11 +70,13 @@ You keep using the AI app you already know. HA-MCP gives it the tools to work wi
 
 The **HA-MCP integration** runs the full server inside Home Assistant, on every installation type. You need **Home Assistant 2026.12.1 or newer** and an **administrator account**. You can also [try it in a test environment](docs/test-environment.md) first.
 
+<!-- ha-marketplace:exclude-start -->
 Start with this button, then follow the three steps:
 
 <p>
 <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&amp;repository=ha-mcp&amp;category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open HA-MCP in the Home Assistant Marketplace" height="40"></a>
 </p>
+<!-- ha-marketplace:exclude-end -->
 
 1. **Install and restart.** [Open HA-MCP in the Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration), select **Install**, then restart Home Assistant. Already reading this in the Marketplace? Select **Install** right there.
 2. **Add HA-MCP Server and follow the prompts.** Go to **Settings → Devices & Services → Add Integration**, search for **HA-MCP** and choose **HA-MCP Server**. The form first asks for an access token, a kind of password for programs, and explains how to create one. It also asks how your AI app may connect. Both ways start disabled, so pick at least one:
@@ -120,6 +125,7 @@ The component's second entry type, the **File & YAML services entry** (**HA-MCP 
 
 </details>
 
+<!-- ha-marketplace:exclude-start -->
 ### Other installation methods
 
 The integration is the recommended way. If you prefer the **app (add-on)**, **Docker** or **uvx**, the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) has the steps. Run only one HA-MCP server per Home Assistant.
@@ -127,6 +133,7 @@ The integration is the recommended way. If you prefer the **app (add-on)**, **Do
 > **Install the integration with these too.** Without it, HA-MCP can do much less. When you add it in Home Assistant, choose **HA-MCP File & YAML Tools**, not **HA-MCP Server**. [How the two work together](docs/FAQ.md#using-it-next-to-the-app-docker-or-another-server)
 
 Running your own server and want people to sign in through an identity provider such as Authentik or Keycloak? See [OIDC Mode](docs/oidc.md).
+<!-- ha-marketplace:exclude-end -->
 
 ### Settings
 
