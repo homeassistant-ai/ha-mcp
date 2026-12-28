@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -33,15 +34,23 @@ from .helpers import (
 from .no_component import no_component_only
 from .service_calls import ServiceCall, send_service_call, service_call_reply
 
+logger = logging.getLogger(__name__)
+
 # How long to wait for the scene's activation state once Core has answered. Most
 # scenes write it before they apply; some (KNX) only once the device reports.
 _SCENE_WRITE_S = 1.0
 
 
 async def scene_body_problems(
-    client: Any, config: dict[str, Any], storage_key: Any, action: str
+    client: Any,
+    config: dict[str, Any],
+    storage_key: Any,
+    action: str,
+    *,
+    captures: bool = False,
 ) -> list[dict[str, Any]]:
-    """A config Core would not store as this scene under ``storage_key``.
+    """A config Core would not store as this scene under ``storage_key``;
+    ``captures``: the write adds captured entities to it.
 
     Core writes the body over the entry at the URL key but keeps the body's
     ``id``, so a different id moves the scene to it: the registry entry under
@@ -54,8 +63,9 @@ async def scene_body_problems(
     """
     if "id" in config and config["id"] is None:
         del config["id"]
-    # A missing name gets a default when the scene is written.
-    verdict = await ask_component(client, "scene_check", config={"name": "", **config})
+    # What the write itself fills in: a missing name, and the captured states.
+    filled: dict[str, Any] = {"name": "", **({"entities": {}} if captures else {})}
+    verdict = await ask_component(client, "scene_check", config={**filled, **config})
     refusal = core_tool_refusal(verdict) if verdict else None
     problems = [refusal] if refusal else []
     if "id" in config and config["id"] != storage_key:
@@ -136,6 +146,40 @@ async def category_problems(client: Any, category: str | None) -> list[dict[str,
             raise
         return [problem]
     return []
+
+
+async def scene_input_problems(
+    client: Any,
+    config: dict[str, Any],
+    storage_key: Any,
+    action: str,
+    category: str | None,
+    *,
+    captures: bool = False,
+) -> list[dict[str, Any]]:
+    """What refuses a scene write before it runs: its body and its category."""
+    return [
+        *await scene_body_problems(
+            client, config, storage_key, action, captures=captures
+        ),
+        *await category_problems(client, category),
+    ]
+
+
+def prune_scene_metadata(config: dict[str, Any], storage_key: str | None) -> None:
+    """Drop the ``metadata`` of entities a transform removed from ``entities``:
+    Core would keep the orphans (#1168). Logged, so that a transform that drops
+    an entity by mistake leaves a trace."""
+    metadata, entities = config.get("metadata"), config.get("entities")
+    # A missing or non-dict ``entities`` is left for Core to refuse.
+    if not (isinstance(metadata, dict) and isinstance(entities, dict)):
+        return
+    if pruned := sorted(k for k in metadata if k not in entities):
+        logger.info(
+            f"python_transform pruned {len(pruned)} orphan "
+            f"metadata key(s) from scene {storage_key}: {pruned}"
+        )
+    config["metadata"] = {k: v for k, v in metadata.items() if k in entities}
 
 
 def raise_problems(problems: list[dict[str, Any]]) -> None:
