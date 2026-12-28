@@ -36,6 +36,7 @@ from .rest_client import (
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
+from .tls_notice import log_unverified_tls
 from .transport_errors import is_ssl_error
 from .websocket_collect import CommandCollectingMixin, command_reply
 from .websocket_log import WIRE_LOGGER, frame_for_log
@@ -166,11 +167,8 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
                     if not self._warned_verify_disabled:
                         # Once per client — pool reconnects/HA restarts
                         # otherwise flood logs with the same warning.
-                        logger.warning(
-                            "TLS verification disabled for Home Assistant "
-                            "WebSocket (HA_VERIFY_SSL=false). Connecting to "
-                            "%s with hostname/cert checks off.",
-                            self.ws_url,
+                        log_unverified_tls(
+                            logger, "Home Assistant WebSocket", self.base_url
                         )
                         self._warned_verify_disabled = True
                     ssl_ctx.check_hostname = False

@@ -30,6 +30,7 @@ from ..client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
+from ..client.tls_notice import log_unverified_tls
 from ..client.transport_errors import is_ssl_error
 from ..errors import (
     ErrorCode,
@@ -253,7 +254,7 @@ def _tls_setup_error(e: Exception, slug: str) -> NoReturn:
 
 
 def _build_ws_ssl_context(
-    ws_url: str, verify_ssl: bool, slug: str
+    client: HomeAssistantClient, ws_url: str, slug: str
 ) -> ssl.SSLContext | None:
     """Build the proxy's client TLS context, honoring the HA verify setting."""
     if not ws_url.startswith("wss://"):
@@ -262,13 +263,9 @@ def _build_ws_ssl_context(
         ssl_context = ssl.create_default_context()
     except OSError as e:
         _tls_setup_error(e, slug)
-    if not verify_ssl:
-        logger.warning(
-            "TLS verification disabled for app (add-on) WebSocket proxy "
-            "(HA_VERIFY_SSL=false). Connecting to %s with hostname/cert "
-            "checks off.",
-            ws_url,
-        )
+    if not client.verify_ssl:
+        # Only Core's ingress view is reached over TLS, at the client's address.
+        log_unverified_tls(logger, "app (add-on) WebSocket proxy", client.base_url)
         ssl_context.check_hostname = False
         ssl_context.verify_mode = ssl.CERT_NONE
     return ssl_context
@@ -435,7 +432,7 @@ async def _call_addon_ws(
             _add_route_headers(headers, route)
             # Built before the try so a CA-store failure is reported as such rather
             # than as the app being unreachable.
-            ssl_context = _build_ws_ssl_context(ws_url, client.verify_ssl, slug)
+            ssl_context = _build_ws_ssl_context(client, ws_url, slug)
             try:
                 session = await run_ws_session(ws_url, headers, call, ssl_context)
             except websockets.exceptions.InvalidHandshake as e:

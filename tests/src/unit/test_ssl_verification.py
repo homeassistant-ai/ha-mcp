@@ -20,7 +20,11 @@ from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
     websocket_manager,
 )
-from ha_mcp.config import reset_global_settings
+from ha_mcp.config import (
+    reset_embedded_connection,
+    reset_global_settings,
+    set_embedded_connection,
+)
 from ha_mcp.tools.helpers import get_connected_ws_client
 
 from ._tls_core import tls_core
@@ -35,6 +39,7 @@ def _reset_settings_singleton(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]
     monkeypatch.delenv("HA_VERIFY_SSL", raising=False)
     reset_global_settings()
     yield
+    reset_embedded_connection()
     reset_global_settings()
 
 
@@ -178,6 +183,45 @@ async def test_verification_off_warning_is_logged_once_per_client(
         and "TLS verification disabled" in r.getMessage()
     ]
     assert len(ssl_warnings) == 1, ssl_warnings
+
+
+@pytest.mark.parametrize(
+    ("registered", "warned"),
+    [("this address", False), ("another address", True), ("user's setting", True)],
+)
+async def test_the_embedded_server_warns_except_about_the_address_the_component_derived(
+    registered: str,
+    warned: bool,
+    tls_url: str,
+    hass_access_token: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """On an HTTPS Core the component turns verification off for the address it
+    derives; every start then blamed an HA_VERIFY_SSL the user never set (#3545).
+
+    Another address (the screenshot app's own Home Assistant URL) and the user's
+    own setting still warn.
+    """
+    if registered == "user's setting":
+        monkeypatch.setenv("HA_VERIFY_SSL", "false")
+        set_embedded_connection(tls_url, hass_access_token)
+    else:
+        address = tls_url if registered == "this address" else "https://127.0.0.1:1"
+        set_embedded_connection(address, hass_access_token, verify_ssl=False)
+    reset_global_settings()
+
+    with caplog.at_level(logging.WARNING):
+        rest = HomeAssistantClient(base_url=tls_url, token=hass_access_token)
+        await rest.close()
+        ws = HomeAssistantWebSocketClient(tls_url, hass_access_token)
+        try:
+            assert await ws.connect() is True, ws.last_connect_error
+        finally:
+            await ws.disconnect()
+
+    loggers = {r.name for r in caplog.records if "TLS verification" in r.getMessage()}
+    assert loggers == ({REST_LOGGER, WS_LOGGER} if warned else set())
 
 
 async def test_pooled_websocket_follows_the_environment(

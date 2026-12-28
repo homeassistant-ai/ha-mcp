@@ -52,6 +52,7 @@ from .exceptions import SceneIdNotAnEntityError
 from .models import ErrorLogPage
 from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
+from .tls_notice import log_unverified_tls
 from .transport_errors import is_ssl_error, redirect_refusal
 from .ws_command import send_ws_command
 
@@ -204,12 +205,7 @@ class HomeAssistantClient:
             self.verify_ssl = verify_ssl
 
         if not self.verify_ssl:
-            logger.warning(
-                "TLS verification disabled for Home Assistant REST client "
-                "(HA_VERIFY_SSL=false). Connections to %s will accept "
-                "self-signed and mismatched certificates.",
-                self.base_url,
-            )
+            log_unverified_tls(logger, "Home Assistant REST client", self.base_url)
 
         # Create HTTP client with authentication headers
         self.httpx_client = httpx.AsyncClient(

@@ -181,6 +181,18 @@ def is_embedded_mode() -> bool:
     return bool(_EMBEDDED_CONNECTION)
 
 
+def component_disabled_tls_verification(url: str) -> bool:
+    """Whether the component registered ``url`` with certificate verification off.
+
+    False for an address the user entered as the server URL, which follows
+    ``HA_VERIFY_SSL``, and for any other address.
+    """
+    return (
+        _EMBEDDED_CONNECTION.get("verify_ssl") is False
+        and _EMBEDDED_CONNECTION.get("url") == url
+    )
+
+
 def offered_feature_flags() -> tuple[FeatureFlagField, ...]:
     """The feature flags this server offers for reading and saving. The
     embedded server leaves out the ones only an external server has."""
