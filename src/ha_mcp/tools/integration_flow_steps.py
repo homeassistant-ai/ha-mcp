@@ -95,6 +95,7 @@ class _ComponentRoute:
         self._client = client
         self._target = target
         self.warnings: list[str] = []
+        self.hidden_answers: list[str] = []
 
     @property
     def _kind(self) -> str:
@@ -119,6 +120,7 @@ class _ComponentRoute:
         ``ask_component``, which answers ``None`` for a command it could not
         send: a write must keep why (a refused token stays an auth error)."""
         flow_id = params.get("flow_id")
+        self.hidden_answers = []
         try:
             result: dict[str, Any] = await self._client.run_ws_command(
                 {
@@ -138,6 +140,7 @@ class _ComponentRoute:
                 [_FAILED_IN_HOME_ASSISTANT],
                 code=ErrorCode.SERVICE_CALL_FAILED,
             )
+        self.hidden_answers = list(result.get("hidden_answers") or [])
         if not result.get("ok"):
             error = result.get("error")
             error = error if isinstance(error, dict) else {}
@@ -227,7 +230,6 @@ def _outcome(reply: dict[str, Any]) -> FlowOutcome:
         entry_reason=entry.get("reason"),
         entry_updated=entry.get("updated"),
         new_flows=list(reply.get("new_flows") or []),
-        hidden_answers=list(reply.get("hidden_answers") or []),
         warnings=warnings,
     )
 
@@ -278,10 +280,10 @@ def _named_fields(fields: Any) -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 def _hidden_warnings(
-    step: dict[str, Any], values: dict[str, Any], outcome: FlowOutcome
+    step: dict[str, Any], values: dict[str, Any], hidden: list[str]
 ) -> list[str]:
-    """Names the caller's own ``values`` for ``step`` that Core left out, with
-    the condition Core shows each field under."""
+    """Names the caller's own ``values`` for ``step`` that Core left out
+    (``hidden``), with the condition Core shows each field under."""
     given = {
         *values,
         *(
@@ -291,7 +293,7 @@ def _hidden_warnings(
             for inner in value
         ),
     }
-    ignored = [name for name in outcome.hidden_answers if name in given]
+    ignored = [name for name in hidden if name in given]
     if not ignored:
         return []
     shown_when = {
@@ -409,10 +411,12 @@ async def advance_flow(
             if choice is not None:
                 outcome = await route.answer(open_id, next_step_id=choice)
             else:
-                outcome = await route.answer(
-                    open_id, user_input=_submission(target, current, values, defaults)
-                )
-                left_out += _hidden_warnings(current, values, outcome)
+                answer = _submission(target, current, values, defaults)
+                try:
+                    outcome = await route.answer(open_id, user_input=answer)
+                finally:
+                    # Also when Core refuses the answer: this can be why.
+                    left_out += _hidden_warnings(current, values, route.hidden_answers)
                 if _rejected_on_submit(outcome.step, current):
                     raise_rejected_answer(open_id, outcome.step)
             opened += [

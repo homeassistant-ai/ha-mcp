@@ -670,13 +670,18 @@ async def test_a_hidden_value_the_caller_did_not_send_gives_no_warning(
     assert outcome.warnings == []
 
 
-@pytest.mark.parametrize("applied", [1, 0], ids=["answer_before", "refused_answer"])
+@pytest.mark.parametrize(
+    ("applied", "invalid"),
+    [(1, {}), (0, {}), (0, {"bogus": 1})],
+    ids=["answer_before", "refused_by_the_step", "refused_by_the_form"],
+)
 async def test_a_refusal_names_what_core_left_out_of_the_answers(
     hass: HomeAssistant,
     flow_step_client: HomeAssistantClient,
     probe: None,
     monkeypatch: pytest.MonkeyPatch,
     applied: int,
+    invalid: dict[str, Any],
 ) -> None:
     """The caller goes on from the refused step, so it would never hear that
     Core dropped a part of the answer before it; what was dropped from the
@@ -694,7 +699,7 @@ async def test_a_refusal_names_what_core_left_out_of_the_answers(
     monkeypatch.setattr(_ProbeFlow, "async_step_user", step_user)
     monkeypatch.setattr(_ProbeFlow, "async_step_reconfigure", step_second)
 
-    answers = [{"period": "today", "start": "00:00"}, {"host": "refuse"}]
+    answers = [{"period": "today", "start": "00:00", **invalid}, {"host": "refuse"}]
     with pytest.raises(ToolError) as refused:
         await advance_flow(
             flow_step_client,

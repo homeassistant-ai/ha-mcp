@@ -517,7 +517,8 @@ async def _send(
     hidden = _hidden_answers(hass, msg, held, flow_id)
     ok, data = await call_core_tool(hass, msg["ha_mcp_context"], tool, args)
     if not ok:
-        return {"ok": False, "error": data, **_record_reply(hass, flow_id, managers)}
+        record = _record_reply(hass, flow_id, managers)
+        return {"ok": False, "error": data, "hidden_answers": hidden, **record}
     answer = data["result"]
     if msg["action"] != "start":
         answer["flow_id"] = msg.get("flow_id")

@@ -58,8 +58,6 @@ class FlowOutcome:
     entry_updated: bool | None = None
     warnings: list[str] = field(default_factory=list)
     new_flows: list[dict[str, Any]] = field(default_factory=list)
-    # The answers Core left out, because the form hides their fields.
-    hidden_answers: list[str] = field(default_factory=list)
 
     @property
     def is_open(self) -> bool:
@@ -106,6 +104,8 @@ class FlowRoute(Protocol):
     the target's."""
 
     warnings: list[str]
+    # What Core left out of the last answer, because the form hides the fields.
+    hidden_answers: list[str]
 
     async def start(self) -> FlowOutcome:
         """Open the target's flow and return its first step."""
