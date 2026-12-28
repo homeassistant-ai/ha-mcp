@@ -20,14 +20,14 @@ const links = [
 ] as const;
 ---
 
-<nav class="sticky top-0 z-50 border-b border-white/[0.06] bg-surface-0/95 backdrop-blur-md">
+<nav class="relative md:sticky top-0 z-50 border-b border-white/[0.06] bg-surface-0/95 backdrop-blur-md">
   <div class="container mx-auto px-4 max-w-6xl">
-    <div class="flex items-center justify-between h-16">
-      <a href={withBase('/')} class="flex items-center gap-2.5">
+    <div class="flex items-center justify-between gap-2 min-h-16 py-2">
+      <a href={withBase('/')} class="flex flex-shrink-0 items-center gap-2.5">
         <img src={withBase('/icon.svg')} alt="Home Assistant MCP" class="h-8 w-8" />
         <span class="font-display font-semibold text-white text-lg hidden sm:inline tracking-tight">ha-mcp</span>
       </a>
-      <div class="flex items-center gap-1">
+      <div class="flex flex-wrap items-center justify-end gap-1">
         {links.map(link => (
           <a
             href={withBase(link.href)}

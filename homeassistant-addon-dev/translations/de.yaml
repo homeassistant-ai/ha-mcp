@@ -62,13 +62,13 @@ configuration:
       aber relevante Tools verfehlen. Erfordert Neustart. Bereich 2–10.
   enable_tool_security_policies:
     name: Tool-Sicherheitsrichtlinien aktivieren (erweitert)
-    description: Gating kritischer Tool-Aufrufe (Schloss-/Alarmsteuerung, Automatisierungsschreibvorgänge
-      usw.) hinter Benutzergenehmigung. Wenn ein geschütztes Tool aufgerufen wird,
-      weist der Agent den Benutzer an, den Tab Tool-Sicherheitsrichtlinien in der
-      Web-UI zu öffnen und auf Genehmigen zu klicken, bevor der Aufruf fortgesetzt
-      wird. Tool-bezogene Regeln mit optionalen Argumentbedingungen werden im Tab
-      Tool-Sicherheitsrichtlinien konfiguriert. Standardmäßig ausgeschaltet. Erfordert
-      Neustart, um wirksam zu werden.
+    description: Sichere risikoreiche Werkzeugaufrufe (Schloss-/Alarmsteuerung, das
+      Schreiben von Automatisierungen usw.) durch eine Benutzergenehmigung ab. Wenn
+      ein geschütztes Werkzeug aufgerufen wird, weist der Agent den Benutzer an, den
+      Tab Tool-Sicherheitsrichtlinien in der Web-UI zu öffnen und auf Genehmigen zu
+      klicken, bevor der Aufruf fortgesetzt wird. Werkzeugspezifische Regeln mit optionalen
+      Argumentbedingungen werden im Tab Tool-Sicherheitsrichtlinien konfiguriert.
+      Standardmäßig aus.
   enable_security_policy_tool:
     name: KI-Agenten erlauben, Tool-Sicherheitsrichtlinien zu bearbeiten
     description: 'Registriert das Tool ha_manage_security_policy, das verbundenen
@@ -78,35 +78,68 @@ configuration:
       wer die Regeln bearbeiten kann, nicht ob sie erzwungen werden. Das Tool kann
       ausstehende Genehmigungen nicht sehen oder entscheiden. Um einen Menschen in
       der Schleife zu halten, schütze das Tool, bevor du es aktivierst: Aktiviere
-      „security gated“ für „Manage Security Policy“ auf dem Tab „Tools“ der Web-UI.
-      Erfordert einen Neustart, um wirksam zu werden.'
+      „Sicherheitsfreigabe“ für „Sicherheitsrichtlinie verwalten“ auf dem Tab „Tools“
+      der Web-UI. Erfordert einen Neustart, um wirksam zu werden.'
   read_only_mode:
     name: Nur-Lese-Modus
-    description: Schaltet alle Schreib-Tools aus und entzieht Tools die Fähigkeit,
-      Schreib- oder destruktive Aufrufe auszuführen. Gemischte Lese-/Schreib-Tools
-      — Backups, Apps (Add-ons), Energieeinstellungen, Sprach-Pipelines und der Code-Modus,
-      wenn aktiviert — bleiben verfügbar, wobei ihre Schreiboperationen blockiert
-      sind. Gleicher Umschalter wie auf dem Web-UI-Tab Tools. Standardmäßig aus. Erfordert
-      einen Neustart, um wirksam zu werden.
+    description: Schaltet alle Schreibwerkzeuge aus und entfernt die Fähigkeit von
+      Werkzeugen, schreibende oder destruktive Aufrufe auszuführen. Ein Werkzeug,
+      das sowohl liest als auch schreibt und dessen Lesevorgänge kein anderes Werkzeug
+      anbietet, bleibt verfügbar, wobei seine Schreibvorgänge blockiert sind. Derselbe
+      Schalter wie im Web-UI-Tab Tools. Standardmäßig aus. Erfordert einen Neustart,
+      um wirksam zu werden.
   redact_secrets:
     name: Geheimnisse schwärzen
-    description: Entfernt Geheimnisse aus Werkzeugantworten, bevor sie den KI-Assistenten
-      erreichen. App- (Add-on-)Optionen und Integrationsfelder, die als Passwörter
-      markiert sind, werden durch eine Markierung für gesetzt/leer ersetzt (damit
-      „ist diese Zugangsmarke konfiguriert?“ beantwortet werden kann), und andere
-      Werkzeugantworten werden von Geheimnissen bereinigt, die der Server bereits
-      gesehen hat (Werte, die kürzer als 6 Zeichen sind, werden übersprungen, da das
-      Ersetzen kleiner Fragmente unrelated Ausgaben beschädigen würde). Andere Felder
-      werden nicht erkannt, außer privaten Schlüsseln in App-Optionen und den unten
-      aufgeführten App-Optionennamen. Standardmäßig aus.
+    description: 'Entfernt Geheimnisse aus Tool-Antworten, bevor sie den KI-Assistenten
+      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
+      "ist diese Zugangsangabe konfiguriert?" beantwortet werden kann): Add-On-Optionen
+      und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
+      in Add-On-Optionen, die unten aufgeführten Namen, Webhook-IDs, der Verschlüsselungsschlüssel
+      für Home Assistant-Backups sowie der Standardcode eines Schlosses oder Alarmanlagen-Panels.
+      Wenn der Supervisor die Optionen eines Add-Ons ablehnt, zitiert dessen Nachricht
+      alle davon; sie werden als Ganzes ersetzt, einschließlich nicht geheimer Optionen.
+      Es werden keine anderen Geheimnisse erkannt. Diese werden immer entfernt, solange
+      diese Einstellung aktiv ist; die Liste unten ergänzt sie nur. Integrationsoptionen,
+      die keine Geheimnisse sind, können ebenfalls ersetzt werden, mit einer Warnung
+      in der Antwort, wenn das Formular, das die Passwortfelder markiert, nicht im
+      Voraus gelesen werden kann. Ein auf diese Weise bereinigtes Passwort oder ein
+      bereinigter Schlüssel (jedoch keine Webhook-ID und kein Code) wird zudem aus
+      jeder späteren Tool-Antwort entfernt (Werte, die kürzer als 6 Zeichen sind,
+      werden übersprungen, da das Ersetzen winziger Fragmente zusammenhängende Ausgaben
+      beschädigen würde). Tools für direkten Dateizugriff respektieren "Geheimnisse
+      schwärzen" oder die Sichtbarkeit von Entitäten möglicherweise nicht konsistent,
+      da sie als Tools im Notausstiegs-Stil gelten. Ein Dateilesevorgang gibt den
+      Dateitext im gespeicherten Zustand zurück, einschließlich Webhook-IDs, abzüglich
+      der Passwörter und Schlüssel, die der Server bereits bereinigt hat. Standardmäßig
+      aus.'
   redact_app_option_keys:
-    name: Zusätzliche App-Optionsschlüssel zum Schwärzen
-    description: App- (Add-on-)Optionsnamen zum Schwärzen wie Passwortfelder für Apps,
-      deren Schema ein Geheimnis im Klartext speichert (zum Beispiel backup_password).
-      Trenne Namen mit Kommas oder Zeilenumbrüchen. Ein Name gilt für jede App; schreibe
-      app_slug:name, um ihn auf eine App zu beschränken. Das Benennen einer Optionsgruppe
-      deckt jede Option darin ab. Wird nur verwendet, wenn Geheimnisse schwärzen aktiv
-      ist. Standardmäßig leer.
+    name: Zusätzliche Namen zum Bereinigen
+    description: 'Namen zum Bereinigen, getrennt durch Kommas oder neue Zeilen. Ein
+      Name ist eine Add-On-Option, die wie ein Passwortfeld bereinigt werden soll
+      (bei Add-Ons, deren Schema ein Geheimnis als Klartext speichert, zum Beispiel
+      backup_password), sowie ein Feld jeder Tool-Antwort (zum Beispiel access_token).
+      Schreibe app:name nur für Add-On-Optionen, app_slug:name für ein Add-On oder
+      entity_id:name (zum Beispiel camera.front_door:access_token) für eine Entität:
+      Dies gilt dort, wo eine Antwort das Feld innerhalb des Datensatzes dieser Entität
+      enthält; eine Antwort, die es in einer anderen Form enthält, behält es. Nur
+      das aufgeführte Feld wird ersetzt: derselbe Wert in einem anderen Feld, wie
+      etwa das Token im entity_picture einer Kamera, bleibt lesbar, es sei denn, dieses
+      Feld ist ebenfalls aufgeführt. Ein Feld in Texten, wie etwa dem Inhalt einer
+      YAML-Datei, wird nicht abgeglichen. Solange die Liste ein Feld benennt, wird
+      ein Schreibvorgang, der eine Bereinigungsmarkierung zurücksendet, abgelehnt,
+      sodass ein bereinigter Wert niemals über den echten geschrieben wird; nimm das
+      Feld von der Liste und lies es erneut, um es zu beschreiben. Die Benennung einer
+      Optionsgruppe umfasst jede Option darin. Diese Liste ergänzt nur die integrierten
+      Bereinigungen, die hier nicht ausgeschaltet werden können. Bereinigt nur, solange
+      Geheimnisse schwärzen aktiv ist; die Ablehnung eines solchen Schreibvorgangs
+      gilt immer dann, wenn ein Feld aufgelistet ist. Standardmäßig leer.'
+  legacy_component_fallback:
+    name: Fallback auf veraltete Komponente
+    description: Nutze die begrenzten Funktionen, die ohne ha_mcp_tools verfügbar
+      sind, wenn die Komponente nicht der Serverversion entspricht oder ein Befehl
+      fehlschlägt. Aktiviere dies, um das bisherige Verhalten beizubehalten oder solange
+      du kein Update durchführen kannst. Beim Start fordern dich Tools weiterhin auf,
+      es erneut zu versuchen. Standardmäßig aus. Gilt nur für externe Server.
   ipv6_allowed_networks:
     name: Zusätzliche erlaubte IPv6-Netzwerke
     description: 'IPv6-Clients erreichen den Port dieses Servers nur aus dem lokalen
@@ -131,30 +164,44 @@ configuration:
       beeinträchtigen. Erfordert Neustart, um wirksam zu werden.'
   enable_strict_mandatory_bps:
     name: Strikter Best-Practices-Modus
-    description: 'Strikter Modus: verhindert, dass der Client das Tool verwendet,
-      bis er nachweisen kann, dass er die Best Practices gelesen hat. Während er eingeschaltet
-      ist, werden die sechs Best-Practice-Schreibtools (Automatisierungen, Skripte,
-      Szenen, Helfer, Dashboards, rohes YAML) blockiert und geben einen Fehler zurück,
-      der den Client anweist, das Best-Practices-Skill über ha_get_skill_guide zu
-      lesen und den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während er
-      eingeschaltet ist, ist das ha_get_skill_guide-Tool gesperrt aktiviert – es ist
-      der einzige Herausgeber des Bestätigungsschlüssels. Kind der Option Best-Practice-Skills
-      bei Schreibvorgängen anhängen oben und inert, während dieser Elternteil ausgeschaltet
-      ist. Erfordert Neustart, um wirksam zu werden.'
+    description: 'Strikter Modus: Verhindert, dass der Client das Tool verwendet,
+      bis er nachweisen kann, dass er die Best Practices gelesen hat. Solange dieser
+      Modus aktiv ist, sind die abgedeckten Tools (Automatisierungen, Skripte, Szenen,
+      Helfer, Dashboards, rohes YAML, Dienstaufrufe und Assist-Verwaltung, mit Ausnahme
+      der unten ausgenommenen) gesperrt und geben einen Fehler zurück, der den Client
+      auffordert, die Best-Practice-Fähigkeit über ha_get_skill_guide zu lesen und
+      den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während dieser Modus
+      aktiv ist, ist das Tool ha_get_skill_guide dauerhaft aktiviert – es ist der
+      einzige Aussteller des Bestätigungsschlüssels. Untergeordnetes Element der Option
+      "Best-Practice-Skills bei Schreibvorgängen anhängen" oben und wirkungslos, solange
+      diese übergeordnete Option deaktiviert ist. Erfordert einen Neustart, um wirksam
+      zu werden.'
+  strict_bps_ungated_tools:
+    name: Best-Practices-Schlüssel pro Tool
+    description: Welche der vom strikten Modus abgedeckten Tools den Bestätigungsschlüssel
+      benötigen. Deaktiviere auf der Einstellungsseite ein Tool, damit Clients es
+      ohne den Schlüssel aufrufen können. Die App-Option (Add-on) enthält nur die
+      herausgenommenen Tools als kommagetrennte Namen (z. B. ha_call_service); leer
+      bedeutet, dass jedes abgedeckte Tool den Schlüssel benötigt. ha_call_service
+      und ha_manage_pipeline können Automatisierungen ausführen und ändern, sodass
+      das Herausnehmen Clients einen Weg um den Schlüssel bei den anderen Tools eröffnet.
   enable_yaml_config_editing:
     name: YAML-Konfigurations-Bearbeitung aktivieren (Beta)
-    description: Beta-Funktion. Ermöglicht KI-Assistenten, Schlüssel der obersten
-      Ebene in configuration.yaml und packages/*.yaml hinzuzufügen, zu ersetzen oder
-      zu entfernen. Nur auf die Whitelist gesetzte Schlüssel sind erlaubt (z. B. template,
-      sensor, command_line, mqtt, knx); Kernschlüssel wie homeassistant, http und
-      recorder sind blockiert. Jede Bearbeitung validiert YAML-Syntax, führt eine
-      Konfigurationsprüfung durch und erstellt ein automatisches Backup. Änderungen
-      an den meisten Schlüsseln erfordern einen vollständigen HA-Neustart, um wirksam
-      zu werden. Siehe docs/beta.md für bekannte Einschränkungen. Dedizierte Tools
-      (Automatisierungen, Skripte, Szenen, Helfer, Template-Sensoren) sollten bevorzugt
-      werden, wenn verfügbar. ERFORDERT, dass der Master-Schalter Beta-Funktionen
-      aktivieren oben (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses
-      Unter-Flag zur Laufzeit ignoriert, unabhängig von seinem Wert hier.
+    description: Beta-Funktion. Ermöglicht KI-Assistenten das Hinzufügen, Ersetzen
+      oder Entfernen von Top-Level-Schlüsseln in configuration.yaml und Paketdateien.
+      Nur auf der Whitelist stehende Schlüssel sind erlaubt (z. B. template, sensor,
+      command_line, mqtt, knx); Kernschlüssel wie homeassistant und http werden blockiert.
+      Jede Änderung validiert die YAML-Syntax, führt eine Konfigurationsprüfung durch
+      und erstellt ein automatisches Backup. Jedes Schreiben führt die von Home Assistant
+      für den Schlüssel vorgesehenen Neuladevorgänge aus; ein Schlüssel ohne einen
+      solchen erfordert einen vollständigen HA-Neustart. Siehe docs/beta.md für bekannte
+      Einschränkungen. Spezifische Tools (Automatisierungen, Skripte, Szenen, Helfer,
+      Vorlagensensoren) sollten bevorzugt werden, sofern sie verfügbar sind. Tools
+      für direkten Dateizugriff berücksichtigen möglicherweise „Geheimnisse schwärzen“
+      oder die Entitätssichtbarkeit nicht konsistent, da sie als Notfall-Tools („Escape-Hatch“-Stil)
+      gelten. ERFORDERLICHT, dass der Hauptschalter „Beta-Funktionen aktivieren (Master)“
+      oben (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag
+      zur Laufzeit unabhängig von seinem Wert hier ignoriert.
   enable_yaml_edit_confirm:
     name: Bestätigung für YAML-Bearbeitungen erfordern (Diff-Vorschau)
     description: 'Unter-Toggle der YAML-Konfigurationsbearbeitung, standardmäßig EIN
@@ -165,29 +212,26 @@ configuration:
       der angeforderten Bearbeitung erfasst werden, bevor sie die Festplatte erreichen
       (Issue #1720). Schalte nur aus, um einen Roundtrip pro Bearbeitung zu sparen.'
   enable_yaml_packages_automation:
-    name: automation in packages/*.yaml erlauben
-    description: Unter-Toggle der YAML-Konfigurationsbearbeitung. Wenn eingeschaltet,
-      akzeptiert ha_config_set_yaml yaml_path='automation' innerhalb von packages/*.yaml.
-      Wenn ausgeschaltet, wird der Aufruf sowohl client- als auch serverseitig abgelehnt.
-      Das Storage-Modus-Tool (ha_config_set_automation) ist nicht betroffen. Standard
-      AUS; wirkt nur, wenn YAML-Konfigurations-Bearbeitung aktivieren oben ebenfalls
-      eingeschaltet ist.
+    name: Automatisierung in Paketdateien erlauben
+    description: Unter-Schalter für die YAML-Konfigurationsbearbeitung. Wenn aktiv,
+      akzeptiert ha_config_set_yaml yaml_path='automation' in Paketdateien. Wenn inaktiv,
+      wird der Aufruf abgelehnt. Das Speichermodus-Tool (ha_config_set_automation)
+      ist davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurations-Bearbeitung
+      aktivieren (Beta)“ oben ebenfalls eingeschaltet ist.
   enable_yaml_packages_script:
-    name: script in packages/*.yaml erlauben
-    description: Unter-Toggle der YAML-Konfigurationsbearbeitung. Wenn eingeschaltet,
-      akzeptiert ha_config_set_yaml yaml_path='script' innerhalb von packages/*.yaml.
-      Wenn ausgeschaltet, wird der Aufruf sowohl client- als auch serverseitig abgelehnt.
-      Das Storage-Modus-Tool (ha_config_set_script) ist nicht betroffen. Standard
-      AUS; wirkt nur, wenn YAML-Konfigurations-Bearbeitung aktivieren oben ebenfalls
-      eingeschaltet ist.
+    name: Skripte in Paketdateien erlauben
+    description: Unter-Schalter für die YAML-Konfigurationsbearbeitung. Wenn aktiv,
+      akzeptiert ha_config_set_yaml yaml_path='script' in Paketdateien. Wenn inaktiv,
+      wird der Aufruf abgelehnt. Das Speichermodus-Tool (ha_config_set_script) ist
+      davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurations-Bearbeitung
+      aktivieren (Beta)“ oben ebenfalls eingeschaltet ist.
   enable_yaml_packages_scene:
-    name: scene in packages/*.yaml erlauben
-    description: Unter-Toggle der YAML-Konfigurationsbearbeitung. Wenn eingeschaltet,
-      akzeptiert ha_config_set_yaml yaml_path='scene' innerhalb von packages/*.yaml.
-      Wenn ausgeschaltet, wird der Aufruf sowohl client- als auch serverseitig abgelehnt.
-      Das Storage-Modus-Tool (ha_config_set_scene) ist nicht betroffen. Standard AUS;
-      wirkt nur, wenn YAML-Konfigurations-Bearbeitung aktivieren oben ebenfalls eingeschaltet
-      ist.
+    name: Szenen in Paketdateien erlauben
+    description: Unter-Schalter für die YAML-Konfigurationsbearbeitung. Wenn aktiv,
+      akzeptiert ha_config_set_yaml yaml_path='scene' in Paketdateien. Wenn inaktiv,
+      wird der Aufruf abgelehnt. Das Speichermodus-Tool (ha_config_set_scene) ist
+      davon nicht betroffen. Standardmäßig AUS; wird nur wirksam, wenn „YAML-Konfigurations-Bearbeitung
+      aktivieren (Beta)“ oben ebenfalls eingeschaltet ist.
   enable_lite_docstrings:
     name: Lite-Tool-Docstrings aktivieren (Beta)
     description: 'Beta-Funktion. Ersetzt die Docstrings von 15 umfangreichen ha-mcp-Tools
@@ -204,34 +248,40 @@ configuration:
       zusätzlichen Tool-Aufruf und erhalten dadurch weniger Anleitung als zuvor).
       Lässt sich am besten mit einem Client kombinieren, der MCP-Ressourcen unterstützt
       oder enable_tool_search nutzt. Erfordert einen Neustart, um wirksam zu werden.
-      ERFORDERT, dass der Hauptschalter „Enable beta features“ oben (und in der Web-UI)
-      eingeschaltet ist – andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig
-      von seinem Wert hier ignoriert.'
+      ERFORDERT, dass der Hauptschalter „Beta-Funktionen aktivieren (Master)“ oben
+      (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag zur
+      Laufzeit unabhängig von seinem Wert hier ignoriert.'
   enable_filesystem_tools:
     name: Dateisystem-Tools aktivieren (Beta)
-    description: 'Setzt HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiviert direkten Dateilese-/-schreibzugriff
-      auf dein Home-Assistant-Dateisystem. WARNUNG: Dies gibt dem MCP-Server sensiblen
-      direkten Dateizugriff auf dein System. Aktiviere nur, wenn du dem KI-Assistenten
-      bei Dateioperationen vertraust. Erfordert Neustart, um wirksam zu werden. ERFORDERT,
-      dass der Master-Schalter Beta-Funktionen aktivieren oben (und in der Web-UI)
-      eingeschaltet ist – andernfalls wird dieses Unter-Flag zur Laufzeit ignoriert,
-      unabhängig von seinem Wert hier.'
+    description: 'Setzt HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiviert den direkten
+      Lese-/Schreibzugriff auf dein Home Assistant-Dateisystem. WARNUNG: Dies gibt
+      dem MCP-Server einen sensiblen direkten Dateizugriff auf dein System. Aktiviere
+      dies nur, wenn du dem KI-Assistenten bei Dateioperationen vertraust. Werkzeuge
+      für den direkten Dateizugriff berücksichtigen möglicherweise „Geheimnisse schwärzen“
+      oder die Sichtbarkeit von Entitäten nicht konsistent, da sie als Werkzeuge im
+      Notfallstil gelten. Erfordert einen Neustart, um wirksam zu werden. ERFORDERLICHE
+      Voraussetzung ist, dass der Hauptschalter „Beta-Funktionen aktivieren (Master)“
+      oben (und in der Web-UI) eingeschaltet ist – andernfalls wird dieses Unter-Flag
+      zur Laufzeit unabhängig von seinem Wert hier ignoriert.'
   enable_code_mode:
     name: Benutzerdefinierte Tool-Sandbox aktivieren (Beta)
-    description: Beta-Funktion. Aktiviert das ha_manage_custom_tool-Tool, mit dem
-      KI-Assistenten benutzerdefinierten Python-Code in einer sicheren Sandbox erstellen,
-      ausführen, speichern und löschen können, wenn kein integriertes Tool die Anfrage
-      verarbeiten kann. Code läuft in einem isolierten Interpreter ohne Dateisystem
-      oder beliebigen Netzwerkzugriff. Sandbox-Code kann die HA REST API aufrufen
-      (api_get/api_post), WebSocket-Befehle senden (ws_send), bestehende MCP-Tools
-      aufrufen (call_tool) oder ein gespeichertes Tool löschen (delete_saved_tool).
-      Gespeicherte Tools bleiben standardmäßig in /data/saved_tools.json erhalten,
-      sodass sie Neustarts der App (Add-on) überstehen, und sind für jeden Client
-      sichtbar, der eine Verbindung herstellen kann. Bekannte Einschränkungen findest
-      du in docs/beta.md. Erfordert einen Neustart, um wirksam zu werden. ERFORDERT,
-      dass der Hauptschalter "Beta-Funktionen aktivieren" oben (und im Web-UI) eingeschaltet
-      ist — andernfalls wird dieses Unterflag zur Laufzeit unabhängig von seinem Wert
-      hier ignoriert.
+    description: 'Beta-Funktion: Erfordert, dass der Master-Schalter „Beta-Funktionen
+      aktivieren (Master)“ eingeschaltet ist, und einen Neustart, um wirksam zu werden.
+      Aktiviert das ha_manage_custom_tool-Werkzeug, mit dem KI-Assistenten benutzerdefinierte
+      Python-Werkzeuge erstellen, ausführen, speichern und löschen können, wenn kein
+      integriertes Werkzeug die Anfrage bearbeiten kann. Der Code läuft in einer eingeschränkten,
+      sicheren Sandbox ohne eigenen Dateisystem- oder Netzzugriff. Die Werkzeuge selbst
+      haben denselben Zugriff auf die HA-REST-API (api_get/api_post), WebSocket-Befehle
+      (ws_send) und bestehende MCP-Werkzeuge (call_tool), den HA-MCP selbst hat, und
+      können ein gespeichertes Werkzeug löschen (delete_saved_tool). Gespeicherte
+      Werkzeuge bleiben standardmäßig erhalten (unter /data/saved_tools.json in der
+      App und unter .ha_mcp/saved_tools.json im Home Assistant-Konfigurationsverzeichnis
+      für den In-Process-Server) und sind für jeden Client sichtbar, der eine Verbindung
+      herstellen kann. WARNUNG: Dieses Werkzeug ist bewusst sehr weitreichend und
+      als Notausgang gedacht. Es kann fast alles tun, was ein Administrator in der
+      Home Assistant-Benutzeroberfläche tun kann, einschließlich des Änderns von HA-MCP-Einstellungen.
+      Es ist nicht für die unbeaufsichtigte Verwendung gedacht. Siehe docs/beta.md
+      für bekannte Einschränkungen.'
   enable_dashboard_screenshot:
     name: Dashboard-Screenshot-Modus aktivieren (Beta)
     description: 'Beta-Funktion — standardmäßig deaktiviert. Fügt das ha_get_dashboard_screenshot-Tool
@@ -245,9 +295,9 @@ configuration:
       sie als Sidecar aus und legen HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL fest. Es
       wird nichts Schweres installiert, es sei denn, du aktivierst dies und installierst
       eine Engine. Erfordert einen Neustart, um wirksam zu werden. ERFORDERT, dass
-      der Master-Schalter „Beta-Funktionen aktivieren“ oben (und in der Web-UI) eingeschaltet
-      ist — andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig von seinem
-      Wert hier ignoriert.'
+      der Master-Schalter „Beta-Funktionen aktivieren (Master)“ oben (und in der Web-UI)
+      eingeschaltet ist — andernfalls wird dieses Unter-Flag zur Laufzeit unabhängig
+      von seinem Wert hier ignoriert.'
   enable_auto_backup:
     name: Automatische Backup-Bearbeitungen
     description: Speichere einen Schnappschuss einer Entität, bevor ein Schreib- oder
@@ -269,25 +319,40 @@ configuration:
       über ha_manage_backup sowie die entsprechenden Backup-Dienste und Befehle in
       ha_call_service zu verwalten. Das Deaktivieren blockiert jede Schnappschuss-Aktion,
       einschließlich des Auflistens. Das Löschen von Schnappschüssen ist nur über
-      ha_manage_backup verfügbar und erfordert zudem „Schnappschuss-Löschung erlauben“.
+      ha_manage_backup verfügbar und erfordert zudem „Snapshot-Löschung erlauben“.
       Das Bearbeiten von Backups und die Backup-Aktionen, die eine Person in der Weboberfläche
       der Einstellungen vornimmt, bleiben verfügbar.
   backup_read_only:
     name: Backup-Verwaltung schreibgeschützt machen
-    description: Erlaube KI-Assistenten, Bearbeitungs-Backups aufzulisten, anzuzeigen
-      und zu vergleichen sowie vollständige HA-Schnappschüsse aufzulisten, wenn Schnappschuss-Aktionen
-      aktiviert sind. Blockiere das manuelle Erstellen, Wiederherstellen (einschließlich
-      Bearbeitungs-Wiederherstellungen) und Löschen von Backups, einschließlich der
-      entsprechenden Backup-Dienste und Befehle in ha_call_service. Automatische Backups
-      vor Bearbeitungen laufen weiter. Die Backup-Aktionen, die eine Person in der
-      Weboberfläche der Einstellungen vornimmt, bleiben verfügbar.
+    description: Erlaubt KI-Assistenten, Backups aufzulisten, anzuzeigen und Diff-Änderungen
+      daran vorzunehmen sowie vollständige HA-Snapshots aufzulisten, wenn Snapshot-Aktionen
+      aktiviert sind. Blockiert das manuelle Erstellen, Wiederherstellen (einschließlich
+      Bearbeitungswiederherstellungen), Löschen von Backups sowie Änderungen an den
+      Backup-Einstellungen von Home Assistant, einschließlich der entsprechenden Backup-Dienste
+      und Befehle in ha_call_service. Automatische Backups vor Bearbeitungen werden
+      weiterhin erstellt. Die Backup-Aktionen, die eine Person in der Web-Einstellungsoberfläche
+      ausführt, bleiben verfügbar.
+  enable_settings_transfer_actions:
+    name: Erlaube ha_manage_backup das Exportieren und Importieren von Einstellungen
+    description: Erlaube KI-Assistenten, die Einstellungsdatei dieses Servers herunterzuladen
+      und über ha_manage_backup zu importieren, so wie es die Schaltflächen Exportieren
+      und Importieren auf dem Tab Server-Einstellungen tun. Ein Import behält die
+      Einstellungen bei, die nur für Menschen bestimmt sind, und das Ändern der Sicherheitsrichtlinie,
+      der Entitätssichtbarkeit oder der Berechtigungen für File & YAML Tools erfordert
+      zudem Zugriff auf die Entwicklerwerkzeuge für Sicherheitsrichtlinien. Ein Import
+      kann auch den Entwicklermodus, Tools und Funktionen einschalten sowie Schutzmaßnahmen
+      wie das Verbergen von Geheimnissen, die SSL-Überprüfung und die IPv6-Whitelist
+      ausschalten, wie es in der Datei steht. Überprüfe daher deine Einstellungen,
+      nachdem ein KI-Assistent diese importiert hat.
   enable_snapshot_delete:
     name: Snapshot-Löschung erlauben
-    description: Erlaube ha_manage_backup das Löschen vollständiger Home Assistant-Schnappschüsse.
-      Ein Schnappschuss ist möglicherweise der letzte Ausweg nach einer fehlerhaften
-      Änderung, daher muss eine Person dies aktivieren. Geplante Backups, der neueste
-      Schnappschuss und Schnappschüsse, die jünger als das Mindestalter sind, bleiben
-      geschützt.
+    description: Erlaubt es ha_manage_backup, vollständige Home Assistant-Snapshots
+      zu löschen. Ein Snapshot ist möglicherweise der letzte Ausweg nach einer fehlerhaften
+      Änderung, daher muss diese Option von einer Person aktiviert werden. Geplante
+      Backups, der neueste Snapshot und Snapshots, die jünger als das Mindestalter
+      sind, bleiben geschützt. Dies erlaubt auch, die Anzahl der von Home Assistant
+      aufbewahrten Backups oder die Aufbewahrungsdauer zu ändern; Home Assistant löscht
+      diejenigen, die nicht mehr aufbewahrt werden, einschließlich geplanter Backups.
   snapshot_delete_min_age_days:
     name: Mindestalter des Snapshots zum Löschen (Tage)
     description: Wie alt ein Schnappschuss in Tagen sein muss, bevor er gelöscht werden
@@ -308,6 +373,24 @@ configuration:
       oben im Tools-Tab und können nicht vom Web-Settings-UI entfernt werden, ohne
       diese Option zuerst zu entfernen. Nützlich in Kombination mit Tool Search. Kommagetrennte
       Tool-Namen.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Für einen Cloudflare Tunnel zum Port dieser App (Add-on) hinter einer
+      Cloudflare Access-Anwendung, wie einer mit Managed OAuth. Sobald beide Felder
+      gesetzt sind, benötigt eine Anfrage, die über Cloudflare kommt, ein gültiges
+      Access-Token für diese Anwendung, andernfalls wird sie mit 403 abgelehnt. Clients
+      in deinem lokalen Netzwerk und Home Assistant Ingress benötigen keines. Webhook
+      Proxy-App-Anrufe, die Home Assistant über Cloudflare erreichen, werden abgelehnt.
+      Erfordert einen Neustart.
+    fields:
+      team_domain:
+        name: Team-Domain
+        description: Dein Cloudflare Zero Trust-Teamname oder deine Domain, zum Beispiel
+          myteam oder myteam.cloudflareaccess.com.
+      audience:
+        name: Anwendungs-Audience-Tag (AUD)
+        description: Das Application Audience-Tag (AUD) der Access-Anwendung aus deren
+          zusätzlichen Einstellungen in Cloudflare Zero Trust.
   secret_path:
     name: Secret-Pfad Override
     description: 'Optionaler benutzerdefinierter HTTP-Pfad für den MCP-Server. Leer

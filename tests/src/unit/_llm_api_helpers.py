@@ -1,29 +1,16 @@
-"""Shared helpers for the ``llm_api`` unit tests (issue #1745)."""
+"""Shared helpers for the tests of Core's LLM APIs (``llm_api``, ``llm_tools``)."""
 
 from __future__ import annotations
 
-import asyncio
-from contextlib import asynccontextmanager
+from collections.abc import Callable
 from dataclasses import dataclass
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
 
+import voluptuous as vol
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
-
-from custom_components.ha_mcp_tools import llm_api
-from custom_components.ha_mcp_tools.const import DOMAIN, EXPOSURE_FULL
-
-FULL_ID = f"{DOMAIN}-entry-1745"
-
-
-@dataclass
-class CoreToolResult:
-    """Shape of Core's ``llm.ToolResult`` (2026.10+)."""
-
-    data: Any
-    error: bool = False
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockModule, mock_integration
 
 
 def llm_context() -> llm.LLMContext:
@@ -42,76 +29,108 @@ def registered_apis(hass: HomeAssistant) -> dict[str, Any]:
     return {api.id: api for api in llm.async_get_apis(hass)}
 
 
-def make_hass() -> MagicMock:
-    hass = MagicMock(name="hass")
-    hass.data = {}
-
-    async def _executor(func, *args):
-        return func(*args)
-
-    hass.async_add_executor_job = AsyncMock(side_effect=_executor)
-    return hass
+async def set_up_core_apis(hass: HomeAssistant) -> None:
+    """Core's own LLM APIs, ``assist`` and ``homeassistant``."""
+    for domain in ("llm", "homeassistant"):
+        assert await async_setup_component(hass, domain, {})
 
 
-def tool_entry(
-    name: str = "ha_search",
-    *,
-    exposed: bool = True,
-    pinned: bool = False,
-    stamped: bool = True,
-    description: str | None = None,
-    params: str | None = "query (string)",
-) -> SimpleNamespace:
-    namespace: dict[str, Any] = {"llm_api_exposed": exposed, "pinned": pinned}
-    if params is not None:
-        namespace["params"] = params
-    meta = {"ha_mcp": namespace} if stamped else None
-    return SimpleNamespace(
-        name=name,
-        description=description if description is not None else f"{name} description",
-        inputSchema={"type": "object", "properties": {"query": {"type": "string"}}},
-        meta=meta,
+class SortTool(llm.Tool):
+    """A tool of the made-up integration."""
+
+    name = "sort"
+    title = "Arrange"
+    description = "Tidies the pantry."
+    integration: str | None = "made_up"
+    parameters = vol.Schema(
+        {
+            vol.Optional("shelves"): [vol.In(["top", "bottom"])],
+            vol.Optional("limit"): vol.Maybe(int),
+        }
+    )
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        user = llm_context.context.user_id if llm_context.context else None
+        return llm.ToolResult(data={"sorted": tool_input.tool_args, "user_id": user})
+
+
+class LooseTool(SortTool):
+    """A tool that only reads and names no integration, which Core allows."""
+
+    name = "count"
+    title = "Tally"
+    description = "Adds up the jars."
+    integration = None
+    annotations = llm.ToolAnnotations(
+        read_only=True, destructive=False, idempotent=True, open_world=False
     )
 
 
-def fake_session(
-    monkeypatch,
-    *,
-    tools: list[Any] | None = None,
-    instructions: str | None = "Use the skills-first workflow.",
-    call_result: Any = None,
-    raise_on_open: BaseException | None = None,
-    delay: float = 0.0,
-) -> SimpleNamespace:
-    """Patch ``llm_api._mcp_session`` with a fake and return the session."""
-    # The default lists ha_search exposed, the tool the call tests forward;
-    # every forwarded call re-reads exposure from this list.
-    listed = [tool_entry()] if tools is None else tools
-    session = SimpleNamespace(
-        list_tools=AsyncMock(return_value=SimpleNamespace(tools=listed)),
-        call_tool=AsyncMock(return_value=call_result),
-    )
-    init_result = SimpleNamespace(instructions=instructions)
+class SpoiledTool(SortTool):
+    """A tool whose result is an error."""
 
-    @asynccontextmanager
-    async def fake_mcp_session(url):
-        """Stand in for ``_mcp_session``: record the url, yield the fake session."""
-        session.url = url
-        if raise_on_open is not None:
-            raise raise_on_open
-        if delay:
-            await asyncio.sleep(delay)
-        yield session, init_result
+    name = "taste"
 
-    monkeypatch.setattr(llm_api, "_mcp_session", fake_mcp_session)
-    return session
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        return llm.ToolResult(data={"error": "the jam went off"}, error=True)
 
 
-def make_api(hass: HomeAssistant, mode: str = EXPOSURE_FULL) -> Any:
-    return llm_api.HaMcpLlmApi(
-        hass=hass,
-        id=FULL_ID,
-        name="HA-MCP Server",
-        server_url="http://127.0.0.1:9584/private_x",
-        mode=mode,
-    )
+class TippedTool(SortTool):
+    """A tool that raises what no Core tool raises."""
+
+    name = "stack"
+
+    async def async_call(
+        self,
+        hass: HomeAssistant,
+        tool_input: llm.ToolInput,
+        llm_context: llm.LLMContext,
+    ) -> llm.ToolResult:
+        raise ValueError("the shelf tipped over")
+
+
+@dataclass(slots=True, kw_only=True)
+class MadeUpAPI(llm.API):
+    """An LLM API that can fail to build, or bring its own serializer, prompt
+    or tools."""
+
+    error: Exception | None = None
+    serializer: Callable[[Any], Any] | None = None
+    prompt: str = ""
+    tools: tuple[llm.Tool, ...] = (SortTool(), LooseTool())
+
+    async def async_get_api_instance(
+        self, llm_context: llm.LLMContext
+    ) -> llm.APIInstance:
+        if self.error is not None:
+            raise self.error
+        return llm.APIInstance(
+            api=self,
+            api_prompt=self.prompt,
+            llm_context=llm_context,
+            tools=list(self.tools),
+            custom_serializer=self.serializer,
+        )
+
+
+async def set_up_made_up_api(hass: HomeAssistant, **behaviour: Any) -> None:
+    """Set up the integration ``made_up``, which registers a ``MadeUpAPI``."""
+
+    async def async_setup(hass: HomeAssistant, config: dict[str, Any]) -> bool:
+        llm.async_register_api(
+            hass, MadeUpAPI(hass=hass, id="made_up", name="Made up", **behaviour)
+        )
+        return True
+
+    mock_integration(hass, MockModule("made_up", async_setup=async_setup))
+    assert await async_setup_component(hass, "made_up", {})

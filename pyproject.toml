@@ -1,18 +1,18 @@
 [build-system]
-requires = ["uv_build>=0.12.17,<0.14"]
+requires = [
+    # renovate: datasource=github-releases depName=astral-sh/uv
+    "uv_build==0.13.8",
+]
 build-backend = "uv_build"
 
 [project]
 name = "ha-mcp"
-version = "9.1.2"
+version = "10.0.0"
 description = "Configure and automate Home Assistant with Claude, ChatGPT, and other AI assistants."
 readme = "README.md"
-# Upper bound widened to <3.15 so the package installs on Home Assistant's
-# interpreter when run in-process by the ha_mcp_tools component (HA
-# core-2026.7 ships Python 3.14). ruff infers its target from this floor, so
-# it writes no 3.14-only syntax while 3.13 can still install; CI, mypy, the
-# images and the dev environment run 3.14.
-requires-python = ">=3.13,<3.15"
+# Home Assistant's interpreter: the ha_mcp_tools component runs this code
+# in-process (HA core-2026.7 ships Python 3.14).
+requires-python = ">=3.14,<3.15"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
@@ -23,32 +23,33 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
     "Topic :: Home Automation",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
 
 dependencies = [
-    # fastmcp/mcp/mcp-types are vendored (scripts/vendor_fastmcp.py) so HA
-    # Core's own mcp 1.x pin can't conflict. Below: their runtime requirements.
-    "anyio>=4.10; python_version >= '3.14'",
-    "anyio>=4.9; python_version < '3.14'",
-    "authlib>=1.6.11",
+    # fastmcp/mcp/mcp-types are vendored (scripts/vendor_fastmcp.py) so their
+    # versions need not match HA Core's exact mcp pin in the embedded install.
+    # Below: their runtime requirements.
+    # That script raises any floor in this array a vendored bump needs.
+    "anyio>=4.10",
+    "authlib>=1.9.5",
     "certifi>=2026.10.19",
     "cyclopts>=4.0.0",
+    "email-validator>=2.0.0",
     "exceptiongroup>=1.2.2",
     "griffelib>=2.0.0",
     "httpx2>=2.10.0",
-    "joserfc>=1.5.0",
+    "joserfc>=1.7.6",
     "jsonref>=1.1.0",
     "jsonschema>=4.20.0",
     "jsonschema-path>=0.3.4",
     "openapi-pydantic>=0.6.0",
-    "opentelemetry-api>=1.28.0",
+    "opentelemetry-api>=1.45.2",
     "platformdirs>=4.0.0",
     "psutil>=7.0.0",
-    "py-key-value-aio[filetree,keyring,memory]>=0.4.4,<0.5.0",
+    "py-key-value-aio[filetree,keyring,memory]>=0.4.6,<0.6.0",
     "pydantic-settings>=2.0.0",
     "pyjwt[crypto]>=2.10.1",
     "pyperclip>=1.9.0",
@@ -60,18 +61,23 @@ dependencies = [
     "starlette>=1.0.1",
     "typing-extensions>=4.13.0",
     "typing-inspection>=0.4.1",
-    "uncalled-for>=0.4.0",
+    # 0.6.2 keeps a function alive when its cached signature leads back to it,
+    # so the embedded server's code stays in memory after a restart
+    # (chrisguidry/uncalled-for#38).
+    "uncalled-for>=0.6.3",
     "uvicorn>=0.35; sys_platform != 'emscripten'",
     "watchfiles>=1.0.0",
-    # Shared with the embedded HA process: admit Core's versions, including
-    # compatible updates, instead of requiring it to keep our exact pin.
-    # uv.lock selects standalone versions; HA's own constraints select
-    # the embedded versions. Check both the HACS minimum and current Core
-    # before raising these floors; standalone lock updates can move independently.
-    "httpx[socks]>=0.28.1,<0.29",
-    "pydantic[email]>=2.13.4,<3",
-    "python-dotenv>=1.2.4,<2",
-    "truststore>=0.10.4,<0.11",
+    # Shared with the embedded HA process, which runs on Core's copy: floors
+    # only. uv.lock holds Core's exact pin for the standalone installs, so a
+    # ceiling here only blocks the Core update that crosses it. Check both the
+    # hacs.json minimum and current Core before raising these floors.
+    # A vendored bump can raise them automatically; Fast Checks' Core constraint
+    # check then fails one that excludes a version either Core pins exactly.
+    "httpx[socks]>=0.28.1",
+    "pydantic>=2.13.4",
+    "python-dotenv>=1.2.4",
+    "truststore>=0.10.4",
+    "ulid-transform>=2.2.9",
     # websockets is deliberately ABSENT from this list: ha-mcp ships its own
     # private copy (src/ha_mcp/_vendor/websockets, pinned in the vendor
     # requirements.txt and synced by scripts/vendor_websockets.py) and never
@@ -84,13 +90,10 @@ dependencies = [
     # (Core and other integrations install it), so what keeps us off it is the
     # vendored import path, not the absence of this line — and the embedded no-stomp e2e guard is
     # what proves no install of ours ever replaces the shared copy.
-    # Range (not a hard pin) so the resolver can satisfy Home Assistant's own
-    # cryptography constraint when ha-mcp is installed into the HA venv for
-    # in-process embedding (HA 2026.6 pins cryptography==48.0.0, 2026.7 pins
-    # 48.0.1 — the floor must admit every supported core's pin; live-found on
-    # the embedded e2e lane against the HA 2026.6.4 image).
-    # Only the vendored fastmcp and mcp trees import cryptography; our own code does not.
-    "cryptography>=48.0.0,<51",
+    # Floor only, like the shared block above: the in-process server uses the
+    # copy Home Assistant ships. Only the vendored fastmcp and mcp trees
+    # import cryptography; our own code does not.
+    "cryptography>=48.0.0",
     "pydantic-monty==0.0.18",
     "tzdata>=2024.1",
     "packaging>=24.0",
@@ -127,6 +130,7 @@ source-exclude = [
 
 [tool.mypy]
 python_version = "3.14"
+plugins = ["pydantic.mypy"]
 mypy_path = "src"
 # /tmp keeps the cache on Linux tmpfs — avoids the slow Windows FS in WSL2.
 # Windows-native contributors can remove this line or override with MYPY_CACHE_DIR.
@@ -146,6 +150,17 @@ check_untyped_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 explicit_package_bases = true
+
+[tool.pydantic-mypy]
+# Keep the field types on a model's __init__; the plugin's default types
+# every argument as Any.
+init_typed = true
+
+# The private copies are generated from the checked standalone sources and
+# wheel packages. They exist in the extracted bundle only at runtime.
+[[tool.mypy.overrides]]
+module = ["custom_components.ha_mcp_tools._bundled.*"]
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 # Vendored websockets: upstream's typing, not ours to check. follow_imports
@@ -174,250 +189,6 @@ module = ["tests.*"]
 disallow_untyped_defs = false
 warn_return_any = false
 disable_error_code = ["import-not-found", "import-untyped"]
-
-[[tool.mypy.overrides]]
-# Test files written before mypy ran on the tests (and the E2E helpers they
-# import). scripts/mypy_tests_exact.py keeps this list exact: fixing a module
-# removes it, and no new module is added (tests/AGENTS.md, "Unit Tests Run on
-# Real Home Assistant Core").
-module = [
-    "tests.addon.test_addon_startup",
-    "tests.addon.test_addon_structure",
-    "tests.addon.test_webhook_proxy",
-    "tests.haos_image_build.build_image",
-    "tests.haos_image_build.dev_addon_tree",
-    "tests.src.e2e._conftest_readiness",
-    "tests.src.e2e.conftest",
-    "tests.src.e2e.error_handling.test_network_errors",
-    "tests.src.e2e.utilities.cleanup",
-    "tests.src.e2e.workflows.auto_backup.test_capture_and_restore",
-    "tests.src.unit._backup_snapshot_fakes",
-    "tests.src.unit._js_harness",
-    "tests.src.unit.policy.test_allow_list",
-    "tests.src.unit.policy.test_evaluator",
-    "tests.src.unit.policy.test_handlers",
-    "tests.src.unit.policy.test_model",
-    "tests.src.unit.policy.test_mrtr",
-    "tests.src.unit.policy.test_mrtr_transport",
-    "tests.src.unit.test_addon_connection_hints",
-    "tests.src.unit.test_area_filter_search",
-    "tests.src.unit.test_auto_backup_e2e_isolation",
-    "tests.src.unit.test_auto_backup_path_refusal",
-    "tests.src.unit.test_backup_access",
-    "tests.src.unit.test_backup_bulk_delete_outcomes",
-    "tests.src.unit.test_backup_calendar_restore",
-    "tests.src.unit.test_backup_capture_cancellation",
-    "tests.src.unit.test_backup_diff",
-    "tests.src.unit.test_backup_diff_error_mapping",
-    "tests.src.unit.test_backup_files",
-    "tests.src.unit.test_backup_integrations",
-    "tests.src.unit.test_backup_manager",
-    "tests.src.unit.test_backup_manager_review",
-    "tests.src.unit.test_backup_restore_consumers",
-    "tests.src.unit.test_backup_restore_preflight",
-    "tests.src.unit.test_backup_snapshot",
-    "tests.src.unit.test_backup_snapshot_restore",
-    "tests.src.unit.test_backup_todo",
-    "tests.src.unit.test_bug_report_redaction",
-    "tests.src.unit.test_build_skill_content",
-    "tests.src.unit.test_bulk_device_control",
-    "tests.src.unit.test_bulk_selector",
-    "tests.src.unit.test_call_service_return_response",
-    "tests.src.unit.test_call_service_snapshot_guard",
-    "tests.src.unit.test_call_service_ws_command",
-    "tests.src.unit.test_caller_token_auth",
-    "tests.src.unit.test_card_definitions",
-    "tests.src.unit.test_card_review_round6",
-    "tests.src.unit.test_codeql_workflow_shape",
-    "tests.src.unit.test_codex_workflow_contracts",
-    "tests.src.unit.test_compact_service_result",
-    "tests.src.unit.test_component_api",
-    "tests.src.unit.test_component_automation_config",
-    "tests.src.unit.test_component_bulk_call_service_contract",
-    "tests.src.unit.test_component_call_service_contract",
-    "tests.src.unit.test_component_config_entries",
-    "tests.src.unit.test_component_dashboard_edit",
-    "tests.src.unit.test_component_dashboards_contract",
-    "tests.src.unit.test_component_helper_collections",
-    "tests.src.unit.test_component_helpers_list",
-    "tests.src.unit.test_component_oauth_callbacks_ws",
-    "tests.src.unit.test_component_readapi_contract",
-    "tests.src.unit.test_component_search_locations",
-    "tests.src.unit.test_component_template_diagnose",
-    "tests.src.unit.test_component_ws_phase2_async",
-    "tests.src.unit.test_component_ws_search",
-    "tests.src.unit.test_config",
-    "tests.src.unit.test_config_flow",
-    "tests.src.unit.test_config_flow_server",
-    "tests.src.unit.test_config_get_dashboard_search_error",
-    "tests.src.unit.test_core_contract",
-    "tests.src.unit.test_creation_snapshot_flow",
-    "tests.src.unit.test_custom_component_file_edits",
-    "tests.src.unit.test_custom_component_file_writes",
-    "tests.src.unit.test_dashboard_edit_routing",
-    "tests.src.unit.test_dashboard_get_no_config_routing",
-    "tests.src.unit.test_dashboard_patch",
-    "tests.src.unit.test_dashboard_screenshot",
-    "tests.src.unit.test_dashboard_screenshot_theme_guard",
-    "tests.src.unit.test_deep_search_error_handling",
-    "tests.src.unit.test_deep_search_helper_rename_1794",
-    "tests.src.unit.test_domain_handlers",
-    "tests.src.unit.test_e2e_failure_diagnostics",
-    "tests.src.unit.test_e2e_lane_env_shape",
-    "tests.src.unit.test_e2e_session_fixture_cleanup",
-    "tests.src.unit.test_embedded_listen",
-    "tests.src.unit.test_embedded_server",
-    "tests.src.unit.test_embedded_setup",
-    "tests.src.unit.test_embedded_teardown",
-    "tests.src.unit.test_embedded_version_dist",
-    "tests.src.unit.test_embedded_worker_teardown_2127",
-    "tests.src.unit.test_entity_backup_component",
-    "tests.src.unit.test_entity_expose_changed",
-    "tests.src.unit.test_extract_tools_field_info",
-    "tests.src.unit.test_fast_checks_workflow_shape",
-    "tests.src.unit.test_filesystem_doc_parity",
-    "tests.src.unit.test_generate_locales",
-    "tests.src.unit.test_get_state_fields_projection",
-    "tests.src.unit.test_ha_bulk_control_component_routing",
-    "tests.src.unit.test_ha_call_event",
-    "tests.src.unit.test_ha_call_service_component_routing",
-    "tests.src.unit.test_ha_config_resolvers_component_routing",
-    "tests.src.unit.test_ha_dev_manage_server_component_contract",
-    "tests.src.unit.test_ha_dev_manage_server_component_routing",
-    "tests.src.unit.test_ha_dev_server_entry_component_routing",
-    "tests.src.unit.test_ha_get_entity_component_routing",
-    "tests.src.unit.test_ha_get_integration_component_routing",
-    "tests.src.unit.test_ha_manage_blueprints_component_routing",
-    "tests.src.unit.test_ha_mcp_server_entry",
-    "tests.src.unit.test_ha_overview_component_routing",
-    "tests.src.unit.test_ha_search_component_routing",
-    "tests.src.unit.test_ha_search_merge",
-    "tests.src.unit.test_ha_search_request_count",
-    "tests.src.unit.test_ha_search_response_contract",
-    "tests.src.unit.test_ha_write_file_edits",
-    "tests.src.unit.test_hacs_actions",
-    "tests.src.unit.test_hacs_own_repository",
-    "tests.src.unit.test_hacs_repo_registration",
-    "tests.src.unit.test_hacs_token_injection",
-    "tests.src.unit.test_haos_image_workflow_shape",
-    "tests.src.unit.test_haos_supervisor_wait",
-    "tests.src.unit.test_helper_config_fold",
-    "tests.src.unit.test_helper_core_payload",
-    "tests.src.unit.test_helper_flows",
-    "tests.src.unit.test_helper_input_validation",
-    "tests.src.unit.test_helper_response_shape",
-    "tests.src.unit.test_history_helpers",
-    "tests.src.unit.test_history_summary",
-    "tests.src.unit.test_http_transport_options",
-    "tests.src.unit.test_image_info",
-    "tests.src.unit.test_individual_fetch_settings",
-    "tests.src.unit.test_integration_reconfigure",
-    "tests.src.unit.test_integration_ws_commands",
-    "tests.src.unit.test_list_services_fields_projection",
-    "tests.src.unit.test_listen_sockets",
-    "tests.src.unit.test_llm_api",
-    "tests.src.unit.test_llm_api_call_exposure",
-    "tests.src.unit.test_llm_api_probe",
-    "tests.src.unit.test_llm_tool_metadata",
-    "tests.src.unit.test_mandatory_tool_warnings",
-    "tests.src.unit.test_mcp_webhook",
-    "tests.src.unit.test_oauth",
-    "tests.src.unit.test_oauth_autoapprove",
-    "tests.src.unit.test_oauth_consent_binding",
-    "tests.src.unit.test_oauth_core_forward_tls",
-    "tests.src.unit.test_oauth_dcr",
-    "tests.src.unit.test_oauth_ha_auth",
-    "tests.src.unit.test_oauth_legacy_component",
-    "tests.src.unit.test_oidc_compat",
-    "tests.src.unit.test_options_restore_review",
-    "tests.src.unit.test_overview_repairs",
-    "tests.src.unit.test_overview_system_info",
-    "tests.src.unit.test_performance_parallelization",
-    "tests.src.unit.test_read_only",
-    "tests.src.unit.test_redact_diagnostics_secrets",
-    "tests.src.unit.test_redaction",
-    "tests.src.unit.test_redaction_app_option_keys",
-    "tests.src.unit.test_reference_validator",
-    "tests.src.unit.test_release_notes_wiring_shape",
-    "tests.src.unit.test_remove_helper_storage_id",
-    "tests.src.unit.test_renamed_tools",
-    "tests.src.unit.test_resource_codec",
-    "tests.src.unit.test_rest_client_admin_gate",
-    "tests.src.unit.test_rest_client_automations",
-    "tests.src.unit.test_rest_client_get_error_log",
-    "tests.src.unit.test_rest_client_scenes",
-    "tests.src.unit.test_rest_client_scripts",
-    "tests.src.unit.test_rest_client_states",
-    "tests.src.unit.test_scene_fragment_matcher",
-    "tests.src.unit.test_search_fields_projection",
-    "tests.src.unit.test_search_pagination",
-    "tests.src.unit.test_search_related_graph",
-    "tests.src.unit.test_search_time_budget_settings",
-    "tests.src.unit.test_server_access_switch",
-    "tests.src.unit.test_set_dashboard_metadata",
-    "tests.src.unit.test_settings_backup_review",
-    "tests.src.unit.test_settings_ui",
-    "tests.src.unit.test_settings_ui_handler_selection",
-    "tests.src.unit.test_settings_ui_i18n",
-    "tests.src.unit.test_sidecar_pin_port",
-    "tests.src.unit.test_standard_mode_logging",
-    "tests.src.unit.test_startup_log_collector",
-    "tests.src.unit.test_stdio_settings_sidecar",
-    "tests.src.unit.test_stdio_sidecar_disable",
-    "tests.src.unit.test_storage_helper_backup",
-    "tests.src.unit.test_strict_bps",
-    "tests.src.unit.test_supply_chain_workflow_shape",
-    "tests.src.unit.test_template_deleted_recovery",
-    "tests.src.unit.test_template_generic_routing",
-    "tests.src.unit.test_template_helper_backup",
-    "tests.src.unit.test_template_restore_safety",
-    "tests.src.unit.test_template_review_outcomes",
-    "tests.src.unit.test_tool_docs_sync",
-    "tests.src.unit.test_tools_addons",
-    "tests.src.unit.test_tools_areas",
-    "tests.src.unit.test_tools_bug_report",
-    "tests.src.unit.test_tools_config_scenes",
-    "tests.src.unit.test_tools_config_scripts",
-    "tests.src.unit.test_tools_entities",
-    "tests.src.unit.test_tools_entry_lifecycle",
-    "tests.src.unit.test_tools_filesystem",
-    "tests.src.unit.test_tools_get_states",
-    "tests.src.unit.test_tools_integrations",
-    "tests.src.unit.test_tools_logs_fault_log",
-    "tests.src.unit.test_tools_resources_patch",
-    "tests.src.unit.test_tools_services_real_core",
-    "tests.src.unit.test_tools_system",
-    "tests.src.unit.test_tools_todo",
-    "tests.src.unit.test_tools_todo_bridge",
-    "tests.src.unit.test_tools_utility_error_log_records",
-    "tests.src.unit.test_tools_utility_error_log_structured",
-    "tests.src.unit.test_tools_utility_supervisor_logs",
-    "tests.src.unit.test_translate_locales",
-    "tests.src.unit.test_uat_mcp_env",
-    "tests.src.unit.test_ui_panel",
-    "tests.src.unit.test_usage_logger",
-    "tests.src.unit.test_util_helpers",
-    "tests.src.unit.test_util_helpers_internal_strip",
-    "tests.src.unit.test_validation_middleware",
-    "tests.src.unit.test_vendored_fastmcp",
-    "tests.src.unit.test_vendored_websockets",
-    "tests.src.unit.test_webhook_proxy_dev_isolation",
-    "tests.src.unit.test_webhook_proxy_liveness",
-    "tests.src.unit.test_webhook_proxy_oauth_unified",
-    "tests.src.unit.test_webhook_proxy_sync",
-    "tests.src.unit.test_websocket_client",
-    "tests.src.unit.test_ws_close_pending_requests_1721",
-    "tests.src.unit.test_ws_credential_guard",
-    "tests.src.unit.test_ws_degraders_warn",
-    "tests.src.unit.test_ws_pool_loop_change_1994",
-    "tests.src.unit.test_yaml_config_tool",
-    "tests.src.unit.test_zone_tools_core_contract",
-    "tests.src.unit.visibility.test_enforcement",
-    "tests.src.unit.visibility.test_hidden_config_file_reads",
-    "tests.src.unit.visibility.test_overview_filter",
-    "tests.src.unit.visibility.test_smart_search_filter",
-]
-ignore_errors = true
 
 [[tool.mypy.overrides]]
 module = [
@@ -455,6 +226,15 @@ extend-exclude = [
     "custom_components/**/*.json",
 ]
 
+
+# 3.13 syntax where an older Python must still parse the code: the package's
+# Python-version guard (to print its error instead of a SyntaxError), and the
+# Webhook Proxy, whose component runs on the user's Home Assistant.
+[tool.ruff.per-file-target-version]
+"src/ha_mcp/__init__.py" = "py313"
+"homeassistant-addon-webhook-proxy/**" = "py313"
+"homeassistant-addon-webhook-proxy-dev/**" = "py313"
+
 [tool.ruff.lint]
 select = [
     "E",     # pycodestyle errors
@@ -474,6 +254,7 @@ select = [
     "SIM",   # simplify
     "PLE",   # pylint errors (real bugs: bad logging args, await outside async)
     "BLE001", # blind except: catches Exception without re-raising or logging the traceback
+    "ISC004", # implicit string concatenation in a collection: often a missing comma; parenthesize an intended one
     # Targeted pylint conventions/refactors/warnings. The PL family is NOT
     # selected wholesale: PLC0415 (import-outside-top-level) fights the
     # deliberate lazy-init architecture, and PLR2004 (magic values),
@@ -525,6 +306,25 @@ ignore = [
 # stable tree, and an edit to the dev tree needs an app version bump.
 "homeassistant-addon-webhook-proxy/start.py" = ["BLE001"]
 "homeassistant-addon-webhook-proxy-dev/start.py" = ["BLE001"]
+# A pull request cannot edit the stable tree; the dev copy is fixed, and the
+# next promotion brings the fix here. Remove this entry on that promotion.
+"homeassistant-addon-webhook-proxy/mcp_proxy/oauth_dcr.py" = ["ISC004"]
+# Parenthesizing a concatenation adds two lines, and these files are over the
+# module-size limit, which no change may grow. Remove an entry when its file
+# is split below the limit and its concatenations are parenthesized.
+"src/ha_mcp/backup_manager.py" = ["ISC004"]
+"src/ha_mcp/server.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_addons.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_code.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_config_dashboards.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_config_scenes.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_dev.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_integrations.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_registry.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_service.py" = ["ISC004"]
+"src/ha_mcp/tools/tools_system.py" = ["ISC004"]
+"tests/haos_image_build/build_image.py" = ["ISC004"]
+"tests/src/haos_runtime.py" = ["ISC004"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -543,7 +343,9 @@ strict_config = true
 addopts = [
     "--verbose",
     "--tb=short",
-    "--maxfail=3",
+    # A module that fails to import is reported beside the failing tests
+    # instead of stopping the run before any test runs.
+    "--continue-on-collection-errors",
     "-ra",
     "--durations=10",
     # Core's test plugin (pytest-homeassistant, dev group) blocks sockets,
@@ -567,6 +369,8 @@ markers = [
 
     # Test types
     "unit: unit tests (isolated, fast)",
+    "loop_debug: unit tests whose code crosses threads keep asyncio debug mode on, which Core's test plugin turns on for every test (tests/src/unit/conftest.py)",
+    "legacy_component_fallback: unit tests that run with the legacy_component_fallback setting on, so an outdated or failing ha_mcp_tools component takes the no-component route (tests/src/unit/conftest.py)",
     "e2e: end-to-end tests with full system",
     "performance: performance and load tests",
 
@@ -592,22 +396,25 @@ markers = [
     "floor: floor management tests",
     "zone: zone management tests",
     "group: entity group management tests",
-    "hacs: HACS (Home Assistant Community Store) tests",
-    "update_path: component (stable tag + working tree) x new-server in-process update-path e2e (dedicated lane; runs only with E2E_UPDATE_PATH=1; #1783/#1785)",
+    "hacs: Marketplace (store tools) tests",
+    "update_path: released component replaced by the working tree's, then a Core restart (dedicated lane; runs only with E2E_UPDATE_PATH=1; #1783/#1785)",
     "core: core tool tests (state, service, bulk control, history, templates)",
     "config: configuration management tests (helpers, labels)",
     "filesystem: filesystem access tools tests",
     "haos_only: skip unless HAOS_TEST_IMAGE_PATH is set (HAOS-QEMU backend required; #1281)",
     "beta_haos_only: beta HAOS image lanes with Supervisor/Core version expectations configured",
     "container_only: skip when HAOS backend is active (testcontainer-specific behavior; #1281)",
-    "embedded_only: only the embedded testcontainer backend (E2E_BACKEND=embedded), the one lane that installs ha-mcp into the HA image (#2245)",
+    "embedded_only: only the embedded testcontainer backend (E2E_BACKEND=embedded), the one lane whose session Core runs the in-process server (#2245)",
     "external_only: in-process-server tiers only - skip for inaddon, stdio, container-embedded, and HAOS-embedded servers; #1349, #1527, #2233",
     "inaddon_only: HAOS inaddon mode only - exercises is_running_in_addon()=True paths; #1349",
     "haos_stdio_only: HAOS stdio mode only - exercises the installed ha-mcp command over a real stdio subprocess transport; #2233",
     "haos_tls: final HAOS embedded scenario that restarts Core with HTTPS in the existing worker VM, then restores HTTP; #2241",
+    "leaves_integration_loaded: sets up an integration Home Assistant keeps loaded until Core restarts, so it runs as the last work of its worker; #3405",
     "haos_embedded_only: HAOS embedded mode only (HAOS_TEST_MODE=embedded) - the server shares Home Assistant's process and event loop; #2357",
     "not_on_embedded: skip on the embedded backend (E2E_BACKEND=embedded) - provably redundant with the lane's own in-process ha_mcp_server session backend; #1527",
     "not_on_haos_embedded: skip on the haos_embedded backend (HAOS_TEST_MODE=embedded) - provably redundant with the lane's own session backend, which enables the entry once and drives the in-process server for the whole suite; #1527",
+    "component_topology: exercises different component and fallback behavior; run in both states of combined lanes without an embedded server entry",
+    "installs_component_surface: enables a shared component entry; run after the absent phase in combined lanes and last in whole-run no-tools sessions",
     "requires_tools_entry: needs the File & YAML Tools config entry - skipped on E2E_NO_TOOLS_ENTRY=1 lanes (#2292)",
     "no_tools_only: runs only on E2E_NO_TOOLS_ENTRY=1 lanes (#2292)",
     "requires_component_surface: needs an active ha_mcp_tools config entry - skipped on the no-tools lanes without an active server entry (plain container, HAOS inaddon, where it is absent or disabled); #2584",
@@ -650,6 +457,9 @@ log_cli_date_format = "%Y-%m-%d %H:%M:%S"
 # Treat warnings as errors to enforce clean tests
 filterwarnings = [
     "error",
+    # Under --continue-on-collection-errors syrupy warns that collection was
+    # incomplete; as an error it would replace pytest's failure summary.
+    "default:syrupy.*selected test.*missing from collected items:UserWarning",
     # Allow specific non-critical warnings that don't affect functionality
     "ignore::DeprecationWarning",
     "ignore::PendingDeprecationWarning",
@@ -669,9 +479,9 @@ dev = [
     # --sync-lock). Both stay on the Core version of the
     # e2e image (tests/test_constants.py); Renovate bumps all three together.
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "homeassistant==2026.11.1",
+    "homeassistant==2026.12.3",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-    "pytest-homeassistant==2026.11.1",
+    "pytest-homeassistant==2026.12.3",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not
@@ -680,21 +490,22 @@ dev = [
     # it is NOT a runtime dependency (see the note in [project.dependencies]).
     "websockets>=15.0.1",
     "docker>=7.1.0",
-    # Shared SDK for the component's llm_api.py tests; mirrors HA Core's 1.x line.
-    "mcp>=1.26.0,<2",
     "mypy>=1.17.0",
-    "openai>=1.0.0",
+    # openai (the UAT agent's client) is pinned with Core's cloud below.
     "pytest>=8.4.2",
     "pytest-asyncio>=1.1.0",
     "pytest-timeout>=2.3.0",
     # Exercise the component's real sandbox thread affinity in focused unit tests.
-    "quickjs-ng==0.17.0.2",
+    # The version the component installs (card_runtime.QUICKJS_VERSION);
+    # Renovate moves both together (renovate.json).
+    # renovate: datasource=pypi depName=quickjs-ng
+    "quickjs-ng==0.17.0.1",
     "pytest-rerunfailures>=15.0",
     # Real voluptuous-openapi for the embedded e2e LLM-API test: it converts
     # the REAL tool-schema catalog exactly like llm_api.py does at runtime.
-    # HA core shipped it through 2026.8; from 2026.9 the component manifest
-    # is what installs it. aiohttp, voluptuous and probatio (what core 2026.9
-    # converts with) come with homeassistant above.
+    # Core does not ship it; the component loads its bundled copy.
+    # aiohttp, voluptuous and probatio (what Core converts with) come with
+    # homeassistant above.
     "voluptuous-openapi>=0.4.1",
     "pytest-xdist>=3.8.0",
     "requests>=2.25.0",
@@ -709,11 +520,57 @@ dev = [
     "python-semantic-release==10.7.0",
     # Provides `uv run hamcp-test-env` without shipping it in the ha-mcp wheel.
     "hamcp-test-env",
+    # The requirements of the Core integrations whose own handlers the unit
+    # tests run, as Core's test suite does, and of the integrations those
+    # load: INTEGRATIONS in scripts/sync_dev_integration_pins.py lists them.
+    # Only the device, bus or server below each library is replaced. Each pin
+    # equals the integration's manifest in the Core above. That script
+    # rewrites everything between the markers when Renovate bumps Core, and
+    # test_sync_dev_integration_pins.py keeps the block equal to its output.
+    # core-integration-pins:start
+    "aiohasupervisor==0.11.0",
+    "aiousbwatcher==1.1.2",
+    "av==19.0.2",
+    "cronsim==2.8",
+    "gazetteer-matcher==1.1.0",
+    "ha-ffmpeg==3.2.2",
+    "ha-silabs-firmware-client==0.4.0",
+    "hass-nabucasa==2.9.1",
+    "hassil==3.13.1",
+    "home-assistant-frontend==20261125.7",
+    "home-assistant-intents==2026.12.1",
+    "ical==14.3.1",
+    "infrared-protocols==10.9.0",
+    "knx-frontend==2026.12.3.95500",
+    "knx-telegram-store[postgres,sqlite]==0.16.0",
+    "matter-ble-proxy==0.7.1",
+    "matter-python-client==1.6.1",
+    "mcp==2.3.0",
+    "mutagen==1.48.1",
+    "numpy==2.3.2",
+    "openai==3.26.0",
+    "paho-mqtt==2.1.0",
+    "pygbl==1.2.0",
+    "pymicro-vad==1.0.1",
+    "pyotp==2.10.0",
+    "pyroute2==0.9.6",
+    "pyspeex-noise==1.0.2",
+    "python-otbr-api==3.1.0",
+    "PyTurboJPEG==1.8.3",
+    "serialx==1.15.1",
+    "universal-silabs-flasher==1.3.0",
+    "xknx==4.1.1",
+    "xknxproject==3.12.0",
+    "zha==2.5.2",
+    "zha-quirks==2.5.1",
+    "zwave-js-server-python==0.75.0",
+    # core-integration-pins:end
+    "playwright>=1.66.1",
 ]
 
 [tool.uv]
 # The dev group's homeassistant requires Python >=3.14.2; the published
-# package keeps >=3.13, so only the lock is narrowed.
+# package keeps >=3.14, so only the lock is narrowed.
 environments = ["python_full_version >= '3.14.2'"]
 
 [tool.uv.sources]
@@ -722,16 +579,15 @@ hamcp-test-env = { path = "tests/test-env", editable = true }
 # Semantic versioning configuration
 [tool.semantic_release]
 version_toml = ["pyproject.toml:project.version"]
-# The HACS component shares the server's version and pins the server build it
-# ships with, so each release commit stamps all three below as well as
-# project.version (#2427).
+# Stamp the component and server together before building the release ZIP.
 version_variables = [
     "custom_components/ha_mcp_tools/manifest.json:version",
-    "custom_components/ha_mcp_tools/manifest.json:ha-mcp",
     "custom_components/ha_mcp_tools/const.py:COMPONENT_VERSION",
 ]
 build_command = """
-pip install uv && uv lock
+pip install uv && uv lock &&
+uv run --no-project --python 3.14 --with packaging --with pyyaml python scripts/bundle_component.py --check --archives build &&
+uv run --no-project --python 3.14 --with packaging --with pyyaml python scripts/bundle_component.py --check --archives verify --zip ha_mcp_tools.zip &&
 git add uv.lock
 """
 

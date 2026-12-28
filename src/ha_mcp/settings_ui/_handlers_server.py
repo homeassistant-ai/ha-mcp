@@ -28,11 +28,15 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from .._version import get_version, is_embedded, is_running_in_addon
-from ..config import _reset_global_settings, get_global_settings
+from ..config import load_settings, reset_global_settings
+from ..config_overrides import settings_file_error
+from ..config_registry import LIVE_FEATURE_FIELDS
 from ..errors import ErrorCode, create_error_response
 from . import _persistence, _supervisor
+from ._tools_meta import BPS_MANDATORY_TOOLS, effective_mandatory_tools
 
 if TYPE_CHECKING:
+    from ..config import Settings
     from ..server import HomeAssistantSmartMCPServer
 
 logger = logging.getLogger(__name__)
@@ -51,6 +55,7 @@ _PROCESS_STARTED_AT: float = time.time()
 
 def _reject_child_flags_without_parent(
     raw_flags: dict[str, Any],
+    merged: Settings,
     parent_field: str,
     child_fields: Container[str],
     message: Callable[[list[str]], str],
@@ -60,11 +65,11 @@ def _reject_child_flags_without_parent(
     parent stays off after the merge.
 
     A child flag is only valid when ``parent_field`` is truthy AFTER the
-    merge. The post-merge parent is derived from the payload (if present),
-    else the live ``Settings`` value — the same value the runtime gate
-    will see. A child turned truthy against an
-    off parent would be forced back off at runtime, so reject it now
-    rather than let the user learn the save was a no-op at next startup.
+    merge. ``merged`` is the payload over the saved settings: what the
+    runtime gate will see after the restart every save asks for. A child
+    turned truthy against an off parent would be forced back off at
+    runtime, so reject it now rather than let the user learn the save was
+    a no-op at next startup.
     Turning the parent off alone is NOT rejected: children absent from the
     payload keep their persisted value and the runtime gate handles them.
 
@@ -73,13 +78,7 @@ def _reject_child_flags_without_parent(
     when there is nothing to reject.
     """
     rejected = [k for k in raw_flags if k in child_fields and bool(raw_flags[k])]
-    effective_parent = bool(
-        raw_flags.get(
-            parent_field,
-            getattr(get_global_settings(), parent_field),
-        )
-    )
-    if rejected and not effective_parent:
+    if rejected and not getattr(merged, parent_field):
         return JSONResponse(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -93,7 +92,7 @@ def _reject_child_flags_without_parent(
 
 
 def _reject_strict_bps_without_skill_tool(
-    raw_flags: dict[str, Any],
+    raw_flags: dict[str, Any], merged: Settings
 ) -> JSONResponse | None:
     """Strict-BPS ⇒ skill-guide dependency (#1886).
 
@@ -109,21 +108,15 @@ def _reject_strict_bps_without_skill_tool(
     considered: they can't be lifted from the Tools tab, and under strict
     mode they become the documented stays-on no-op via the same
     strip-and-warn. The other direction (disabling the tool while strict
-    mode is on) is rejected in _handlers_tools._save_tools.
+    mode is on) is rejected in _handlers_tools.apply_tool_config.
     """
     if (
         "enable_mandatory_bps" not in raw_flags
         and "enable_strict_mandatory_bps" not in raw_flags
     ):
         return None
-    live = get_global_settings()
-    parent_on = bool(raw_flags.get("enable_mandatory_bps", live.enable_mandatory_bps))
-    strict_on = bool(
-        raw_flags.get("enable_strict_mandatory_bps", live.enable_strict_mandatory_bps)
-    )
-    if not (parent_on and strict_on):
+    if not effective_mandatory_tools(merged) >= BPS_MANDATORY_TOOLS:
         return None
-    from ._tools_meta import BPS_MANDATORY_TOOLS
 
     # load_tool_config (user-set file state), NOT effective_tool_config
     # (env-merged): a DISABLED_TOOLS env pin can't be lifted from the
@@ -145,8 +138,10 @@ def _reject_strict_bps_without_skill_tool(
             "strict mode publishes its acknowledgment key only through "
             "that tool.",
             suggestions=[
-                f"Re-enable {', '.join(bps_blocked)} in the Tools tab "
-                "first, then turn strict mode on.",
+                (
+                    f"Re-enable {', '.join(bps_blocked)} in the Tools tab "
+                    "first, then turn strict mode on."
+                ),
             ],
             context={"rejected": bps_blocked},
         ),
@@ -160,14 +155,12 @@ def _reject_strict_bps_without_skill_tool(
 async def _restart_embedded(server: HomeAssistantSmartMCPServer) -> JSONResponse:
     """Embedded (in-process custom-component) restart: reload the
     ha_mcp_tools server config entry instead of calling Supervisor."""
-    from ..tools.tools_dev import (
-        abort_options_flow_quietly,
-        find_server_config_entry,
-        schedule_deferred_entry_reload,
-    )
+    from ..tools.component_server_entry import component_server_entry
+    from ..tools.helpers import extract_tool_error_message
+    from ..tools.tools_dev import schedule_deferred_entry_reload
 
     try:
-        found = await find_server_config_entry(server.client)
+        entry_id = await component_server_entry(server.client)
     except Exception as exc:  # noqa: BLE001
         # A discovery FAILURE is not "entry not found" — masking a
         # WS/connection hiccup as not-found steers users toward
@@ -179,28 +172,28 @@ async def _restart_embedded(server: HomeAssistantSmartMCPServer) -> JSONResponse
         return JSONResponse(
             create_error_response(
                 ErrorCode.CONNECTION_FAILED,
-                "Could not reach Home Assistant to locate the "
-                f"in-process server's config entry: {exc}",
-                suggestions=["Retry once Home Assistant is responsive"],
+                "Could not look up the in-process server's config entry: "
+                f"{extract_tool_error_message(str(exc))}",
+                suggestions=["Retry; Home Assistant may be unreachable or busy"],
             ),
             status_code=409,
         )
-    if found is None:
+    if entry_id is None:
         return JSONResponse(
             create_error_response(
                 ErrorCode.INTERNAL_ERROR,
                 "Could not locate the in-process server's config entry to reload",
                 suggestions=[
-                    "Reload the HA-MCP integration from Settings > "
-                    "Devices & Services instead",
+                    (
+                        "Reload the HA-MCP integration from Settings > "
+                        "Devices & Services instead"
+                    ),
                 ],
             ),
             # Below 500 on purpose: no restart was initiated, and the
             # restart JS interprets 5xx as restart-in-flight.
             status_code=409,
         )
-    entry_id, flow, _options = found
-    await abort_options_flow_quietly(server.client, flow)
     schedule_deferred_entry_reload(server.client, entry_id)
     return JSONResponse(
         {"success": True, "message": "In-process server reload scheduled"}
@@ -241,7 +234,7 @@ async def _restart_sibling_addon(
             timeout=5.0, verify=server.settings.verify_ssl
         ) as client:
             resp = await client.post(endpoint)
-    except (httpx.ReadError, httpx.RemoteProtocolError):
+    except httpx.ReadError, httpx.RemoteProtocolError:
         # Connection dropped mid-request — restart is happening.
         # `ConnectError` is deliberately NOT in this tuple: it fires
         # before a connection is established (DNS failure, TCP refused,
@@ -305,7 +298,7 @@ async def _restart_addon(
     # and gets the historical self-restart behavior.
     try:
         payload = await request.json()
-    except (ValueError, json.JSONDecodeError):
+    except ValueError, json.JSONDecodeError:
         payload = None
     target_slug = _parse_restart_slug(payload)
 
@@ -393,25 +386,31 @@ async def _settings_info(
 # ---- Feature flags ----
 
 
-async def _get_feature_flags(
-    server: HomeAssistantSmartMCPServer | None, _: Request
-) -> JSONResponse:
-    """Return live feature-flag values + per-field origin + editable flag."""
+async def feature_flags_payload(
+    server: HomeAssistantSmartMCPServer | None,
+) -> dict[str, Any]:
+    """Return the saved feature-flag values + per-field origin + editable flag.
+
+    The settings page's answer, which the developer tool returns as well.
+    ``warnings`` is there only when the app's saved options could not be read.
+    ``settings_file_error``: why the saved settings cannot be read, so that
+    defaults stand in for them.
+    """
     from ..config import (
         _FEATURE_FLAG_INT_BOUNDS,
         BETA_FEATURE_FIELDS,
-        FEATURE_FLAG_FIELDS,
         get_feature_flag_origin,
+        offered_feature_flags,
     )
 
-    settings = get_global_settings()
+    settings = load_settings()
     # Read-consistency with the add-on Configuration tab: surface the
     # latest SAVED value for any flag present in live_options — not just
     # origin=="addon" rows. Only origin=="env" stays pinned, and
     # live_options is {} outside add-on mode so this is a no-op standalone.
-    live_options = await _supervisor._live_addon_options(server)
+    live_options, warnings = await _supervisor._live_addon_options(server)
     flags: dict[str, Any] = {}
-    for field_name, env_name, ftype in FEATURE_FLAG_FIELDS:
+    for field_name, env_name, ftype in offered_feature_flags():
         origin = get_feature_flag_origin(env_name)
         value = getattr(settings, field_name)
         if field_name in live_options and origin != "env":
@@ -429,15 +428,33 @@ async def _get_feature_flags(
                 entry["min"], entry["max"] = bounds
         flags[field_name] = entry
 
-    return JSONResponse(
-        {
-            "flags": flags,
-            "beta_sub_flags": list(BETA_FEATURE_FIELDS),
-            # Drives addon-aware locked-banner copy in the JS —
-            # "unset env var" is misleading where HA Supervisor owns the env.
-            "is_addon": is_running_in_addon(),
-        }
+    return {
+        "flags": flags,
+        "settings_file_error": settings_file_error(),
+        "beta_sub_flags": list(BETA_FEATURE_FIELDS),
+        # Drives addon-aware locked-banner copy in the JS —
+        # "unset env var" is misleading where HA Supervisor owns the env.
+        "is_addon": is_running_in_addon(),
+        **({"warnings": warnings} if warnings else {}),
+    }
+
+
+async def saved_settings(
+    server: HomeAssistantSmartMCPServer | None,
+) -> tuple[Settings, list[str]]:
+    """The settings with every feature flag as saved, which the next start reads.
+
+    In the app most saved options reach the running settings only then, and in
+    stdio mode the settings page is a process of its own, so neither process has
+    the other's saves in its running settings. Where the Supervisor's answer
+    cannot be read, the app's options are the ones this process started with,
+    and the returned warnings say so.
+    """
+    payload = await feature_flags_payload(server)
+    settings = load_settings().model_copy(
+        update={name: row["value"] for name, row in payload["flags"].items()}
     )
+    return settings, payload.get("warnings", [])
 
 
 def _coerce_flag_value(
@@ -494,10 +511,10 @@ def _validate_feature_flag_batch(
     precise error instead of a silent no-op. ``addon``-origin fields are
     editable — they route through Supervisor.
     """
-    from ..config import FEATURE_FLAG_FIELDS, get_feature_flag_origin
+    from ..config import get_feature_flag_origin, offered_feature_flags
 
     known: dict[str, tuple[str, type]] = {
-        fname: (ename, ftype) for fname, ename, ftype in FEATURE_FLAG_FIELDS
+        fname: (ename, ftype) for fname, ename, ftype in offered_feature_flags()
     }
     new_overrides: dict[str, Any] = {}
     addon_writes = False
@@ -575,7 +592,7 @@ async def _save_feature_flags_addon(
                         + "the App (add-on) logs for the underlying failure.",
                         "Report this at "
                         + "https://github.com/homeassistant-ai/ha-mcp/issues "
-                        + "if it persists. This indicates an internal bug.",
+                        + "if it persists. This may be an internal bug.",
                     ],
                 ),
                 status_code=500,
@@ -601,30 +618,32 @@ async def _save_feature_flags_addon(
             "success": True,
             "applied": new_overrides,
             "mode": "addon",
-            "restart_required": True,
+            "restart_required": not LIVE_FEATURE_FIELDS.issuperset(new_overrides),
         }
     )
 
 
-async def _write_feature_flag_overrides_file(
-    new_overrides: dict[str, Any],
+async def write_settings_overrides(
+    new_overrides: dict[str, Any], *, remove: str | None = None
 ) -> JSONResponse | None:
-    """File-mode branch: RMW-merge ``new_overrides`` into the override
-    file under lock. Returns an error ``JSONResponse`` or ``None`` on
-    success.
+    """Merge ``new_overrides`` into the override file under lock, and drop
+    the ``remove`` key from it. Returns an error ``JSONResponse`` or ``None``
+    on success.
 
-    A partial POST only updates the keys it includes. An unreadable or
-    corrupt existing file is refused (500/409) rather than overwritten,
-    which would silently drop every previously-persisted flag.
+    The file holds the feature flags and the advanced settings. A partial
+    save only updates the keys it includes. An unreadable or corrupt existing
+    file is refused (500/409) rather than overwritten, which would silently
+    drop every previously-persisted setting.
     """
     from ..config import _FEATURE_FLAG_OVERRIDE_FILENAME
+    from ..utils.config_write_lock import config_write_guard
     from ..utils.data_paths import get_data_dir
 
     path = get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME
-    async with _persistence._get_override_file_lock():
+    async with config_write_guard():
         existing: dict[str, Any] = {}
         try:
-            existing_raw = path.read_text()
+            existing_raw = path.read_bytes()
         except FileNotFoundError:
             existing_raw = None
         except OSError as exc:
@@ -633,9 +652,9 @@ async def _write_feature_flag_overrides_file(
                 create_error_response(
                     ErrorCode.INTERNAL_ERROR,
                     (
-                        f"Could not read existing feature flags "
+                        f"Could not read existing settings "
                         f"({type(exc).__name__}: {exc}); refusing to "
-                        "overwrite to preserve prior toggles. "
+                        "overwrite to preserve prior settings. "
                         "Check filesystem permissions and retry."
                     ),
                 ),
@@ -643,30 +662,32 @@ async def _write_feature_flag_overrides_file(
             )
         if existing_raw is not None:
             try:
-                parsed = json.loads(existing_raw)
-            except json.JSONDecodeError as exc:
-                logger.warning("Existing %s is corrupt: %s", path, exc, exc_info=True)
+                parsed = json.loads(existing_raw.decode("utf-8"))
+                if not isinstance(parsed, dict):
+                    raise ValueError(f"a JSON {type(parsed).__name__}, not an object")
+            except ValueError as exc:
+                logger.warning("Existing %s is corrupt: %s", path, exc)
                 return JSONResponse(
                     create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
+                        ErrorCode.CONFIG_INVALID,
                         (
                             f"Existing override file at {path} is not "
                             f"valid JSON ({exc}); refusing to overwrite "
-                            "to preserve prior toggles. Inspect or "
+                            "to preserve prior settings. Inspect or "
                             "delete the file manually and retry."
                         ),
+                        suggestions=["Inspect or delete the file, then retry"],
                     ),
                     status_code=409,
                 )
-            if isinstance(parsed, dict):
-                existing = parsed
-            # else: non-dict JSON — treat as empty; we're about to write a
-            # dict either way and there's no prior toggle state to preserve.
+            existing = parsed
         existing.update(new_overrides)
+        if remove is not None:
+            existing.pop(remove, None)
 
         # Atomic write via the shared tmp+rename helper (a crash mid-write
         # would otherwise leave a truncated file the next read refuses,
-        # losing prior toggles). Same helper the advanced-settings write uses.
+        # losing prior toggles).
         try:
             _persistence._atomic_write_json(path, existing)
         except OSError as exc:
@@ -674,7 +695,7 @@ async def _write_feature_flag_overrides_file(
             return JSONResponse(
                 create_error_response(
                     ErrorCode.INTERNAL_ERROR,
-                    f"Could not persist feature flags: {exc}",
+                    f"Could not persist settings: {exc}",
                 ),
                 status_code=500,
             )
@@ -711,8 +732,10 @@ def _parse_feature_flags_payload(
                 '{"enable_lite_docstrings": true}}. A flat body such '
                 'as {"enable_lite_docstrings": true} is not accepted.',
                 suggestions=[
-                    'Wrap the flags in a "flags" object, e.g. '
-                    '{"flags": {"enable_lite_docstrings": true}}.',
+                    (
+                        'Wrap the flags in a "flags" object, e.g. '
+                        '{"flags": {"enable_lite_docstrings": true}}.'
+                    ),
                 ],
             ),
             status_code=400,
@@ -724,8 +747,10 @@ def _parse_feature_flags_payload(
                 "'flags' object is empty; include at least one "
                 "feature-flag field to update.",
                 suggestions=[
-                    'Include at least one field inside "flags", e.g. '
-                    '{"flags": {"enable_lite_docstrings": true}}.',
+                    (
+                        'Include at least one field inside "flags", e.g. '
+                        '{"flags": {"enable_lite_docstrings": true}}.'
+                    ),
                 ],
             ),
             status_code=400,
@@ -736,12 +761,10 @@ def _parse_feature_flags_payload(
 async def _save_feature_flags(
     server: HomeAssistantSmartMCPServer | None, request: Request
 ) -> JSONResponse:
-    """Persist UI-edited feature-flag values (addon → Supervisor; else file)."""
-    from ..config import BETA_FEATURE_FIELDS as _BETA_SUB
-
+    """Parse the settings page's save for ``apply_feature_flags``."""
     try:
         body = await request.json()
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return JSONResponse(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_JSON, "Invalid JSON body"
@@ -751,11 +774,34 @@ async def _save_feature_flags(
     raw_flags, payload_err = _parse_feature_flags_payload(body)
     if payload_err is not None:
         return payload_err
+    return await apply_feature_flags(server, raw_flags)
+
+
+async def apply_feature_flags(
+    server: HomeAssistantSmartMCPServer | None, raw_flags: dict[str, Any]
+) -> JSONResponse:
+    """Check and persist feature-flag values (addon → Supervisor; else file).
+
+    Shared by the settings page and the developer tool, so both refuse the
+    same values.
+    """
+    from ..config import BETA_FEATURE_FIELDS as _BETA_SUB
+
+    # Env locks and types first: the gates below read each value as on or off.
+    new_overrides, addon_writes, file_or_default_writes, err = (
+        _validate_feature_flag_batch(raw_flags)
+    )
+    if err is not None:
+        return err
+
+    saved, _ = await saved_settings(server)
+    merged = saved.model_copy(update=new_overrides)
 
     # Master beta-gate + strict-mandatory-BPS parent/child gates. Applied
     # in BOTH standalone and addon mode. See _reject_child_flags_without_parent.
     beta_rejection = _reject_child_flags_without_parent(
         raw_flags,
+        merged,
         "enable_beta_features",
         _BETA_SUB,
         lambda rejected: (
@@ -777,6 +823,7 @@ async def _save_feature_flags(
 
     strict_rejection = _reject_child_flags_without_parent(
         raw_flags,
+        merged,
         "enable_mandatory_bps",
         ("enable_strict_mandatory_bps",),
         lambda _rejected: (
@@ -798,15 +845,9 @@ async def _save_feature_flags(
     if strict_rejection is not None:
         return strict_rejection
 
-    bps_tool_rejection = _reject_strict_bps_without_skill_tool(raw_flags)
+    bps_tool_rejection = _reject_strict_bps_without_skill_tool(raw_flags, merged)
     if bps_tool_rejection is not None:
         return bps_tool_rejection
-
-    new_overrides, addon_writes, file_or_default_writes, err = (
-        _validate_feature_flag_batch(raw_flags)
-    )
-    if err is not None:
-        return err
 
     # Reject mixed-origin batches loudly. get_feature_flag_origin guarantees
     # a single mode per request; a future change breaking that would
@@ -826,20 +867,20 @@ async def _save_feature_flags(
     if addon_writes:
         return await _save_feature_flags_addon(server, new_overrides)
 
-    write_err = await _write_feature_flag_overrides_file(new_overrides)
+    write_err = await write_settings_overrides(new_overrides)
     if write_err is not None:
         return write_err
 
     # Publish the change so the same process picks it up on the next
-    # ``get_global_settings()`` call. ``restart_required=True`` because
-    # feature flags gate tool registration / transforms at startup.
-    _reset_global_settings()
+    # ``get_global_settings()`` call. Most flags need a restart as well: they
+    # gate tool registration / transforms at startup.
+    reset_global_settings()
     return JSONResponse(
         {
             "success": True,
             "applied": new_overrides,
             "mode": "file",
-            "restart_required": True,
+            "restart_required": not LIVE_FEATURE_FIELDS.issuperset(new_overrides),
         }
     )
 
@@ -855,8 +896,8 @@ def build_server_handlers(
     async def settings_info(request: Request) -> JSONResponse:
         return await _settings_info(server, is_sidecar, request)
 
-    async def get_feature_flags(request: Request) -> JSONResponse:
-        return await _get_feature_flags(server, request)
+    async def get_feature_flags(_: Request) -> JSONResponse:
+        return JSONResponse(await feature_flags_payload(server))
 
     async def save_feature_flags(request: Request) -> JSONResponse:
         return await _save_feature_flags(server, request)

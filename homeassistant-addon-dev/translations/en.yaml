@@ -60,8 +60,7 @@ configuration:
       etc.) behind user approval. When a guarded tool is called, the agent tells the
       user to open the Tool Security Policies tab in the web UI and click Approve
       before the call proceeds. Per-tool rules with optional argument conditions are
-      configured in the Tool Security Policies tab. Off by default. Requires restart
-      to take effect.
+      configured in the Tool Security Policies tab. Off by default.
   enable_security_policy_tool:
     name: Let AI agents edit tool security policies
     description: 'Registers the ha_manage_security_policy tool, which lets connected
@@ -74,26 +73,53 @@ configuration:
   read_only_mode:
     name: Read Only Mode
     description: Toggles all write tools off, and removes ability for tools to make
-      any write or destructive calls. Mixed read/write tools — backups, Apps (add-ons),
-      energy preferences, voice pipelines, and code mode when enabled — stay available
-      with their write operations blocked. Same toggle as the web UI Tools tab. Off
-      by default. Requires restart to take effect.
+      any write or destructive calls. A tool that both reads and writes, and whose
+      reads no other tool offers, stays available with its write operations blocked.
+      Same toggle as the web UI Tools tab. Off by default. Requires restart to take
+      effect.
   redact_secrets:
     name: Redact Secrets
-    description: Redacts secrets from tool responses before they reach the AI assistant.
-      App (add-on) options and integration fields marked as passwords are replaced
-      with a set/empty marker (so "is this credential configured?" stays answerable),
-      and other tool responses are scrubbed of secret values the server has already
-      seen (values shorter than 6 characters are skipped, since replacing tiny fragments
-      would corrupt unrelated output). Other fields are not detected, except private
-      keys in app options and the app option names listed below. Off by default.
+    description: 'Redacts secrets from tool responses before they reach the AI assistant.
+      These are replaced with a set/empty marker (so "is this credential configured?"
+      stays answerable): app (add-on) options and integration fields marked as passwords,
+      private keys in app options, the names listed below, webhook ids, the Home Assistant
+      backup encryption key and the default code of a lock or alarm panel. When Supervisor
+      refuses an app''s options, its message quotes all of them; they are replaced
+      as a whole, options that are not secret included. No other secret is detected.
+      These are always redacted while this setting is on; the list below only adds
+      to them. Integration options that are no secrets can be replaced as well, with
+      a warning in the response, when the form that marks the password fields cannot
+      be read in advance. A password or key redacted this way, though not a webhook
+      id or a code, is also removed from every later tool response (values shorter
+      than 6 characters are skipped, since replacing tiny fragments would corrupt
+      unrelated output). Direct file access tools may not honor "Redact Secrets" or
+      entity visibility consistently, as they are considered escape-hatch style tools.
+      A file read returns file text as stored, webhook ids included, minus the passwords
+      and keys the server has already redacted. Off by default.'
   redact_app_option_keys:
-    name: Extra app option keys to redact
-    description: App (add-on) option names to redact like password fields, for apps
-      whose schema stores a secret as plain text (for example backup_password). Separate
-      names with commas or new lines. A name applies to every app; write app_slug:name
-      to limit it to one app. Naming an option group covers every option in it. Used
-      only while Redact Secrets is on. Empty by default.
+    name: Extra names to redact
+    description: 'Names to redact, separated by commas or new lines. A name is an
+      app (add-on) option to redact like a password field, for apps whose schema stores
+      a secret as plain text (for example backup_password), and also a field of any
+      tool response (for example access_token). Write app:name for app options only,
+      app_slug:name for one app, or entity_id:name (for example camera.front_door:access_token)
+      for one entity: that applies where a response holds the field inside that entity''s
+      own record, and a response that holds it in another shape keeps it. Only the
+      listed field is replaced: the same value in another field, such as the token
+      in a camera''s entity_picture, stays readable unless that field is listed too.
+      A field inside text, such as a YAML file''s content, is not matched. While the
+      list names a field, a write that sends a redaction marker back is refused, so
+      a redacted value is never saved over the real one; to write the field, take
+      it off the list and read it again. Naming an option group covers every option
+      in it. This list only adds to the built-in redactions, which cannot be turned
+      off here. Redacts only while Redact Secrets is on; the refusal of such a write
+      applies whenever a field is listed. Empty by default.'
+  legacy_component_fallback:
+    name: Legacy component fallback
+    description: Use the limited features available without ha_mcp_tools if the component
+      is not the server's version or a command fails. Enable this to keep the previous
+      behavior or while you cannot update. During startup, tools still ask you to
+      retry. Off by default. Applies only to external servers.
   ipv6_allowed_networks:
     name: Extra IPv6 networks allowed
     description: 'IPv6 clients reach this server''s own port only from the local network:
@@ -118,25 +144,36 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strict best-practices mode
     description: 'Strict mode: prevents the client from using the tool until it can
-      prove that it read the best practices. While on, the six best-practice write
-      tools (automations, scripts, scenes, helpers, dashboards, raw YAML) are blocked
-      and return an error directing the client to read the best-practices skill via
-      ha_get_skill_guide and pass back the acknowledgment key it obtains there. While
-      on, the ha_get_skill_guide tool is locked enabled — it is the only publisher
-      of the acknowledgment key. Child of the "Attach best-practice skills on writes"
-      option above and inert while that parent is off. Requires restart to take effect.'
+      prove that it read the best practices. While on, the tools it covers (automations,
+      scripts, scenes, helpers, dashboards, raw YAML, service calls and Assist management,
+      except the ones taken out below) are blocked and return an error directing the
+      client to read the best-practices skill via ha_get_skill_guide and pass back
+      the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool
+      is locked enabled — it is the only publisher of the acknowledgment key. Child
+      of the "Attach best-practice skills on writes" option above and inert while
+      that parent is off. Requires restart to take effect.'
+  strict_bps_ungated_tools:
+    name: Best-practices key per tool
+    description: Which of the tools covered by strict mode need the acknowledgment
+      key. On the settings page, untick a tool to let clients call it without the
+      key. The app (add-on) option holds only the tools taken out, as comma-separated
+      names (e.g. ha_call_service); empty means that every covered tool needs the
+      key. ha_call_service and ha_manage_pipeline can run and change automations,
+      so taking them out gives clients a way around the key on the other tools.
   enable_yaml_config_editing:
     name: Enable YAML config editing (beta)
     description: Beta feature. Allows AI assistants to add, replace, or remove top-level
-      keys in configuration.yaml and packages/*.yaml. Only whitelisted keys are allowed
-      (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant,
-      http, and recorder are blocked. Each edit validates YAML syntax, runs a config
-      check, and creates an automatic backup. Changes to most keys require a full
-      HA restart to take effect. See docs/beta.md for known limitations. Dedicated
-      tools (automations, scripts, scenes, helpers, template sensors) should be preferred
-      when available. REQUIRES the master "Enable beta features" toggle above (and
-      in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless
-      of its value here.
+      keys in configuration.yaml and package files. Only whitelisted keys are allowed
+      (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant
+      and http are blocked. Each edit validates YAML syntax, runs a config check,
+      and creates an automatic backup. Each write runs the reloads Home Assistant
+      has for the key; a key without one needs a full HA restart. See docs/beta.md
+      for known limitations. Dedicated tools (automations, scripts, scenes, helpers,
+      template sensors) should be preferred when available. Direct file access tools
+      may not honor "Redact Secrets" or entity visibility consistently, as they are
+      considered escape-hatch style tools. REQUIRES the master "Enable beta features
+      (master)" toggle above (and in the web UI) to be on — otherwise this sub-flag
+      is ignored at runtime regardless of its value here.
   enable_yaml_edit_confirm:
     name: Require confirmation for YAML edits (diff preview)
     description: 'Sub-toggle of YAML config editing, ON by default (recommended).
@@ -146,26 +183,23 @@ configuration:
       the requested edit are caught before they reach disk (issue #1720). Turn off
       only to save one round-trip per edit.'
   enable_yaml_packages_automation:
-    name: Allow automation in packages/*.yaml
+    name: Allow automation in package files
     description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='automation' inside packages/*.yaml. When off, the call is rejected
-      both client-side and server-side. The storage-mode tool (ha_config_set_automation)
-      is unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+      yaml_path='automation' inside package files. When off, the call is rejected.
+      The storage-mode tool (ha_config_set_automation) is unaffected. Default OFF;
+      only takes effect when "Enable YAML config editing (beta)" above is also on.
   enable_yaml_packages_script:
-    name: Allow script in packages/*.yaml
+    name: Allow script in package files
     description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='script' inside packages/*.yaml. When off, the call is rejected both
-      client-side and server-side. The storage-mode tool (ha_config_set_script) is
-      unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+      yaml_path='script' inside package files. When off, the call is rejected. The
+      storage-mode tool (ha_config_set_script) is unaffected. Default OFF; only takes
+      effect when "Enable YAML config editing (beta)" above is also on.
   enable_yaml_packages_scene:
-    name: Allow scene in packages/*.yaml
+    name: Allow scene in package files
     description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='scene' inside packages/*.yaml. When off, the call is rejected both
-      client-side and server-side. The storage-mode tool (ha_config_set_scene) is
-      unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+      yaml_path='scene' inside package files. When off, the call is rejected. The
+      storage-mode tool (ha_config_set_scene) is unaffected. Default OFF; only takes
+      effect when "Enable YAML config editing (beta)" above is also on.
   enable_lite_docstrings:
     name: Enable lite tool docstrings (beta)
     description: 'Beta feature. Replaces the docstrings on 15 heavy ha-mcp tools (ha_config_get_automation,
@@ -180,30 +214,35 @@ configuration:
       for detail, which is not guaranteed (some models will skip the extra tool call
       and end up with less guidance than they had before). Best paired with a client
       that supports MCP resources or with enable_tool_search. Requires restart to
-      take effect. REQUIRES the master "Enable beta features" toggle above (and in
-      the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless
-      of its value here.'
+      take effect. REQUIRES the master "Enable beta features (master)" toggle above
+      (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime
+      regardless of its value here.'
   enable_filesystem_tools:
     name: Enable filesystem tools (beta)
     description: 'Sets HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Enables direct file read/write
       access to your Home Assistant filesystem. WARNING: This gives the MCP server
       sensitive direct file access to your system. Only enable if you trust the AI
-      assistant with file operations. Requires restart to take effect. REQUIRES the
-      master "Enable beta features" toggle above (and in the web UI) to be on — otherwise
-      this sub-flag is ignored at runtime regardless of its value here.'
+      assistant with file operations. Direct file access tools may not honor "Redact
+      Secrets" or entity visibility consistently, as they are considered escape-hatch
+      style tools. Requires restart to take effect. REQUIRES the master "Enable beta
+      features (master)" toggle above (and in the web UI) to be on — otherwise this
+      sub-flag is ignored at runtime regardless of its value here.'
   enable_code_mode:
     name: Enable custom tool sandbox (beta)
-    description: Beta feature. Enables the ha_manage_custom_tool tool, which lets
-      AI assistants create, run, save, and delete custom Python code in a secure sandbox
-      when no built-in tool can handle the request. Code runs in an isolated interpreter
-      with no filesystem or arbitrary network access. Sandbox code can hit the HA
-      REST API (api_get/api_post), send WebSocket commands (ws_send), call existing
-      MCP tools (call_tool), or remove a saved tool (delete_saved_tool). Saved tools
-      persist to /data/saved_tools.json by default so they survive app (add-on) restarts,
-      and are visible to any client that can connect. See docs/beta.md for known limitations.
-      Requires restart to take effect. REQUIRES the master "Enable beta features"
-      toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored
-      at runtime regardless of its value here.
+    description: 'Beta feature: requires the master "Enable beta features (master)"
+      toggle to be on, and a restart to take effect. Enables the ha_manage_custom_tool
+      tool, which lets AI assistants create, run, save, and delete custom Python tools
+      when no built-in tool can handle the request. The code runs in a limited, secure
+      sandbox with no filesystem or network access of its own. The tools themselves
+      have the same access that HA-MCP itself has to the HA REST API (api_get/api_post),
+      WebSocket commands (ws_send) and existing MCP tools (call_tool), and can remove
+      a saved tool (delete_saved_tool). Saved tools persist by default (to /data/saved_tools.json
+      in the app, and to .ha_mcp/saved_tools.json in the Home Assistant config directory
+      for the in-process server) and are visible to any client that can connect. WARNING:
+      This tool is deliberately broad, intended to work as an escape hatch. It can
+      do almost anything an administrator can do in the Home Assistant UI, including
+      changing HA-MCP settings. It is not intended to be used unattended. See docs/beta.md
+      for known limitations.'
   enable_dashboard_screenshot:
     name: Enable dashboard screenshot mode (beta)
     description: 'Beta feature — disabled by default. Adds the ha_get_dashboard_screenshot
@@ -215,9 +254,9 @@ configuration:
       HA OS / Supervised discovers a started engine through Supervisor; Docker/Container
       deployments run it as a sidecar and set HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL.
       Nothing heavy is installed unless you enable this and install an engine. Requires
-      restart to take effect. REQUIRES the master "Enable beta features" toggle above
-      (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime
-      regardless of its value here.'
+      restart to take effect. REQUIRES the master "Enable beta features (master)"
+      toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored
+      at runtime regardless of its value here.'
   enable_auto_backup:
     name: Auto-backup edits
     description: Save a snapshot of an entity before each write or delete tool call
@@ -244,15 +283,28 @@ configuration:
     name: Make backup management read-only
     description: Allow AI assistants to list, view, and diff edit backups, and list
       full HA snapshots when snapshot actions are enabled. Block manual backup create,
-      restore (including edit restores), and delete, including the equivalent backup
-      services and commands in ha_call_service. Automatic pre-edit backups continue.
-      The backup actions a person takes in the web settings UI remain available.
+      restore (including edit restores), delete, and changes to Home Assistant's backup
+      settings, including the equivalent backup services and commands in ha_call_service.
+      Automatic pre-edit backups continue. The backup actions a person takes in the
+      web settings UI remain available.
+  enable_settings_transfer_actions:
+    name: Allow ha_manage_backup to export and import settings
+    description: Allow AI assistants to download this server's settings file and import
+      one through ha_manage_backup, as the Export and Import buttons on the Server
+      Settings tab do. An import keeps the human-only settings, and changing the security
+      policy, entity visibility or File & YAML Tools permissions also needs Dev tools
+      security policy access. An import can also turn on developer mode, tools and
+      features, and turn off protections such as secret redaction, SSL verification
+      and the IPv6 allowlist, as the file says, so check your settings after an AI
+      assistant imports one.
   enable_snapshot_delete:
     name: Allow snapshot deletion
     description: Allow ha_manage_backup to delete full Home Assistant snapshots. A
       snapshot may be the last way back after a mistaken change, so a person must
       turn this on. Scheduled backups, the newest snapshot and snapshots younger than
-      the minimum age stay protected.
+      the minimum age stay protected. This also allows it to change how many backups
+      Home Assistant keeps, or for how long; Home Assistant deletes the ones that
+      are no longer kept, scheduled backups included.
   snapshot_delete_min_age_days:
     name: Minimum snapshot age to delete (days)
     description: How old a snapshot must be, in days, before it can be deleted. 0
@@ -273,6 +325,23 @@ configuration:
       Tools tab and cannot be unpinned from the web Settings UI without unsetting
       this option first. Useful in combination with Tool Search. Comma-separated tool
       names.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: For a Cloudflare Tunnel to the port of this app (add-on) behind a
+      Cloudflare Access application, such as one with Managed OAuth. Once both fields
+      are set, a request that comes through Cloudflare needs a valid Access token
+      for that application, or it gets 403. Clients on your local network and Home
+      Assistant ingress do not need one. Webhook Proxy app calls that reach Home Assistant
+      through Cloudflare are refused. Requires restart.
+    fields:
+      team_domain:
+        name: Team domain
+        description: Your Cloudflare Zero Trust team name or domain, for example myteam
+          or myteam.cloudflareaccess.com.
+      audience:
+        name: Application audience (AUD) tag
+        description: The Access application's Application Audience (AUD) tag, from
+          its Additional settings in Cloudflare Zero Trust.
   secret_path:
     name: Secret path override
     description: 'Optional custom HTTP path for the MCP server. Leave empty to use

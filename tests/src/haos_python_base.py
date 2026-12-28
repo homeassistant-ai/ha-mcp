@@ -18,3 +18,4 @@ _module = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_module)
 
 rewrite_python_base = _module.rewrite_python_base
+dev_app_server_version = _module.dev_app_server_version

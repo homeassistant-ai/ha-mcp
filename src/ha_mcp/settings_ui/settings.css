@@ -61,10 +61,12 @@
     --field-fill: rgba(255, 255, 255, 0.06);
     --field-fill-hover: rgba(255, 255, 255, 0.10);
     --field-line: rgba(255, 255, 255, 0.42);
-    /* ha-alert leading icons (mdi information-outline / alert-outline),
+    /* ha-alert leading icons (mdi information-outline / alert-outline /
+       alert-circle-outline),
        used as ::before masks on the notice bars. */
     --icon-info: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M11,9H13V7H11M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M11,17H13V11H11V17Z'/></svg>");
     --icon-warning: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16'/></svg>");
+    --icon-error: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path d='M11,15H13V17H11V15M11,7H13V13H11V7M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 0,1 4,12A8,8 0 0,1 12,4A8,8 0 0,1 20,12A8,8 0 0,1 12,20Z'/></svg>");
   }
 
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -78,29 +80,40 @@
   }
 
   /* ── APP TOOLBAR ─────────────────────────────────────────────────────── */
+  /* The toolbar and the tabs stay in view together. */
+  .page-top { position: sticky; top: 0; z-index: 10; }
   .header {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 12px;
     padding: 0 16px;
-    height: 56px;
+    min-height: 56px;
     background: var(--header-bg);
     color: var(--header-text);
-    position: sticky;
-    top: 0;
-    z-index: 10;
+    position: relative; z-index: 1; /* its shadow falls on the tabs */
     box-shadow: var(--header-shadow);
-    flex-shrink: 0;
   }
-  .header-inner { display: flex; align-items: center; gap: 12px; }
+  .header-inner { display: flex; align-items: center; gap: 12px; min-width: 0; }
   .header-icon { width: 24px; height: 24px; opacity: 0.87; flex-shrink: 0; }
   .header h1 {
     font-size: 1.25rem;
     font-weight: 400;
     color: var(--header-text);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
-  .header-actions { display: flex; align-items: center; gap: 12px; }
+  .header-actions { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+  .product-name { white-space: nowrap; }
+  /* Where the toolbar is short of room the title takes a second line, and is
+     never narrower than its longest word. */
+  @media (max-width: 640px), (pointer: coarse) {
+    .header-inner { min-width: auto; }
+    .header h1 { line-height: 1.2; white-space: normal; }
+  }
 
   /* ── STATUS LIVE REGIONS ─────────────────────────────────────────────── */
   /* The old grey status pills are gone (HA doesn't park a persistent chip
@@ -157,11 +170,17 @@
     max-width: 1280px;
     margin: 0 auto;
     padding: 0 16px 40px;
+    overflow-wrap: break-word;
   }
+  /* A select is as wide as its longest option unless capped. */
+  main select { max-width: 100%; }
+  /* WebKit counts the part of the label that a narrow select cuts off as page
+     overflow; Chromium, which the tests use, does not. */
+  select { contain: paint; }
 
   /* ── SKIP LINK ───────────────────────────────────────────────────────── */
   .skip-link {
-    position: absolute; left: 8px; top: -56px; z-index: 200;
+    position: absolute; inset-inline-start: 8px; top: -56px; z-index: 200;
     padding: 8px 16px; border-radius: 4px; font-size: 0.875rem; font-weight: 500;
     background: var(--surface); color: var(--text); border: 1px solid var(--border);
     transition: top 0.15s;
@@ -185,15 +204,19 @@
     transition: border-color 0.15s;
   }
   .search:focus { border-color: var(--accent); }
+  #panel-server .hidden { display: none; }
 
   /* ── TABS ────────────────────────────────────────────────────────────── */
+  /* Never scrollable down: on an iPhone a drag then moved the labels out of the
+     strip until the finger let go. */
   .tabs {
     display: flex;
     border-bottom: 1px solid var(--border);
-    margin: 0 -16px;
+    width: 100%; max-width: 1280px; margin: 0 auto;
     padding: 0 16px;
-    overflow-x: auto;
+    overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none;
+    background: var(--bg);
   }
   .tabs::-webkit-scrollbar { display: none; }
   .tab {
@@ -211,6 +234,29 @@
   .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
   .panel { display: none; padding-top: 24px; }
   .panel.active { display: block; }
+  /* A jump or a focus move must not leave its target under the toolbar and the
+     tab strip. Not scroll-padding on the page: focusing a control in those two
+     would then scroll it. In rem, for a title that wraps at a larger text size. */
+  main, .panel, .panel * { scroll-margin-top: calc(57px + 3.5rem); }
+
+  /* ── APP SHELL FOR TOUCH ─────────────────────────────────────────────── */
+  /* On phones and tablets only the content scrolls, as on Home Assistant's own
+     tabbed pages, so no drag can move the toolbar or the tabs. Not by width:
+     with a mouse, zoomed in or in a narrow window too, the page itself has to
+     scroll for PageDown to work without a click first. And only on screen:
+     printed, it would end after the first screenful. */
+  @media screen and (pointer: coarse) {
+    html, body { height: 100%; overflow: hidden; }
+    body { display: flex; flex-direction: column; }
+    .page-top { flex-shrink: 0; }
+    .tabs { touch-action: pan-x pinch-zoom; }
+    /* Positioned, or the hidden .status regions would lengthen the page. */
+    .content {
+      position: relative; flex: 1; min-height: 0;
+      overflow-y: auto; overscroll-behavior-y: contain;
+    }
+    main, .panel, .panel * { scroll-margin-top: 8px; }
+  }
 
   /* ── ALERTS (HA ha-alert) ────────────────────────────────────────────── */
   /* Faithful to ha-alert: a full background tinted to 12% of the type color,
@@ -237,12 +283,12 @@
      left the copy cramped around the inline <code>/<strong> bits). */
   .readonly-notice, .pin-notice, .restart-notice {
     position: relative;
-    padding: 10px 16px 10px 48px;
+    padding: 10px 16px; padding-inline-start: 48px;
     border: 0; border-radius: 8px;
     font-size: 0.875rem; line-height: 1.5; color: var(--text);
   }
   .readonly-notice::before, .pin-notice::before, .restart-notice::before {
-    content: ""; position: absolute; left: 14px; top: 11px;
+    content: ""; position: absolute; inset-inline-start: 14px; top: 11px;
     width: 22px; height: 22px;
     -webkit-mask: no-repeat center / contain; mask: no-repeat center / contain;
   }
@@ -250,6 +296,9 @@
     margin-bottom: 16px;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
+  .readonly-notice a { color: var(--accent-text); }
+  .feature-help a { color: var(--accent-text); }
+  .readonly-notice a[aria-disabled="true"] { color: var(--text-secondary); cursor: not-allowed; }
   .readonly-notice::before {
     background-color: var(--accent);
     -webkit-mask-image: var(--icon-info); mask-image: var(--icon-info);
@@ -263,25 +312,30 @@
     background-color: var(--warning);
     -webkit-mask-image: var(--icon-warning); mask-image: var(--icon-warning);
   }
+  .pin-notice.error { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .pin-notice.error::before {
+    background-color: var(--danger);
+    -webkit-mask-image: var(--icon-error); mask-image: var(--icon-error);
+  }
   .restart-notice {
     margin-bottom: 12px; display: none;
     background: color-mix(in srgb, var(--warning) 14%, transparent);
   }
-  .restart-notice.show { display: flex; align-items: center; gap: 12px; }
+  .restart-notice.show { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
   .restart-notice::before {
     background-color: var(--warning);
     -webkit-mask-image: var(--icon-warning); mask-image: var(--icon-warning);
   }
-  .restart-notice-text { flex: 1; }
+  .restart-notice-text { flex: 1 1 180px; min-width: 0; }
 
   /* ── BUTTONS ─────────────────────────────────────────────────────────── */
   /* HA's ha-button (webawesome): pill radius, sentence case (NOT uppercase),
      ~40px tall, medium weight. */
   .restart-btn {
-    padding: 0 20px; height: 40px; border-radius: 9999px; border: none;
+    padding: 8px 20px; min-height: 40px; border-radius: 9999px; border: none;
     background: var(--accent); color: #fff;
     font-family: inherit; font-weight: 500; font-size: 0.875rem;
-    cursor: pointer; flex-shrink: 0; transition: background 0.15s;
+    cursor: pointer; min-width: 0; max-width: 100%; transition: background 0.15s;
   }
   .restart-btn:hover { background: var(--accent-hover); }
   .restart-btn:disabled { opacity: 0.38; cursor: not-allowed; }
@@ -335,7 +389,7 @@
 
   /* ── INDIVIDUAL TOOLS ────────────────────────────────────────────────── */
   .tool {
-    display: flex; align-items: center; justify-content: space-between;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
     padding: 12px 16px; border-bottom: 1px solid var(--border);
     transition: background 0.1s;
   }
@@ -346,16 +400,25 @@
   .tool-info { flex: 1; min-width: 0; }
   .tool-name { font-size: 0.875rem; font-weight: 500; }
   .tool-meta { font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px; }
-  .tool-desc {
-    font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  .tool-desc { font-size: 0.75rem; color: var(--text-secondary); margin-top: 1px; }
+
+  /* ── RIGHT TO LEFT ───────────────────────────────────────────────────── */
+  /* The layout mirrors through logical properties; these are the rest. */
+  /* A path or entity ID keeps its own order: "/config", not "config/". */
+  code { direction: ltr; unicode-bidi: isolate; }
+  input[type="text"], textarea { unicode-bidi: plaintext; }
+  [dir="rtl"] .group-chevron:not(.open) { transform: rotate(180deg); }
+  [dir="rtl"] input:checked + .slider::before {
+    transform: translateX(calc(-1 * (var(--switch-w) - var(--switch-thumb) - 6px)));
   }
+  /* Spacing tears the joined letters of Arabic script apart. */
+  [dir="rtl"] .group-name, [dir="rtl"] .adv-section-title { letter-spacing: 0; }
 
   /* ── BADGES ──────────────────────────────────────────────────────────── */
   .badge {
     display: inline-block; font-size: 0.7rem;
     padding: 1px 6px; border-radius: 4px;
-    margin-left: 6px; font-weight: 500;
+    margin-inline-start: 6px; font-weight: 500;
   }
   .badge.readonly  { background: var(--badge-readonly-bg);     color: var(--badge-readonly-text); }
   .badge.write     { background: var(--badge-write-bg);        color: var(--badge-write-text); }
@@ -375,7 +438,8 @@
      an 18px thumb (3px inset) that travels 24px. Off = quiet gray fill +
      border + muted thumb; on = primary fill + white thumb. */
   .switch { position: relative; display: inline-block; width: var(--switch-w); height: var(--switch-h); }
-  .switch input[type="checkbox"] { opacity: 0; width: 0; height: 0; margin: 0; }
+  .switch input[type="checkbox"],
+  .switch input[type="checkbox"]:disabled { opacity: 0; width: 0; height: 0; margin: 0; }
   .slider {
     position: absolute; cursor: pointer;
     top: 0; left: 0; right: 0; bottom: 0;
@@ -390,7 +454,7 @@
     /* 2px inset, not 3px: the ::before is measured from the track's padding
        edge (inside its 1px border), so on a 24px track an 18px thumb centers
        at (24 - 2*1border - 18)/2 = 2px. 3px would sit 1px high. */
-    left: 2px; top: 2px;
+    inset-inline-start: 2px; top: 2px;
     background: var(--switch-thumb-off); border-radius: 50%;
     transition: transform 0.2s, background 0.2s;
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -403,6 +467,16 @@
     transform: translateX(calc(var(--switch-w) - var(--switch-thumb) - 6px));
     background: var(--switch-thumb-on);
   }
+  /* The saved value is not known: a dash in the middle, neither on nor off. */
+  input:indeterminate + .slider {
+    background: var(--switch-track-off);
+    border-color: var(--switch-track-off-border);
+  }
+  .switch input:indeterminate + .slider::before {
+    height: 4px; top: calc((var(--switch-h) - 6px) / 2); border-radius: 2px;
+    inset-inline-start: calc((var(--switch-w) - 2px - var(--switch-thumb)) / 2);
+    transform: none; background: var(--control-idle);
+  }
   input:disabled + .slider { cursor: not-allowed; opacity: 0.38; }
   .switch input:focus-visible + .slider {
     outline: 2px solid var(--accent); outline-offset: 2px;
@@ -411,7 +485,7 @@
   /* Radio & checkbox — Material look (HA uses ha-radio / ha-checkbox). Native
      controls are restyled with appearance:none so they match the page instead
      of the browser default. The switch's hidden checkbox is excluded by the
-     higher-specificity .switch rule above. */
+     .switch rule above, which has to name :disabled to outrank the one below. */
   input[type="radio"],
   input[type="checkbox"] {
     appearance: none; -webkit-appearance: none;
@@ -483,6 +557,9 @@
   }
   .feature-row:first-of-type { border-top: none; }
   .feature-info { flex: 1; min-width: 0; }
+  /* A link that explains a control comes after it, for the keyboard too. */
+  .feature-row:has(> .feature-help) { flex-wrap: wrap; row-gap: 4px; }
+  .feature-row > .feature-help { flex-basis: 100%; }
   .feature-name { font-size: 0.875rem; font-weight: 500; }
   .feature-help {
     font-size: 0.8125rem; color: var(--text-secondary);
@@ -512,11 +589,13 @@
   .feature-row.codemode-sub,
   .feature-row.yaml-packages-sub,
   .feature-row.mandatory-bps-sub,
+  .feature-row.strict-tools-sub,
   .feature-row.redact-sub { position: relative; }
   .feature-row.beta-sub::before,
   .feature-row.codemode-sub::before,
   .feature-row.yaml-packages-sub::before,
   .feature-row.mandatory-bps-sub::before,
+  .feature-row.strict-tools-sub::before,
   .feature-row.redact-sub::before {
     content: ""; position: absolute; top: 0; bottom: 0; width: 2px; background: var(--border);
   }
@@ -524,11 +603,13 @@
   .feature-row.codemode-sub.dimmed,
   .feature-row.yaml-packages-sub.dimmed,
   .feature-row.mandatory-bps-sub.dimmed,
+  .feature-row.strict-tools-sub.dimmed,
   .feature-row.redact-sub.dimmed { opacity: 0.38; }
   .feature-row.beta-sub.dimmed input,
   .feature-row.codemode-sub.dimmed input,
   .feature-row.yaml-packages-sub.dimmed input,
   .feature-row.mandatory-bps-sub.dimmed input,
+  .feature-row.strict-tools-sub.dimmed input,
   .feature-row.redact-sub.dimmed input { cursor: not-allowed; }
 
   /* Depth 1 — nested directly under a top-level toggle (beta-sub under the
@@ -536,26 +617,43 @@
      redacted app option keys under redact_secrets). */
   .feature-row.beta-sub,
   .feature-row.mandatory-bps-sub,
-  .feature-row.redact-sub { padding-left: 32px; }
+  .feature-row.redact-sub { padding-inline-start: 32px; }
   .feature-row.beta-sub::before,
   .feature-row.mandatory-bps-sub::before,
-  .feature-row.redact-sub::before { left: 12px; }
+  .feature-row.redact-sub::before { inset-inline-start: 12px; }
 
-  /* Depth 2 — nested under a beta-sub parent (yaml packages under
-     enable_yaml_config_editing; code-mode numerics under enable_code_mode). */
+  /* Depth 2 — nested under a depth 1 row (yaml packages under
+     enable_yaml_config_editing; code-mode numerics under enable_code_mode;
+     the gated tools under strict mode). */
+  .feature-row.strict-tools-sub,
   .feature-row.codemode-sub,
-  .feature-row.yaml-packages-sub { padding-left: 56px; }
+  .feature-row.yaml-packages-sub { padding-inline-start: 56px; }
+  .feature-row.strict-tools-sub::before,
   .feature-row.codemode-sub::before,
-  .feature-row.yaml-packages-sub::before { left: 36px; }
+  .feature-row.yaml-packages-sub::before { inset-inline-start: 36px; }
 
-  .list-editor { flex-direction: column; align-items: stretch; }
+  /* Stacked at every width: name, control, notes, explanation. */
+  .list-editor { flex-direction: column; align-items: stretch; gap: 8px; }
   .list-editor .feature-control { width: 100%; flex-direction: column; align-items: stretch; }
+  .list-editor .feature-info { display: contents; }
+  .list-editor .feature-info > .feature-locked-note { order: 1; }
+  .list-editor .feature-info > .feature-help { order: 2; }
   .list-editor textarea {
     box-sizing: border-box; width: 100%; min-height: 6rem; resize: vertical;
     padding: 8px; color: var(--text);
     font: inherit; font-size: 0.875rem;
   }
   .list-editor textarea:disabled { cursor: not-allowed; }
+  .tool-checklist {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+    gap: 4px 16px;
+    border: 0; padding: 0; margin: 0; min-inline-size: auto;
+  }
+  .tool-checklist code { min-width: 0; overflow-wrap: anywhere; }
+  .tool-checklist label {
+    display: flex; align-items: center; gap: 12px; min-height: 40px; cursor: pointer;
+  }
+  .dimmed .tool-checklist label { cursor: not-allowed; }
   .list-editor-actions {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;
   }
@@ -572,8 +670,8 @@
     padding-top: 16px; border-top: 1px solid rgba(255, 179, 71, 0.3);
   }
   .adv-save-note {
-    background: var(--save-note-bg); border-left: 3px solid var(--warning);
-    border-radius: 0 4px 4px 0; padding: 10px 14px; margin: 12px 0;
+    background: var(--save-note-bg); border-inline-start: 3px solid var(--warning);
+    border-start-end-radius: 4px; border-end-end-radius: 4px; padding: 10px 14px; margin: 12px 0;
     color: var(--text); font-size: 0.875rem; line-height: 1.5;
   }
   .adv-save-note strong { color: var(--warning); }
@@ -625,7 +723,6 @@
   }
   .adv-control input:disabled,
   .adv-control select:disabled { opacity: 0.38; cursor: not-allowed; }
-  .adv-control input[type="checkbox"]:disabled { opacity: 0.38; cursor: not-allowed; }
 
   /* ── BACKUPS ─────────────────────────────────────────────────────────── */
   .backup-filters { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -646,7 +743,8 @@
     color: var(--text-secondary); display: flex; gap: 16px; flex-wrap: wrap;
   }
   .backup-state span { display: inline-block; }
-  .backup-state strong { color: var(--text); }
+  /* "break-word" would not shrink the flex item around a long directory. */
+  .backup-state strong { color: var(--text); overflow-wrap: anywhere; }
   .backup-row {
     background: var(--surface); border: var(--card-border); border-radius: 12px;
     padding: 12px 16px; margin-bottom: 6px; display: flex; align-items: center; gap: 12px;
@@ -683,7 +781,7 @@
     background: var(--field-locked-bg); color: var(--field-locked-text);
     font-size: 0.75rem; padding: 2px 8px; border-radius: 12px;
   }
-  .backup-field-help { font-size: 0.75rem; color: var(--text-secondary); flex-basis: 100%; margin-left: 200px; }
+  .backup-field-help { font-size: 0.75rem; color: var(--text-secondary); flex-basis: 100%; margin-inline-start: 200px; }
   .backup-config-actions {
     display: flex; align-items: center; gap: 12px;
     margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
@@ -742,9 +840,11 @@
   .policy-pending-args {
     white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg);
     padding: 8px; margin: 6px 0; border-radius: 6px; font-size: 0.8rem;
+    max-height: 40vh; overflow: auto;
   }
   .policy-pending-expires { font-size: 0.75rem; color: var(--text-secondary); }
   .policy-pending-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .policy-pending-actions[hidden] { display: none; }
   .policy-rule-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
   .policy-rule-header strong { font-size: 0.9375rem; font-weight: 500; }
   .policy-rule-remove {
@@ -770,12 +870,12 @@
   /* ha-alert warning look, sized to sit inside a condition row. */
   .policy-condition-warning {
     position: relative; flex-basis: 100%;
-    padding: 4px 10px 4px 32px; border-radius: 6px;
+    padding: 4px 10px; padding-inline-start: 32px; border-radius: 6px;
     font-size: 0.78rem; line-height: 1.4; color: var(--text);
     background: color-mix(in srgb, var(--warning) 14%, transparent);
   }
   .policy-condition-warning::before {
-    content: ""; position: absolute; left: 8px; top: 5px; width: 16px; height: 16px;
+    content: ""; position: absolute; inset-inline-start: 8px; top: 5px; width: 16px; height: 16px;
     background-color: var(--warning);
     -webkit-mask: var(--icon-warning) no-repeat center / contain;
     mask: var(--icon-warning) no-repeat center / contain;
@@ -800,22 +900,23 @@
   }
   .policy-predicate-form input.policy-predicate-path-custom { min-width: 200px; }
   .policy-predicate-form input.policy-predicate-value { min-width: 220px; font-family: 'Roboto Mono', 'Courier New', monospace; }
-  .policy-predicate-form .policy-form-hint { font-size: 0.75rem; color: var(--text-secondary); padding-left: 96px; margin-top: -4px; }
+  .policy-predicate-form .policy-form-hint { font-size: 0.75rem; color: var(--text-secondary); padding-inline-start: 96px; margin-top: -4px; }
   .policy-predicate-form-error { color: var(--danger); font-size: 0.78rem; width: 100%; margin-top: 4px; }
   .policy-rule-lifetime { margin: 10px 0; font-size: 0.875rem; color: var(--text-secondary); }
   .policy-rule-lifetime input {
     width: 64px; padding: 4px 8px; background: var(--bg); border: 1px solid var(--border);
     border-radius: 4px; color: var(--text); font-size: 0.875rem; font-family: inherit; margin: 0 6px;
   }
-  .policy-save-status { margin-left: 10px; font-size: 0.8rem; color: var(--text-secondary); }
+  .policy-save-status { margin-inline-start: 10px; font-size: 0.8rem; color: var(--text-secondary); }
 
   /* ── ACCESSIBILITY TAB ───────────────────────────────────────────────── */
   .a11y-section {
     background: var(--surface); border: var(--card-border); border-radius: 12px;
     padding: 16px; margin-bottom: 12px;
   }
-  .a11y-section-title { font-size: 0.9375rem; font-weight: 500; margin-bottom: 4px; }
-  .a11y-section-help { font-size: 0.8125rem; color: var(--text-secondary); margin-bottom: 12px; }
+  .a11y-section-title { font-size: 0.9375rem; font-weight: 500; margin-bottom: 10px; }
+  .a11y-section-help { font-size: 0.8125rem; color: var(--text-secondary); margin: 10px 0 12px; }
+  .a11y-section-help:last-child { margin-bottom: 0; }
   .a11y-options { display: flex; flex-wrap: wrap; gap: 8px; }
   fieldset.a11y-options { border: 0; padding: 0; margin: 0; min-inline-size: auto; }
   .visually-hidden {
@@ -854,14 +955,19 @@
   .a11y-contrast-warning { color: var(--warning); font-size: 0.8rem; margin-top: 10px; }
 
   /* ── THEME CONTROL (in header) ───────────────────────────────────────── */
-  .theme-control { display: inline-flex; align-items: center; gap: 6px; }
-  .theme-control-label { font-size: 0.75rem; color: var(--header-text); opacity: 0.7; }
+  .theme-control { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .theme-control-label {
+    font-size: 0.75rem; color: var(--header-text); opacity: 0.7; white-space: nowrap;
+    min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  }
   .theme-toggle {
     background: color-mix(in srgb, var(--header-text) 12%, transparent);
     color: var(--header-text);
     border: 1px solid color-mix(in srgb, var(--header-text) 25%, transparent);
     border-radius: 4px;
     padding: 4px 8px; font-size: 0.8rem; font-family: inherit; cursor: pointer;
+    min-width: 0;
+    text-overflow: ellipsis;
   }
   /* The closed control sits on the header and uses the header text colour, so
      it stays legible whether the header is dark (dark theme) or light (light
@@ -988,38 +1094,67 @@
   }
 
   /* ── NARROW SCREENS (phones / small tablets) ─────────────────────────────
-     The layout was desktop-only (label left, control right on one line). On a
-     phone the label + help + control were crammed into a sliver. Below 640px,
-     stack each setting row so the control sits on its own line under the help,
-     make text fields fill the width, tighten the page gutters, and drop the
-     decorative header icon. Nothing here changes hooks or semantics. */
+     Tighten the page gutters and give explanations the full width. The toolbar stays
+     one row, Home Assistant's 56px high unless a larger font needs more: the
+     selects may shrink, the title takes a second line, and the two captions
+     stay available to accessibility APIs without taking space in the row. */
   @media (max-width: 640px) {
     main { padding: 0 12px 40px; }
-    .header { padding: 0 12px; }
+    .header { padding: 0 12px; gap: 8px; }
     .header-icon { display: none; }
     .header h1 { font-size: 1.0625rem; }
-    .panel { padding-top: 20px; }
-
-    /* One control per line, aligned under its label + help. */
-    .feature-row,
-    .adv-row {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 10px;
+    .header-actions { gap: 8px; }
+    .theme-control-label {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap; border: 0;
     }
-    .feature-control,
-    .adv-control { width: 100%; justify-content: flex-start; }
-    .adv-control input[type="text"],
-    .adv-control select { width: 100%; }
+    .panel { padding-top: 20px; }
+    .policy-pending-args { max-height: 30vh; }
 
-    /* Backups: stack the row body above its actions; drop the desktop indents. */
+    .tabs { padding: 0 12px; }
+
+    /* Every setting reads name, control, notes, explanation. A lone switch or
+       number sits beside its name; anything wider gets a line of its own. */
+    .feature-row, .adv-row, .backup-field, .policy-rule-lifetime label {
+      display: grid; grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center; gap: 8px 12px;
+    }
+    .feature-info, .adv-info { display: contents; }
+    :is(.feature-info, .adv-info) > *,
+    .feature-row > :is(.feature-help, .feature-locked-note), .backup-field-locked, .backup-field-help,
+    .policy-rule-lifetime span:last-child { grid-column: 1 / -1; margin: 0; }
+    :is(.feature-info, .adv-info) > :is(.feature-name, .adv-name),
+    .backup-field-label { grid-area: 1 / 1; min-width: 0; }
+    :is(.feature-row, .adv-row, .backup-field) > :is(.feature-control, .adv-control, .backup-field-control) {
+      grid-area: 2 / 1 / auto / -1; min-width: 0;
+    }
+    :is(.feature-row, .adv-row, .backup-field) > :has(> :is(.switch, input[type="number"]):only-child) {
+      grid-area: 1 / 2;
+    }
+    :is(.feature-info, .adv-info, .feature-row) > :is(.feature-help, .adv-help),
+    .backup-field-help { order: 1; }
+    .backup-field-locked { justify-self: start; }
+    .feature-control { flex-wrap: wrap; gap: 8px; }
+    :is(.feature-control, .adv-control, .backup-field-control) > :is(input[type="text"], select, textarea) { width: 100%; }
+    :is(.adv-control, .backup-field-control) > input[type="number"] { min-width: 0; width: 4.5em; }
+    .policy-rule-lifetime input { margin: 0; }
+
+    /* The switches follow the identifier, so a long summary does not move them.
+       What explains them comes next, then the summary. */
+    .tool { flex-direction: column; align-items: stretch; gap: 0; }
+    .tool-toggles { flex-wrap: wrap; }
+    .tool > .tool-info { display: contents; }
+    .tool > .tool-toggles { margin-top: 10px; }
+    .tool > .tool-info > :is(.disabled-by-note, .feature-locked-note) { order: 1; margin-top: 8px; }
+    .tool > .tool-info > .tool-desc { order: 2; margin-top: 8px; }
+
+    /* Backups: stack the row body above its actions. */
     .backup-row { flex-direction: column; align-items: stretch; }
     .backup-row-actions { flex-wrap: wrap; }
-    .backup-field-label { min-width: 0; }
-    .backup-field-help { margin-left: 0; }
 
     /* Policy predicate form: the desktop hint indent has no room here. */
-    .policy-predicate-form .policy-form-hint { padding-left: 0; }
+    .policy-predicate-form .policy-form-hint { padding-inline-start: 0; }
 
     /* Modal fills the small viewport instead of floating in a sliver. */
     .modal { max-height: 94vh; }

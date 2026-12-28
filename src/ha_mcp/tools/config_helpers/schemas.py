@@ -1,16 +1,13 @@
-"""Helper type constants and the helper response shape."""
+"""Helper schema context and the helper response shape."""
 
 from contextvars import ContextVar
 from typing import Any, TypedDict
 
-from ...storage_helper_types import SIMPLE_HELPER_TYPES, StorageHelperType
 from ..config_write_helpers import attach_skill_content
 
 __all__ = [
-    "SIMPLE_HELPER_TYPES",
-    "StorageHelperType",
     "_HELPER_SKILL_FILES",
-    "_SIMPLE_CONFIG_KEYS_DESCRIPTION",
+    "SIMPLE_CONFIG_KEYS_DESCRIPTION",
     "HelperResponse",
     "_attach_helper_skill",
     "_helper_response",
@@ -74,6 +71,10 @@ class HelperResponse(TypedDict, total=False):
     entity_id: str  # absent on flow branch (use entity_ids[] for multi-entity)
     message: str | None
     warnings: list[str]  # omitted when empty
+    # What the wait found of the entity (only when it found something).
+    no_state_yet: list[str]
+    disabled_by: str
+    hint: str
     # Flow-helper convenience accessors (only set on the flow branch).
     method: str
     entry_id: str | None
@@ -84,6 +85,8 @@ class HelperResponse(TypedDict, total=False):
     labels: list[str]
     category: str
     applied: list[dict[str, Any]]
+    step: dict[str, Any]  # Core's finishing step of a flow helper
+    new_flows: list[dict[str, Any]]  # flows that appeared during the call
 
 
 def _helper_response(
@@ -123,7 +126,7 @@ def _helper_response(
 # What the `config` description says about SIMPLE helpers' keys until Core's
 # own field list replaces it (``ComponentHelperSchemaTransform``, when the
 # component serves it). No field is named here: Core's schema is the list.
-_SIMPLE_CONFIG_KEYS_DESCRIPTION = (
+SIMPLE_CONFIG_KEYS_DESCRIPTION = (
     "the fields of the type's own Home Assistant schema, under its names; "
     "Home Assistant validates them and its error names any mistake. With the "
     "ha_mcp_tools component installed, ha_config_list_helpers(helper_type, "

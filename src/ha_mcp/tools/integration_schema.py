@@ -1,139 +1,204 @@
-"""The options and subentry flow schemas of ha_get_integration, and the
-subentry form of ha_set_integration(subentry_type=...).
+"""How a config entry's ``options`` are read and redacted, and how its options
+form is read.
 
-A schema only exists inside an open flow: the entry's options or subentry
-flow is started, its form described in the same compact shape the helper
-describe uses (fields, HA's help text, current values), and the flow
-aborted. A flow that opens with a menu lists its
-branches; ``menu_choice`` (ha_set_integration only) submits one of them, which
-runs that step in Home Assistant, and describes the form behind it. A flow
-Home Assistant aborts is reported with Core's reason text. A step without a
-form fails the call, unless a ``menu_choice`` finished the flow: Home
-Assistant saved it, reported as ``create_entry``.
+``ha_get_integration`` opens no flow (#2987): the options flow's first step is
+the integration's own code. An integration whose config flow is schema-based
+declares its forms, and those mark the password fields. Any other form, and one
+built while the flow runs, is seen only by starting the flow, which
+``ha_set_integration`` does. Without the component, ``ha_search`` still reads a
+helper's options from the options flow's form.
 """
 
 from __future__ import annotations
 
-import logging
+from collections.abc import Collection
 from typing import Any
 
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
-
+from .._vendor.fastmcp.exceptions import ToolError
 from ..errors import ErrorCode, create_error_response
 from ..redaction import (
-    harvest_secret_strings,
     is_password_flow_field,
-    redact_options_by_flow_schema,
+    iter_flow_fields,
+    redact_flow_value,
+    redact_password_values,
     redaction_enabled,
     sentinel_replacement,
 )
-from .config_entry_flow_errors import FlowRef
+from .component_api import ask_component
+from .config_entry_flow_errors import redacted_step
 from .config_entry_flow_form import iter_schema_fields
-from .config_helpers.describe import describe_step
-from .helpers import raise_tool_error, validate_identifier_not_empty
-
-logger = logging.getLogger(__name__)
-
-_MENU_NOTE = "Pass one as menu_choice to ha_set_integration to see its form."
+from .helpers import extract_tool_error_message, raise_tool_error
 
 
 def options_from_form_flow(flow: dict[str, Any]) -> dict[str, Any]:
-    """Extract ``{field_name: current_value}`` from a form-type OptionsFlow.
+    """``{field: current value}`` from Core's raw REST options form: the read
+    of an entry's options on an installation without the component, where Core
+    serves no other read of them.
 
-    Reads each ``data_schema`` entry's ``description.suggested_value``
-    first: HA's ``add_suggested_values_to_schema`` injects the entry's
-    *persisted* option there (voluptuous renders ``suggested_value=...``
-    into the ``description`` sub-object, not as a top-level field key),
-    and it is what the HA UI renders as the current value. Falls back to
-    ``default`` (the static schema default a brand-new form would show)
-    and then ``value`` (constant-type fields ship ``value`` instead of
-    ``default``). A field can carry both ``suggested_value`` and
-    ``default`` at once — e.g. a group helper's ``hide_members`` stored as
-    ``True`` over a schema default of ``False`` — and the stored value
-    must win (issue #1575). Nested section fields are flattened into the
-    returned top-level map. Fields with a missing or ``None`` value are skipped.
+    Each field's ``description.suggested_value`` is the stored option (issue
+    #1575), then ``default`` or a constant's ``value``; a section's fields are
+    flattened. Password fields come back as set/empty sentinels under
+    redact_secrets (#2157).
     """
     out: dict[str, Any] = {}
-    # Defensive: HA should always return a list of dict fields, but guard
-    # against malformed shapes so a bad response degrades to {} instead of
-    # raising AttributeError (e.g. a string data_schema would iterate chars).
-    data_schema = flow.get("data_schema")
-    if not isinstance(data_schema, list):
-        return out
     redact = redaction_enabled()
-    for field in iter_schema_fields(data_schema):
+    for field in iter_schema_fields(flow.get("data_schema")):
         name = field.get("name")
         if name is None:
             continue
-        value = None
         description = field.get("description")
-        if isinstance(description, dict):
-            value = description.get("suggested_value")
+        value = (
+            description.get("suggested_value")
+            if isinstance(description, dict)
+            else None
+        )
         if value is None:
             value = field.get("default", field.get("value"))
-        if value is not None:
-            if redact and is_password_flow_field(field):
-                # Password-marked field (issue #2157): remember the live
-                # value(s) for the global known-value scrub, then emit
-                # set/empty sentinel(s) instead of the value itself
-                # (multiple-value selectors keep their list shape).
-                harvest_secret_strings(value)
-                out[name] = sentinel_replacement(value)
-            else:
-                out[name] = value
+        if value is None:
+            continue
+        out[name] = redact_flow_value(field, value) if redact else value
     return out
 
 
-def withhold_component_options(entry: dict[str, Any]) -> bool:
-    """For an entry that has an options flow, replace every option value with
-    a set/empty sentinel; True when it did (#2157).
+async def redact_component_options(
+    client: Any, entries: list[dict[str, Any]], entry_id: str | None = None
+) -> list[str]:
+    """Redact the stored options of component rows (#2157); the warnings for
+    values that were withheld without knowing that they are passwords, about
+    ``entry_id`` or the number of entries.
 
-    The component row carries raw persisted options with no schema, and the
-    password markers exist only in the options flow's form. Without that form
-    the password fields cannot be told apart, so this fails closed. Entries
-    without an options flow carry no password markers anywhere (the
-    documented metadata limit of the toggle); their options pass through and
-    the known-value scrub remains the only line for them.
+    The fields a declared config or options form marks as passwords are
+    redacted. Every value is withheld while Core has not loaded the config flow
+    or when the forms could not be read. The options no declared form names are
+    withheld when Core builds the form of a declared step while the flow runs, or
+    when the entry has an options flow but no form of it or of the config flow
+    can be read without starting it. An entry with neither such forms nor an
+    options flow passes through: the known-value scrub is the only line for it.
     """
-    options = entry.get("options")
-    if not isinstance(options, dict) or not options:
-        return False
-    if not entry.get("supports_options"):
-        return False
-    entry["options"] = {
-        key: sentinel_replacement(value) for key, value in options.items()
-    }
-    return True
-
-
-def redact_options_by_form(
-    entry: dict[str, Any],
-    flow: dict[str, Any] | None,
-    entry_id: Any,
-    warnings: list[str],
-) -> None:
-    """Redact component-served options by the options flow's first step (#2157).
-
-    ``flow`` is the step the caller opened to describe (None when the flow
-    raised); a read that does not ask for the form never opens one (#2987)
-    and uses :func:`withhold_component_options` alone. Fields the form marks
-    as passwords are replaced. A step that is no form, or a form without
-    fields (a confirm-only step), classifies nothing, and persisted options
-    can outlive fields removed from the flow, so every value is withheld.
-    """
-    data_schema = (
-        flow.get("data_schema") if flow and flow.get("type") == "form" else None
-    )
-    if isinstance(data_schema, list) and data_schema:
-        entry["options"] = redact_options_by_flow_schema(
-            entry.get("options"), data_schema
+    if not redaction_enabled():
+        return []
+    warnings: list[str] = []
+    forms: dict[str, list[dict[str, Any]] | None] = {}
+    not_loaded = undeclared = 0
+    for entry in entries:
+        options = entry.get("options")
+        if not isinstance(options, dict) or not options:
+            continue
+        if not entry.get("config_flow_loaded", True):
+            entry["options"] = _withhold(options, options)
+            not_loaded += 1
+            continue
+        domain = entry["domain"]
+        if domain not in forms:
+            forms[domain] = await _declared_forms(client, domain, warnings)
+        steps = forms[domain]
+        if steps is None:
+            entry["options"] = _withhold(options, options)
+            continue
+        fields = [
+            f for step in steps for f in iter_flow_fields(step.get("data_schema"))
+        ]
+        if any(step.get("schema_from_answers") for step in steps) or (
+            not steps and entry.get("supports_options")
+        ):
+            # A form not read may mark a key that none of the others has.
+            withheld = options.keys() - {f.get("name") for f in fields}
+            undeclared += bool(withheld)
+            options = _withhold(options, withheld)
+        entry["options"] = redact_password_values(
+            options, {f.get("name") for f in fields if is_password_flow_field(f)}
         )
-    elif withhold_component_options(entry):
+    if not_loaded:
+        warnings.append(_not_loaded_warning(entry_id or entry_count(not_loaded)))
+    if undeclared:
+        warnings.append(_undeclared_warning(entry_id or entry_count(undeclared)))
+    return warnings
+
+
+async def _declared_forms(
+    client: Any, domain: str, warnings: list[str]
+) -> list[dict[str, Any]] | None:
+    """The steps of both flows that store ``domain``'s options, empty when the
+    component finds none; ``None``, with a warning, when reading them failed."""
+    try:
+        return [
+            step
+            for flow in ("config", "options")
+            for step in await _declared_steps(client, domain, flow)
+        ]
+    except ToolError as err:
         warnings.append(
-            f"redact_secrets: no options schema readable for {entry_id} — "
-            "every option value was redacted conservatively (the password "
-            "fields cannot be told apart without the schema)"
+            f"redact_secrets: every option value of {domain} was redacted: the "
+            "forms that mark its password fields were not read: "
+            f"{extract_tool_error_message(err)}"
         )
+        return None
+
+
+async def _declared_steps(client: Any, domain: str, flow: str) -> list[dict[str, Any]]:
+    """The declared steps of ``domain``'s ``flow``, empty when the component
+    finds none, as for a schema-based options flow beside a plain config flow.
+
+    For an entry the component has read. Under ``legacy_component_fallback`` a
+    command that then fails is answered with ``None``, which says nothing about
+    the forms, so it is raised here.
+    """
+    outline = await ask_component(client, "flow_outline", domain=domain, flow=flow)
+    if outline is None:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.COMPONENT_COMMAND_FAILED,
+                "ha_mcp_tools/flow_outline failed (see the server log)",
+            )
+        )
+    return outline.get("steps") or []
+
+
+def _withhold(options: dict[str, Any], keys: Collection[str]) -> dict[str, Any]:
+    """``options`` with the value of each of ``keys`` as a set/empty sentinel."""
+    return {
+        key: sentinel_replacement(value) if key in keys else value
+        for key, value in options.items()
+    }
+
+
+def declared_form(step: dict[str, Any]) -> dict[str, Any]:
+    """A step of :func:`flow_outline` as it is shown to a caller."""
+    form = dict(step)
+    if form.pop("schema_from_answers", False):
+        form["fields_depend_on_answers"] = True
+    return redacted_step(form)
+
+
+async def attach_options_form(client: Any, resp: dict[str, Any]) -> None:
+    """Add the options form Core declares for the entry, read without a flow, or
+    how to see one that only the running flow builds. The entry itself says why
+    there is none: ``config_flow_loaded``, ``supports_options``, or no
+    ``options`` at all, for which the reply already names the component."""
+    entry = resp["entry"]
+    if (
+        "options" not in entry
+        or not entry.get("config_flow_loaded", True)
+        or not entry.get("supports_options")
+    ):
+        return
+    try:
+        steps = await _declared_steps(client, entry["domain"], "options")
+    except ToolError as err:
+        resp.setdefault("warnings", []).append(extract_tool_error_message(err))
+        return
+    if steps:
+        resp["options_form"] = [declared_form(step) for step in steps]
+    else:
+        resp.setdefault("warnings", []).append(_OPEN_THE_FORM)
+
+
+# Core's start-flow tool refuses the options flow of an entry that is not loaded.
+_OPEN_THE_FORM = (
+    "For an entry in state loaded that has an options flow, "
+    "ha_set_integration(entry_id=...) starts it, which runs the integration's "
+    "own code, and returns its form"
+)
 
 
 def entry_count(count: int) -> str:
@@ -146,204 +211,26 @@ def options_unread_warning(subject: str) -> str:
     return (
         f"options of {subject} not read: Home Assistant has no read API for "
         "them, so they are read through the ha_mcp_tools custom component. "
-        "Without it, ha_get_integration(entry_id=..., include_schema=True) "
-        "reads them from the entry's options flow form; opening that flow runs "
-        "the integration's own code."
+        "Without it, ha_set_integration(entry_id=...) starts the options "
+        "flow of an entry that has one, which runs the integration's own "
+        "code and shows them in its forms."
     )
 
 
-def options_withheld_warning(subject: str) -> str:
-    """Why redact_secrets replaced every option value of ``subject``."""
+def _not_loaded_warning(subject: str) -> str:
     return (
-        f"redact_secrets: every option value of {subject} was redacted, since "
-        "only the options flow's form tells the password fields apart. "
-        "ha_get_integration(entry_id=..., include_schema=True) reads that form "
-        "and redacts only those fields; opening the flow runs the "
-        "integration's own code."
+        f"redact_secrets: every option value of {subject} was redacted: Home "
+        "Assistant has not loaded the integration's config flow "
+        "(config_flow_loaded: false), and only its forms tell the password "
+        "fields apart. It loads it when it sets the entry up; a disabled entry "
+        "has to be enabled for that."
     )
 
 
-def _entry_domain(entry: dict[str, Any] | None) -> str | None:
-    # None, never "": flow texts (errors, aborts, progress) then read the
-    # domain by entry_id; describe_form shows no help text without one.
-    domain = (entry or {}).get("domain")
-    return domain if isinstance(domain, str) and domain else None
-
-
-def _put_payload(resp: dict[str, Any], key: str, payload: dict[str, Any]) -> None:
-    """``payload`` as ``resp[key]``, its ``warnings`` moved to the response's."""
-    if warnings := payload.pop("warnings", None):
-        resp.setdefault("warnings", []).extend(warnings)
-    resp[key] = payload
-
-
-async def fetch_options_schema(
-    client: Any,
-    entry_id: str,
-    resp: dict[str, Any],
-    *,
-    populate_options: bool = True,
-) -> None:
-    """Describe the entry's options flow as ``resp["options_schema"]``.
-
-    Also populates ``resp["entry"]["options"]`` from a first-step form so
-    callers requesting both schema and options don't pay for two round-trips;
-    when the step is no form, or the flow fails, the entry carries no
-    ``options`` and a warning says they were not read. Pass
-    ``populate_options=False`` on the component-served path, where ``options``
-    already carry the raw persisted values and must NOT be overwritten by the
-    OptionsFlow-derived suggested-value shape; under redact_secrets they are
-    then redacted by the step opened here, and every value is withheld when
-    no form is readable.
-    """
-    entry = resp.get("entry") if isinstance(resp.get("entry"), dict) else None
-    # Component-served options are raw persisted values (the component only
-    # scrubs resolved !secret references). The step opened here is also the
-    # one that names the password fields, so the flow is opened once, and the
-    # one redaction call sits at the exit every path passes through.
-    redact = entry is not None and not populate_options and redaction_enabled()
-    opened: dict[str, Any] | None = None
-    try:
-        flow_result = await client.start_options_flow(entry_id)
-        opened = flow_result
-        described = await describe_step(
-            client,
-            flow_result,
-            flow=FlowRef(_entry_domain(entry), "options", entry_id),
-            menu_choice=None,
-            submit=client.submit_options_flow_step,
-            abort=client.abort_options_flow,
-            menu_note=_MENU_NOTE,
-        )
-        if flow_result.get("type") == "form":
-            if populate_options and entry is not None:
-                entry["options"] = options_from_form_flow(flow_result)
-        elif populate_options and entry is not None:
-            # A branch form behind a menu holds that branch's fields, not
-            # the entry's options.
-            entry.pop("options", None)
-            resp.setdefault("warnings", []).append(
-                f"options of {entry_id} not read: the options flow opens "
-                f"with a {flow_result.get('type')!r} step, not a form"
-            )
-        _put_payload(resp, "options_schema", described)
-    except ToolError:
-        raise
-    except Exception as schema_err:
-        logger.warning(
-            f"Failed to fetch options schema for {entry_id}: "
-            f"{type(schema_err).__name__}: {schema_err}",
-            exc_info=True,
-        )
-        unread = ""
-        if populate_options and entry is not None:
-            entry.pop("options", None)
-            unread = " and 'options' were not read"
-        resp.setdefault("warnings", []).append(
-            f"options schema probe failed for {entry_id}: "
-            f"{type(schema_err).__name__}: {schema_err} — 'options_schema' is "
-            f"missing{unread}"
-        )
-    finally:
-        if redact and entry is not None:
-            redaction_warnings: list[str] = []
-            redact_options_by_form(entry, opened, entry_id, redaction_warnings)
-            if redaction_warnings:
-                resp.setdefault("warnings", []).extend(redaction_warnings)
-
-
-async def fetch_config_subentry_schema(
-    client: Any,
-    entry_id: str,
-    resp: dict[str, Any],
-    *,
-    subentry_type: str | None,
-    subentry_id: str | None,
-    show_advanced_options: bool,
-    menu_choice: str | None = None,
-) -> None:
-    """Describe a config subentry flow as ``resp["subentry_schema"]``."""
-    if not subentry_type:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "subentry_type is required to describe a subentry flow",
-                suggestions=[
-                    "Call ha_get_integration(entry_id=..., "
-                    "include_subentries=True) to inspect existing subentry "
-                    "types, then retry with subentry_type.",
-                ],
-                context={"entry_id": entry_id},
-            )
-        )
-
-    entry = resp.get("entry") if isinstance(resp.get("entry"), dict) else None
-    flow_result = await client.start_config_subentry_flow(
-        entry_id,
-        subentry_type,
-        subentry_id=subentry_id,
-        show_advanced_options=show_advanced_options,
+def _undeclared_warning(subject: str) -> str:
+    return (
+        f"redact_secrets: option values of {subject} were redacted that no "
+        "form Home Assistant could read in advance names, so they may be "
+        f"passwords. {_OPEN_THE_FORM}, where only the password fields are "
+        "redacted; an option that form has no field for is not shown there."
     )
-    _put_payload(
-        resp,
-        "subentry_schema",
-        {
-            "subentry_type": subentry_type,
-            "subentry_id": subentry_id,
-            **await describe_step(
-                client,
-                flow_result,
-                flow=FlowRef(
-                    _entry_domain(entry), f"config_subentries.{subentry_type}", entry_id
-                ),
-                menu_choice=menu_choice,
-                submit=client.submit_config_subentry_flow_step,
-                abort=client.abort_config_subentry_flow,
-                menu_note=_MENU_NOTE,
-            ),
-        },
-    )
-
-
-async def describe_flow_form(
-    client: Any,
-    *,
-    domain: str | None,
-    entry_id: str | None,
-    subentry_type: str | None,
-    subentry_id: str | None,
-    menu_choice: str | None,
-    other_modes: list[str],
-) -> dict[str, Any]:
-    """``ha_set_integration(subentry_type=...)``: describe
-    ``entry_id``'s subentry form, with ``menu_choice`` submitted when given.
-    The flow is aborted afterwards, unless a ``menu_choice`` finished it."""
-    if domain is not None or entry_id is None or other_modes:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "subentry_type and subentry_id apply only with entry_id "
-                "(subentry_id for an existing subentry), and optionally "
-                "menu_choice"
-                + (f"; drop {', '.join(other_modes)}" if other_modes else ""),
-                suggestions=[
-                    "Example: ha_set_integration(entry_id='abc123', "
-                    "subentry_type='conversation')"
-                ],
-            )
-        )
-    entry_id = validate_identifier_not_empty(entry_id, "entry_id")
-    # The entry names the domain whose strings hold the help text.
-    resp: dict[str, Any] = {"success": True, "entry_id": entry_id}
-    resp["entry"] = await client.get_config_entry(entry_id)
-    await fetch_config_subentry_schema(
-        client,
-        entry_id,
-        resp,
-        subentry_type=subentry_type,
-        subentry_id=subentry_id,
-        show_advanced_options=False,
-        menu_choice=menu_choice,
-    )
-    del resp["entry"]
-    return resp

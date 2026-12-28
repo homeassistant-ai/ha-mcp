@@ -1,0 +1,23 @@
+id: no-server-voluptuous
+language: python
+rule:
+  any:
+    - kind: import_statement
+      has:
+        kind: dotted_name
+        regex: ^(voluptuous|probatio)(\.|$)
+        stopBy: end
+    - kind: import_from_statement
+      has:
+        field: module_name
+        regex: ^(voluptuous|probatio)(\.|$)
+files:
+  - "src/ha_mcp/**"
+ignores:
+  - "src/ha_mcp/_vendor/**"
+message: |
+  A voluptuous (or probatio) schema in the server is a copy of a validator
+  Home Assistant already runs (#2632). Send the request to Core and pass its
+  own error on; where Core's schema must be read or run, do it in the
+  component (custom_components/ha_mcp_tools), against Core's own object.
+severity: error

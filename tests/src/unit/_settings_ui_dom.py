@@ -16,8 +16,11 @@ _TOP_LEVEL_ELEMENT_IDS = [
     "restartNotice",
     "restartNoticeText",
     "sidecarStopRow",
+    "localStdioStatus",
+    "localStdioWarning",
     "stopSidecarBtn",
     "search",
+    "serverSearch",
     "groups",
     "summary",
     "featuresBody",
@@ -120,8 +123,8 @@ def _min_dom_row_tail(el_id: str) -> str | None:
         return '<div id="restartNotice"><span id="restartNoticeText"></span></div>'
     if el_id == "restartNoticeText":
         return None  # rendered as a child of restartNotice above
-    if el_id == "search":
-        return '<input id="search" />'
+    if el_id in ("search", "serverSearch"):
+        return f'<input id="{el_id}" />'
     if el_id in (
         "policy-master-toggle",
         "policy-manage-tool-toggle",
@@ -134,6 +137,8 @@ def _min_dom_row_tail(el_id: str) -> str | None:
         "policy-clear-pin-btn",
     ):
         return f'<button id="{el_id}"></button>'
+    if el_id == "localStdioWarning":
+        return f'<div id="{el_id}" hidden></div>'
     return f'<div id="{el_id}"></div>'
 
 

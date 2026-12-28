@@ -4,17 +4,23 @@ import json
 import logging
 import re
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.automation import config as automation_config
+from homeassistant.components.script import config as script_config
 
 from ha_mcp._vendor.fastmcp import FastMCP
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.exceptions import HomeAssistantCommandTimeout
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.errors import DEFAULT_SUGGESTIONS, ErrorCode
-from ha_mcp.tools.validation_middleware import (
-    ValidationErrorMiddleware,
-    _closest_parameter,
-)
+from ha_mcp.tools.component_api import get_component_caps
+from ha_mcp.tools.validation_middleware import ValidationErrorMiddleware
 from ha_mcp.utils.usage_logger import get_recent_logs, shutdown_usage_logger
+
+from ._component_frames import older_component
 
 
 def _make_mcp() -> FastMCP:
@@ -59,7 +65,8 @@ async def test_wrapped_fastmcp_validation_error_is_structured():
         config: dict
 
     with pytest.raises(PydanticValidationError) as pyd_info:
-        _Args(config="{}")  # str where a dict is required -> dict_type error
+        # A str where a dict is required -> dict_type error.
+        _Args.model_validate({"config": "{}"})
 
     wrapped = FastMCPValidationError(str(pyd_info.value))
     wrapped.__cause__ = pyd_info.value
@@ -394,8 +401,21 @@ async def test_unknown_parameter_on_a_tool_without_parameters():
     assert msg.endswith("Valid parameters: none.")
 
 
-def test_shared_word_outranks_closer_spelling():
-    assert _closest_parameter("force", ["forced", "force_reload"]) == "force_reload"
+async def test_shared_word_outranks_closer_spelling() -> None:
+    """``force`` shares a whole word with ``force_reload``; the closer-spelled
+    ``forced`` shares none, so the hint names ``force_reload``."""
+    mcp = FastMCP("test")
+    mcp.add_middleware(ValidationErrorMiddleware())
+
+    @mcp.tool()
+    async def ha_test_reload(forced: bool = False, force_reload: bool = False) -> dict:
+        return {"ok": True}
+
+    with pytest.raises(ToolError) as exc_info:
+        await mcp.call_tool("ha_test_reload", {"force": True})
+
+    msg = json.loads(str(exc_info.value))["error"]["message"]
+    assert "`force`: unknown parameter, did you mean `force_reload`?" in msg
 
 
 def _suggestions(body: dict) -> list[str]:
@@ -405,10 +425,11 @@ def _suggestions(body: dict) -> list[str]:
     return error.get("suggestions") or [error["suggestion"]]
 
 
-def _make_config_set_like_mcp() -> FastMCP:
-    """Tools shaped like ha_config_set_automation/_script for the config-key hint."""
+def _make_config_set_like_mcp(client: HomeAssistantClient) -> FastMCP:
+    """Tools shaped like ha_config_set_automation/_script for the config-key hint,
+    the middleware reading Core's keys through ``client``."""
     mcp = FastMCP("test")
-    mcp.add_middleware(ValidationErrorMiddleware())
+    mcp.add_middleware(ValidationErrorMiddleware(lambda: client))
 
     @mcp.tool()
     async def ha_config_set_automation(
@@ -430,10 +451,12 @@ def _make_config_set_like_mcp() -> FastMCP:
 
 
 @pytest.mark.asyncio
-async def test_misplaced_automation_config_key_says_it_belongs_in_config() -> None:
+async def test_misplaced_automation_config_key_says_it_belongs_in_config(
+    component_core_client: HomeAssistantClient,
+) -> None:
     """A config root key passed as a top-level argument says it belongs inside
     `config` instead of only listing valid parameters (issue #2649 section 1)."""
-    mcp = _make_config_set_like_mcp()
+    mcp = _make_config_set_like_mcp(component_core_client)
     with pytest.raises(ToolError) as exc_info:
         await mcp.call_tool("ha_config_set_automation", {"alias": "Goodnight"})
 
@@ -446,6 +469,19 @@ async def test_misplaced_automation_config_key_says_it_belongs_in_config() -> No
     assert any(
         "Move `alias` inside the `config` argument" in s for s in _suggestions(body)
     )
+
+
+async def test_a_singular_automation_key_core_renames_is_told_to_move_into_config(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Core still takes ``action`` for ``actions``; it is not a key of the
+    config schema itself, only of the renames in front of it."""
+    mcp = _make_config_set_like_mcp(component_core_client)
+    with pytest.raises(ToolError) as exc_info:
+        await mcp.call_tool("ha_config_set_automation", {"action": []})
+
+    (only,) = _suggestions(json.loads(str(exc_info.value)))
+    assert "Move `action` inside the `config` argument" in only
 
 
 @pytest.mark.asyncio
@@ -474,9 +510,11 @@ async def test_a_helper_field_passed_top_level_is_told_it_goes_in_config() -> No
 
 
 @pytest.mark.asyncio
-async def test_misplaced_script_config_key_says_it_belongs_in_config() -> None:
+async def test_misplaced_script_config_key_says_it_belongs_in_config(
+    component_core_client: HomeAssistantClient,
+) -> None:
     """Same as above for ha_config_set_script (issue #2649 section 1)."""
-    mcp = _make_config_set_like_mcp()
+    mcp = _make_config_set_like_mcp(component_core_client)
     with pytest.raises(ToolError) as exc_info:
         await mcp.call_tool(
             "ha_config_set_script",
@@ -492,10 +530,114 @@ async def test_misplaced_script_config_key_says_it_belongs_in_config() -> None:
     )
 
 
+_TRACE_CALLS = {
+    "script": ("ha_config_set_script", {"script_id": "blink", "trace": {}}),
+    "automation": ("ha_config_set_automation", {"trace": {}}),
+}
+
+
+async def _trace_rejection(client: HomeAssistantClient, domain: str) -> dict:
+    mcp = _make_config_set_like_mcp(client)
+    tool, arguments = _TRACE_CALLS[domain]
+    with pytest.raises(ToolError) as exc_info:
+        await mcp.call_tool(tool, arguments)
+    return json.loads(str(exc_info.value))
+
+
+@pytest.mark.parametrize("domain", ["script", "automation"])
+async def test_a_config_field_core_takes_is_told_to_move_into_config(
+    component_core_client: HomeAssistantClient, domain: str
+) -> None:
+    """``trace`` is a field of both of Core's config schemas; the component
+    reads the keys from Core."""
+    body = await _trace_rejection(component_core_client, domain)
+
+    assert "Move `trace` inside the `config` argument" in _suggestions(body)[0]
+
+
+def _assert_keys_unread(body: dict, domain: str, reason: str) -> None:
+    message = body["error"]["message"]
+    article = "an" if domain == "automation" else "a"
+    assert f"if it is {article} {domain} config field, pass it inside `config`" in (
+        message
+    )
+    note = _suggestions(body)[-1]
+    assert reason in note
+    assert f"Core's {domain} fields could not be read" in note
+    assert not any("Move `trace`" in s for s in _suggestions(body))
+
+
+@pytest.mark.parametrize("domain", ["script", "automation"])
+async def test_without_the_component_the_hint_says_core_was_not_read(
+    core_client: HomeAssistantClient, domain: str
+) -> None:
+    _assert_keys_unread(
+        await _trace_rejection(core_client, domain),
+        domain,
+        "No ha_mcp_tools component answered",
+    )
+
+
+@pytest.mark.parametrize("domain", ["script", "automation"])
+async def test_an_outdated_component_keeps_the_rejection_and_says_to_update(
+    monkeypatch: pytest.MonkeyPatch,
+    component_core_client: HomeAssistantClient,
+    domain: str,
+) -> None:
+    older_component(monkeypatch)
+
+    body = await _trace_rejection(component_core_client, domain)
+
+    _assert_keys_unread(body, domain, "Update it")
+
+
+@pytest.mark.parametrize(
+    ("domain", "core_module", "schema"),
+    [
+        ("script", script_config, "SCRIPT_ENTITY_SCHEMA"),
+        ("automation", automation_config, "PLATFORM_SCHEMA"),
+    ],
+)
+async def test_a_component_whose_keys_command_fails_keeps_the_rejection(
+    monkeypatch: pytest.MonkeyPatch,
+    component_core_client: HomeAssistantClient,
+    domain: str,
+    core_module: object,
+    schema: str,
+) -> None:
+    """A current component on a Core without the schema fails the command;
+    the rejection it was asked about stands, with the failure as its note."""
+    monkeypatch.delattr(core_module, schema)
+
+    _assert_keys_unread(
+        await _trace_rejection(component_core_client, domain),
+        domain,
+        "ha_mcp_tools/config_keys: Unknown error",
+    )
+
+
+async def test_a_component_that_stops_answering_says_so(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """The component answered its info probe, then its keys command got no
+    answer: it is installed, so the note does not say to install it."""
+    assert await get_component_caps(component_core_client) is not None
+    with patch.object(
+        HomeAssistantWebSocketClient,
+        "send_command",
+        AsyncMock(side_effect=HomeAssistantCommandTimeout("Command timeout")),
+    ):
+        body = await _trace_rejection(component_core_client, "script")
+
+    _assert_keys_unread(body, "script", "Command timeout")
+
+
 @pytest.mark.asyncio
-async def test_non_config_key_on_config_tool_still_gets_did_you_mean() -> None:
+async def test_non_config_key_on_config_tool_still_gets_did_you_mean(
+    component_core_client: HomeAssistantClient,
+) -> None:
     """Unknown arguments that are NOT config keys keep the did-you-mean hint."""
-    mcp = _make_config_set_like_mcp()
+    mcp = _make_config_set_like_mcp(component_core_client)
     with pytest.raises(ToolError) as exc_info:
         await mcp.call_tool("ha_config_set_automation", {"configg": {"alias": "x"}})
 
@@ -542,10 +684,12 @@ async def test_renamed_parameter_names_a_stale_client_tool_list() -> None:
 
 
 @pytest.mark.asyncio
-async def test_misplaced_config_key_gets_no_stale_tool_list_hint() -> None:
+async def test_misplaced_config_key_gets_no_stale_tool_list_hint(
+    component_core_client: HomeAssistantClient,
+) -> None:
     """A config key passed top-level is the agent's mistake, not an old tool
     list, so only the move-into-config suggestion applies."""
-    mcp = _make_config_set_like_mcp()
+    mcp = _make_config_set_like_mcp(component_core_client)
     with pytest.raises(ToolError) as exc_info:
         await mcp.call_tool("ha_config_set_automation", {"alias": "Goodnight"})
 
@@ -631,11 +775,13 @@ async def test_a_rejected_call_does_not_log_a_secret_inside_a_json_string(
 
 
 @pytest.mark.asyncio
-async def test_stale_tool_list_hint_names_only_the_undeclared_arguments() -> None:
+async def test_stale_tool_list_hint_names_only_the_undeclared_arguments(
+    component_core_client: HomeAssistantClient,
+) -> None:
     """In a call that also has a misplaced config key and a type error, one
     stale-list suggestion names the undeclared arguments and nothing else, and
     the move-into-config suggestion stays."""
-    mcp = _make_config_set_like_mcp()
+    mcp = _make_config_set_like_mcp(component_core_client)
     with pytest.raises(ToolError) as exc_info:
         await mcp.call_tool(
             "ha_config_set_automation",
@@ -655,12 +801,27 @@ async def test_stale_tool_list_hint_names_only_the_undeclared_arguments() -> Non
     assert "`alias`" not in stale[0] and "`config`" not in stale[0]
 
 
-def test_trailing_declared_name_outranks_closer_spelling():
+async def test_trailing_declared_name_outranks_closer_spelling() -> None:
     """A prefixed name points at the parameter it ends with: the renamed
     screenshot argument ``dashboard_url_path`` means ``url_path``, not the
     closer-spelled legacy ``dashboard_path``."""
-    screenshot_parameters = ["dashboard_path", "url_path", "view_path", "width"]
-    assert _closest_parameter("dashboard_url_path", screenshot_parameters) == "url_path"
+    mcp = FastMCP("test")
+    mcp.add_middleware(ValidationErrorMiddleware())
+
+    @mcp.tool()
+    async def ha_test_screenshot(
+        dashboard_path: str | None = None,
+        url_path: str | None = None,
+        view_path: str | None = None,
+        width: int = 1000,
+    ) -> dict:
+        return {"ok": True}
+
+    with pytest.raises(ToolError) as exc_info:
+        await mcp.call_tool("ha_test_screenshot", {"dashboard_url_path": "lovelace"})
+
+    msg = json.loads(str(exc_info.value))["error"]["message"]
+    assert "`dashboard_url_path`: unknown parameter, did you mean `url_path`?" in msg
 
 
 def _unknown_argument_error():
@@ -671,8 +832,9 @@ def _unknown_argument_error():
     def _target(entity_id: str | None = None) -> None:
         return None
 
+    invented = {"entitiy_id": "light.x"}
     with pytest.raises(PydanticValidationError) as info:
-        _target(entitiy_id="light.x")
+        _target(**invented)
     return info.value
 
 

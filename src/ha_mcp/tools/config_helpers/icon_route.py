@@ -4,6 +4,8 @@ from typing import Any
 
 from ...client.rest_client import HomeAssistantError
 from ..component_helper_collections import fetch_helper_schemas
+from ..core_refusals import failure_warning
+from ..helpers import read_or_warn
 
 
 async def icon_targets(
@@ -13,7 +15,7 @@ async def icon_targets(
 
     The item takes the icon when Core's ``action`` schema for the type
     declares an ``icon`` field (person and tag declare none), and then the
-    registry does not: the helper and zone dialogs write the icon only to the
+    registry does not: the helper dialogs write the icon only to the
     item, and a registry override would hide every later change made there
     (#3001). A type without the field keeps its icon in the registry.
 
@@ -21,8 +23,7 @@ async def icon_targets(
     not list the type or action, nothing is guessed: the icon goes to the
     registry, as the entity settings set it, and a cleared icon ('') clears
     both, since clearing only the registry would bring an older stored icon
-    back. A zone keeps its icon in the item even then: its schema has always
-    declared one, and the Zones editor shows only the stored icon.
+    back.
     """
     if icon is None:
         return None, None
@@ -32,8 +33,6 @@ async def icon_targets(
         if any(isinstance(f, dict) and f.get("name") == "icon" for f in fields):
             return icon, None
         return None, icon
-    if helper_type == "zone":
-        return icon, None
     return (icon, icon) if icon == "" else (None, icon)
 
 
@@ -46,19 +45,29 @@ async def note_hidden_icon(
     The entity shows a registry icon over the stored one, and older ha-mcp
     versions kept icons there (a zone's alone, every helper's on update), so
     a changed or cleared stored icon can stay invisible. The registry read is
-    advisory: when it fails the write has still succeeded, so no warning is
-    given.
+    advisory: the write has succeeded, so a failed read is only a warning.
     """
     if item_icon is None or not entity_id:
         return
     try:
-        result = await client.send_websocket_message(
-            {"type": "config/entity_registry/get", "entity_id": entity_id}
+        entry: dict[str, Any] = await read_or_warn(
+            client.run_ws_command(
+                {"type": "config/entity_registry/get", "entity_id": entity_id}
+            ),
+            {},
+            warnings,
+            f"whether {entity_id}'s registry icon hides the stored one",
         )
-    except (HomeAssistantError, OSError, TimeoutError):
+    except (HomeAssistantError, OSError, TimeoutError) as unread:
+        warnings.append(
+            failure_warning(
+                f"Could not read whether {entity_id}'s registry icon hides the "
+                "stored one",
+                unread,
+            )
+        )
         return
-    entry = result.get("result") if result.get("success") else None
-    override = entry.get("icon") if isinstance(entry, dict) else None
+    override = entry.get("icon")
     if not override or override == item_icon:
         return
     shown = (

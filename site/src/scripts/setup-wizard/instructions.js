@@ -1,3 +1,4 @@
+import hacs from '../../../../hacs.json';
 import { base, state } from './state';
 
 // Instruction blocks rendered above the config box, in page order. Each
@@ -102,7 +103,7 @@ function pushDeployment(ctx, instructions) {
           <h3 class="instruction-title">Start HTTP Server (uvx) - PowerShell</h3>
           <pre class="code-block"><code>$env:HOMEASSISTANT_URL="{{HOMEASSISTANT_URL}}"
 $env:HOMEASSISTANT_TOKEN="{{HOMEASSISTANT_TOKEN}}"
-${secretPathEnv}uvx --from ha-mcp@latest ha-mcp-web</code></pre>
+${secretPathEnv}uvx --python 3.14 --from ha-mcp@latest ha-mcp-web</code></pre>
           <p class="text-sm text-slate-400 mt-2">Server will be at: <code>http://YOUR_IP:8086${serverPath}</code></p>${portNote}${healthzNote}${secretPathNote}${lanHardeningNote}
         </div>`;
       } else {
@@ -111,7 +112,7 @@ ${secretPathEnv}uvx --from ha-mcp@latest ha-mcp-web</code></pre>
           <h3 class="instruction-title">Start HTTP Server (uvx)</h3>
           <pre class="code-block"><code>export HOMEASSISTANT_URL={{HOMEASSISTANT_URL}}
 export HOMEASSISTANT_TOKEN={{HOMEASSISTANT_TOKEN}}
-${secretPathEnv}uvx --from ha-mcp@latest ha-mcp-web</code></pre>
+${secretPathEnv}uvx --python 3.14 --from ha-mcp@latest ha-mcp-web</code></pre>
           <p class="text-sm text-slate-400 mt-2">Server will be at: <code>http://YOUR_IP:8086${serverPath}</code></p>${portNote}${healthzNote}${secretPathNote}${lanHardeningNote}
         </div>`;
       }
@@ -189,13 +190,11 @@ volumes:
           </a>
           <p class="text-xs text-slate-500 mb-3">If that opens the App store without an add-repository dialog (a <a href="https://github.com/home-assistant/my.home-assistant.io/issues/698" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">known HA issue</a>), add it manually: <strong>Settings → Apps → Install app → ⋮ → Repositories</strong>, then paste <code>https://github.com/homeassistant-ai/ha-mcp</code>.</p>
           <p class="text-slate-300 mb-2">2. Install "Home Assistant MCP Server" from <strong>Settings → Apps → Install app</strong></p>
-          <p class="text-slate-300 mb-2">3. Start the app, then open <strong>Settings → Apps → Home Assistant MCP Server → Logs</strong> tab (these are the app logs, not the main HA logs)</p>
-          <p class="text-xs text-slate-500 mb-2">Home Assistant 2026.2 renamed "Add-ons" to "Apps" — on older versions this is <strong>Settings → Add-ons → Add-on store</strong>.</p>
-          <p class="text-slate-300 mb-2">4. Copy the MCP server URL from the log line — it looks like:</p>
+          <p class="text-slate-300 mb-2">3. Start the app, then open <strong>Settings → Apps → Home Assistant MCP Server → Logs</strong> tab (these are the app logs, not the main HA logs)</p>          <p class="text-slate-300 mb-2">4. Copy the MCP server URL from the log line — it looks like:</p>
           <pre class="code-block text-xs"><code>MCP Server URL: http://192.168.1.100:9583/private_zctpwlX7ZkIAr7oqdfLPxw</code></pre>
           <p class="text-xs text-slate-500 mt-2">Defaults: port <code>9583</code>, 128-bit random secret path, persisted across restarts.</p>
           <div class="bg-amber-900/20 border border-amber-700/50 rounded-lg p-3 mt-3">
-            <p class="text-amber-200/90 text-sm"><strong class="text-amber-300">No access token here.</strong> The app authenticates behind the secret path in the URL. Don't also configure the local/stdio version for the same client (a <code>uvx ha-mcp@latest</code> entry with <code>HOMEASSISTANT_URL</code> / <code>HOMEASSISTANT_TOKEN</code>) — running the app and the stdio version together is a known cause of connection hangs.</p>
+            <p class="text-amber-200/90 text-sm"><strong class="text-amber-300">No access token here.</strong> The app authenticates behind the secret path in the URL. Don't also configure the local/stdio version for the same client (a <code>uvx --python 3.14 ha-mcp@latest</code> entry with <code>HOMEASSISTANT_URL</code> / <code>HOMEASSISTANT_TOKEN</code>) — running the app and the stdio version together is a known cause of connection hangs.</p>
           </div>
         </div>`;
     } else if (derivedDeployment === 'ha-component') {
@@ -205,6 +204,7 @@ volumes:
             <p class="text-slate-300 text-sm font-medium">Your connect URL (built-in webhook)</p>
             <p class="text-slate-400 text-xs mt-1">Use the webhook URL from the entry's Configure screen: <code class="bg-slate-800 px-1 rounded">https://&lt;your-ha-domain&gt;/api/webhook/&lt;webhook-id&gt;</code>. It works through Nabu Casa or any reverse proxy already pointed at Home Assistant — no separate tunnel or port forwarding. The webhook is off unless you chose a remote-access mode when adding the server entry; otherwise turn on <strong>Remote access via webhook</strong> in the integration options. To use your own domain, set <strong>External URL</strong> there.</p>
             <p class="text-slate-400 text-xs mt-2"><strong class="text-slate-300">Auth:</strong> <strong>Authentication mode</strong> — at the top of the integration's Options screen, directly under the connect URLs — set to <code class="bg-slate-800 px-1 rounded">ha_auth</code> requires signing in with your Home Assistant account instead of relying on the secret URL. With the secret URL (<code class="bg-slate-800 px-1 rounded">none</code>), an OAuth sign-in is only sent back to a callback on the <strong>Allowed OAuth callback URLs</strong> list, which starts with the common clients' callbacks. A third mode, <code class="bg-slate-800 px-1 rounded">legacy</code>, is available for clients whose OAuth needs <code class="bg-slate-800 px-1 rounded">ha_auth</code> doesn't cover — see the <a href="${base}/faq#copilot-cli-oauth-legacy" class="text-blue-400 hover:underline">FAQ</a>.</p>
+            ${state.client.id === 'claude-code' ? `<p class="text-slate-400 text-xs mt-2">Claude Code requires HTTPS for Home Assistant sign-in (<code class="bg-slate-800 px-1 rounded">ha_auth</code>) on any address other than localhost or 127.0.0.1, including a LAN IP or hostname. If your webhook URL starts with <code class="bg-slate-800 px-1 rounded">http://</code> and you're on a trusted LAN, choose <strong>Secret webhook URL</strong>. If you want Home Assistant sign-in, use an HTTPS webhook URL, or forward a local port to Home Assistant and connect to <code class="bg-slate-800 px-1 rounded">http://127.0.0.1:8123/api/webhook/&lt;id&gt;</code> (see <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/in-process-server.md#troubleshooting" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">Troubleshooting</a>).</p>` : ''}
           </div>`
             : `<div class="bg-slate-800/50 border border-slate-700/50 rounded-lg p-3 mt-3">
             <p class="text-slate-300 text-sm font-medium">Your connect URL (via tunnel / reverse proxy)</p>
@@ -218,13 +218,13 @@ volumes:
       deployInstr = `<div class="instruction-block">
           <h3 class="instruction-title">HA Custom Component (in-process server)</h3>
           <p class="text-slate-300 text-sm mb-3">Runs the full ha-mcp server inside Home Assistant. Works on every install type — Home Assistant OS, Supervised, Container, and Core.</p>
-          <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration" target="_blank" rel="noopener noreferrer" class="inline-block mb-3">
-            <img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open HA-MCP in HACS" />
+          <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration" target="_blank" rel="noopener noreferrer" class="inline-block mb-3">
+            <img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open HA-MCP in the Marketplace" />
           </a>
           <ol class="text-sm text-slate-300 space-y-2 list-decimal list-inside">
-            <li>Install <strong>HA-MCP — Manage Home Assistant with AI</strong> from HACS, the Marketplace on Home Assistant 2026.11+ (or copy <code class="bg-slate-800 px-1 rounded">custom_components/ha_mcp_tools/</code> into <code class="bg-slate-800 px-1 rounded">config/custom_components/</code>), then restart Home Assistant.</li>
+            <li>Install <strong>HA-MCP — Manage Home Assistant with AI</strong> from the Marketplace (or extract <code class="bg-slate-800 px-1 rounded">ha_mcp_tools.zip</code> from the <a href="https://github.com/homeassistant-ai/ha-mcp/releases/latest" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">latest release</a> into <code class="bg-slate-800 px-1 rounded">config/custom_components/ha_mcp_tools/</code>, so that <code class="bg-slate-800 px-1 rounded">manifest.json</code> is directly in that folder), then restart Home Assistant. Either way it needs <strong>Home Assistant ${hacs.homeassistant} or newer</strong>.</li>
             <li>Go to <strong>Settings → Devices &amp; Services → Add Integration</strong>, search <strong>HA-MCP</strong>, and choose <strong>HA-MCP Server</strong>.</li>
-            <li>In the form, paste an <strong>Administrator access token</strong> (your profile → <strong>Security</strong> → <strong>Long-lived access tokens</strong> → <strong>Create token</strong>; your own works from anywhere if it leaks and the server's changes show under your name), or, safer, enter the user name and password of an account made just for HA-MCP under <strong>Settings → People</strong> with <strong>Local access only</strong> and <strong>Administrator</strong> on (never your own login), and HA-MCP creates its token. Then pick how clients may connect (this form is from version 9.0.0 (October 28, 2026); earlier versions show a shorter one). Both options start off, so a client on another device needs one of them: <strong>Remote access through Home Assistant</strong> — start with <strong>Secret URL</strong> (the connect URL is the credential, nothing else to set up; switch to <strong>Home Assistant sign-in</strong> later if you want a login) — and/or <strong>Network access: Local network</strong> for clients on your LAN. Leaving both off keeps the server reachable only from the Home Assistant machine. Submit — creating the entry starts the server (the first start takes a little longer while it installs the package).</li>
+            <li>In the form, paste an <strong>Administrator access token</strong> (your profile → <strong>Security</strong> → <strong>Long-lived access tokens</strong> → <strong>Create token</strong>; your own works from anywhere if it leaks and the server's changes show under your name), or, safer, enter the user name and password of an account made just for HA-MCP under <strong>Settings → People</strong> with <strong>Local access only</strong> and <strong>Administrator</strong> on (never your own login), and HA-MCP creates its token. Then pick how clients may connect. Both options start off, so a client on another device needs one of them: <strong>Remote access through Home Assistant</strong> — start with <strong>Secret URL</strong> (the connect URL is the credential, nothing else to set up; switch to <strong>Home Assistant sign-in</strong> later if you want a login) — and/or <strong>Network access: Local network</strong> for clients on your LAN. Leaving both off keeps the server reachable only from the Home Assistant machine. Submit — creating the entry starts the server (the first start takes a little longer while it installs the package).</li>
             <li>Copy the connect URL from the entry's <strong>Configure</strong> screen (a notification points you there).</li>
             <li>Paste it into ${state.client.name} using the config below.</li>
           </ol>
@@ -295,7 +295,7 @@ ingress:
           <details class="mt-4">
             <summary class="cursor-pointer text-sm text-slate-300 font-medium hover:text-slate-100">Running on Home Assistant OS? Use the Cloudflared app</summary>
             <p class="text-slate-300 text-sm mt-3 mb-2">If your ha-mcp is the HA app, install the Cloudflared app alongside it and route the tunnel to the MCP app's port:</p>
-            <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbrenner-tobias%2Faddon-cloudflared" target="_blank" rel="noopener noreferrer" class="inline-block mt-1 mb-2">
+            <a href="https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fhomeassistant-apps%2Frepository" target="_blank" rel="noopener noreferrer" class="inline-block mt-1 mb-2">
               <img src="https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg" alt="Add Cloudflared App" />
             </a>
             <p class="text-slate-300 text-sm mb-2">In the Cloudflared app configuration:</p>
@@ -458,17 +458,13 @@ function pushStdioBridge(ctx, instructions) {
 
 function pushGeminiNotes(ctx, instructions) {
   const { isLocal } = ctx;
-  // Client-specific notes for HTTP-based connections.
-  // Gemini CLI: 405-on-GET caveat (a recurring confusion source — see #1027)
-  // and the Home Assistant built-in MCP integration as an alternative to
-  // running a separate ha-mcp container.
+  // Gemini CLI users can encounter a 405 when probing the endpoint with GET (#1027).
   if (state.client?.id === 'gemini-cli' && !isLocal) {
     instructions.push(`<div class="instruction-block border-blue-700/50 bg-blue-900/10">
         <h3 class="instruction-title text-blue-300">Gemini CLI Notes</h3>
         <p class="text-slate-300 text-sm mb-2"><strong>If client logs show <code>405 Method Not Allowed</code> on <code>GET /mcp</code>:</strong> the server is running in Streamable HTTP mode — switch from <code>url</code> to <code>httpUrl</code> in <code>~/.gemini/settings.json</code>. The config below already uses <code>httpUrl</code>.</p>
         <p class="text-slate-300 text-sm mb-2 mt-3">Entry point: <code>ha-mcp-web</code> (default) serves Streamable HTTP at <code>/mcp</code> on port 8086 — always pair it with the <code>httpUrl</code> key, not <code>url</code>.</p>
         <p class="text-slate-300 text-sm mb-2 mt-3"><strong>A direct browser/curl probe of <code>http://&lt;host&gt;:8086/mcp</code> also returns 405 by design</strong> — that is the <code>register_browser_landing</code> handler in <code>src/ha_mcp/__main__.py</code> confirming the server is up, not a fault. MCP clients use <code>POST</code>; this only shows up if a curl probe or browser hits the URL directly.</p>
-        <p class="text-slate-300 text-sm mt-3"><strong>Alternative: HA built-in MCP integration.</strong> If you have the <a href="https://www.home-assistant.io/integrations/mcp_server/" target="_blank" rel="noopener noreferrer" class="text-blue-400 hover:underline">Home Assistant MCP integration</a> enabled, you can skip <code>ha-mcp</code> entirely and point Gemini CLI at HA's <code>/api/mcp</code> endpoint with a long-lived access token in a <code>Bearer</code> header. HA core also serves the legacy SSE endpoint at <code>/mcp_server/sse</code> on the same host/port — same 405-on-GET caveat applies there.</p>
       </div>`);
   }
 }

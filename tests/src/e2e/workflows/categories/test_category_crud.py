@@ -195,10 +195,10 @@ class TestCategoryCRUD:
         Test deleting a non-existent category returns a structured error,
         not success=True.
 
-        Source path: WebSocket ``result.success=False`` with a ``"not found"``
-        error string routes through the per-#1297 RESOURCE_NOT_FOUND branch
-        in ``tools_categories.ha_config_remove_category`` (KP13 review #4 —
-        category mutation paths now classify not-found as RESOURCE_NOT_FOUND
+        Source path: Core's ``result.success=False`` with the exact text
+        ``"Category ID doesn't exist"`` routes through the RESOURCE_NOT_FOUND
+        branch in ``tools_categories.ha_config_remove_category`` (KP13 review
+        #4 — category mutation paths classify not-found as RESOURCE_NOT_FOUND
         instead of the generic SERVICE_CALL_FAILED).
         """
         logger.info("Testing delete non-existent category")
@@ -215,10 +215,7 @@ class TestCategoryCRUD:
         assert data["error"]["code"] == "RESOURCE_NOT_FOUND", (
             f"Expected error code RESOURCE_NOT_FOUND, got: {data.get('error')}"
         )
-        error_msg = str(data.get("error", "")).lower()
-        assert "not found" in error_msg, (
-            f"Expected 'not found' in error message, got: {data.get('error')}"
-        )
+        assert data["ha_error_code"] == "invalid_info"
 
 
 @pytest.mark.asyncio
@@ -253,7 +250,7 @@ class TestCategoryAssignment:
             },
         )
         assign_data = assert_mcp_success(assign_result, "Assign category to entity")
-        logger.info(f"Category assigned: {assign_data.get('message')}")
+        logger.info(f"Category assigned: {assign_data.get('updates')}")
 
         # Clear category from entity
         clear_result = await mcp_client.call_tool(
@@ -264,7 +261,7 @@ class TestCategoryAssignment:
             },
         )
         clear_data = assert_mcp_success(clear_result, "Clear category from entity")
-        logger.info(f"Category cleared: {clear_data.get('message')}")
+        logger.info(f"Category cleared: {clear_data.get('updates')}")
 
         # Clean up category
         await mcp_client.call_tool(
@@ -308,7 +305,7 @@ class TestCategoryAssignment:
             },
         )
         clear_data = assert_mcp_success(clear_result, "Clear category via null")
-        logger.info(f"Category cleared via null: {clear_data.get('message')}")
+        logger.info(f"Category cleared via null: {clear_data.get('updates')}")
 
         # Clean up category
         await mcp_client.call_tool(

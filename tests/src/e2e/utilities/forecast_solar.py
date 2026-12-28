@@ -1,44 +1,52 @@
 """A Forecast.Solar config entry with one plane, for config-subentry tests.
 
-Forecast.Solar is in-tree and needs no credentials, but Home Assistant sets the
-entry up inside the request that creates it, and that setup fetches a forecast
-from api.forecast.solar with no timeout of its own (aiohttp's 300 s default
-applies). The step therefore waits past that default instead of the client's
-30 s, so a slow API delays the test instead of failing it.
-
-Core 2026.11 split the flow into a sources step and a plane step that nests
-the coordinates; each step gets the answers its own form asks for, and a
-choice left out keeps its default (fixed location, fixed angles).
+Forecast.Solar is in-tree, needs no credentials and has a subentry flow, but a
+set-up entry fetches a forecast from api.forecast.solar. Here the plane reads
+its declination from a sensor without a state (sun's elevation sensor, which
+Home Assistant registers disabled): the setup reads the sensors before it calls
+the API, so it stops there and retries, while the entry's options and subentry
+flows work as on a loaded entry.
 """
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Any
 
-_ANSWERS: dict[str, Any] = {
-    "latitude": 52.0,
-    "longitude": 5.0,
+_SOURCES = {"declination_source": "sensor"}
+_PLANE = {
     "coordinates": {"latitude": 52.0, "longitude": 5.0},
-    "declination": 30,
+    "declination_sensor": "sensor.sun_solar_elevation",
     "azimuth": 180,
     "modules_power": 1000,
 }
-_SETUP_WAIT_SECONDS = 330
-_MAX_STEPS = 4
 
 
-async def create_forecast_solar_entry(ha_client: Any) -> dict[str, Any]:
-    """Run the user flow; return its final step (``create_entry`` on success)."""
+@asynccontextmanager
+async def forecast_solar_entry(
+    ha_client: Any, *, more_planes: bool = False
+) -> AsyncIterator[str]:
+    """A Forecast.Solar entry, removed on exit; yields its id.
+
+    ``more_planes`` stores a made-up API key: without one, Forecast.Solar
+    refuses a second plane.
+    """
     step = await ha_client.start_config_flow("forecast_solar")
-    for _ in range(_MAX_STEPS):
-        if step.get("type") != "form":
-            return step
-        fields = [f["name"] for f in step.get("data_schema") or []]
-        # submit_config_flow_step's request with a per-call httpx timeout.
-        step = await ha_client._request(
-            "POST",
-            f"/config/config_entries/flow/{step['flow_id']}",
-            json={name: _ANSWERS[name] for name in fields if name in _ANSWERS},
-            timeout=_SETUP_WAIT_SECONDS,
-        )
-    raise AssertionError(f"forecast_solar flow did not finish: {step}")
+    for answers in (_SOURCES, _PLANE):
+        step = await ha_client.submit_config_flow_step(step["flow_id"], answers)
+    assert step.get("type") == "create_entry", step
+    entry = step["result"]
+    entry_id: str = entry["entry_id"]
+    try:
+        # With a state, the sensor would let the setup go on to the API.
+        assert entry["error_reason_translation_key"] == "sensor_no_state", entry
+        if more_planes:
+            form = await ha_client.start_options_flow(entry_id)
+            done = await ha_client.submit_options_flow_step(
+                form["flow_id"], {"api_key": "0" * 16}
+            )
+            assert done.get("type") == "create_entry", done
+        yield entry_id
+    finally:
+        await ha_client.delete_config_entry(entry_id)

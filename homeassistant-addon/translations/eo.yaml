@@ -52,12 +52,12 @@ configuration:
       Intervalo 2–10.
   enable_tool_security_policies:
     name: Ebligi Ilo-Sekurecajn Politikojn (altnivela)
-    description: Gardu alt-riskajn ilo-vokojn (seruro/alarmo-kontrolo, aŭtomatigo-skriboj,
-      ktp.) malantaŭ uzant-aprobo. Kiam gardita ilo estas vokita, la agento diras
-      al la uzanto malfermi la langeton Ilo-Sekurecaj Politikoj en la TTT-UI kaj klaki
-      Aprobi antaŭ ol la voko daŭras. Reguloj por ĉiu ilo kun laŭvolaj argumentaj
-      kondiĉoj estas agorditaj en la langeto Ilo-Sekurecaj Politikoj. Malŝaltita defaŭlte.
-      Postulas restartigon por ekvalidi.
+    description: Pordigu alt-interesajn ilvokojn (ŝlosil-/alarm-kontrolon, aŭtomatigajn
+      skribojn, ktp.) malantaŭ uzanta aprobo. Kiam gardita ilo estas vokata, la agento
+      diras al la uzanto malfermi la langeton Sekurecaj Politikoj de Iloj en la reta
+      fasado kaj alklaki Aprobi antaŭ ol la voko pluiras. Reguloj por-ilaj kun laŭvolaj
+      argumentaj kondiĉoj estas agordataj en la langeto Sekurecaj Politikoj de Iloj.
+      Malŝaltita defaŭlte.
   enable_security_policy_tool:
     name: Permesi al AI-agentoj redakti ilajn sekurecajn politikojn
     description: 'Registras la ilon ha_manage_security_policy, kiu permesas al konektitaj
@@ -65,34 +65,64 @@ configuration:
       de aprobo-pordoj. Malŝaltita defaŭlte. Sendepende de la opcio ''Iloj Sekurecaj
       Politikoj'' supre: ĉi tio regas, kiu povas redakti la regulojn, ne ĉu ili estas
       plenumitaj. La ilo ne povas vidi aŭ decidi atendajn aprobojn. Por konservi homon
-      en la procezo, pordigu la ilon antaŭ ol ebligi ĝin: ŝaltu "sekurece pordigita"
+      en la procezo, pordigu la ilon antaŭ ol ebligi ĝin: ŝaltu "sekurece barita"
       por ''Administri Sekurecan Politikon'' en la langeto ''Iloj'' de la reta UI.
       Postulas restartigon por efektiviĝi.'
   read_only_mode:
     name: Nur-lega Reĝimo
-    description: Malŝaltas ĉiujn skribilojn, kaj forigas la kapablon por iloj fari
-      skribajn aŭ detruajn vokojn. Miksitaj leg-skribaj iloj — savkopioj, Apoj (aldonaĵoj),
-      energiaj preferoj, voĉaj duktoj, kaj koda reĝimo kiam ebligite — restas haveblaj
-      kun siaj skribaj operacioj blokitaj. Sama ŝaltilo kiel la TTT-interfaca langeto
-      Iloj. Malŝaltita defaŭlte. Postulas restartigon por ekvalidi.
+    description: Ŝaltas ĉiujn skribajn ilojn malŝaltite, kaj forigas la eblecon por
+      iloj fari ajnajn skribajn aŭ detruajn vokojn. Ilo kiu kaj legas kaj skribas,
+      kaj kies legadon neniu alia ilo ofertas, restas havebla kun siaj skribaj operacioj
+      blokitaj. La sama ŝaltilo kiel la retinterfaca langeto Iloj. Malŝaltita defaŭlte.
+      Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
-      Opcioj de la aplikaĵo (aldonaĵo) kaj integriĝaj kampoj markitaj kiel pasvortoj
-      estas anstataŭigitaj per indikilo pri difinita/malplena valoro (por ke la demando
-      "ĉu ĉi tiu akreditaĵo estas agordita?" restu respondo-kapabla), kaj aliaj ilaj
-      respondoj estas purigitaj de sekretaj valoroj jam viditaj de la servilo (valoroj
-      pli mallongaj ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn
-      koruptus nerilatan eliron). Aliaj kampoj ne estas detektitaj, krom privataj
-      ŝlosiloj en aplikaĵaj opcioj kaj la nomoj de aplikaĵaj opcioj listigitaj sube.
-      Malŝaltita defaŭlte.
+    description: 'Redaktas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per aro/malplena markilo (do "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondecbata): opcioj de app (add-on) kaj integriĝaj
+      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en opcioj de app, la nomoj
+      listigitaj sube, identigiloj de rethokoj (webhook ids), la ĉifra ŝlosilo de
+      la sekurkopio de Home Assistant kaj la defaŭlta kodo de seruro aŭ alarman Sfero.
+      Kiam Supervisor rifuzas la opciojn de app, ĝia mesaĝo citas ĉiujn; ili estas
+      anstataŭigitaj kiel tuto, inkluzive de opcioj kiuj ne estas sekretoj. Neniu
+      alia sekreto estas detektita. Ĉi tiuj ĉiam estas redaktitaj dum ĉi tiu agordo
+      estas ŝaltita; la suba listo nur aldonas al ili. Integriĝaj opcioj kiuj ne estas
+      sekretoj povas esti anstataŭigitaj same, kun averto en la respondo, kiam la
+      formularo kiu markas la pasvortajn kampojn ne povas esti legita antaŭe. Pasvorto
+      aŭ ŝlosilo redaktita tiamaniere, kvankam ne identigilo de rethoko (webhook id)
+      aŭ kodo, estas ankaŭ forigita de ĉiu posta il-respondo (valoroj pli mallongaj
+      ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn koruptus
+      nerilatan eliron). Iloj de rekta dosiera aliro eble ne konformas al "Redakti
+      Sekretojn" aŭ al videbleco de entoj konsekvente, ĉar ili estas konsiderataj
+      iloj de tipo de sav-elirejo (escape-hatch). Dosiera lego resendas dosieran tekston
+      kiel konservite, inkluzive de identigiloj de rethokoj, minus la pasvortoj kaj
+      ŝlosiloj kiujn la servilo jam redaktis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
-    name: Pliaj aplikaĵopciaj ŝlosiloj por kaŝi
-    description: Nomoj de aplikaĵaj (aldonaĵaj) opcioj kaŝendaj kiel pasvortkampoj,
-      por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password).
-      Disigu nomojn per komoj aŭ novaj linioj. Nomo aplikiĝas al ĉiu aplikaĵo; skribu
-      app_slug:name por limigi ĝin al unu aplikaĵo. Nomi opciogrupon kovras ĉiun opcion
-      en ĝi. Uzata nur dum "Redact Secrets" estas ŝaltita. Malplena defaŭlte.
+    name: Kromaĵaj nomoj por redakti
+    description: 'Nomoj por redakti, disigitaj per komoj aŭ novaj linioj. Nomo estas
+      opcio de app (add-on) por redakti kiel pasvorta kampo, por aplikaĵoj kies skemo
+      konservas sekreton kiel plata teksto (ekzemple backup_password), kaj ankaŭ kampo
+      de iu ajn il-respondo (ekzemple access_token). Skribu app:name nur por opcioj
+      de app, app_slug:name por unu app, aŭ entity_id:name (ekzemple camera.front_door:access_token)
+      por unu ento: tio aplikiĝas tie, kie respondo tenas la kampon ene de la propra
+      rekordo de tiu ento, kaj respondo kiu tenas ĝin en alia formo konservas ĝin.
+      Nur la listigita kampo estas anstataŭigita: la sama valoro en alia kampo, kiel
+      la token en la entity_picture de fotilo, restas legebla krom se tiu kampo estas
+      listigita ankaŭ. Kampo interne de teksto, kiel la enhavo de YAML-dosiero, ne
+      estas kongruigita. Dum la listo nomas kampon, skribado kiu resendas redaktan
+      markilon estas rifuzita, do redaktita valoro neniam estas konservita super la
+      vera; por skribi la kampon, prenu ĝin el la listo kaj legu ĝin denove. Nomi
+      opciogrupon kovras ĉiun opcion en ĝi. Ĉi tiu listo nur aldonas al la enkonstruitaj
+      redaktoj, kiuj ne povas esti malŝaltitaj ĉi tie. Redaktas nur dum Redakti Sekretojn
+      estas ŝaltita; la rifuzo de tia skribado aplikiĝas kiam ajn kampo estas listigita.
+      Malplena defaŭlte.'
+  legacy_component_fallback:
+    name: Rezerva solvo por malnovaj komponantoj
+    description: Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se la komponuzo
+      ne estas la versio de la servilo aŭ komando malsukcesas. Ebligu ĉi tion por
+      konservi la antaŭan konduton aŭ dum vi ne povas ĝisdatigi. Dum la pravalorizado,
+      iloj ankoraŭ petas vin provi denove. Malŝaltita defaŭlte. Aplikiĝas nur al eksteraj
+      serviloj.
   ipv6_allowed_networks:
     name: Kromaj permesitaj retoj IPv6
     description: 'Klientoj IPv6 atingas la propran pordon de ĉi tiu servilo nur el
@@ -118,14 +148,24 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strikta plejbonaj-praktikoj reĝimo
     description: 'Strikta reĝimo: malhelpas la klienton uzi la ilon ĝis ĝi povas pruvi,
-      ke ĝi legis la plejbonajn praktikojn. Dum ŝaltita, la ses plejbonaj-praktikaj
-      skrib-iloj (aŭtomatigoj, skriptoj, scenoj, helpiloj, paneloj, kruda YAML) estas
-      blokitaj kaj redonas eraron direktante la klienton legi la plejbonajn-praktikajn
-      kapablojn per ha_get_skill_guide kaj resendi la agnoskan ŝlosilon, kiun ĝi akiras
-      tie. Dum ŝaltita, la ilo ha_get_skill_guide estas ŝlosita ebligita — ĝi estas
-      la sola eldonanto de la agnoska ŝlosilo. Infano de la opcio „Aligi plejbonajn
-      praktikajn kapablojn ĉe skriboj” supre kaj inerta dum tiu gepatro estas malŝaltita.
-      Postulas restartigon por ekvalidi.'
+      ke ĝi legis la plej bonajn praktikojn. Dum ĉi tiu reĝimo estas ŝaltita, la kovritaj
+      iloj (aŭtomatigoj, skriptoj, scenoj, helpantoj, paneloj, kruda YAML, servaj
+      vokoj kaj assist-administrado, krom tiuj esceptitaj malsupre) estas blokitaj
+      kaj redonas eraron direktantan la klienton al legi la lertecon pri plej bonaj
+      praktikoj per ha_get_skill_guide kaj resendi la agnoskan ŝlosilon akiritan tie.
+      Dum ĝi estas ŝaltita, la ilo ha_get_skill_guide estas ŝlosita kiel ebligita
+      — ĝi estas la sola eldonanto de la agnoska ŝlosilo. Ĉefido de la opcio "Aligi
+      plejbonajn praktikajn kapablojn ĉe skriboj" supre kaj senefika kiam tiu gepatro
+      estas malŝaltita. Postulas restartigon por ekvalidi.'
+  strict_bps_ungated_tools:
+    name: Ŝlosilo de plej bonaj praktikoj por ĉiu ilo
+    description: Kiuj el la iloj kovritaj de la strikta reĝimo bezonas la agnoskan
+      ŝlosilon. Sur la agorda paĝo, malelektu ilon por lasi klientojn voki ĝin sen
+      la ŝlosilo. La opcio de la aplikaĵo (aldonaĵo) enhavas nur la esceptitajn ilojn,
+      kiel komo-dividitajn nomojn (ekz. ha_call_service); malplena signifas, ke ĉiu
+      kovrita ilo bezonas la ŝlosilon. ha_call_service kaj ha_manage_pipeline povas
+      ruliĝi kaj ŝanĝi aŭtomatigojn, do ilia esceptado donas al klientoj manieron
+      preterpasi la ŝlosilon ĉe la aliaj iloj.
   enable_auto_backup:
     name: Aŭtomataj sekurkopioj de redaktoj
     description: Konservi momentfoton de ento antaŭ ol ĉiu skriba aŭ foriga ilvoko
@@ -150,18 +190,31 @@ configuration:
       kiujn homo faras en la retejaj agordaj agordoj restas disponeblaj.
   backup_read_only:
     name: Igi rezervadministradon nur-legebla
-    description: Permesi al AI-asistantoj listigi, vidi kaj kompari redaktajn momentfotojn,
-      kaj listigi plenajn HA-momentfotojn kiam momentfotaj agoj estas ebligitaj. Bloki
-      manan kreadon, restarigon (inkluzive de redaktaj restarigoj) kaj forigon de
-      momentfotoj, inkluzive de la ekvivalentaj momentfotaj servoj kaj komandoj en
-      ha_call_service. Aŭtomataj antaŭredaktaj momentfotoj daŭras. La momentfotaj
-      agoj kiujn homo faras en la retejaj agordaj agordoj restas disponeblaj.
+    description: Permesi al AI-asistantoj listigi, rigardi kaj diferenc-redakti sekurkopiojn,
+      kaj listigi plenajn HA-snapshot-ojn kiam snapshot-agoj estas ebligitaj. Bloki
+      manan kreadon de sekurkopioj, restarigon (inkluzive de redaktaj restarigoj),
+      forigon, kaj ŝanĝojn al la sekurkopiaj agordoj de Home Assistant, inkluzive
+      de la ekvivalentaj sekurkopiaj servoj kaj komandoj en ha_call_service. Aŭtomataj
+      antaŭredaktaj sekurkopioj daŭras. La sekurkopiaj agoj kiujn homo faras en la
+      retaj agordaj UI restas disponeblaj.
+  enable_settings_transfer_actions:
+    name: Permesi al ha_manage_backup eksporti kaj importi agordojn
+    description: Permesi al AI-asistantoj elŝuti la agordan dosieron de ĉi tiu servilo
+      kaj importi unu per ha_manage_backup, kiel la butonoj Eksporti kaj Importi en
+      la langeto Servilaj Agordoj faras. Importado konservas la agordojn nur por homoj,
+      kaj ŝanĝi la sekurecan politikon, entan videblecon aŭ permesojn de File & YAML
+      Tools ankaŭ postulas aliron al la sekureca politiko de programilaj iloj. Importado
+      ankaŭ povas ŝalti programilan reĝimon, ilojn kaj funkciojn, kaj malŝalti protektojn
+      kiel sekretan kaŝadon, SSL-kontroladon kaj la IPv6-permesliston, kiel diras
+      la dosiero, do kontrolu viajn agordojn post kiam AI-asistanto importas unu.
   enable_snapshot_delete:
     name: Permesi forigon de momentfotoj
-    description: Permesi al ha_manage_backup forigi plenajn momentfotojn de Home Assistant.
-      Momentfoto eble estas la lasta ebleco reen post erara ŝanĝo, do homo devas ŝalti
-      ĉi tion. Planitaj momentfotoj, la plej nova momentfoto kaj momentfotoj pli junaj
-      ol la minimuma aĝo restas protektitaj.
+    description: Permesi al ha_manage_backup forigi plenajn snapshot-ojn de Home Assistant.
+      Snapshot povas esti la lasta vojo reen post erara ŝanĝo, do homo devas ŝalti
+      ĉi tion. Planitaj sekurkopioj, la plej nova snapshot kaj snapshot-oj pli junaj
+      ol la minimuma aĝo restas protektitaj. Ĉi tio ankaŭ permesas ŝanĝi kiom da sekurkopioj
+      Home Assistant konservas, aŭ por kiom longe; Home Assistant forigas tiujn, kiuj
+      ne plu estas konservitaj, inkluzive de planitaj sekurkopioj.
   snapshot_delete_min_age_days:
     name: Minimuma aĝo de momentfoto por forigi (tagoj)
     description: Kiom malnova devas esti momentfoto, en tagoj, antaŭ ol ĝi povas esti
@@ -182,6 +235,23 @@ configuration:
       supro de la langeto 'Iloj' kaj ne povas esti malfiksitaj de la reta Agorda UI
       sen unue malaktivigi ĉi tiun opcion. Utila kombine kun 'Ilo-Serĉo'. Ilnomoj
       disigitaj per komoj.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Por Cloudflare Tunnel al la pordo de ĉi tiu aplikaĵo (aldonaĵo) malantaŭ
+      Cloudflare Access-aplikaĵo, kiel unu kun Administrata OAuth. Kiam ambaŭ kampoj
+      estas agorditaj, peto trapasanta Cloudflare bezonas validan Access-ĵetonon por
+      tiu aplikaĵo, aŭ ĝi ricevas 403. Klientoj en via loka reto kaj Home Assistant
+      ingress ne bezonas ĝin. Retmesaĝaj prokuraj aplikaĵvokoj (Webhook Proxy), kiuj
+      atingas Home Assistant tra Cloudflare, estas rifuzitaj. Postulas restartigon.
+    fields:
+      team_domain:
+        name: Teama domajno
+        description: Via Cloudflare Zero Trust-teamnomo aŭ domajno, ekzemple myteam
+          aŭ myteam.cloudflareaccess.com.
+      audience:
+        name: Aplikada spektantaro (AUD)-etikedo
+        description: La aplikaĵa spektantara (AUD)-etikedo de la Access-aplikaĵo,
+          el ĝiaj aldonaj agordoj en Cloudflare Zero Trust.
   secret_path:
     name: Anstataŭigo de sekreta vojo
     description: 'Laŭvola kutima HTTP-vojo por la MCP-servilo. Lasu malplena por uzi

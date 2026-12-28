@@ -19,11 +19,9 @@ from haos_runtime import (
     is_haos_stdio_mode,
 )
 
-from ._conftest_embedded import (
-    _is_embedded_backend_selected,
-    _is_no_tools_entry_selected,
-)
-from .utilities.topology import component_surface_available
+from ._conftest_embedded import _is_embedded_backend_selected
+from ._conftest_topology import order_topologies
+from .utilities.topology import component_surface_available, item_tools_entry_absent
 
 _SESSION_LOOP = pytest.mark.asyncio(loop_scope="session")
 
@@ -40,28 +38,33 @@ def _run_async_tests_on_session_loop(session: Any, items: list[Any]) -> None:
     session-scoped fixture through the session's hook relay, which leaves out
     this tree's conftest.
     """
+    fixturedefs: set[pytest.FixtureDef[Any]] = set()
     for item in items:
         if is_async_test(item):
             item.add_marker(_SESSION_LOOP, append=False)
+        if isinstance(item, pytest.Function):
+            for name in item.fixturenames:
+                fixturedefs.update(
+                    session._fixturemanager.getfixturedefs(name, item) or ()
+                )
+
     e2e_dir = Path(__file__).parent
-    for fixturedefs in session._fixturemanager._arg2fixturedefs.values():
-        for fixturedef in fixturedefs:
-            func = fixturedef.func
-            if not (
-                inspect.iscoroutinefunction(func) or inspect.isasyncgenfunction(func)
-            ):
-                continue
-            if getattr(func, "_loop_scope", None) is not None:
-                continue
-            source = inspect.getsourcefile(func)
-            if source and Path(source).is_relative_to(e2e_dir):
-                # A class fixture is a bound method; its attributes live on
-                # the function, which pytest-asyncio's getattr reads through.
-                getattr(func, "__func__", func)._loop_scope = "session"
+    for fixturedef in fixturedefs:
+        func = fixturedef.func
+        if not (inspect.iscoroutinefunction(func) or inspect.isasyncgenfunction(func)):
+            continue
+        if getattr(func, "_loop_scope", None) is not None:
+            continue
+        source = inspect.getsourcefile(func)
+        if source and Path(source).is_relative_to(e2e_dir):
+            # Class fixture attributes live on the underlying function.
+            fixture_function: Any = getattr(func, "__func__", func)
+            fixture_function._loop_scope = "session"
 
 
 def _move_haos_tls_items_last(items: list[Any]) -> None:
-    """Make the one destructive Core-restart scope the final xdist work unit.
+    """Make the one destructive Core-restart scope the final xdist work unit,
+    and a test that leaves an integration loaded the one before it.
 
     ``loadscope`` groups tests into scopes by module (or module::class). With
     xdist's default ``--loadscope-reorder`` the scopes are sorted by
@@ -73,9 +76,14 @@ def _move_haos_tls_items_last(items: list[Any]) -> None:
     but executes units in dispatch order, so Core is restarted in that
     worker's already-running VM only after its ordinary work has run.
     """
-    ordinary = [item for item in items if "haos_tls" not in item.keywords]
-    tls = [item for item in items if "haos_tls" in item.keywords]
-    items[:] = [*ordinary, *tls]
+    final = ("leaves_integration_loaded", "haos_tls")
+    ordinary = [item for item in items if not item.keywords.keys() & final]
+    items[:] = [
+        *ordinary,
+        # Before the TLS scenario, whose Core restart is the last work of all.
+        *(item for item in items if final[0] in item.keywords),
+        *(item for item in items if final[1] in item.keywords),
+    ]
 
 
 def _apply_haos_tls_skip(item: Any, enabled: bool, skip_marker: Any) -> None:
@@ -180,6 +188,8 @@ def pytest_collection_modifyitems(session, config, items):
       installed ``ha-mcp`` command and uses real stdio JSON-RPC framing).
     - ``haos_tls``: final HAOS-embedded scenario. It restarts Core with HTTPS,
       exercises the same VM, and restores HTTP before session teardown.
+    - ``leaves_integration_loaded``: runs on every lane, as the last work of
+      its worker: it sets up an integration Core keeps loaded until a restart.
     - ``haos_embedded_only``: HAOS embedded mode only — the in-process server
       shares Home Assistant's process and event loop, which is the property
       under test (#2357).
@@ -251,7 +261,6 @@ def pytest_collection_modifyitems(session, config, items):
     skip_beta_haos_only = pytest.mark.skip(
         reason="beta HAOS image expectations are not configured"
     )
-    no_tools_entry = _is_no_tools_entry_selected()
     skip_requires_tools_entry = pytest.mark.skip(
         reason="File & YAML Tools entry not installed in this lane "
         "(E2E_NO_TOOLS_ENTRY=1; #2292)"
@@ -260,7 +269,6 @@ def pytest_collection_modifyitems(session, config, items):
         reason="no-tools lane required (set E2E_NO_TOOLS_ENTRY=1); only that "
         "lane runs without the File & YAML Tools config entry"
     )
-    component_surface = component_surface_available()
     skip_requires_component_surface = pytest.mark.skip(
         reason="no active ha_mcp_tools config entry on this lane "
         "(E2E_NO_TOOLS_ENTRY=1 on a lane without the in-process server)"
@@ -274,6 +282,8 @@ def pytest_collection_modifyitems(session, config, items):
         "backend already enables the entry and drives the in-process server)"
     )
     for item in items:
+        no_tools_entry = item_tools_entry_absent(item)
+        component_surface = component_surface_available(no_tools_entry=no_tools_entry)
         if "haos_only" in str(item.fspath):
             item.add_marker(pytest.mark.haos_only)
         keywords = item.keywords
@@ -342,6 +352,7 @@ def pytest_collection_modifyitems(session, config, items):
         if "not_on_haos_embedded" in keywords and haos_embedded:
             item.add_marker(skip_not_on_haos_embedded)
     _move_haos_tls_items_last(items)
+    order_topologies(items)
 
 
 def pytest_runtest_logreport(report):

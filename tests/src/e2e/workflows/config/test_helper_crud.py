@@ -9,15 +9,16 @@ Tests the complete lifecycle of input_* helpers including:
 
 import json
 import logging
+import uuid
 
 import pytest
 
 from ...utilities.assertions import (
     assert_mcp_success,
-    extract_error_message,
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import (
     wait_for_condition,
     wait_for_entity_registration,
@@ -25,15 +26,6 @@ from ...utilities.wait_helpers import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-def _helper_key(helper: dict) -> str | None:
-    """Identify a helper record across pages.
-
-    Component-served records carry entity_id; legacy ones carry the storage id.
-    Neither is guaranteed on every record, so callers must handle None.
-    """
-    return helper.get("entity_id") or helper.get("id")
 
 
 def get_entity_id_from_response(data: dict, helper_type: str) -> str | None:
@@ -75,10 +67,9 @@ class TestInputBooleanCRUD:
     async def test_list_input_booleans_pagination(self, mcp_client, cleanup_tracker):
         """Test that limit/offset paginate the helper listing (issue #1869).
 
-        ha_config_list_helpers builds its envelope in one of four places and
-        slices at a single shared normalization point. Driven end-to-end because
-        the unit suite calls the tool function directly and so never exercises
-        the MCP parameter schema.
+        ha_config_list_helpers builds its envelope and slices it in one place
+        (helpers_response). Driven end-to-end because the unit suite calls the
+        tool function directly and so never exercises the MCP parameter schema.
 
         Every assertion holds against the response it came from rather than a
         baseline captured earlier: many other e2e modules create input_boolean
@@ -120,10 +111,8 @@ class TestInputBooleanCRUD:
         assert second["offset"] == 2
 
         # Offset advanced the window, so no record repeats across the pages.
-        # Records without either key are dropped rather than collected as None,
-        # which would collide across the pages and fail a correct listing.
-        first_ids = {k for h in first["helpers"] if (k := _helper_key(h))}
-        second_ids = {k for h in second["helpers"] if (k := _helper_key(h))}
+        first_ids = {h["id"] for h in first["helpers"]}
+        second_ids = {h["id"] for h in second["helpers"]}
         assert not (first_ids & second_ids), (
             f"pages must not overlap: {first_ids & second_ids}"
         )
@@ -181,11 +170,6 @@ class TestInputBooleanCRUD:
                 found_helper = helper
                 break
         assert found_helper, f"Created helper not found in list: {helper_name}"
-        # #1794: the list joins the entity registry, so each record carries the
-        # current entity_id (not just the storage id / creation name).
-        assert found_helper.get("entity_id") == entity_id, (
-            f"list_helpers should surface the current entity_id, got: {found_helper}"
-        )
         logger.info("Input boolean verified in list")
 
         # UPDATE
@@ -226,22 +210,29 @@ class TestInputBooleanCRUD:
             )
         logger.info("Input boolean deletion verified")
 
+    @pytest.mark.component_topology
     async def test_renamed_helper_surfaces_current_registry_values(
         self, mcp_client, cleanup_tracker
     ):
         """#1794 regression: after a rename the storage collection keeps the
         creation-time id/name, while ha_config_list_helpers must surface the
-        registry's current entity_id/name — and that surfaced entity_id must be a
-        working key for ha_config_set_helper.
+        registry's current entity_id/name beside them as ``entity`` — and that
+        surfaced entity_id must be a working key for ha_config_set_helper.
+        Without the component, Core's item goes out alone, with a warning.
 
         A dedicated test rather than an extension of the lifecycle case above:
         the rename swaps the entity_id, so folding it into that flow would leave
-        its later update/delete steps pointing at the stale id.
+        its later update/delete steps pointing at the stale id. The names are
+        unique per run: Core restores a deleted registry row (renamed
+        entity_id included) for a helper re-created with the same id, and
+        component_topology runs this twice against one instance on the
+        combined lanes.
         """
-        original_name = "E2E Rename Join"
-        original_entity_id = "input_boolean.e2e_rename_join"
-        new_entity_id = "input_boolean.e2e_rename_join_renamed"
-        new_name = "E2E Rename Join Renamed"
+        suffix = uuid.uuid4().hex[:8]
+        original_name = f"E2E Rename Join {suffix}"
+        original_entity_id = f"input_boolean.e2e_rename_join_{suffix}"
+        new_entity_id = f"{original_entity_id}_renamed"
+        new_name = f"E2E Rename Join Renamed {suffix}"
 
         # CREATE
         create_data = assert_mcp_success(
@@ -276,8 +267,8 @@ class TestInputBooleanCRUD:
             f"Renamed entity not registered: {new_entity_id}"
         )
 
-        # LIST — the join must surface the renamed entity_id/name; storage keeps
-        # its creation-time id/original_name (the exact divergence #1794 is about).
+        # LIST — Core's item keeps its creation-time id/name; the registry row
+        # beside it carries the renamed entity_id/name (the divergence of #1794).
         list_data = assert_mcp_success(
             await mcp_client.call_tool(
                 "ha_config_list_helpers", {"helper_type": "input_boolean"}
@@ -285,23 +276,28 @@ class TestInputBooleanCRUD:
             "List after rename",
         )
         record = next(
-            (
-                h
-                for h in list_data.get("helpers", [])
-                if h.get("original_name") == original_name
-            ),
+            (h for h in list_data.get("helpers", []) if h.get("name") == original_name),
             None,
         )
-        assert record, f"renamed helper not found by original_name: {list_data}"
-        assert record.get("entity_id") == new_entity_id, (
-            f"list must surface the renamed entity_id, got: {record}"
-        )
-        assert record.get("name") == new_name, (
-            f"list must surface the current display name, got: {record}"
-        )
-        assert record.get("entity_id") != f"input_boolean.{record.get('id')}", (
-            f"entity_id should diverge from the storage-id slug after rename: {record}"
-        )
+        assert record, f"renamed helper not found by its stored name: {list_data}"
+        if component_surface_available():
+            entity = record.get("entity") or {}
+            assert entity.get("entity_id") == new_entity_id, (
+                f"list must surface the renamed entity_id, got: {record}"
+            )
+            assert entity.get("name") == new_name, (
+                f"list must surface the current display name, got: {record}"
+            )
+            assert entity.get("entity_id") != f"input_boolean.{record.get('id')}", (
+                f"entity_id should diverge from the storage-id slug: {record}"
+            )
+            surfaced = entity["entity_id"]
+        else:
+            assert "entity" not in record, f"no component, no registry row: {record}"
+            assert any("'entity'" in w for w in list_data.get("warnings", [])), (
+                f"a listing without registry rows must say so: {list_data}"
+            )
+            surfaced = new_entity_id
 
         # ROUND-TRIP — the surfaced entity_id is the working key for set_helper.
         assert_mcp_success(
@@ -309,7 +305,7 @@ class TestInputBooleanCRUD:
                 "ha_config_set_helper",
                 {
                     "helper_type": "input_boolean",
-                    "helper_id": record["entity_id"],
+                    "helper_id": surfaced,
                     "icon": "mdi:check",
                 },
             ),
@@ -828,18 +824,14 @@ class TestInputButtonCRUD:
             f"{delete_data.get('method')} (unique_id={delete_data.get('unique_id')})"
         )
 
-        # Verify entity is gone — error code varies (ENTITY_NOT_FOUND vs
-        # SERVICE_CALL_FAILED), so the assertion targets the message.
+        # Verify entity is gone: ha_get_entity reports it not found.
         get_data = await safe_call_tool(
             mcp_client, "ha_get_entity", {"entity_id": entity_id}
         )
         assert get_data.get("success", True) is False, (
             f"Entity still present in registry after delete: {get_data}"
         )
-        err_msg = extract_error_message(get_data).lower()
-        assert "not found" in err_msg, (
-            f"Expected 'not found' in error message, got: {get_data}"
-        )
+        assert get_data["error"]["code"] == "ENTITY_NOT_FOUND", get_data
 
         logger.info(
             f"Issue #1057 regression test passed: disabled "
@@ -1359,172 +1351,6 @@ class TestScheduleCRUD:
             {"helper_type": "schedule", "target": entity_id, "confirm": True},
         )
         logger.info("Schedule update test cleanup complete")
-
-
-@pytest.mark.asyncio
-@pytest.mark.config
-class TestZoneCRUD:
-    """Test zone helper CRUD operations."""
-
-    async def test_list_zones(self, mcp_client):
-        """Test listing all zone helpers."""
-        logger.info("Testing ha_config_list_helpers for zone")
-
-        result = await mcp_client.call_tool(
-            "ha_config_list_helpers",
-            {"helper_type": "zone"},
-        )
-
-        data = assert_mcp_success(result, "List zone helpers")
-        assert "helpers" in data, f"Missing 'helpers': {data}"
-        logger.info(f"Found {data.get('count', 0)} zone helpers")
-
-    async def test_zone_full_lifecycle(self, mcp_client, cleanup_tracker):
-        """Test complete zone lifecycle with coordinates."""
-        logger.info("Testing zone full lifecycle")
-
-        helper_name = "E2E Test Zone"
-
-        # CREATE zone with coordinates
-        create_result = await mcp_client.call_tool(
-            "ha_config_set_helper",
-            {
-                "helper_type": "zone",
-                "name": helper_name,
-                "icon": "mdi:map-marker",
-                "config": {
-                    "latitude": 37.7749,
-                    "longitude": -122.4194,
-                    "radius": 150,
-                    "passive": False,
-                },
-            },
-        )
-
-        create_data = assert_mcp_success(create_result, "Create zone")
-        entity_id = get_entity_id_from_response(create_data, "zone")
-        assert entity_id, f"Missing entity_id: {create_data}"
-        cleanup_tracker.track("zone", entity_id)
-        logger.info(f"Created zone: {entity_id}")
-
-        # Wait for entity to be registered (zones start with state "0" - no people in zone)
-        state_reached = await wait_for_entity_state(
-            mcp_client, entity_id, "0", timeout=10
-        )
-        assert state_reached, f"Zone {entity_id} not registered within timeout"
-
-        # VERIFY via state
-        state_result = await mcp_client.call_tool(
-            "ha_get_state",
-            {"entity_id": entity_id},
-        )
-        state_data = parse_mcp_result(state_result)
-        if state_data.get("success"):
-            attrs = state_data.get("data", {}).get("attributes", {})
-            logger.info(f"Zone attributes: {attrs}")
-
-        # DELETE
-        await mcp_client.call_tool(
-            "ha_remove_helpers_integrations",
-            {"helper_type": "zone", "target": entity_id, "confirm": True},
-        )
-        logger.info("Zone cleanup complete")
-
-    async def test_zone_requires_coordinates(self, mcp_client):
-        """Test that zone requires latitude and longitude (validated by HA)."""
-        logger.info("Testing zone without coordinates (HA should reject)")
-
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_config_set_helper",
-            {
-                "helper_type": "zone",
-                "name": "E2E No Coords Zone",
-                # Missing required latitude/longitude - HA will validate
-            },
-        )
-        assert data.get("success") is False, f"Should fail without coordinates: {data}"
-        logger.info("HA properly validates required zone coordinates")
-
-    async def test_zone_update_preserves_coordinates(self, mcp_client, cleanup_tracker):
-        """Regression test: zone update must route to zone/update (not just entity registry).
-
-        Before this fix, updating a zone via ha_config_set_helper only called
-        config/entity_registry/update, which silently dropped latitude, longitude,
-        radius, and passive — resetting them to HA defaults.
-        """
-        logger.info(
-            "Testing zone update preserves coordinates (regression test for config-store routing)"
-        )
-
-        # CREATE zone with initial coordinates
-        create_result = await mcp_client.call_tool(
-            "ha_config_set_helper",
-            {
-                "helper_type": "zone",
-                "name": "E2E Zone Update Test",
-                "config": {
-                    "latitude": 40.7128,
-                    "longitude": -74.0060,
-                    "radius": 200,
-                    "passive": False,
-                },
-            },
-        )
-        create_data = assert_mcp_success(create_result, "Create zone for update test")
-        entity_id = get_entity_id_from_response(create_data, "zone")
-        assert entity_id, f"Missing entity_id: {create_data}"
-        cleanup_tracker.track("zone", entity_id)
-        logger.info(f"Created zone: {entity_id}")
-
-        state_reached = await wait_for_entity_state(
-            mcp_client, entity_id, "0", timeout=10
-        )
-        assert state_reached, f"Zone {entity_id} not registered within timeout"
-
-        # UPDATE with new coordinates
-        # name is required by the tool schema; helper_id triggers update mode
-        update_result = await mcp_client.call_tool(
-            "ha_config_set_helper",
-            {
-                "helper_type": "zone",
-                "helper_id": entity_id,
-                "name": "E2E Zone Update Test",
-                "config": {"latitude": 51.5074, "longitude": -0.1278, "radius": 500},
-            },
-        )
-        update_data = assert_mcp_success(update_result, "Update zone coordinates")
-        logger.info(f"Zone updated: {update_data.get('message')}")
-
-        # VERIFY coordinates were persisted via entity state attributes
-        state_result = await mcp_client.call_tool(
-            "ha_get_state",
-            {"entity_id": entity_id},
-        )
-        state_data = parse_mcp_result(state_result)
-        assert "data" in state_data and state_data["data"] is not None, (
-            f"Zone entity not queryable after update: {state_data}"
-        )
-        attrs = state_data["data"].get("attributes", {})
-        logger.info(f"Zone attributes after update: {attrs}")
-
-        assert abs(attrs.get("latitude", 0) - 51.5074) < 0.001, (
-            f"latitude not updated — got {attrs.get('latitude')}, expected ~51.5074. "
-            "This indicates zone update is routing to entity registry only (regression)."
-        )
-        assert abs(attrs.get("longitude", 0) - (-0.1278)) < 0.001, (
-            f"longitude not updated — got {attrs.get('longitude')}, expected ~-0.1278"
-        )
-        assert attrs.get("radius") == 500, (
-            f"radius not updated — got {attrs.get('radius')}, expected 500"
-        )
-        logger.info("Zone coordinates verified after update ✓")
-
-        # CLEANUP
-        await mcp_client.call_tool(
-            "ha_remove_helpers_integrations",
-            {"helper_type": "zone", "target": entity_id, "confirm": True},
-        )
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,10 @@
+{
+  "reason": "#3338 adds a requires_component_surface test to tests/src/e2e/haos_only/test_canary_addons.py (test_supervisor_app_details_via_component): ha_get_app's include parts come from the ha_mcp_tools/app_details command. It skips at collection on every non-HAOS lane, and on HAOS inaddon without the tools entry, the one HAOS lane with no component.",
+  "deltas": {
+    "container": 1,
+    "embedded": 1,
+    "container_no_tools": 1,
+    "embedded_no_tools": 1,
+    "haos_inaddon_no_tools": 1
+  }
+}

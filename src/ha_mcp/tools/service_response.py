@@ -1,0 +1,130 @@
+"""A service call's response data and errors: Core's reply envelope, its refusals
+and the suggestions for a failed call."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
+from .component_advice import component_remedy
+from .component_api import component_supports, get_component_caps
+
+#: Emitted when a ``return_response=true`` reply is not HA's
+#: ``{"changed_states": [...], "service_response": ...}`` envelope. Without it an
+#: empty ``result`` reads as an affirmative "no entity states changed" rather than
+#: "the records could not be separated out". Module-level so the tests that
+#: pin the behaviour assert against this exact string instead of a prose fragment
+#: that goes tautologically green when the wording is edited.
+NON_ENVELOPE_WARNING = (
+    "Home Assistant's return_response reply did not match the expected "
+    "{changed_states, service_response} envelope, so no changed-state records "
+    "could be separated from the response data. An empty 'result' here does NOT "
+    "mean nothing changed — the whole reply is reported under 'service_response'."
+)
+
+#: Emitted when a call was sent and no answer came in time: a response is lost
+#: with the answer, and the null in its place says nothing about it.
+COMPONENT_RESPONSE_UNCONFIRMED_WARNING = (
+    "The service was dispatched but its confirmation did not arrive, and no "
+    "response data came back with it. A null 'service_response' here does NOT "
+    "prove the service returned nothing — the response may have been produced "
+    "and lost with the confirmation. Re-read state to confirm the outcome."
+)
+
+#: Added to a failed ``return_response`` call that went to Core's REST API: Core
+#: checks the response only after the service ran.
+RESPONSE_CALL_FAILED_HINT = (
+    "The service may have run before Home Assistant refused its response: check "
+    "its effect before calling it again."
+)
+
+
+def service_call_suggestions(
+    domain: str, service: str, entity_id: str | None
+) -> list[str]:
+    """Build common error suggestions for service call failures."""
+    return [
+        f"Verify {entity_id} exists using ha_get_state()"
+        if entity_id
+        else "Specify an entity_id for targeted service calls",
+        f"Check available services for {domain} domain using ha_get_skill_guide",
+        "Use ha_search() to find correct entity IDs",
+    ]
+
+
+async def response_call_failed_hint(client: Any, return_response: bool) -> str | None:
+    """``RESPONSE_CALL_FAILED_HINT`` for a call that asked for a response.
+
+    Only the component's answer says whether the service ran before a refusal,
+    so an installation without it is also told how to get it.
+    """
+    if not return_response:
+        return None
+    try:
+        served = component_supports(await get_component_caps(client))
+    except ToolError:
+        # A hint on the call's own error, which a failing component must not
+        # replace.
+        return RESPONSE_CALL_FAILED_HINT
+    if served:
+        return RESPONSE_CALL_FAILED_HINT
+    return (
+        f"{RESPONSE_CALL_FAILED_HINT} The ha_mcp_tools component reports a "
+        f"refused response as such. {component_remedy()}"
+    )
+
+
+#: Added to the error of a call the component dispatched that then failed.
+SERVICE_FAILED_AFTER_DISPATCH_HINT = (
+    "The service may have changed something before it failed: check its effect "
+    "before calling it again."
+)
+
+
+def split_return_response_envelope(
+    result: Any, *, return_response: bool
+) -> tuple[Any, Any, bool, list[str]]:
+    """Split HA's reply into (changed states, response, present, warnings).
+
+    HA answers ``return_response=true`` with an envelope
+    ``{"changed_states": [...], "service_response": ...}``. The response data
+    belongs at the top level of ha_call_service's reply exactly ONCE — the
+    placement a call through the component (``service_call_reply``) already
+    uses — so it is peeled off here, BEFORE projection, leaving only the
+    changed states to project into ``result``. Returning it in both places
+    shipped it twice, byte-identical, doubling its token cost (issue #2085).
+
+    A legitimately null ``service_response`` is still reported as present
+    (``True``) so the caller emits the key.
+
+    With ``return_response`` false there is no envelope to split: HA returns a
+    plain changed-states list, so it passes through untouched and no
+    ``service_response`` key is emitted (``present`` False). That is the
+    overwhelming majority of calls.
+
+    Anything else means a non-conforming responder (HA core always sends both
+    keys, with a list) — in practice ``_request``'s ``{}`` for a non-JSON reply
+    such as a reverse proxy's redirect. Every such shape takes ONE path: the whole
+    reply becomes the response data, ``result`` stays empty, and a warning
+    says so. Uniformity is the point — peeling a recognised key out of an
+    unrecognised envelope would silently discard whatever else it carried,
+    and an empty ``result`` would otherwise read as an affirmative "no entity
+    states changed". A caller that asked for response data must never get back
+    neither the data nor an explanation.
+    """
+    if not return_response:
+        return result, None, False, []
+    if (
+        isinstance(result, dict)
+        and "service_response" in result
+        and isinstance(result.get("changed_states"), list)
+    ):
+        return result["changed_states"], result["service_response"], True, []
+    # Any other shape is non-conforming. Hand the WHOLE reply back as the
+    # response data rather than guessing which part is which: splitting one
+    # recognised key out of an unrecognised envelope discards the rest (a
+    # non-list ``changed_states`` would vanish entirely) and would make the
+    # warning's "the whole reply is reported under 'service_response'" a lie.
+    # Projecting nothing into ``result`` keeps the records from shipping twice.
+    return [], result, True, [NON_ENVELOPE_WARNING]

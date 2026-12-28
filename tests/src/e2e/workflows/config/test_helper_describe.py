@@ -1,17 +1,23 @@
 """
-E2E tests for ha_config_list_helpers(describe=True) (#2632).
+E2E tests for ha_config_list_helpers(describe=True) (#2632, #3304).
 
-The field list comes from the running Home Assistant: a flow helper's config
-or options flow (with HA's own field help text), a storage helper's Core
-schema via the component. Without the component Core lists no fields for a
-storage helper, and an existing one is shown as Core stores it.
+A flow helper is described by the step Home Assistant's flow opens with:
+with the component, Core's own flow tool's step (fields with HA's labels and
+help text); without it, Core's REST step as served. A storage helper's fields
+are Core's schema via the component, and an existing one's stored item is
+returned as Core stores it.
 """
 
 import logging
 
 import pytest
 
-from ...utilities.assertions import assert_mcp_success, safe_call_tool
+from ...utilities.assertions import (
+    MCPAssertions,
+    assert_mcp_success,
+    safe_call_tool,
+)
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -23,15 +29,64 @@ async def _describe(mcp_client, **args) -> dict:
     return assert_mcp_success(result, f"describe {args}")
 
 
+def _step_fields(step: dict) -> dict[str, dict]:
+    """A step's fields by name: Core's flow tool's ``fields`` with the
+    component, Core's REST ``data_schema`` without it."""
+    return {f["name"]: f for f in step.get("fields", step.get("data_schema") or [])}
+
+
+def _suggested(field: dict):
+    """The value a form shows, lifted by Core's flow tool or, from REST, in
+    the field's ``description``."""
+    if "suggested_value" in field:
+        return field["suggested_value"]
+    description = field.get("description")
+    return description.get("suggested_value") if isinstance(description, dict) else None
+
+
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
-    """An agent learns what a template sensor's state field means from HA itself."""
+    """An agent learns what a template sensor's state field means from HA
+    itself; without the component the step says what it lacks."""
     data = await _describe(mcp_client, helper_type="template", menu_choice="sensor")
 
-    fields = {f["name"]: f for f in data["fields"]}
-    assert fields["state"]["required"] is True
-    assert fields["state"].get("description"), fields["state"]
+    state = _step_fields(data["step"])["state"]
+    assert state["required"] is True
+    if component_surface_available():
+        assert state.get("description"), state
+        assert state.get("label"), state
+    else:
+        assert any("ha_mcp_tools" in w for w in data["warnings"]), data
+
+
+@pytest.mark.asyncio
+@pytest.mark.config
+@pytest.mark.component_topology
+async def test_the_catalogs_list_what_home_assistant_can_create(mcp_client):
+    """The helper types with the categories Core gives them, and Core's own
+    search for an integration, which the component runs."""
+    helpers = assert_mcp_success(
+        await mcp_client.call_tool(
+            "ha_config_list_helpers",
+            {"helper_type": "all", "catalog": True, "category": "helpers"},
+        ),
+        "helper catalog",
+    )
+    search = {"catalog": True, "query": "met"}
+    async with MCPAssertions(mcp_client) as mcp:
+        if component_surface_available():
+            integrations = await mcp.call_tool_success("ha_get_integration", search)
+            assert integrations["result"], integrations
+        else:
+            await mcp.call_tool_failure(
+                "ha_get_integration", search, expected_error="ha_mcp_tools"
+            )
+
+    # The unit tests cover the rows; this checks the tools answer over MCP.
+    rows = {row["helper_type"]: row for row in helpers["catalog"]}
+    assert "helpers.calculate_value" in rows["derivative"]["categories"], rows
 
 
 @pytest.mark.asyncio
@@ -39,7 +94,8 @@ async def test_flow_helper_fields_carry_ha_own_help_text(mcp_client):
 async def test_menu_helper_without_choice_lists_its_sub_types(mcp_client):
     data = await _describe(mcp_client, helper_type="template")
 
-    assert "sensor" in data["menu_options"]
+    assert data["step"]["type"] == "menu", data
+    assert "sensor" in data["step"]["menu_options"]
 
 
 @pytest.mark.asyncio
@@ -64,8 +120,8 @@ async def test_existing_flow_helper_reports_only_editable_fields_with_values(
         data = await _describe(
             mcp_client, helper_type="utility_meter", helper_id=entry_id
         )
-        fields = {f["name"]: f for f in data["fields"]}
-        assert fields["source"]["current"] == "sensor.outlet_1_power"
+        fields = _step_fields(data["step"])
+        assert _suggested(fields["source"]) == "sensor.outlet_1_power"
         # HA does not offer the reset cycle for editing after creation.
         assert "cycle" not in fields
     finally:
@@ -81,8 +137,8 @@ async def test_existing_flow_helper_reports_only_editable_fields_with_values(
 async def test_existing_storage_helper_reports_current_values(
     mcp_client, cleanup_tracker
 ):
-    """With the component the fields carry their current values; without it
-    Core's stored item is returned as it is."""
+    """Core's stored item is returned as it is, beside Core's field list when
+    the component serves it."""
     created = assert_mcp_success(
         await mcp_client.call_tool(
             "ha_config_set_helper",
@@ -100,27 +156,23 @@ async def test_existing_storage_helper_reports_current_values(
 
     data = await _describe(mcp_client, helper_type="input_number", helper_id=helper_id)
 
-    if data["source"] == "unavailable":  # a lane without the component
-        assert data["stored"]["max"] == 40, data
-        return
-    currents = [f.get("current") for f in data["fields"] if "max" in f["name"]]
-    assert currents == [40], data["fields"]
+    assert data["stored"]["max"] == 40, data
 
 
 @pytest.mark.asyncio
 @pytest.mark.config
+@pytest.mark.component_topology
 async def test_a_multi_form_helper_shows_what_follows_its_first_form(mcp_client):
-    """With the component the later form is read from Core's own declaration
-    of the flow; without it the answer says more follows and how to see it."""
+    """Core's step says a form follows; with the component the later form is
+    read from Core's own declaration of the flow."""
     data = await _describe(mcp_client, helper_type="generic_thermostat")
 
-    if "later_forms" in data:
+    assert data["step"]["last_step"] is False, data
+    if component_surface_available():
         (presets,) = data["later_forms"]
         assert presets["step_id"] == "presets", data
-        assert "away_temp" in {f["name"] for f in presets["fields"]}, presets
-    else:  # a lane without the component
-        assert data["more_forms"] == "yes", data
-        assert "ha_mcp_tools component" in data["note"], data
+    else:
+        assert "later_forms" not in data, data
 
 
 @pytest.mark.asyncio
@@ -155,9 +207,6 @@ async def test_a_storage_field_set_to_null_is_removed(mcp_client, cleanup_tracke
     )
 
     data = await _describe(mcp_client, helper_type="input_number", helper_id=helper_id)
-    if data["source"] == "unavailable":  # a lane without the component
-        stored = data["stored"]
-    else:
-        stored = {f["name"]: f.get("current") for f in data["fields"]}
+    stored = data["stored"]
     assert stored.get("initial") is None, data
     assert stored["max"] == 40, data

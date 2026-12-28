@@ -9,8 +9,10 @@ from ..client.rest_client import (
     HomeAssistantAdminRequiredError,
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
+from .core_refusals import failure_text
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +70,7 @@ async def _fetch_raw_diagnostics(
     client: Any,
     endpoint: str,
     timeout_seconds: float,
-    device_id: str | None,
+    domain: str,
     result: dict[str, Any],
 ) -> None:
     """Fetch diagnostics from HA, populating result['data'] or result['error']."""
@@ -76,47 +78,15 @@ async def _fetch_raw_diagnostics(
         result["data"] = await client._request("GET", endpoint, timeout=timeout_seconds)
     except HomeAssistantAdminRequiredError as e:
         result["error"] = f"{e}. {NON_ADMIN_TOKEN_WARNING}"
-    except HomeAssistantAuthError as e:
-        logger.warning("Diagnostics fetch auth error: %s", e)
-        result["error"] = (
-            "Authentication failed for diagnostics endpoint (HTTP 401): the "
-            "configured access token is invalid or expired, or belongs to a "
-            "non-admin user. Use a long-lived access token from an "
-            "administrator's profile."
-        )
-    except HomeAssistantAPIError as e:
-        status = getattr(e, "status_code", None)
-        if status == 404:
-            scope = "device" if device_id else "config entry"
-            result["error"] = (
-                f"Diagnostics not available for this {scope}: integration may "
-                "not implement the diagnostics platform, or the id is invalid. "
-                "Verify via ha_get_integration()."
-            )
-            logger.debug("Diagnostics not available (404): %s", e)
-        elif status == 403:
-            result["error"] = (
-                "Diagnostics endpoint refused the request (HTTP 403): a reverse "
-                "proxy blocked it, or Home Assistant's http.ban has banned this "
-                "host's IP."
-            )
-            logger.warning("Diagnostics fetch refused (403): %s", e)
-        else:
-            result["error"] = (
-                f"Diagnostics fetch failed (HTTP {status or '<status>'}): {e}"
-            )
-            logger.warning("Diagnostics fetch API error: %s", e)
     except HomeAssistantConnectionError as e:
-        msg = str(e)
-        if "timeout" in msg.lower():
-            result["error"] = (
-                f"Diagnostics fetch timed out after {timeout_seconds:.1f}s "
-                "(ZHA dumps on large networks can exceed this; the integration "
-                "may be too slow to return diagnostics on this network)"
-            )
+        logger.warning("Diagnostics fetch failed: %s", e)
+        result["error"] = str(e)
+    except (HomeAssistantAuthError, HomeAssistantAPIError) as e:
+        result["error"] = str(e)
+        if isinstance(e, HomeAssistantAPIError) and e.status_code == 404:
+            await _explain_not_found(client, domain, result)
         else:
-            result["error"] = f"Diagnostics fetch connection failed: {e}"
-        logger.warning("Diagnostics fetch connection error: %s", e)
+            logger.warning("Diagnostics fetch failed: %s", e)
     except Exception as e:  # noqa: BLE001  # pragma: no cover - defensive last-resort guard
         logger.warning(
             "Diagnostics fetch unexpected error: %s: %s", type(e).__name__, e
@@ -124,11 +94,28 @@ async def _fetch_raw_diagnostics(
         result["error"] = f"Diagnostics fetch failed: {e}"
 
 
+async def _explain_not_found(client: Any, domain: str, result: dict[str, Any]) -> None:
+    """Add what Core's ``diagnostics/get`` says ``domain`` can dump: the download
+    answers a missing platform, handler or device with the same bare 404."""
+    try:
+        dumpable = await client.run_ws_command(
+            {"type": "diagnostics/get", "domain": domain},
+            expected_error_codes=frozenset({"not_found"}),
+        )
+        result["handlers"] = dumpable["handlers"]
+    except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
+        result["handlers_error"] = {
+            "code": getattr(e, "code", None),
+            "message": failure_text(e),
+        }
+
+
 async def fetch_integration_diagnostics(
     client: Any,
     config_entry_id: str | None,
     device_id: str | None = None,
     *,
+    domain: str,
     timeout_seconds: float = DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS,
     fields: list[str] | None = None,
     truncate_at_bytes: int | None = None,
@@ -139,25 +126,27 @@ async def fetch_integration_diagnostics(
     """Get the integration diagnostics dump from HA's diagnostics REST endpoint.
 
     Hits ``GET /api/diagnostics/config_entry/{entry_id}`` (or the device-scoped
-    variant when ``device_id`` is set). Requires a valid admin-scope token —
-    401 surfaces as invalid/expired token, 403 as insufficient scope. Same
+    variant when ``device_id`` is set). Requires a valid admin-scope token. Same
     artifact users grab via Settings → Devices & Services → [integration] → ⋯
     → Download diagnostics.
 
     Returns an embeddable sub-dict so callers can attach it to a larger response
     without raising on diagnostics-specific failures (matches the
-    ``_fetch_repairs`` / ``_fetch_zha_network`` convention in
+    ``_fetch_repairs`` convention in
     ``tools_system.py``). The ``DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS`` default
     covers slow integrations like ZHA on large networks.
 
     Args:
         client: REST client exposing an async ``_request(method, endpoint,
-            *, timeout)`` method that returns the decoded JSON body.
+            *, timeout)`` method that returns the decoded JSON body, and
+            ``path_segment`` to keep each id to one path segment.
         config_entry_id: Config-entry id of the integration. Required;
             ``None`` / empty string short-circuits with a structured error
             sub-dict and no backend call.
         device_id: Optional device id under the entry. When set, switches
             the endpoint to the device-scoped variant.
+        domain: The entry's integration, whose ``handlers`` Core is asked for
+            when it answers the download with 404.
         timeout_seconds: Per-request timeout (default
             ``DIAGNOSTICS_DEFAULT_TIMEOUT_SECONDS`` = 60.0s). ZHA dumps on
             large networks can run 30-60s, so the default is generous.
@@ -201,11 +190,11 @@ async def fetch_integration_diagnostics(
         )
         return result
 
-    endpoint = f"/diagnostics/config_entry/{config_entry_id}"
+    endpoint = f"/diagnostics/config_entry/{client.path_segment(config_entry_id)}"
     if device_id:
-        endpoint += f"/device/{device_id}"
+        endpoint += f"/device/{client.path_segment(device_id)}"
 
-    await _fetch_raw_diagnostics(client, endpoint, timeout_seconds, device_id, result)
+    await _fetch_raw_diagnostics(client, endpoint, timeout_seconds, domain, result)
 
     if "data" in result and result["data"] is None and "error" not in result:
         # Empty response body — distinct from an explicit error or a
@@ -282,7 +271,7 @@ def _apply_truncation_cap(
         return
     try:
         serialized = json.dumps(data, sort_keys=True, separators=(",", ":"))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return
     bytes_total = len(serialized.encode("utf-8"))
     if bytes_total > truncate_at_bytes:

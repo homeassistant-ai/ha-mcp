@@ -111,7 +111,7 @@ Look at changes in these files first:
 |-------------|--------|
 | `src/ha_mcp/tools/tools_*.py` | Tool behavior changes |
 | `src/ha_mcp/tools/smart_search/` | Entity search behavior |
-| `src/ha_mcp/tools/device_control.py` | Device control behavior |
+| `src/ha_mcp/tools/service_calls.py` | Service call behavior |
 | `src/ha_mcp/client/rest_client.py` | API interaction changes |
 | `src/ha_mcp/errors.py` | Error message changes |
 

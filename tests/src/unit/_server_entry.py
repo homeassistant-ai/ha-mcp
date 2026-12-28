@@ -28,16 +28,22 @@ from custom_components.ha_mcp_tools.const import (
 )
 
 
-def replace_server(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """Replace the server bring-up / teardown and the sidebar panel."""
+def replace_bring_up(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Replace the server bring-up / teardown, keeping the sidebar panel."""
     server = SimpleNamespace(
         bring_up=AsyncMock(name="async_bring_up_server"),
         teardown=AsyncMock(name="async_teardown_server"),
-        register_panel=AsyncMock(name="async_register_ui_panel"),
-        unregister_panel=MagicMock(name="async_unregister_ui_panel"),
     )
     monkeypatch.setattr(embedded_setup, "async_bring_up_server", server.bring_up)
     monkeypatch.setattr(embedded_setup, "async_teardown_server", server.teardown)
+    return server
+
+
+def replace_server(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """Replace the server bring-up / teardown and the sidebar panel."""
+    server = replace_bring_up(monkeypatch)
+    server.register_panel = AsyncMock(name="async_register_ui_panel")
+    server.unregister_panel = MagicMock(name="async_unregister_ui_panel")
     monkeypatch.setattr(ui_panel, "async_register_ui_panel", server.register_panel)
     monkeypatch.setattr(ui_panel, "async_unregister_ui_panel", server.unregister_panel)
     return server

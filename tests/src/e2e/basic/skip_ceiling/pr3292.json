@@ -1,0 +1,11 @@
+{
+  "reason": "#3292 adds six container_only radio tests: one Z-Wave test in TestZwaveNetwork (tests/src/e2e/tools/test_radio_management.py) and five Matter tests (tests/src/e2e/tools/test_radio_matter.py). They run against sidecar containers, a Z-Wave JS server on Docker's bridge and a Matter Server with a matter.js light on host networking, which a HAOS VM does not reach. Every HAOS lane gains six collection-time skips; the testcontainer lanes run them.",
+  "deltas": {
+    "haos": 6,
+    "haos_stdio": 6,
+    "haos_inaddon": 6,
+    "haos_embedded": 6,
+    "haos_embedded_no_tools": 6,
+    "haos_inaddon_no_tools": 6
+  }
+}

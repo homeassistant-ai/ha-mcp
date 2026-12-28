@@ -1,18 +1,20 @@
 """Resolve the helper behind an entity_id for ha_remove_helpers_integrations."""
 
-import logging
 from typing import Any, Literal, NoReturn
 
-from ..client.rest_client import (
-    HomeAssistantAuthError,
-    HomeAssistantConnectionError,
-)
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
+from .component_api import component_serves
+from .component_helper_collections import (
+    removal_call,
+    storage_helper_types,
+    stored_collection_types,
+)
+from .core_refusals import raise_core_refusal
 from .helper_flows import helper_flow_types, listed_helper_flows
-from .helpers import get_entity_state_or_none, raise_tool_error, ws_failure_code
-
-logger = logging.getLogger(__name__)
+from .helpers import get_entity_state_or_none, raise_tool_error
+from .no_component import no_component_only
+from .zone_home import HOME_ZONE
 
 YAML_HELPER_REMOVAL = (
     "YAML-configured helpers must be removed by editing the configuration file."
@@ -37,8 +39,10 @@ def not_stored_reply(
         )
     return (
         ErrorCode.RESOURCE_NOT_FOUND,
-        f"Home Assistant has no stored {helper_type} '{unique_id}': {target} is "
-        f"YAML-configured or was already deleted. {YAML_HELPER_REMOVAL}",
+        (
+            f"Home Assistant has no stored {helper_type} '{unique_id}': {target} is "
+            f"YAML-configured or was already deleted. {YAML_HELPER_REMOVAL}"
+        ),
         YAML_HELPER_SUGGESTION,
     )
 
@@ -50,60 +54,36 @@ FlowLookupReason = Literal[
     "not_in_registry",
     "not_registry_managed",
     "no_config_entry",
-    "lookup_failed",
 ]
 
 
 async def _read_registry_entry(
-    client: Any, entity_id: str, warnings: list[str] | None = None
+    client: Any, entity_id: str
 ) -> tuple[dict[str, Any] | None, FlowLookupReason]:
     """Read ``entity_id``'s entity-registry entry, or ``(None, reason)``.
 
-    ``reason`` is ``lookup_failed`` for an OSError/TimeoutError from the
-    WebSocket send. On Core's ``not_found`` the entity's state decides between
-    ``not_registry_managed`` and ``not_in_registry``. A ``success: false``
-    reply other than ``not_found``, and a reply without an entry, raise a
-    ToolError: neither proves the entity is absent. HomeAssistantConnectionError, HomeAssistantAuthError
-    and a non-404 HomeAssistantAPIError from the state read propagate to the
-    caller's except chain.
+    On Core's ``not_found`` the entity's state decides between
+    ``not_registry_managed`` and ``not_in_registry``. Any other refusal, and a
+    reply without an entry, raise a ToolError: neither proves the entity is
+    absent. A registry read that got no answer (HomeAssistantConnectionError,
+    whose ``__cause__`` is the rejection for a refused token), and any failure
+    of the state read but a 404, propagate to the caller's except chain.
     """
     try:
-        result = await client.send_websocket_message(
+        entry = await client.run_ws_command(
             {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
-    except (HomeAssistantConnectionError, HomeAssistantAuthError):
-        # Typed errors must reach the outer handler — do not swallow.
-        raise
-    except (OSError, TimeoutError) as e:
-        # Network / transport errors from the WS layer (ConnectionError,
-        # BrokenPipeError, TimeoutError, …). Programmer-bug-shape
-        # exceptions (KeyError, AttributeError, TypeError) intentionally
-        # propagate — the response is shape-checked at the dict guard
-        # below, and catching them here would mask the bug as a
-        # transient WEBSOCKET_DISCONNECTED.
-        logger.debug(f"entity_registry/get failed for {entity_id}: {e}")
-        if warnings is not None:
-            warnings.append(f"entity_registry/get failed for {entity_id}: {e}")
-        return None, "lookup_failed"
-
-    if not isinstance(result, dict):
-        _raise_unexpected_registry_reply(entity_id, result)
-    if not result.get("success"):
+    except HomeAssistantCommandError as refusal:
         # Core answers an unknown entity with not_found; any other failure (a
         # proxy block, a malformed request) is no evidence of absence.
-        if result.get("error_code") != "not_found":
-            raise_tool_error(
-                create_error_response(
-                    ws_failure_code(result),
-                    f"Reading the entity registry for {entity_id} failed: "
-                    f"{result.get('error') or 'unknown error'}",
-                    context={"entity_id": entity_id},
-                    suggestions=result.get("suggestions"),
-                )
+        if refusal.code != "not_found":
+            raise_core_refusal(
+                f"Reading the entity registry for {entity_id} failed",
+                refusal,
+                {"entity_id": entity_id},
             )
         return None, await _absence_reason(client, entity_id)
 
-    entry = result.get("result")
     if not isinstance(entry, dict) or not entry:
         _raise_unexpected_registry_reply(entity_id, entry)
     return entry, "ok"
@@ -115,7 +95,7 @@ def _raise_unexpected_registry_reply(entity_id: str, reply: Any) -> NoReturn:
             ErrorCode.SERVICE_CALL_FAILED,
             (
                 f"Reading the entity registry for {entity_id} returned no "
-                f"entry ({type(reply).__name__}). Nothing was deleted."
+                f"entry ({type(reply).__name__}). Nothing was changed."
             ),
             context={"entity_id": entity_id},
         )
@@ -134,7 +114,7 @@ async def _absence_reason(client: Any, entity_id: str) -> FlowLookupReason:
 
 
 def raise_unregistered_entity_error(
-    target: str, helper_type: str | None, entity_id: str
+    target: str, helper_type: str | None, entity_id: str, hint: list[str] | None = None
 ) -> NoReturn:
     """Refuse an entity that has a state but no entity-registry entry."""
     raise_tool_error(
@@ -142,8 +122,8 @@ def raise_unregistered_entity_error(
             ErrorCode.RESOURCE_NOT_FOUND,
             (
                 f"{entity_id} has a state but no entity registry entry, so it "
-                "is not managed through the registry and cannot be removed "
-                "here. Nothing was deleted."
+                "is not managed through the registry and cannot be changed or "
+                "removed here. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -151,13 +131,15 @@ def raise_unregistered_entity_error(
                 "entity_id": entity_id,
             },
             suggestions=[
+                *(hint or []),
                 (
-                    "Remove it where it is defined, e.g. delete it from its "
-                    "YAML file and reload that integration."
+                    "Change or remove it where it is defined, e.g. in its YAML "
+                    "file, and reload that integration."
                 ),
-                (
-                    "Entities Home Assistant builds from its core "
-                    "configuration, such as zone.home, cannot be removed."
+                *(
+                    [f"ha_set_zone(zone_id='{HOME_ZONE}') with new values edits it."]
+                    if entity_id == HOME_ZONE
+                    else []
                 ),
             ],
         )
@@ -168,7 +150,6 @@ async def get_entry_id_for_flow_helper(
     client: Any,
     helper_type: str,
     target: str,
-    warnings: list[str] | None = None,
 ) -> tuple[str | None, FlowLookupReason]:
     """Resolve a flow-helper target to its config_entry_id via entity_registry.
 
@@ -180,7 +161,6 @@ async def get_entry_id_for_flow_helper(
         helper_type: Flow-helper type (one of Core's helper flows).
         target: Full entity_id, e.g. "sensor.my_meter". Bare IDs not
             supported for flow helpers (caller must provide entity_id).
-        warnings: Optional list — appended to on WebSocket failure.
 
     Returns:
         Tuple of (config_entry_id, reason). On success: (entry_id, "ok").
@@ -203,29 +183,68 @@ async def get_entry_id_for_flow_helper(
     if "." not in target:
         return None, "bare_id_not_supported"
 
-    entry, reason = await _read_registry_entry(client, target, warnings)
+    entry, reason = await _read_registry_entry(client, target)
     if entry is None:
         return None, reason
 
-    # A helper's entities are registered under its own integration, so a
-    # foreign platform means the config_entry_id belongs to another integration.
     platform = entry.get("platform")
-    if platform != helper_type:
-        _raise_platform_mismatch(target, helper_type, platform, flow_types)
-
     config_entry_id = entry.get("config_entry_id")
+    if not await component_serves(client):
+        await _require_platform(client, target, helper_type, platform)
+    elif config_entry_id or platform != helper_type:
+        # An entity without an entry is asked for by its own id, which no entry has.
+        named = f"{helper_type}:{config_entry_id or target}"
+        await _require_entry(client, target, helper_type, platform, named)
     if not config_entry_id:
         return None, "no_config_entry"
     return config_entry_id, "ok"
 
 
+async def _require_entry(
+    client: Any, target: str, helper_type: str, platform: Any, named: str
+) -> None:
+    """Have Core look the entry up as ``named``, ``<helper_type>:<id>``. Its "not
+    found" carries the integration the entity belongs to beside it."""
+    try:
+        await client.run_ws_command(
+            {"type": "ha_mcp_tools/config_entry_lookup", "entry_id": named}
+        )
+    except HomeAssistantCommandError as refusal:
+        hint = (
+            f"{target} belongs to the '{platform}' integration. Nothing was changed. "
+            "Pass that as helper_type if it is a helper."
+        )
+        raise_core_refusal(
+            f"Finding the {helper_type} helper of {target} failed",
+            refusal,
+            {"target": target, "helper_type": helper_type, "platform": platform},
+            [hint],
+            code=ErrorCode.RESOURCE_NOT_FOUND,
+        )
+
+
+@no_component_only
+async def _require_platform(
+    client: Any, target: str, helper_type: str, platform: Any
+) -> None:
+    # A helper's entities are registered under its own integration, so a
+    # foreign platform means the config_entry_id belongs to another integration.
+    if platform != helper_type:
+        _raise_platform_mismatch(
+            target,
+            helper_type,
+            platform,
+            await helper_flow_types(client) | await storage_helper_types(client),
+        )
+
+
 def _raise_platform_mismatch(
-    target: str, helper_type: str, platform: Any, flow_types: frozenset[str]
+    target: str, helper_type: str, platform: Any, helper_types: frozenset[str]
 ) -> NoReturn:
     """Refuse an explicit flow-helper type that the entity's registry
     platform contradicts, naming the platform so the caller can tell whether
     omitting helper_type can work."""
-    if platform in SIMPLE_HELPER_TYPES or platform in flow_types:
+    if platform in helper_types:
         retry = f"Pass helper_type='{platform}', or omit helper_type."
     else:
         retry = (
@@ -238,7 +257,7 @@ def _raise_platform_mismatch(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             (
                 f"{target} is not a {helper_type} helper: it belongs to the "
-                f"'{platform}' integration. Nothing was deleted."
+                f"'{platform}' integration. Nothing was changed."
             ),
             context={
                 "target": target,
@@ -250,11 +269,32 @@ def _raise_platform_mismatch(
     )
 
 
+async def flow_helper_entry_id(
+    client: Any, helper_type: str, helper_id: str, *, entry_ids: bool = True
+) -> str:
+    """The config entry a flow helper's ``helper_id`` names: its entry_id as
+    given, or the entity_id of one of its entities, resolved as
+    ha_remove_helpers_integrations resolves it. Without ``entry_ids`` a bare id
+    is refused (removal checks no entry's domain). For a helper configured in
+    YAML the lookup's answer carries ha_config_list_helpers' hint."""
+    if entry_ids and "." not in helper_id:
+        return helper_id
+    entry_id, reason = await get_entry_id_for_flow_helper(
+        client, helper_type, helper_id
+    )
+    if entry_id is None:
+        from .config_helpers.listing import yaml_helper_hint  # import cycle
+
+        hint = await yaml_helper_hint(client, helper_id)
+        raise_flow_helper_lookup_error(reason, helper_type, helper_id, hint)
+    return entry_id
+
+
 def raise_flow_helper_lookup_error(
     reason: FlowLookupReason,
     helper_type: str | None,
     target: str,
-    detail: str | None = None,
+    hint: list[str] | None = None,
 ) -> NoReturn:
     """Raise the structured error for a failed flow-helper entry_id lookup.
 
@@ -263,8 +303,9 @@ def raise_flow_helper_lookup_error(
     told us everything we need.
     """
     entity_id = target if "." in target else f"{helper_type}.{target}"
+    hint = hint or []
     if reason == "not_registry_managed":
-        raise_unregistered_entity_error(target, helper_type, entity_id)
+        raise_unregistered_entity_error(target, helper_type, entity_id, hint)
     if reason == "no_config_entry":
         raise_tool_error(
             create_error_response(
@@ -278,25 +319,7 @@ def raise_flow_helper_lookup_error(
                     "helper_type": helper_type,
                     "entity_id": entity_id,
                 },
-                suggestions=[YAML_HELPER_SUGGESTION],
-            )
-        )
-    if reason == "lookup_failed":
-        # Registry WebSocket call failed transiently. Surface as
-        # a connectivity error so the caller knows to retry,
-        # rather than chasing a non-existent entity_id.
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.WEBSOCKET_DISCONNECTED,
-                (
-                    f"Registry lookup for {entity_id} failed due to a "
-                    f"WebSocket error{f': {detail}' if detail else '.'}"
-                ),
-                context={
-                    "target": target,
-                    "helper_type": helper_type,
-                    "entity_id": entity_id,
-                },
+                suggestions=[*hint, YAML_HELPER_SUGGESTION],
             )
         )
     # wrong_helper_type cannot occur here because the dispatcher
@@ -316,8 +339,8 @@ def raise_flow_helper_lookup_error(
                 (
                     f"Helper {target} not found in entity "
                     f"registry (looked up as {entity_id}). "
-                    "May indicate it was already removed, "
-                    "never existed, or the identifier is a "
+                    "It may have been removed or never "
+                    "existed, or the identifier is a "
                     "typo. Verify with ha_search() "
                     "before retrying."
                 ),
@@ -372,26 +395,26 @@ async def resolve_helper_entity(client: Any, entity_id: str) -> tuple[str, str]:
     included) is removed as that helper type; an entity of any other
     integration is refused.
     """
-    warnings: list[str] = []
-    entry, reason = await _read_registry_entry(client, entity_id, warnings)
+    entry, reason = await _read_registry_entry(client, entity_id)
     if entry is None:
-        raise_flow_helper_lookup_error(
-            reason, None, entity_id, detail="; ".join(warnings) or None
-        )
-    platform = entry.get("platform")
-    if platform in SIMPLE_HELPER_TYPES or platform in await listed_helper_flows(
-        client, str(platform)
-    ):
+        raise_flow_helper_lookup_error(reason, None, entity_id)
+    platform = str(entry.get("platform"))
+    if platform in await storage_helper_types(
+        client
+    ) or platform in await listed_helper_flows(client, platform):
         return platform, entity_id
+    own_tool = platform in await stored_collection_types(client)
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             (
                 f"{entity_id} belongs to the '{platform}' integration, which "
-                "is not a helper. Nothing was deleted."
+                "is not a helper. Nothing was changed."
             ),
             context={"target": entity_id, "platform": platform},
-            suggestions=[
+            suggestions=[f"To remove it, use {removal_call(platform, entity_id)}."]
+            if own_tool
+            else [
                 "To remove only this entity, use ha_remove_entity().",
                 (
                     "To delete the integration's config entry, pass its "

@@ -28,7 +28,10 @@ import logging
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
 from .automation_config import _unavailable
+from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
@@ -36,12 +39,10 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-WS_CONFIG_REFERENCES = "ha_mcp_tools/config_references"
-CAPABILITY = "config_references"
 _KINDS = ("automation", "script", "scene")
 
 
-def _core() -> SimpleNamespace | str:
+def core_parts() -> SimpleNamespace | str:
     """Core's parts this bridge uses, or the names of those this Core lacks."""
     try:
         from homeassistant import const
@@ -221,8 +222,10 @@ def _missing(
     return [
         {"kind": kind, "value": value}
         for kind, values in found.items()
-        for value in sorted(values)
-        if isinstance(value, str) and value not in sentinels and not exists[kind](value)
+        # Only literal names can be missing; a templated item of a target list
+        # is a Template, which does not sort with them.
+        for value in sorted(v for v in values if isinstance(v, str))
+        if value not in sentinels and not exists[kind](value)
     ]
 
 
@@ -371,7 +374,10 @@ class _Steps:
         if name in self.targeted["services"]:
             found: set[str] = set()
             self.core.script_entities(found, [node])
-            self._add("services", name, found, path)
+            # Core keeps a templated item of a target list as a Template; only
+            # literal ids are put to the lookup, as for a trigger's target.
+            literal = {e for e in found if isinstance(e, str)}
+            self._add("services", name, literal, path)
 
 
 def _dicts(items: Any) -> list[dict[str, Any]]:
@@ -431,9 +437,9 @@ async def _targeted(hass: HomeAssistant, core: SimpleNamespace) -> dict[str, set
 async def async_config_references(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    core = _core()
+    core = core_parts()
     if isinstance(core, str):
-        _LOGGER.warning("%s: this Home Assistant lacks %s", WS_CONFIG_REFERENCES, core)
+        _LOGGER.warning("%s: this Home Assistant lacks %s", msg["type"], core)
         return _unavailable(
             f"this Home Assistant lacks {core}, which the reference check needs"
         )
@@ -459,7 +465,7 @@ async def async_config_references(
         }
     except Exception as err:
         _LOGGER.warning(
-            "%s failed on a %s config", WS_CONFIG_REFERENCES, msg["kind"], exc_info=True
+            "%s failed on a %s config", msg["type"], msg["kind"], exc_info=True
         )
         return _unavailable(
             f"the reference check failed ({type(err).__name__}: {err}); "
@@ -467,25 +473,13 @@ async def async_config_references(
         )
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_config_references(hass, msg)}
-
-    def do_config_references(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_CONFIG_REFERENCES,
-                vol.Required("kind"): vol.In(_KINDS),
-                vol.Required("config"): dict,
-            },
-            do_config_references,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="config_references",
+        schema={
+            vol.Required("kind"): vol.In(_KINDS),
+            vol.Required("config"): dict,
+        },
+        handler=async_config_references,
+    ),
+)

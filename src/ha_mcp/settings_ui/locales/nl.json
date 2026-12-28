@@ -28,18 +28,24 @@
     "tabs.visibility": "Entiteitszichtbaarheid",
     "tabs.accessibility": "Toegankelijkheid",
     "notice.restart_required": "⚠ Wijzigingen opgeslagen. Herstart HA-MCP zodat ze van kracht worden. Bij de volgende opstart verwijdert HA-MCP uitgeschakelde tools volledig uit de MCP-toollijst. Maak daarna opnieuw verbinding of ververs de MCP-server in je AI-client (bijv. ververs de toollijst op claude.ai; open in ChatGPT Instellingen, vervolgens de plugin-instellingen, selecteer de connector en klik op Refresh tools; verbreek de verbinding met een Claude Desktop-aangepaste connector en maak deze opnieuw; of sluit Claude Desktop af en heropen het voor een server in claude_desktop_config.json) zodat de toollijst wordt herladen, en start vervolgens een nieuw gesprek. Het herstarten van de app (add-on) of Home Assistant ververst de gecachete toollijst van je client NIET. ChatGPT blijft soms zijn gecachete toollijst serveren, zelfs nadat de connector is verwijderd en opnieuw is toegevoegd — als er nog steeds tools ontbreken, verwijder dan de connector en maak een nieuwe aan onder een andere naam.",
-    "notice.shared_settings": "Serverbrede functies (Tool Zoeken, YAML-configuratie bewerken, bestandsysteemtools, etc.) verschijnen in zowel het tabblad <strong>Serverinstellingen</strong> als op de configuratiepagina van de app (add-on); het zijn in beide gevallen dezelfde instellingen. Beide locaties blijven met elkaar gesynchroniseerd nadat de app (add-on) is herstart. Voor wijzigingen moet HA-MCP worden herstart.",
-    "notice.env_pins": "Tools die vermeld staan in de omgevingsvariabelen <code>DISABLED_TOOLS</code> of <code>PINNED_TOOLS</code> zijn vergrendeld als alleen-lezen; hef de omgevingsvariabele op om ze hier te bewerken. Vastzetschakelaars hebben alleen effect wanneer Tool Zoeken is ingeschakeld (tabblad Serverinstellingen of configuratiepagina van de app (add-on)).",
+    "notice.shared_settings": "Server-brede functies (Tool Zoeken, YAML-configuratie bewerken, bestandsysteemtools, enz.) verschijnen in zowel het tabblad <strong>[%key:tabs.server%]</strong> als op de Configuratiepagina van de app (add-on); dit zijn in beide gevallen dezelfde instellingen. Beide locaties blijven met elkaar gesynchroniseerd nadat de app (add-on) opnieuw is opgestart. Voor de meeste wijzigingen moet HA-MCP opnieuw worden opgestart.",
+    "notice.app_options_unread": "De opgeslagen app-opties (add-on) konden niet worden gelezen. Schakelaars met een streepje kunnen aan of uit staan, en getallen kunnen afkomstig zijn van de laatste start. Vernieuw de pagina om het opnieuw te proberen.",
+    "notice.settings_file_unreadable": "Het instellingenbestand feature_flags.json kan niet worden gelezen ({message}). Tot dit is opgelost of verwijderd, vallen de daarin opgeslagen instellingen terug op hun standaardwaarden, met uitzondering van Alleen-lezen modus en Tool-beveiligingsbeleid (deze staan aan tenzij een omgevingsvariabele of app (add-on)-optie ze uitschakelt), en kunnen wijzigingen hierin niet worden opgeslagen.",
+    "notice.embedded_settings": "Beheer server-brede functies zoals Tool Zoeken, YAML-configuratie bewerken en bestandsysteemtools in <strong>[%key:tabs.server%]</strong>. De meeste wijzigingen worden van kracht na een herstart van HA-MCP. Open voor verbindingsinstellingen en de opstartmelding de integratiepagina en selecteer het tandwiel naast <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Geavanceerde integratie-instellingen",
+    "notice.integration_settings_embedded_only": "(alleen ingebedde installaties)",
+    "notice.env_pins": "Tools die vermeld staan in de omgevingsvariabelen <code>DISABLED_TOOLS</code> of <code>PINNED_TOOLS</code> zijn vergrendeld als alleen-lezen; hef de omgevingsvariabele op om ze hier te bewerken. Vastzetschakelaars hebben alleen effect wanneer Tool Zoeken is ingeschakeld (tabblad [%key:tabs.server%] of configuratiepagina van de app (add-on)).",
     "actions.restart_addon": "App (add-on) herstarten",
     "actions.save": "Opslaan",
     "actions.save_settings": "Instellingen opslaan",
     "actions.refresh": "Vernieuwen",
     "actions.close": "Sluiten",
     "tools.read_only.label": "Alleen-lezen modus",
-    "tools.read_only.help": "Schakelt alle schrijftools uit en blokkeert elke tool om schrijf- of destructieve oproepen te doen. Gemengde lees-/schrijftools (back-ups, Apps (add-ons), energievoorkeuren, spraakpijplijnen en codemodus indien ingeschakeld) blijven beschikbaar, maar hun schrijfbewerkingen zijn geblokkeerd.",
+    "tools.read_only.help": "Schakelt alle schrijfhulpmiddelen uit en blokkeert elk hulpmiddel voor het doen van schrijf- of destructieve aanroepen. Een hulpmiddel dat zowel leest als schrijft, en waarvan de lezingen door geen enkel ander hulpmiddel worden aangeboden, blijft beschikbaar met zijn schrijfoperaties geblokkeerd.",
     "tools.read_only.unknown": "Kon serverinstellingen niet lezen. Status Alleen-lezen modus onbekend; deze weergave geeft mogelijk niet weer wat de server afdwingt.",
     "tools.search": "Zoek tools...",
-    "server.auto_save_notice": "Instellingen op dit tabblad worden automatisch opgeslagen. Wijzigingen worden pas van kracht nadat je HA-MCP hebt herstart (past ze toe aan de serverkant) en de MCP-server in je AI-client opnieuw hebt verbonden of ververst (herlaadt de toollijst), bijv. ververs de toollijst op claude.ai; open in ChatGPT Instellingen, vervolgens de plugin-instellingen, selecteer de connector en klik op Refresh tools; verbreek de verbinding met een Claude Desktop-aangepaste connector en maak deze opnieuw; of sluit Claude Desktop af en heropen het voor een server in claude_desktop_config.json; start vervolgens een nieuw gesprek. ChatGPT blijft soms zijn gecachete toollijst serveren, zelfs nadat de connector is verwijderd en opnieuw is toegevoegd — als er nog steeds tools ontbreken, verwijder dan de connector en maak een nieuwe aan onder een andere naam.",
+    "server.auto_save_notice": "Instellingen op dit tabblad worden automatisch opgeslagen. De meeste wijzigingen worden pas van kracht nadat je HA-MCP opnieuw opstart (past ze toe aan de serverkant) en de MCP-server in je AI-client opnieuw verbindt of ververst (laadt de toollijst opnieuw), bijv. tools verversen op claude.ai; in ChatGPT open je Instellingen, dan de plugin-instellingen, selecteer de connector en klik je op Tools verversen; ontkoppel en verbind een aangepaste Claude Desktop-connector opnieuw; of sluit Claude Desktop af en open het opnieuw voor een server in claude_desktop_config.json; start daarna een nieuw gesprek. ChatGPT blijft soms zijn gekachelde toollijst serveren, zelfs nadat de connector is verwijderd en opnieuw is toegevoegd — als er nog steeds tools ontbreken, verwijder dan de connector en maak een nieuwe aan onder een andere naam.",
+    "server.search": "Instellingen doorzoeken...",
     "server.sections.search": "Zoeken & matchen",
     "server.sections.operations": "Bewerkingen",
     "server.sections.tool_surface": "Tool-interface",
@@ -48,6 +54,47 @@
     "server.sections.beta": "Bètafuncties (gevaarlijk)",
     "server.sections.developer": "Ontwikkelaar",
     "server.sections.remote_access": "Externe toegang",
+    "transfer.title": "Exporteer en importeer HA-MCP-instellingen",
+    "transfer.help": "Verplaats uw serverinstellingen, toolkeuzes, beveiligingsbeleid, zichtbaarheid van entiteiten en back-upopties tussen HA-MCP-installaties. De bestemming behoudt het Home Assistant-toegangstoken en de Toegangschakelaar. Cloudproviders kunnen een andere openbare URL toewijzen.",
+    "transfer.secrets": "Een bestand dat is geëxporteerd vanuit de HA-MCP Server in Home Assistant bevat de webhook-ID, het geheime pad en eventuele opgeslagen OAuth-inloggegevens in platte tekst. Iedereen met dat bestand heeft mogelijk toegang tot HA-MCP. Bewaar het op een veilige plek en importeer alleen een bestand dat u vertrouwt.",
+    "transfer.export": "Instellingen-JSON downloaden",
+    "transfer.file": "Te importeren instellingenbestand",
+    "transfer.import": "Instellingen importeren",
+    "transfer.confirm": "De HA-MCP-instellingen van deze installatie vervangen door die in dit bestand? Dit kan clients die de huidige instellingen gebruiken loskoppelen.",
+    "transfer.confirm_connection": "De HA-MCP-instellingen van deze installatie vervangen door die in dit bestand? Het bestand bevat ook de verbindingsgeheimen van de HA-MCP Server, die alleen door het zijbalkpaneel van HA-MCP worden toegepast. Dit kan clients die de huidige instellingen gebruiken loskoppelen.",
+    "transfer.exporting": "Download voorbereiden…",
+    "transfer.importing": "Instellingen importeren…",
+    "transfer.downloaded": "Download van instellingen gestart.",
+    "transfer.imported": "Instellingen geïmporteerd. Herlaad deze pagina om de herstelde instellingen te bekijken.",
+    "transfer.restart_server": "Instellingen geïmporteerd. Start HA-MCP opnieuw op om het toepassen van de herstelde instellingen te voltooien.",
+    "transfer.connection_skipped": "De instellingen voor de verbinding in het bestand zijn alleen van toepassing op de HA-MCP Server in Home Assistant, dus deze server heeft zijn eigen instellingen behouden.",
+    "transfer.file_permissions_skipped": "De machtigingen voor File & YAML Tools uit het bestand zijn niet toegepast omdat die integratie-entiteit hier niet beschikbaar is.",
+    "transfer.file_permissions_unreachable_skipped": "De machtigingen voor File & YAML Tools uit het bestand zijn niet toegepast: in de OAuth-modus heeft deze pagina geen Home Assistant-inloggegevens om deze te wijzigen. Stel deze in via Configureer voor File & YAML Tools in Home Assistant.",
+    "transfer.export_file_permissions_unreachable": "Het bestand laat de machtigingen voor File & YAML Tools achterwege: in de OAuth-modus heeft deze pagina geen Home Assistant-inloggegevens om deze te lezen.",
+    "transfer.restart": "Instellingen geïmporteerd. Start Home Assistant opnieuw op om het toepassen van de herstelde instellingen te voltooien.",
+    "transfer.too_large": "Kies een instellingenbestand van 4 MiB of minder.",
+    "transfer.export_too_large": "Deze instellingen overschrijden de exportlimiet van 4 MiB.",
+    "transfer.invalid_backup": "Kies een geldige export van HA-MCP-instellingen.",
+    "transfer.allowed_paths_store_unavailable": "Home Assistant kon de toegestane mappen niet lezen of opslaan. Open Configureer voor File & YAML Tools en sla de mappen opnieuw op, en probeer het dan opnieuw. Als dat mislukt, controleer dan de opslag van Home Assistant.",
+    "transfer.extra_yaml_keys_store_unavailable": "Home Assistant kon de extra YAML-sleutels niet lezen of opslaan. Open Configureer voor File & YAML Tools en sla de sleutels opnieuw op, en probeer het dan opnieuw. Als dat mislukt, controleer dan de opslag van Home Assistant.",
+    "transfer.tools_entry_busy": "File & YAML Tools is van status aan het veranderen. Wacht tot dit is voltooid en importeer de instellingen opnieuw.",
+    "transfer.tools_entry_unavailable": "File & YAML Tools is ingeschakeld maar niet geladen. Open Apparaten en diensten, los eventuele instellingsfouten op, herlaad de vermelding en probeer de import opnieuw.",
+    "transfer.rollback_incomplete": "Het importeren is mislukt en sommige instellingen konden niet worden hersteld. Controleer het logboek van Home Assistant en bekijk de bestemmingsinstellingen voordat u het opnieuw probeert.",
+    "transfer.extra_tools_entry": "Dit bestand bevat alleen de serververmelding. Kies een back-up die File & YAML Tools bevat, of gebruik een bestemming zonder die vermelding.",
+    "transfer.tools_must_be_disabled": "File & YAML Tools was uitgeschakeld op de bron. Voeg die vermelding indien nodig toe aan de bestemming in Home Assistant, schakel deze uit en importeer opnieuw.",
+    "transfer.tools_must_be_enabled": "File & YAML Tools was ingeschakeld op de bron. Schakel de bestemmingsvermelding in Home Assistant in en importeer opnieuw.",
+    "transfer.incompatible_version": "Deze versie van HA-MCP kan dat bestandsformaat niet importeren. Controleer de HA-MCP-versie op beide installaties.",
+    "transfer.webhook_in_use": "Een andere integratie in deze Home Assistant gebruikt al de webhook-ID in dit bestand. Los het conflict op voordat u importeert.",
+    "transfer.decision_pin_required": "Voor dit beleid is een beslissings-PIN vereist. Stel er een in op het tabblad [%key:tabs.policies%] van deze installatie en importeer het bestand opnieuw.",
+    "transfer.server_unavailable": "De HA-MCP-server is niet beschikbaar. Controleer de integratie en heropen het paneel.",
+    "transfer.session": "Heropen het HA-MCP-zijbalkpaneel als een Home Assistant-beheerder en probeer het opnieuw.",
+    "transfer.restore_failed": "HA-MCP kon het importeren van de instellingen niet voltooien. Controleer de bestemmingsinstellingen voordat u het opnieuw probeert.",
+    "transfer.export_failed": "Kan de instellingen niet downloaden. Heropen het paneel en probeer het opnieuw.",
+    "transfer.invalid_source_entries": "De huidige integratie-instellingen kunnen niet worden hersteld vanuit een bestand. Open Configureer voor HA-MCP Server en File & YAML Tools (indien geïnstalleerd), controleer de verbindings- en machtigingsinstellingen en exporteer opnieuw.",
+    "transfer.invalid_server_settings": "HA-MCP kon een van de instellingenbestanden op deze installatie niet lezen. Het logboek van Home Assistant vermeldt het bestand. Repareer of verwijder het en probeer het opnieuw.",
+    "transfer.origin_denied": "Het verzoek is niet afkomstig van het HA-MCP-zijbalkpaneel op dit Home Assistant-adres. Open het paneel vanuit de zijbalk. Een omgekeerde proxy (reverse proxy) moet de originele Host-header doorgeven.",
+    "transfer.read_failed": "Kan het geselecteerde bestand niet lezen. Selecteer het bestand opnieuw.",
+    "transfer.permissions_changed": "De machtigingen van File & YAML Tools zijn gewijzigd tijdens het importeren, dus het importeren is gestopt en de machtigingen zijn behouden. Importeer het bestand opnieuw.",
     "server.sidecar.disable": "Instellingenserver permanent uitschakelen",
     "server.sidecar.disable_title": "Schakelt de instellingen-UI permanent uit: stopt deze server EN schrijft ~/.ha-mcp/settings_ui_disabled zodat deze niet opnieuw wordt gestart bij toekomstige ha-mcp lanceringen. Verwijder dat bestand om opnieuw in te schakelen.",
     "backups.loading": "Back-upstatus laden…",
@@ -57,19 +104,19 @@
     "backups.filter.entity_aria": "Filter back-ups op entiteits-ID",
     "backups.bulk_delete": "Bulkverwijdering van overeenkomende…",
     "policies.title": "Toolbeveiligingsbeleid",
-    "policies.intro": "Goedkeuringsbeveiliging per tool voor risicovolle acties. De schakelaar <strong>Beveiligd</strong> op het tabblad <strong>Tools</strong> bepaalt of een hele tool goedkeuring vereist; verfijn dit hier met voorwaarden. In een blokkeerlijst noemt een regel oproepen die goedkeuring vereisen en kan een goedkeuring tijdelijk behouden; in een toelatingslijst noemt een regel oproepen die zonder goedkeuring worden uitgevoerd. Conditionele operatoren: gelijk aan, is één van, regex, bevat, is aanwezig, groter dan, kleiner dan.",
+    "policies.intro": "Goedkeuringsbeveiliging per tool voor risicovolle acties. De schakelaar <strong>[%key:tools.states.security_gated%]</strong> op het tabblad <strong>[%key:tabs.tools%]</strong> bepaalt of een hele tool goedkeuring vereist; verfijn dit hier met voorwaarden. In een blokkeerlijst noemt een regel oproepen die goedkeuring vereisen en kan een goedkeuring tijdelijk behouden; in een toelatingslijst noemt een regel oproepen die zonder goedkeuring worden uitgevoerd. Conditionele operatoren: [%key:policies.operators.eq%], [%key:policies.operators.in%], [%key:policies.operators.regex%], [%key:policies.operators.contains%], [%key:policies.operators.exists_long%], [%key:policies.operators.gt%], [%key:policies.operators.lt%].",
     "policies.global.title": "Globale instellingen",
     "policies.global.rule_effect.label": "Goedkeuringsmodus",
-    "policies.global.rule_effect.help": "<strong>Blokkeerlijst</strong> (standaard): de onderstaande regels vermelden de oproepen die je goedkeuring vereisen, en alle andere oproepen worden uitgevoerd. <strong>Toelatingslijst</strong>: de onderstaande regels vermelden de oproepen die zonder goedkeuring worden uitgevoerd, en alle andere oproepen vereisen goedkeuring, inclusief lezingen; alleen het zoeken van tools en het beheren van in afwachting zijnde goedkeuringen blijven vrijgesteld. Is van toepassing vanaf de volgende oproep nadat je opslaat. Een toelatingslijst komt strikt overeen: exact hoofdlettergebruik, elke waarde die een wildcard-pad of een lijst bereikt, elke tak van een wildcard-pad dat het veld bevat, en objecten alleen via gelijk aan of is één van. Regex en bevat komen nog steeds overeen met subtekenreeksen, dus veranker een regex met <code>^…$</code>; is NIET gelijk aan en is NIET één van goedkeuren alles wat ze niet noemen. Tekst met een komma of omliggende witruimte komt met geen enkele voorwaarde overeen behalve is aanwezig. Een regel beperkt alleen de argumenten die deze benoemt.",
+    "policies.global.rule_effect.help": "<strong>Blokkeerlijst</strong> (standaard): de regels hieronder vermelden de aanroepen die jouw goedkeuring nodig hebben, en elke andere aanroep wordt uitgevoerd. <strong>Toelatingslijst</strong>: de regels hieronder vermelden de aanroepen die zonder goedkeuring worden uitgevoerd, en elke andere aanroep heeft deze nodig, inclusief lezingen; alleen het doorzoeken van hulpmiddelen en het beheren van openstaande goedkeuringen blijven vrijgesteld. Is van toepassing vanaf de volgende aanroep nadat je opslaat. Een toelatingslijst komt strikt overeen: exacte hoofdlettergevoeligheid, elke waarde die een wildcardpad of een lijst bereikt, elke tak van een wildcardpad dat het veld bevat, en objecten alleen via \"[%key:policies.operators.eq%]\" of \"[%key:policies.operators.in%]\". Regex en \"[%key:policies.operators.contains%]\" komen nog steeds overeen met subtekenreeksen, dus veranker een regex met <code>^…$</code>; \"[%key:policies.operators.neq%]\" en \"[%key:policies.operators.not_in%]\" goedkeuren alles wat ze niet noemen. Tekst met een komma of omringende witruimte komt met geen enkele voorwaarde overeen, behalve \"[%key:policies.operators.exists_long%]\". Een regel beperkt alleen de argumenten die deze noemt. In beide modi wordt tekst die als een getal wordt gelezen, beoordeeld als dat getal waar een voorwaarde hiermee vergelijkt.",
     "policies.global.rule_effect.require_approval": "Goedkeuring vereisen voor overeenkomende oproepen (blokkeerlijst)",
     "policies.global.rule_effect.allow": "Goedkeuring vereisen tenzij een regel overeenkomt (toelatingslijst)",
     "policies.global.rule_effect.confirm": "Overschakelen van \"{from}\" naar \"{to}\"?\n\nElke onderstaande regel heeft dan het tegenovergestelde effect: oproepen die deze beveiligde, worden zonder goedkeuring uitgevoerd, of oproepen die deze goedkeurde, vereisen goedkeuring. Oproepen waar geen enkele regel mee overeenkomt, slaan om naar de andere kant, en in een toelatingslijst komen voorwaarden strikter overeen.",
     "policies.global.unknown": "Kon serverinstellingen niet lezen. De twee onderstaande schakelaars worden als onbekend weergegeven en kunnen pas worden gewijzigd nadat de pagina succesvol is herladen; deze weergave geeft mogelijk niet weer wat de server afdwingt.",
     "policies.global.enabled.label": "Toolbeveiligingsbeleid inschakelen",
-    "policies.global.enabled.help": "Hoofdschakelaar. Weerspiegelt de schakelaar in Serverinstellingen. Standaard uit. Schakel in en herstart HA-MCP om de beveiligingsmiddleware te activeren. Terwijl deze uit staat, blijven de onderstaande regels behouden maar worden ze niet afgedwongen.",
+    "policies.global.enabled.help": "Hoofdschakelaar. Weerspiegelt de schakelaar in [%key:tabs.server%]. Standaard uit. Wordt onmiddellijk van kracht. Terwijl deze uitstaat, blijven de onderstaande regels behouden maar worden ze niet afgedwongen.",
     "policies.global.manage_tool.label": "Laat AI-agenten dit beleid bewerken (ha_manage_security_policy)",
     "policies.global.manage_tool.help": "Registreert de ha_manage_security_policy tool, die het beleidsdocument leest en vervangt dat dit tabblad bewerkt. Standaard uitgeschakeld. Onafhankelijk van de hoofdschakelaar hierboven: dit bepaalt wie de regels kan bewerken, niet of ze worden afgedwongen. De tool toont geen wachtende-goedkeuringswachtrijbewerkingen, maar een beleidsgestuurde set-actie kan nog steeds goedkeuring vereisen.",
-    "policies.global.manage_tool.warning": "Als je dit inschakelt, kunnen verbonden AI-agents de beveiligingsbeleidsregels op dit tabblad herschrijven, inclusief het verwijderen van goedkeuringsvereisten. Om een mens in de loop te houden, beveilig je de tool VOORDAT je deze inschakelt: schakel op het tabblad Tools \"beveiligd\" in voor Beveiligingsbeleid beheren. Die regel kan worden opgesteld terwijl de tool nog uit staat, en wordt afgedwongen zodra de hoofdschakelaar hierboven aan staat en de server is herstart. Herstart de app (add-on) na het omzetten van een van beide schakelaars.",
+    "policies.global.manage_tool.warning": "Als je dit inschakelt, kunnen verbonden AI-agenten de beveiligingsregels op dit tabblad herschrijven, inclusief het verwijderen van goedkeuringsdrempels. Om een mens in de loop te houden, beveilig je de tool VOORDAT je deze inschakelt: zet op het tabblad [%key:tabs.tools%] \"[%key:tools.states.security_gated%]\" aan voor Beveiligingsbeleid beheren. Die regel kan worden opgesteld terwijl de tool nog uitstaat, en wordt van kracht zodra de hoofdschakelaar hierboven aanstaat. Start de app (add-on) opnieuw op na het omzetten van deze schakelaar.",
     "policies.global.wait.label": "Wacht seconden (5-600)",
     "policies.global.wait.help": "Hoe lang de middleware wacht op een goedkeuring voordat de time-out optreedt.",
     "policies.global.ttl.label": "Goedkeuring TTL minuten (1-60)",
@@ -79,8 +126,8 @@
     "policies.pending.empty": "Geen wachtende goedkeuringen.",
     "policies.rules.title": "Beveiligde tools",
     "policies.rules.title_allow": "Goedgekeurde tools",
-    "policies.rules.empty": "Momenteel geen tools beveiligd. Schakel per-tool poorttoegang in via het tabblad <a href=\"#\" data-panel-link=\"tools\">Tools</a>.",
-    "policies.rules.empty_allow": "Geen tools goedgekeurd, dus elke tool-oproep vereist je goedkeuring, met uitzondering van het zoeken van tools en het beheren van in afwachting zijnde goedkeuringen. Keur een tool goed door de beveiliging ervan uit te schakelen op het tabblad <a href=\"#\" data-panel-link=\"tools\">Tools</a>.",
+    "policies.rules.empty": "Momenteel geen tools beveiligd. Schakel per-tool poorttoegang in via het tabblad <a href=\"#\" data-panel-link=\"tools\">[%key:tabs.tools%]</a>.",
+    "policies.rules.empty_allow": "Geen tools goedgekeurd, dus elke tool-oproep vereist je goedkeuring, met uitzondering van het zoeken van tools en het beheren van in afwachting zijnde goedkeuringen. Keur een tool goed door de beveiliging ervan uit te schakelen op het tabblad <a href=\"#\" data-panel-link=\"tools\">[%key:tabs.tools%]</a>.",
     "accessibility.intro": "Deze instellingen worden onmiddellijk toegepast en worden opgeslagen in deze browser en op de server, zodat ze herstarts overleven in elke modus (inclusief stdio, waar de instellingenpagina af en toe naar een nieuwe poort kan verhuizen). De documentatiesite biedt dezelfde bedieningselementen in de navigatiebalk; deze heeft geen server en slaat per browser op.",
     "accessibility.storage_blocked": "Je browser blokkeert opslag voor deze site; keuzes gelden alleen voor deze sessie.",
     "accessibility.theme.title": "Thema",
@@ -103,7 +150,7 @@
     "visibility.boundary": "Zonder afdwingmodus (hieronder) is dit ruisonderdrukking, geen toegangscontrole: een verborgen entiteit wordt nog steeds geretourneerd door een directe uitlezing van zijn entity_id en verschijnt nog steeds in automatisering, dashboard en sjablooninhoud. Vertrouw niet alleen op het filter als een beveiligingsgrens.",
     "visibility.enabled": "Schakel filter voor entiteitszichtbaarheid in",
     "visibility.enforce.title": "Afdwingmodus",
-    "visibility.enforce.help": "Breidt het filter van opschoonzoekopdrachten en overzicht standaard uit naar elke tool-read behalve ha_report_issue. Een directe read van een verborgen entiteit geeft \"niet gevonden\" terug, en een inhouds-read die er een zou tonen wordt geweigerd. De uitzondering voor de rapportagetool wordt hieronder geregeld. Dit is een poging tot verberging tegen incidentele blootstelling, geen harde beveiligingsgrens. Het kan ook meer weigeren dan nodig: een read die alleen de sleutel of ID van een verborgen script, scène of automatisering deelt, kan eveneens worden geweigerd.",
+    "visibility.enforce.help": "Breidt het filter van opschoonzoekopdrachten en overzichten standaard uit naar elke tool-read behalve ha_report_issue. Een directe read van een verborgen entiteit retourneert \"niet gevonden\" en een content-read die er een zou tonen wordt geweigerd. De uitzondering voor de report-tool wordt hieronder geregeld. Dit is een verberging op basis van beste inspanning tegen incidentele blootstelling, geen geharde beveiligingsgrens. Het kan ook meer weigeren dan nodig is: een read die alleen de sleutel of ID van een verborgen script, scène of automations deelt, kan ook worden geweigerd. Terwijl een script, scène of automation verborgen is, weigeren de config-file-tools (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) een bestand dat dit definieert, en weigert ha_manage_backup om dat bestand te bekijken, te vergelijken, te herstellen of er een back-up van te maken.",
     "visibility.enforce.only_enforced": "Maak verborgen entiteiten onleesbaar bij alle tool-lezingen (standaard uitgezonderd foutmeldingen)",
     "visibility.enforce.report_issue_help": "Terwijl dit is uitgeschakeld, blijven ha_report_issue en al zijn diagnostische uitvoer — inclusief logboeken — bij elke aanroep buiten de afdwingmodus, zelfs wanneer zichtbaarheidsgegevens gezond of niet beschikbaar zijn. Schakel dit in om dat hulpprogramma te scannen en te weigeren net als andere lezingen.",
     "visibility.enforce.restrict_report_issue": "Pas afdwingmodus toe op ha_report_issue",
@@ -127,42 +174,44 @@
     "visibility.allowlist.entities_help": "Toegestane entiteits-ID's, één per regel.",
     "visibility.allowlist.entities": "Toegestane entiteits-ID's",
     "visibility.assist.title": "Respecteer Assist-blootstelling",
-    "visibility.assist.help": "Verberg entiteiten die niet zijn blootgesteld aan de spraakassistent Assist (\"conversation\") van Home Assistant, als spiegeling van de lijst Instellingen > Spraakassistenten > Blootstellen. Wordt niet toegepast zolang een toegangslijst actief is; voegt anders twee websocket-gelezen handelingen toe per zoekopdracht.",
+    "visibility.assist.help": "Verberg entiteiten die niet zijn blootgesteld aan de spraakassistent Assist (\"conversation\") van Home Assistant, als spiegeling van de lijst Instellingen > Spraakassistenten > Beschikbaar maken. Wordt niet toegepast zolang een toegangslijst actief is; voegt anders twee websocket-gelezen handelingen toe per zoekopdracht.",
     "visibility.assist.only_exposed": "Toon alleen entiteiten die zijn blootgesteld aan Assist",
     "features.enable_tool_search.label": "Schakel tool-zoekfunctie in",
     "features.enable_tool_search.help": "Vervang de volledige toolcatalogus door zoekgebaseerde ontdekking. Vermindert de inactieve context met ongeveer 90%, tot ongeveer 5K tokens. ⚠️ Schakel dit NIET in bij clients met hun eigen ingebouwde tool-zoekfunctie / uitgestelde tools (claude.ai, Claude Desktop, Claude Code) — de twee zoeklagen conflicteren, en de ingebouwde tool-zoekfunctie van de client is daar de betere keuze; laat dit uitgeschakeld. Of tools worden uitgesteld, hangt af van je client- en modelcombinatie: gebruik dit wanneer je setup de volledige catalogus vooraf laadt — modellen zonder native uitgestelde tools (bijv. Gemini, OpenAI-compatibele lokale modellen, Claude Haiku), clients die alle tool-schema's inline zetten ongeacht het model (bijv. GitHub Copilot CLI), of kleinere contextvensters. Sommige Codex-modellen en ChatGPT bevatten ook uitgestelde tools — controleer je client/model direct om de functies ervan te bevestigen, zodat je dit niet onnodig ingeschakeld laat. Tools worden gevonden via ha_search_tools en uitgevoerd via gecategoriseerde proxies (lezen/schrijven/verwijderen). Vereist een herstart om van kracht te worden.",
     "features.tool_search_max_results.label": "Max. resultaten tool-zoekfunctie",
     "features.tool_search_max_results.help": "Maximum aantal verborgen tools geretourneerd per ha_search_tools aanroep wanneer toolzoeken is ingeschakeld; een vastgezette tool die in die top valt, wordt daarboven toegevoegd als een korte vermelding met alleen de naam. Lagere waarden (2-3) besparen contexttokens, maar missen mogelijk relevante tools. Vereist herstart.",
     "features.enable_tool_security_policies.label": "Schakel Tool Beveiligingsbeleid in (geavanceerd)",
-    "features.enable_tool_security_policies.help": "Beveilig risicovolle tool-aanroepen (vergrendelings-/alarmbediening, automatiseringsschrijvingen, enz.) achter gebruikersgoedkeuring. Wanneer een beveiligde tool wordt aangeroepen, instrueert de agent de gebruiker om het tabblad 'Tool Security Policies' in de web-UI te openen en op 'Goedkeuren' te klikken voordat de aanroep doorgaat. Per-tool regels met optionele argumentcondities worden geconfigureerd in het tabblad 'Tool Security Policies'. Standaard uitgeschakeld. Vereist een herstart om van kracht te worden.",
+    "features.enable_tool_security_policies.help": "Beveilig ingrijpende toolaanroepen (slot-/alarmbesturing, automatiseringsschrijvingen, enz.) achter goedkeuring door de gebruiker. Wanneer een beveiligde tool wordt aangeroepen, vertelt de agent de gebruiker om het tabblad [%key:tabs.policies%] te openen in de web-ui en op Goedkeuren te klikken voordat de aanroep doorgaat. Regels per tool met optionele argumentvoorwaarden worden geconfigureerd op het tabblad [%key:tabs.policies%]. Standaard uit.",
     "features.read_only_mode.label": "Alleen-lezen modus",
-    "features.read_only_mode.help": "Schakelt alle schrijftools uit en verwijdert de mogelijkheid voor tools om schrijf- of destructieve aanroepen te doen. Gemengde lees-/schrijftools — back-ups, apps (add-ons), energievoorkeuren, spraakpijplijnen en codemodus wanneer ingeschakeld — blijven beschikbaar waarbij hun schrijfoperaties worden geblokkeerd. Dezelfde schakelaar als het web-ui-tabblad Tools. Standaard uit. Vereist herstart om van kracht te worden.",
+    "features.read_only_mode.help": "Schakelt alle schrijfhulpmiddelen uit en verwijdert de mogelijkheid voor hulpmiddelen om schrijf- of destructieve aanroepen te doen. Een hulpmiddel dat zowel leest als schrijft, en waarvan de lezingen door geen enkel ander hulpmiddel worden aangeboden, blijft beschikbaar met zijn schrijfoperaties geblokkeerd. Dezelfde schakelaar als het tabblad [%key:tabs.tools%] in de web-ui. Standaard uitgeschakeld. Vereist een herstart om van kracht te worden.",
     "features.redact_secrets.label": "Geheimen redigeren",
-    "features.redact_secrets.help": "Verbergt geheimen in toolreacties voordat ze de AI-assistent bereiken. App-optie (add-on) velden en integratievelden die als wachtwoord zijn gemarkeerd, worden vervangen door een marker voor ingesteld/leeg (zodat \"is dit credential geconfigureerd?\" beantwoordbaar blijft), en andere toolreacties worden opgeschoond van geheime waarden die de server al heeft gezien (waarden korter dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde uitvoer zou beschadigen. Andere velden worden niet gedetecteerd, met uitzondering van privésleutels in app-opties en de hieronder vermelde app-optienamen. Standaard uitgeschakeld.",
+    "features.redact_secrets.help": "Verbergt geheimen in toolantwoorden voordat ze de AI-assistent bereiken. Deze worden vervangen door een marker voor ingesteld/leeg (zodat \"is dit inloggegeven geconfigureerd?\" beantwoordbaar blijft): opties van app (add-on) en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder vermelde namen, webhook-id's, de back-up-coderingssleutel van Home Assistant en de standaardcode van een slot of alarmpaneel. Wanneer Supervisor de opties van een app weigert, citeert het bericht ze allemaal; deze worden als geheel vervangen, inclusief niet-geheime opties. Er worden geen andere geheimen gedetecteerd. Deze worden altijd verborgen zolang deze instelling aan staat; de onderstaande lijst is hierop een aanvulling. Integratie-opties die geen geheim zijn, kunnen ook worden vervangen, met een waarschuwing in het antwoord, wanneer het formulier dat de wachtwoordvelden markeert niet vooraf kan worden gelezen. Een wachtwoord of sleutel die op deze manier is verborgen, hoewel geen webhook-id of code, wordt ook verwijderd uit elk later toolantwoord (waarden korter dan 6 tekens worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren \"[%key:features.redact_secrets.label%]\" of entiteitzichtbaarheid mogelijk niet consistent, aangezien dit wordt beschouwd als escape-hatch-achtige tools. Een gelezen bestand retourneert de bestandsinhoud zoals opgeslagen, inclusief webhook-id's, minus de wachtwoorden en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.",
+    "features.legacy_component_fallback.label": "Terugvalmechanisme voor verouderde componenten",
+    "features.legacy_component_fallback.help": "Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools als het component niet de versie van de server heeft of als een opdracht mislukt. Schakel dit in om het eerdere gedrag te behouden of zolang je niet kunt updaten. Tijdens het opstarten vragen tools nog steeds om het opnieuw te proberen. Standaard uitgeschakeld. Is alleen van toepassing op externe servers.",
     "features.enable_mandatory_bps.label": "Koppel best-practice vaardigheden aan schrijfbewerkingen",
     "features.enable_mandatory_bps.help": "Hoofdschakelaar voor de functie voor het leveren van vaardigheidsinhoud voor schrijftools (issue #1182). Wanneer ingeschakeld (standaard), koppelen de zes configuratie-schrijftools (automatiseringen, scripts, scènes, helpers, dashboards, ruwe YAML) de canonieke Home Assistant best-practice referentiebestanden onder `skill_content` bij elke succesvolle schrijfbewerking, plus automatisch ingebedde referentiesecties die worden genoemd in best-practice waarschuwingen. Elke tool exposeert ook een per-aanroep `MandatoryBPS`-parameter die de agent op 'false' kan zetten bij volgende aanroepen zodra deze de inhoud heeft. Wanneer deze hoofdschakelaar uit staat, wordt GEEN `skill_content` verzonden, ongeacht de per-aanroep parameter of BP-waarschuwingen. Aanbevolen AAN als eerste keuze; alleen uitschakelen voor modellen met zeer kleine contextvensters. Het uitschakelen hiervan kan de schijfnauwkeurigheid verminderen. Vereist een herstart om van kracht te worden.",
     "features.enable_strict_mandatory_bps.label": "Strikte best-practices modus",
-    "features.enable_strict_mandatory_bps.help": "Strikte modus: voorkomt dat de client de tool gebruikt totdat deze kan bewijzen dat het de best practices heeft gelezen. Wanneer ingeschakeld, worden de zes best-practice schrijftools (automatiseringen, scripts, scènes, helpers, dashboards, ruwe YAML) geblokkeerd en retourneren ze een fout die de client instrueert om de best-practice vaardigheid te lezen via ha_get_skill_guide en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld, is de ha_get_skill_guide tool vergrendeld ingeschakeld — het is de enige uitgever van de bevestigingssleutel. Onderdeel van de optie \"Koppel best-practice vaardigheden aan schrijfbewerkingen\" hierboven en inactief zolang die ouder uitgeschakeld is. Vereist een herstart om van kracht te worden.",
+    "features.enable_strict_mandatory_bps.help": "Strikte modus: voorkomt dat de client de tool gebruikt totdat deze kan bewijzen dat de best practices zijn gelezen. Wanneer ingeschakeld, worden de gedekte tools (automatiseringen, scripts, scènes, helpers, dashboards, ruime YAML, service-aanroepen en Assist-beheer, met uitzondering van de hieronder uitgeschakelde) geblokkeerd en geven ze een foutmelding terug die de client opdraagt om de best-practices-vaardigheid te lezen via ha_get_skill_guide en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld, blijft de tool ha_get_skill_guide vergrendeld en ingeschakeld — dit is de enige uitgever van de bevestigingssleutel. Onderdeel van de optie \"[%key:features.enable_mandatory_bps.label%]\" hierboven en inactief zolang die ouder is uitgeschakeld. Vereist een herstart om te worden toegepast.",
     "features.enable_beta_features.label": "Schakel bètafuncties in (hoofd)",
-    "features.enable_beta_features.help": "⚠ GEVAAR — deze tools kunnen je Home Assistant installatie PERMANENT BESCHADIGEN. Ze schrijven naar je YAML-configuratie, je bestandssysteem, installeren aangepaste componenten, voeren willekeurige gesandboxte Python uit en bewerken tool-docstrings die de AI ziet. Er is geen garantie en geen ondersteuningsgarantie — je schakelt ze in op EIGEN RISICO. Maak een Home Assistant-back-up voordat je dit inschakelt, en schakel het nooit in productie in zonder een back-up. Hoofdschakelaar voor de experimentele sub-vlaggen hieronder; sub-vlaggen worden tijdens runtime genegeerd wanneer deze hoofdschakelaar uit staat, zelfs als ze expliciet op 'true' zijn ingesteld. Dezelfde schakelaar verschijnt ook in de webinstellingen-UI onder \"Bètafuncties (gevaarlijk)\" — beide weergaven weerspiegelen elkaar na een herstart.",
+    "features.enable_beta_features.help": "⚠ GEVAAR — deze tools kunnen je Home Assistant installatie PERMANENT BESCHADIGEN. Ze schrijven naar je YAML-configuratie, je bestandssysteem, installeren aangepaste componenten, voeren willekeurige gesandboxte Python uit en bewerken tool-docstrings die de AI ziet. Er is geen garantie en geen ondersteuningsgarantie — je schakelt ze in op EIGEN RISICO. Maak een Home Assistant-back-up voordat je dit inschakelt, en schakel het nooit in productie in zonder een back-up. Hoofdschakelaar voor de experimentele sub-vlaggen hieronder; sub-vlaggen worden tijdens runtime genegeerd wanneer deze hoofdschakelaar uit staat, zelfs als ze expliciet op 'true' zijn ingesteld. Dezelfde schakelaar verschijnt ook in de webinstellingen-UI onder \"[%key:server.sections.beta%]\" — beide weergaven weerspiegelen elkaar na een herstart.",
     "features.enable_yaml_config_editing.label": "YAML-configuratie bewerken inschakelen (bèta)",
-    "features.enable_yaml_config_editing.help": "Bètafunctie. Stelt AI-assistenten in staat om top-level sleutels toe te voegen, te vervangen of te verwijderen in configuration.yaml en packages/*.yaml. Alleen toegestane sleutels zijn toegestaan (bijv. template, sensor, command_line, mqtt, knx); kernsleutels zoals homeassistant, http en recorder zijn geblokkeerd. Elke bewerking valideert de YAML-syntaxis, voert een configuratiecontrole uit en maakt een automatische back-up. Wijzigingen aan de meeste sleutels vereisen een volledige HA-herstart om van kracht te worden. Zie docs/beta.md voor bekende beperkingen. Specifieke tools (automations, scripts, scenes, helpers, template sensors) moeten de voorkeur krijgen indien beschikbaar. VEREIST dat de hoofdschakelaar \"Bètafuncties inschakelen\" hierboven (en in de web-UI) is ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hier.",
+    "features.enable_yaml_config_editing.help": "Bètafunctie. Hiermee kunnen AI-assistenten top-level sleutels toevoegen, vervangen of verwijderen in configuration.yaml en pakketbestanden. Alleen toegestane sleutels zijn toegestaan (bijv. template, sensor, command_line, mqtt, knx); kernelementen zoals homeassistant en http worden geblokkeerd. Elke bewerking valideert de YAML-syntaxis, voert een configuratiecontrole uit en maakt een automatische back-up. Elke schrijfactie voert de herlaadacties uit die Home Assistant voor de sleutel heeft; een sleutel zonder herlaadfunctie vereist een volledige HA-herstart. Zie docs/beta.md voor bekende beperkingen. Dedicated tools (automatiseringen, scripts, scènes, helpers, templatesensors) verdienen de voorkeur wanneer deze beschikbaar zijn. Tools voor directe bestandsrechten respecteren \"[%key:features.redact_secrets.label%]\" of entiteitszichtbaarheid mogelijk niet consistent, aangezien deze worden beschouwd als escape-hatch-achtige tools. VEREIST dat de hoofdoptie \"[%key:features.enable_beta_features.label%]\" hierboven (en in de web-ui) is ingeschakeld — anders wordt deze sub-vlag op runtime genegeerd, ongeacht de waarde hierv.",
     "features.enable_yaml_edit_confirm.label": "Bevestiging vereisen voor YAML-bewerkingen (diff-voorbeeld)",
     "features.enable_yaml_edit_confirm.help": "Sub-schakelaar van YAML-configuratiebewerking, standaard AAN (aanbevolen). De eerste ha_config_set_yaml aanroep retourneert een uniforme diff van precies wat er op schijf zou veranderen, plus een bevestigingstoken, en schrijft niets; de bewerking wordt pas uitgevoerd wanneer de aanroep wordt herhaald met dat token. Bestaat zodat onbedoelde wijzigingen buiten de gevraagde bewerking worden opgevangen voordat ze de schijf bereiken (issue #1720). Schakel alleen uit om één round-trip per bewerking te besparen.",
-    "features.enable_yaml_packages_automation.label": "Automatisering toestaan in packages/*.yaml",
-    "features.enable_yaml_packages_automation.help": "Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld, accepteert ha_config_set_yaml yaml_path='automation' binnen packages/*.yaml. Wanneer uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd. De storage-mode tool (ha_config_set_automation) wordt niet beïnvloed. Standaard UIT; wordt alleen van kracht wanneer \"YAML-configuratie bewerken inschakelen\" hierboven ook is ingeschakeld.",
-    "features.enable_yaml_packages_script.label": "Script toestaan in packages/*.yaml",
-    "features.enable_yaml_packages_script.help": "Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld, accepteert ha_config_set_yaml yaml_path='script' binnen packages/*.yaml. Wanneer uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd. De storage-mode tool (ha_config_set_script) wordt niet beïnvloed. Standaard UIT; wordt alleen van kracht wanneer \"YAML-configuratie bewerken inschakelen\" hierboven ook is ingeschakeld.",
-    "features.enable_yaml_packages_scene.label": "Scène toestaan in packages/*.yaml",
-    "features.enable_yaml_packages_scene.help": "Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld, accepteert ha_config_set_yaml yaml_path='scene' binnen packages/*.yaml. Wanneer uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd. De storage-mode tool (ha_config_set_scene) wordt niet beïnvloed. Standaard UIT; wordt alleen van kracht wanneer \"YAML-configuratie bewerken inschakelen\" hierboven ook is ingeschakeld.",
+    "features.enable_yaml_packages_automation.label": "Automatisering toestaan in pakketbestanden",
+    "features.enable_yaml_packages_automation.help": "Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert ha_config_set_yaml yaml_path='automation' binnen pakketbestanden. Indien uitgeschakeld, wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_automation) blijft ongewijzigd. Standaard UIT; werkt alleen wanneer \"[%key:features.enable_yaml_config_editing.label%]\" hierboven ook aan staat.",
+    "features.enable_yaml_packages_script.label": "Script toestaan in pakketbestanden",
+    "features.enable_yaml_packages_script.help": "Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert ha_config_set_yaml yaml_path='script' binnen pakketbestanden. Indien uitgeschakeld, wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_script) blijft ongewijzigd. Standaard UIT; werkt alleen wanneer \"[%key:features.enable_yaml_config_editing.label%]\" hierboven ook aan staat.",
+    "features.enable_yaml_packages_scene.label": "Scene toestaan in pakketbestanden",
+    "features.enable_yaml_packages_scene.help": "Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert ha_config_set_yaml yaml_path='scene' binnen pakketbestanden. Indien uitgeschakeld, wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_scene) blijft ongewijzigd. Standaard UIT; werkt alleen wanneer \"[%key:features.enable_yaml_config_editing.label%]\" hierboven ook aan staat.",
     "features.enable_filesystem_tools.label": "Bestandssysteemtools inschakelen (bèta)",
-    "features.enable_filesystem_tools.help": "Stelt HAMCP_ENABLE_FILESYSTEM_TOOLS=true in. Schakelt directe lees-/schrijftoegang tot je Home Assistant-bestandssysteem in. WAARSCHUWING: Dit geeft de MCP-server gevoelige directe bestandstoegang tot je systeem. Schakel alleen in als je de AI-assistent vertrouwt met bestandsbewerkingen. Vereist een herstart om van kracht te worden. VEREIST dat de hoofdschakelaar \"Bètafuncties inschakelen\" hierboven (en in de web-UI) is ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hier.",
+    "features.enable_filesystem_tools.help": "Stelt HAMCP_ENABLE_FILESYSTEM_TOOLS=true in. Schakelt directe lees-/schrijftoegang tot bestanden in op je Home Assistant-bestandssysteem. WAARSCHUWING: Dit geeft de MCP-server gevoelige directe bestandstoegang tot je systeem. Schakel dit alleen in als je de AI-assistent vertrouwt met bewerkingen op bestanden. Tools voor directe bestandstoegang respecteren \"[%key:features.redact_secrets.label%]\" of zichtbaarheid van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools in de stijl van een nooduitgang. Vereist een herstart om van kracht te worden. VEREIST dat de hoofdschakelaar \"[%key:features.enable_beta_features.label%]\" hierboven (en in de web-ui) is ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hiervan.",
     "features.enable_code_mode.label": "Aangepaste tool-sandbox inschakelen (bèta)",
-    "features.enable_code_mode.help": "Bètafunctie. Schakelt de tool ha_manage_custom_tool in, waarmee AI-assistenten aangepaste Python-code kunnen maken, uitvoeren, opslaan en verwijderen in een veilige sandbox wanneer geen enkele ingebouwde tool het verzoek kan afhandelen. Code wordt uitgevoerd in een geïsoleerde interpreter zonder bestandsysteem of willekeurige netwerktoegang. Sandbox-code kan de HA REST API aanroepen (api_get/api_post), WebSocket-commando's verzenden (ws_send), bestaande MCP-tools aanroepen (call_tool) of een opgeslagen tool verwijderen (delete_saved_tool). Opgeslagen tools worden standaard opgeslagen in /data/saved_tools.json zodat ze herstarten van de app (add-on) overleven, en zijn zichtbaar voor elke client die verbinding kan maken. Zie docs/beta.md voor bekende beperkingen. Vereist herstart om van kracht te worden. VEREIST dat de hoofdschakelaar \"Bètafuncties inschakelen\" hierboven (en in de web-ui) aan staat — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hiervan.",
+    "features.enable_code_mode.help": "Bètafunctie: vereist dat de hoofdoptie \"[%key:features.enable_beta_features.label%]\" aan staat en dat de toepassing wordt herstart om te werken. Schakelt de ha_manage_custom_tool tool in, waarmee AI-assistenten aangepaste Python-tools kunnen maken, uitvoeren, opslaan en verwijderen wanneer geen enkele ingebouwde tool het verzoek kan afhandelen. De code wordt uitgevoerd in een beperkte, veilige sandbox zonder eigen toegang tot het bestandssysteem of netwerk. De tools zelf hebben dezelfde toegang tot de HA REST API (api_get/api_post), WebSocket-commando's (ws_send) en bestaande MCP-tools (call_tool) die HA-MCP zelf heeft, en kunnen een opgeslagen tool verwijderen (delete_saved_tool). Opgeslagen tools blijven standaard behouden (naar /data/saved_tools.json in de app, en naar .ha_mcp/saved_tools.json in de Home Assistant-configuratiemap voor de in-process server) en zijn zichtbaar voor elke client die verbinding kan maken. WAARSCHUWING: Deze tool is bewust breed opgezet en bedoeld als ontsnappingsroute. Deze kan bijna alles wat een beheerder kan doen in de Home Assistant UI, inclusief het wijzigen van HA-MCP-instellingen. Deze is niet bedoeld om onbeheerd te worden gebruikt. Zie docs/beta.md voor bekende beperkingen.",
     "features.enable_lite_docstrings.label": "Lite tool-docstrings inschakelen (bèta)",
-    "features.enable_lite_docstrings.help": "Bètafunctie. Vervangt de docstrings op 15 zware ha-mcp-tools (ha_config_get_automation, ha_config_set_automation, ha_config_get_script, ha_config_set_script, ha_config_get_scene, ha_config_set_scene, ha_config_list_helpers, ha_config_set_helper, ha_config_get_dashboard, ha_config_set_dashboard, ha_call_service, ha_config_set_yaml, ha_search, ha_manage_backup, ha_report_issue) door kortere varianten die schema- en voorbeeldgegevens uitstellen naar de ha_get_skill_guide-tool (of de skill://-resource). Eén uitzondering: ha_report_issue verwijst in plaats daarvan naar het instructieveld van zijn eigen reactie. WAARSCHUWING: dit vermindert het inactieve tokengebruik, maar kan de LLM-prestaties verslechteren — de ingekorte beschrijvingen vertrouwen erop dat de LLM daadwerkelijk de skill-tool aanroept of de skill-resource leest voor details, wat niet gegarandeerd is (sommige modellen slaan de extra tool-aanroep over en eindigen met minder begeleiding dan voorheen). Werkt het best in combinatie met een client die MCP-resources ondersteunt of met enable_tool_search. Vereist een herstart om van kracht te worden. VEREIST dat de hoofd-schakelaar \"Enable beta features\" hierboven (en in de web-UI) is ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hiervan.",
+    "features.enable_lite_docstrings.help": "Bètafunctie. Vervangt de docstrings op 15 zware ha-mcp-tools (ha_config_get_automation, ha_config_set_automation, ha_config_get_script, ha_config_set_script, ha_config_get_scene, ha_config_set_scene, ha_config_list_helpers, ha_config_set_helper, ha_config_get_dashboard, ha_config_set_dashboard, ha_call_service, ha_config_set_yaml, ha_search, ha_manage_backup, ha_report_issue) door kortere varianten die schema- en voorbeeldgegevens uitstellen naar de ha_get_skill_guide-tool (of de skill://-resource). Eén uitzondering: ha_report_issue verwijst in plaats daarvan naar het instructieveld van zijn eigen reactie. WAARSCHUWING: dit vermindert het inactieve tokengebruik, maar kan de LLM-prestaties verslechteren — de ingekorte beschrijvingen vertrouwen erop dat de LLM daadwerkelijk de skill-tool aanroept of de skill-resource leest voor details, wat niet gegarandeerd is (sommige modellen slaan de extra tool-aanroep over en eindigen met minder begeleiding dan voorheen). Werkt het best in combinatie met een client die MCP-resources ondersteunt of met enable_tool_search. Vereist een herstart om van kracht te worden. VEREIST dat de hoofd-schakelaar \"[%key:features.enable_beta_features.label%]\" hierboven (en in de web-UI) is ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hiervan.",
     "features.enable_dashboard_screenshot.label": "Dashboard-screenshotmodus inschakelen (bèta)",
-    "features.enable_dashboard_screenshot.help": "Bètafunctie — standaard uitgeschakeld. Voegt de ha_get_dashboard_screenshot-tool toe, plus include_screenshot- / return_screenshot-opties voor de dashboard get/set-tools, zodat AI-assistenten responsieve Lovelace-afbeeldingen kunnen bekijken. Ondersteunt stabiele benoemde weergaven, mobiele/tablet/desktop-batches en PNG/JPEG/WebP/BMP-uitvoer. Het weergeven wordt uitgevoerd in een aparte app: balloob's Puppet of WPE Screenshot Engine. Installeer en configureer één engine met een eigen long-lived access token voor Home Assistant. HA OS / Supervised ontdekt een gestarte engine via Supervisor; Docker/Container-implementaties voeren deze uit als sidecar en stellen HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL in. Er wordt niets zwaars geïnstalleerd tenzij je dit inschakelt en een engine installeert. Vereist een herstart om te worden toegepast. VEREIST dat de hoofd-schakelaar \"Enable beta features\" hierboven (en in de web-ui) aan staat — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hier.",
+    "features.enable_dashboard_screenshot.help": "Bètafunctie — standaard uitgeschakeld. Voegt de ha_get_dashboard_screenshot-tool toe, plus include_screenshot- / return_screenshot-opties voor de dashboard get/set-tools, zodat AI-assistenten responsieve Lovelace-afbeeldingen kunnen bekijken. Ondersteunt stabiele benoemde weergaven, mobiele/tablet/desktop-batches en PNG/JPEG/WebP/BMP-uitvoer. Het weergeven wordt uitgevoerd in een aparte app: balloob's Puppet of WPE Screenshot Engine. Installeer en configureer één engine met een eigen long-lived access token voor Home Assistant. HA OS / Supervised ontdekt een gestarte engine via Supervisor; Docker/Container-implementaties voeren deze uit als sidecar en stellen HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL in. Er wordt niets zwaars geïnstalleerd tenzij je dit inschakelt en een engine installeert. Vereist een herstart om te worden toegepast. VEREIST dat de hoofd-schakelaar \"[%key:features.enable_beta_features.label%]\" hierboven (en in de web-ui) aan staat — anders wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hier.",
     "actions.restart_server": "Herstart HA-MCP Server",
     "actions.restart_confirm": "HA-MCP nu herstarten? De pagina wordt automatisch opnieuw geladen zodra deze weer online is.",
     "actions.view": "Bekijken",
@@ -221,8 +270,10 @@
     "common.range_or_value": "Bereik {min}–{max}, of {value}.",
     "common.restart_required": "Herstart vereist.",
     "common.none": "(geen)",
-    "notice.restart.addon": "⚠ Wijzigingen opgeslagen. Klik op \"Restart app (add-on)\" zodat ze van kracht worden. Uitgeschakelde tools worden bij de volgende opstart verwijderd uit de MCP-toollijst. Ververs daarna de toollijst in je AI-client (voor een aangepaste Claude Desktop-connector: verbreek de verbinding en maak deze opnieuw; voor een server in claude_desktop_config.json: sluit Claude Desktop af en heropen het) en start een nieuw gesprek; alleen de app herstarten ververst de gecachete lijst van de client niet.",
-    "notice.restart.embedded": "⚠ Wijzigingen opgeslagen. Klik op \"Restart HA-MCP Server\" om de integratie in het proces te herladen. Ververs daarna de MCP-toollijst in je AI-client (voor een aangepaste Claude Desktop-connector: verbreek de verbinding en maak deze opnieuw; voor een server in claude_desktop_config.json: sluit Claude Desktop af en heropen het) en start een nieuw gesprek.",
+    "notice.restart.addon": "⚠ Wijzigingen opgeslagen. Klik op \"[%key:actions.restart_addon%]\" zodat ze van kracht worden. Uitgeschakelde tools worden bij de volgende opstart verwijderd uit de MCP-toollijst. Ververs daarna de toollijst in je AI-client (voor een aangepaste Claude Desktop-connector: verbreek de verbinding en maak deze opnieuw; voor een server in claude_desktop_config.json: sluit Claude Desktop af en heropen het) en start een nieuw gesprek; alleen de app herstarten ververst de gecachete lijst van de client niet.",
+    "notice.restart.embedded": "⚠ Wijzigingen opgeslagen. Klik op \"[%key:actions.restart_server%]\" om de integratie in het proces te herladen. Ververs daarna de MCP-toollijst in je AI-client (voor een aangepaste Claude Desktop-connector: verbreek de verbinding en maak deze opnieuw; voor een server in claude_desktop_config.json: sluit Claude Desktop af en heropen het) en start een nieuw gesprek.",
+    "notice.stdio.deprecated": "Lokaal stdio is verouderd en wordt niet ondersteund. Exporteer je instellingen en stap over naar de HA-MCP-integratie (aanbevolen) of een andere ondersteunde installatie.",
+    "notice.stdio.migrate": "Migratiehandleiding",
     "notice.restart.sidecar": "⚠ Wijzigingen opgeslagen. Sluit je MCP-client volledig af en heropen deze zodat ze van kracht worden. Uitgeschakelde tools worden bij de volgende opstart verwijderd uit de MCP-toollijst. Start daarna een nieuw gesprek.",
     "notice.restart.standalone": "⚠ Wijzigingen opgeslagen. Herstart het ha-mcp-proces en ververs daarna de MCP-toollijst in je AI-client (voor een aangepaste Claude Desktop-connector: verbreek de verbinding en maak deze opnieuw; voor een server in claude_desktop_config.json: sluit Claude Desktop af en heropen het) en start een nieuw gesprek.",
     "server.sidecar.confirm_disable": "⚠ De instellingenserver PERMANENT uitschakelen?\n\nDit stopt de server en schrijft een marker die voorkomt dat deze opnieuw start. Om de toegang te herstellen, verwijder je ~/.ha-mcp/settings_ui_disabled en maak je HA_MCP_DISABLE_SETTINGS_UI ongedaan. Doorgaan?",
@@ -233,10 +284,10 @@
     "tools.badges.read_only": "alleen-lezen",
     "tools.badges.writes": "schrijft",
     "tools.badges.deletes": "verwijdert",
-    "tools.notes.gated_disabled": "Uitgeschakeld. Schakel {setting} in — de schakelaar van de tool voor het bewerken van beleid staat op het tabblad Toolbeveiligingsbeleid — en herstart vervolgens de app (add-on).",
+    "tools.notes.gated_disabled": "Uitgeschakeld. Schakel {setting} in — de schakelaar van de tool voor het bewerken van beleid staat op het tabblad [%key:tabs.policies%] — en herstart vervolgens de app (add-on).",
     "tools.notes.beta_disabled": "Bèta. Stel {setting} in in de configuratie van de dev-app (add-on) of de overeenkomstige omgevingsvariabele (zie docs/beta.md).",
     "tools.notes.env_pinned": "Vastgezet door {variable}. Maak de omgevingsvariabele ongedaan om hier te bewerken.",
-    "tools.notes.bps_locked": "Vergrendeld zolang de strikte best-practices modus is ingeschakeld. Schakel die instelling eerst uit om deze tool uit te schakelen.",
+    "tools.notes.bps_locked": "Vergrendeld terwijl de strikte best-practices-modus is ingeschakeld. Schakel die instelling eerst uit om deze tool uit te schakelen of te verbergen voor conversatie-agenten.",
     "tools.notes.mandatory_disabled_ignored": "Uitschakelverzoek genegeerd: deze tool is verplicht en blijft ingeschakeld.",
     "tools.notes.read_only_off": "Uit. Alleen-lezen modus is ingeschakeld; schrijftools zijn uitgeschakeld.",
     "tools.notes.read_only_partial": "Alleen-lezen modus: schrijfbewerkingen van deze tool zijn geblokkeerd; leesbewerkingen blijven beschikbaar.",
@@ -258,19 +309,21 @@
     "backup.fields.enable_auto_backup.label": "Auto-backup bewerkingen",
     "backup.fields.enable_auto_backup.help": "Sla een snapshot van een entiteit op voordat een toolaanroep voor schrijven of verwijderen deze wijzigt. Zolang dit is uitgeschakeld, weigeren de bestand- en ruwe-YAML-tools (ha_write_file, ha_delete_file, ha_config_set_yaml) te schrijven.",
     "backup.fields.enable_snapshot_actions.label": "Volledige acties voor HA-snapshots toestaan",
-    "backup.fields.enable_snapshot_actions.help": "Sta AI-assistenten toe om volledige Home Assistant-snapshots te beheren via ha_manage_backup en de equivalente back-upservices en -commando's in ha_call_service. Dit uitschakelen blokkeert elke snapshotactie, inclusief het weergeven van een lijst. Het verwijderen van snapshots is alleen beschikbaar via ha_manage_backup en vereist ook Sta het verwijderen van snapshots toe. Back-ups bewerken en de back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.",
+    "backup.fields.enable_snapshot_actions.help": "Sta AI-assistenten toe om volledige Home Assistant-snapshots te beheren via ha_manage_backup en de equivalente back-upservices en -commando's in ha_call_service. Dit uitschakelen blokkeert elke snapshotactie, inclusief het weergeven van een lijst. Het verwijderen van snapshots is alleen beschikbaar via ha_manage_backup en vereist ook \"[%key:backup.fields.enable_snapshot_delete.label%]\". Back-ups bewerken en de back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.",
+    "backup.fields.enable_settings_transfer_actions.label": "Toestaan dat ha_manage_backup instellingen exporteert en importeert",
+    "backup.fields.enable_settings_transfer_actions.help": "Stel AI-assistenten in staat om het instellingenbestand van deze server te downloaden en er een te importeren via ha_manage_backup, net zoals de Knoppen voor exporteren en importeren op het tabblad [%key:tabs.server%] doen. Een import behoudt de instellingen die alleen voor mensen zijn bedoeld, en het wijzigen van het beveiligingsbeleid, de zichtbaarheid van entiteiten of de machtigingen voor File & YAML Tools vereist ook toegang tot het beveiligingsbeleid voor ontwikkelaarstools. Een import kan ook de ontwikkelaarsmodus, tools en functies inschakelen, en beveiligingen zoals het maskeren van geheimen, SSL-verificatie en de IPv6-toelatingslijst uitschakelen, zoals het bestand aangeeft. Controleer daarom uw instellingen nadat een AI-assistent deze heeft geïmporteerd.",
     "backup.fields.backup_read_only.label": "Beheer van back-ups alleen-lezen maken",
-    "backup.fields.backup_read_only.help": "Sta AI-assistenten toe om back-ups voor bewerken te tonen, te bekijken en te vergelijken (diff), en volledige HA-snapshots weer te geven wanneer snapshotacties zijn ingeschakeld. Blokkeer handmatig aanmaken, herstellen (inclusief bewerkingsherstel) en verwijderen van back-ups, inclusief de equivalente back-upservices en -commando's in ha_call_service. Automatische back-ups van vóór een bewerking gaan door. De back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.",
+    "backup.fields.backup_read_only.help": "Hiermee kunnen AI-assistenten back-ups opzoeken, bekijken en bewerken via diff, en volledige HA-snapshots opzoeken wanneer snapshot-acties zijn ingeschakeld. Blokkeert handmatig aanmaken, herstellen (inclusief bewerkingsherstel), verwijderen van back-ups en wijzigingen in de back-upinstellingen van Home Assistant, inclusief de equivalente back-upservices en commando's in ha_call_service. Automatische back-ups vóór bewerkingen gaan door. De back-upacties die iemand uitvoert in de webinstellingen-UI blijven beschikbaar.",
     "backup.fields.auto_backup_throttle_minutes.label": "Throttle voor automatisch back-uppen (minuten)",
     "backup.fields.auto_backup_throttle_minutes.help": "Hoe vaak automatisch back-uppen dezelfde entiteit mag vastleggen. 0 legt bij elke schrijfaktie vast; N groter dan 0 legt maximaal één snapshot per N minuten per entiteit vast.",
     "backup.fields.auto_backup_retain_per_entity.label": "Bewaren van automatische back-ups (per entiteit)",
     "backup.fields.auto_backup_retain_per_entity.help": "Het maximum aantal bewaarde snapshots per entiteit. Elke nieuwe vastlegging verwijdert de oudste snapshots boven dit getal.",
     "backup.fields.auto_backup_dir.label": "Backupmap overschrijven",
-    "backup.fields.auto_backup_dir.help": "Laat leeg voor de standaard: /data/ha_mcp_backups in de app (add-on), anders de submap backups/ van de ha-mcp-datamap; een installatie die al snapshots bevat onder de eerdere standaard blijft deze gebruiken. De map die in gebruik is, wordt weergegeven in de backupstatus. Of voer een absoluut pad in.",
+    "backup.fields.auto_backup_dir.help": "Laat leeg voor de standaard: /data/ha_mcp_backups in de App (add-on), anders de submap backups/ van de ha-mcp-datamap. De map die in gebruik is, wordt weergegeven in de back-upstatus. Of voer een absoluut pad in.",
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Agenda vooruitblik (dagen)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Hoe ver vooruit kalendergebeurtenissen moeten worden opgevraagd voor snapshots van vóór een bewerking.",
     "backup.fields.enable_snapshot_delete.label": "Momentopname verwijdering toestaan",
-    "backup.fields.enable_snapshot_delete.help": "Sta ha_manage_backup toe om volledige Home Assistant-snapshots te verwijderen. Een snapshot is mogelijk de laatste redding na een vergissing, dus iemand moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en snapshots die jonger zijn dan de minimumleeftijd blijven beschermd.",
+    "backup.fields.enable_snapshot_delete.help": "Hiermee kan ha_manage_backup volledige Home Assistant-snapshots verwijderen. Een snapshot is mogelijk de laatste reddingslijn na een vergissing, dus iemand moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en snapshots die jonger zijn dan de minimumleeftijd blijven beschermd. Hierdoor kan ook worden gewijzigd hoeveel back-ups Home Assistant bewaart, of voor hoe lang; Home Assistant verwijdert degene die niet langer worden bewaard, inclusief geplande back-ups.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minimale leeftijd momentopname om te verwijderen (dagen)",
     "backup.fields.snapshot_delete_min_age_days.help": "Hoe oud een snapshot moet zijn, in dagen, voordat het kan worden verwijderd. 0 schakelt de leeftijdsgrens uit; het nieuwste snapshot en geplande back-ups blijven beschermd.",
     "backup.origins.addon": "Gesynchroniseerd met Supervisor. Herstart vereist na opslaan.",
@@ -312,6 +365,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant heeft het terugzetproces afgebroken.",
     "backup.restore.fields": "Velden: {fields}",
     "backup.restore.recreated_entry": "Configuratie-item opnieuw aangemaakt: {entry_id}",
+    "backup.restore.recreated_subentry": "Opnieuw aangemaakt subitem: {entity_id}",
     "backup.restore.entity_mapping": "Entiteits-ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Hernoemen van entiteit kon niet worden bevestigd: {created} → {target}. Inspecteer het nieuwe item voordat je het opnieuw probeert.",
     "backup.restore.mapping_unavailable": "Deze snapshot heeft geen entiteitstoewijzing; de opnieuw aangemaakte helper heeft mogelijk een nieuwe entiteits-ID.",
@@ -324,17 +378,18 @@
     "backup.bulk.in_use": "{count} reservekopie(ën) zijn in gebruik. Probeer het opnieuw nadat de actieve vastlegging of terugzetting is voltooid.",
     "backup.bulk.unknown": "Het verwijderingsresultaat kon niet worden bevestigd. Controleer de reservekopielijst voordat je het opnieuw probeert.",
     "filesystem.custom.title": "Aangepaste bestandssysteempaden (geavanceerd)",
-    "filesystem.custom.help": "Extra paden (één per regel) die bestandstools mogen <strong>lezen en schrijven</strong>. Config-relatieve paden, inclusief exacte bestandsnamen zoals <code>sensor.yaml</code>, en paden onder <code>/share</code>, <code>/media</code> en <code>/ssl</code> (alleen-lezen op HAOS en Supervised) worden ondersteund. Elk item staat dat pad en alles daaronder toe. Items worden letterlijk gematcht; jokers zoals <code>*</code> worden niet ondersteund. Je kunt deze paden ook beheren in Home Assistant onder Instellingen → Apparaten & Diensten → “HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” bij oudere installaties) → HA-MCP File & YAML Tools → Configureren; beide locaties bewerken dezelfde instelling en passen wijzigingen onmiddellijk toe.",
+    "filesystem.custom.help": "Extra paden (één per regel) die bestandstools mogen <strong>lezen en schrijven</strong>. Config-relatieve paden, inclusief exacte bestandsnamen zoals <code>sensor.yaml</code>, en paden onder <code>/share</code>, <code>/media</code> en <code>/ssl</code> (alleen-lezen op HAOS en Supervised) worden ondersteund. Elk item staat dat pad en alles daaronder toe. Items worden letterlijk gematcht; jokers zoals <code>*</code> worden niet ondersteund. Je kunt deze paden ook beheren in Home Assistant onder Instellingen → Apparaten en diensten → “HA-MCP — Manage Home Assistant with AI” (“HA-MCP Custom Component” bij oudere installaties) → HA-MCP File & YAML Tools → Configureer; beide locaties bewerken dezelfde instelling en passen wijzigingen onmiddellijk toe.",
     "filesystem.custom.blocked": "Altijd geblokkeerd: {paths}, padtraversal (<code>..</code>), en absolute paden buiten toegestane HAOS-volumes.",
     "filesystem.custom.enable_first": "Schakel bètafuncties en bestandssysteemtools hierboven in om te bewerken.",
     "filesystem.custom.unavailable": "Aangepaste paden zijn momenteel niet beschikbaar.",
     "filesystem.custom.save": "Paden opslaan",
+    "filesystem.custom.newer_text": "Je wijzigingen sindsdien zijn nog niet opgeslagen.",
     "filesystem.custom.saved_rejected": "Opgeslagen. Geweigerd (geblokkeerd of ongeldig): {paths}",
     "oauth_callbacks.title": "Toegestane OAuth-terugbel-URL's",
-    "oauth_callbacks.help": "Terwijl de authenticatiemodus de geheime webhook-URL is, wordt een client die inlogt met OAuth alleen teruggestuurd naar een callback-URL op deze lijst; elke andere callback wordt geweigerd met een pagina die uitlegt hoe deze kan worden toegevoegd. Voer één URL per regel in, precies zoals de client deze verzendt. Een <code>http://</code> loopback-callback (127.0.0.1, [::1] of localhost) komt ook overeen op elke poort. Clients die verbinding maken zonder een OAuth-aanmelding hebben geen invoer nodig. Wijzigingen zijn van toepassing op de volgende aanmelding, zonder herstart.",
+    "oauth_callbacks.help": "Terwijl de authenticatiemodus de geheime webhook-URL is, wordt een client die inlogt met OAuth alleen teruggestuurd naar een callback-URL op deze lijst; elke andere callback wordt geweigerd met een pagina die uitlegt hoe deze kan worden toegevoegd. Voer één URL per regel in, precies zoals de client deze verzendt. Een <code>http://</code> loopback-callback (<code>127.0.0.1</code>, <code>[::1]</code> of <code>localhost</code>) komt ook overeen op elke poort. Clients die verbinding maken zonder een OAuth-aanmelding hebben geen invoer nodig. Wijzigingen zijn van toepassing op de volgende aanmelding, zonder herstart.",
     "oauth_callbacks.default": "Standaardlijst: {urls}",
     "oauth_callbacks.inactive": "Momenteel niet in gebruik: de lijst is alleen van toepassing wanneer externe toegang is ingeschakeld en de authenticatiemodus de geheime webhook-URL is.",
-    "oauth_callbacks.allow_any": "Uitgeschakeld: 'Alle OAuth-callback-URL's toestaan' staat aan in Configureren, dus elke https://- of loopback-callback wordt geaccepteerd en deze lijst wordt niet gebruikt.",
+    "oauth_callbacks.allow_any": "Uitgeschakeld: 'Alle OAuth-callback-URL's toestaan' staat aan in 'Configureer', dus elke <code>https://</code>- of loopback-callback wordt geaccepteerd en deze lijst wordt niet gebruikt.",
     "oauth_callbacks.save": "Terugbel-URL's opslaan",
     "oauth_callbacks.reset": "Standaardherstel",
     "oauth_callbacks.invalid": "Niet opgeslagen. Dit zijn geen bruikbare terugbel-URL's: {urls}. Gebruik https://, of http:// op 127.0.0.1, [::1] of localhost, zonder gebruikersnaam, wachtwoord of #fragment.",
@@ -347,15 +402,15 @@
     "origins.beta_legacy_bridge": "Automatisch ingeschakeld in de verouderde modus van de app (add-on). Stel <code>enable_beta_features</code> expliciet in in Configuratie om de controle over te nemen. (env: {variable})",
     "origins.addon_runtime": "Ingesteld door de runtime-omgeving van de app (add-on) beheerd door Supervisor; kan hier niet worden gewijzigd. (env: {variable})",
     "origins.display_only": "Alleen-lezen. Aanpassen via omgevingsvariabele of app-instellingen (add-on).",
-    "features.errors.network": "Functievlaggen niet beschikbaar (netwerkfout bij het bereiken van /api/settings/features).",
+    "features.errors.network": "Functievlaggen niet beschikbaar (netwerkfout bij het bereiken van <code>/api/settings/features</code>).",
     "features.errors.http": "Functievlaggen niet beschikbaar (HTTP {status}).",
     "features.errors.json": "Antwoord van functievlaggen was geen geldige JSON.",
-    "advanced.errors.network": "Geavanceerde instellingen niet beschikbaar (netwerkfout bij het bereiken van /api/settings/advanced).",
+    "advanced.errors.network": "Geavanceerde instellingen niet beschikbaar (netwerkfout bij het bereiken van <code>/api/settings/advanced</code>).",
     "advanced.errors.http": "Geavanceerde instellingen niet beschikbaar (HTTP {status}).",
     "advanced.errors.json": "Antwoord van geavanceerde instellingen was geen geldige JSON.",
     "advanced.sidecar.stdio_only": "Alleen beschikbaar in stdio-modus. Deze HTTP-server heeft geen instellingen-UI sidecar om vast te pinnen.",
-    "advanced.enable_dev_mode.confirm": "⚠ Ontwikkelaarsmodus inschakelen?\n\nNa herstart worden verborgen ontwikkelaarstools blootgesteld aan verbonden AI-agenten. Alleen inschakelen voor ontwikkeling en testen.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Ontwikkelaarstools beveiligingsbeleid laten wijzigen?\n\nTerwijl de ontwikkelaarsmodus is ingeschakeld, kunnen verbonden AI-agenten het beveiligingsbeleid van tools herschrijven, goedkeuringspoorten per tool toevoegen of verwijderen, en lopende goedkeuringen goedkeuren of weigeren — inclusief hun eigen afgeschermde oproepen. Alleen inschakelen tijdens het testen van beleid.",
+    "advanced.enable_dev_mode.confirm": "⚠ Ontwikkelaarsmodus inschakelen?\n\nNa herstart wordt een verborgen ontwikkelaarstool blootgesteld aan verbonden AI-agenten. Hiermee kunnen serverinstellingen worden gewijzigd en kan de server worden herstart. Alleen inschakelen voor ontwikkeling en testen.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ De ontwikkelaarstool beveiligingsbeleid laten wijzigen?\n\nTijdens de ontwikkelaarsmodus kunnen verbonden AI-agenten toolbeveiligingsbeleid herschrijven, goedkeuringsvereisten per tool toevoegen of verwijderen en in afwachting zijnde goedkeuringen goedkeuren of weigeren — inclusief hun eigen beveiligde aanroepen. Alleen inschakelen tijdens het testen van beleid.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Vastgezet op <code>/data/saved_tools.json</code> in de app-modus (add-on) zodat opgeslagen tools updates overleven.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Indien leeg, worden aangepaste tools alleen in het geheugen bewaard en gaan ze verloren bij herstart.",
     "policies.errors.conflict": "{operation} mislukt: beleid is gewijzigd in een ander tabblad of sessie. Herlaad en pas uw wijzigingen opnieuw toe.",
@@ -366,7 +421,7 @@
     "policies.errors.corrupt_suffix": " (tool_policy.json lijkt beschadigd; bewerk of verwijder deze in de datamap van de server)",
     "policies.errors.load_detail": "Laden van beleid mislukt: {detail}",
     "policies.errors.update_tool": "Bijwerken van toolbeveiligingsbeleid mislukt: {message}",
-    "policies.errors.wildcard_rule": "Een onvoorwaardelijke \"*\"-regel in deze toelatingslijst keurt elke tool goed, dus deze schakelaar kan er niet één beveiligen. Verwijder die regel eerst op het tabblad Tool Security Policies.",
+    "policies.errors.wildcard_rule": "Een onvoorwaardelijke \"*\"-regel in deze toelatingslijst keurt elke tool goed, dus deze schakelaar kan er niet één beveiligen. Verwijder die regel eerst op het tabblad [%key:tabs.policies%].",
     "policies.errors.remove_rule": "Verwijderen van regel mislukt: {message}",
     "policies.errors.master_save": "Wijziging van toolbeveiligingsbeleid is niet opgeslagen. De server heeft nog steeds de vorige waarde.",
     "policies.errors.manage_tool_save": "Wijziging van beleidsbewerkingshulpmiddel is niet opgeslagen. De server heeft nog steeds de vorige waarde.",
@@ -394,8 +449,8 @@
     "policies.card.add_and_title_allow": "Voeg een subvoorwaarde toe waaraan ook moet worden voldaan. Deze voorwaarde goedkeuren leidt tot minder goedgekeurde aanroepen.",
     "policies.card.and_hint": "Moet ook overeenkomen met: {condition}",
     "policies.card.remove_condition": "Voorwaarde verwijderen",
-    "policies.card.never_matches": "Geen enkele waarde van {path} voldoet aan al zijn predikaten in deze voorwaarde. Gebruik voor een lijstargument \"contains\" voor elke waarde die het moet bevatten.",
-    "policies.card.never_matches_allow": "Geen enkele waarde van {path} voldoet aan al zijn predikaten in deze voorwaarde. Om een lijstargument goed te keuren, gebruik je \"is one of\" met elke waarde die de items kunnen aannemen.",
+    "policies.card.never_matches": "Geen enkele waarde van {path} voldoet aan al zijn predikaten in deze voorwaarde. Gebruik voor een lijstargument \"[%key:policies.operators.contains%]\" voor elke waarde die het moet bevatten.",
+    "policies.card.never_matches_allow": "Geen enkele waarde van {path} voldoet aan al zijn predikaten in deze voorwaarde. Om een lijstargument goed te keuren, gebruik je \"[%key:policies.operators.in%]\" met elke waarde die de items kunnen aannemen.",
     "policies.card.confirm_loosen": "Deze wijziging kan aanroepen goedkeuren naar \"{tool}\" waarvoor eerder jouw goedkeuring nodig was. Opslaan?",
     "policies.card.stale_not_saved": "Het beleid is opnieuw geladen voordat deze wijziging werd opgeslagen. Voer de wijziging opnieuw uit.",
     "policies.card.save_pending": "Er wordt nog een wijziging opgeslagen of het beleid wordt opnieuw geladen. Probeer het over een ogenblik opnieuw.",
@@ -436,7 +491,7 @@
     "policies.editor.validation.argument_required": "argument is vereist",
     "policies.editor.validation.still_loading": "bezig met laden, probeer het over een ogenblik opnieuw",
     "policies.pending.offline": "Contact met server verloren ({message}). Opnieuw proberen.",
-    "policies.pending.disabled": "Toolbeveiligingsbeleid is uitgeschakeld. Schakel dit in en herstart HA-MCP om filtering in te schakelen.",
+    "policies.pending.disabled": "Tool-beveiligingsbeleid staat uit. Schakel dit in om beveiliging mogelijk te maken.",
     "policies.pending.unavailable": "Live goedkeuringen niet beschikbaar. Controleer het HA-MCP-logboek.",
     "policies.pending.expires": "Verloopt: {time}",
     "policies.pending.already_decided": "Deze goedkeuring was al {decision}, mogelijk door een ander tabblad of een andere sessie.",
@@ -445,6 +500,14 @@
     "policies.pending.invalid_token": "Dit goedkeuringstoken is niet langer geldig (reeds verbruikt of verlopen).",
     "policies.pending.action_failed": "Goedkeuringsactie mislukt: {detail}",
     "policies.pending.announcement": "In afwachting van goedkeuring: {count}",
+    "policies.pending.approve_all": "Alles goedkeuren ({count})",
+    "policies.pending.deny_all": "Alles weigeren ({count})",
+    "policies.pending.confirm_approve_all": "Alle {count} openstaande verzoeken goedkeuren?\n\n{tools}\n\nElke actie wordt uitgevoerd met de argumenten die op de kaart worden getoond.",
+    "policies.pending.bulk_approved": "{applied} van de {count} verzoeken goedgekeurd.",
+    "policies.pending.bulk_denied": "{applied} van de {count} verzoeken geweigerd.",
+    "policies.pending.bulk_expired": "Verlopen vóór jouw beslissing: {tools}.",
+    "policies.pending.bulk_already_decided": "Al beslist: {tools}.",
+    "policies.pending.bulk_unknown_token": "Niet langer in afwachting: {tools}.",
     "visibility.errors.reach_server": "Kon de server niet bereiken: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json lijkt beschadigd; bewerk of verwijder deze in de datamap van de server)",
     "visibility.errors.load_detail": "Laden van zichtbaarheidsconfiguratie mislukt: {detail}",
@@ -455,14 +518,12 @@
     "advanced.homeassistant_token.help": "Alleen weergeven. Ingesteld via HOMEASSISTANT_TOKEN. Hier gemaskeerd voor de veiligheid.",
     "advanced.timeout.label": "HA aanvraag time-out (s)",
     "advanced.timeout.help": "HTTP-timeout per aanvraag.",
-    "advanced.max_retries.label": "HA aanvraag max. nieuwe pogingen",
-    "advanced.max_retries.help": "Pogingenbudget per mislukte REST-aanroep.",
     "advanced.verify_ssl.label": "TLS-certificaten verifiëren",
     "advanced.verify_ssl.help": "Verifieer het TLS-certificaat van de Home Assistant-server. Schakel dit alleen uit op een vertrouwd netwerk, voor een zelfondertekend certificaat of een hostnaamafwijking: dit verzwakt de transportbeveiliging.",
     "advanced.ipv6_allowed_networks.label": "Extra toegestane IPv6-netwerken",
     "advanced.ipv6_allowed_networks.help": "IPv6-clients bereiken de eigen poort van deze server alleen vanuit het lokale netwerk: loopback, link-local, unique local (fc00::/7) en de netwerken waarmee de Home Assistant-host direct is verbonden. IPv4 blijft ongewijzigd. Vermeld andere toe te staan IPv6-netwerken, gescheiden door komma's of nieuwe regels (bijvoorbeeld 2001:db8:5::/48). Het toevoegen van ::/0 staat elke IPv6-client toe, ook vanaf het internet als je router inkomend IPv6 doorlaat.",
     "advanced.fuzzy_threshold.label": "Fuzzy-zoekdrempel",
-    "advanced.fuzzy_threshold.help": "Lagere waarden staan lossere entiteitsovereenkomsten toe.",
+    "advanced.fuzzy_threshold.help": "Lagere waarden zorgen voor een lossere entiteitsovereenkomst. Geldt alleen zonder de HA-MCP-component; met de component beslist de eigen zoekfunctie van Home Assistant.",
     "advanced.automation_config_time_budget.label": "Tijdsbudget voor automatiseringsconfiguratie (s)",
     "advanced.automation_config_time_budget.help": "Maximale tijd die diep zoeken besteedt aan het ophalen van automatiseringsconfiguraties.",
     "advanced.script_config_time_budget.label": "Tijdsbudget voor scriptconfiguratie (s)",
@@ -475,34 +536,29 @@
     "advanced.individual_fetch_batch_size.help": "Gelijktijdige configuratie-opvragingen per ID. Verlaag naar 1 op seriële HA-servers.",
     "advanced.enable_history_query_guardrails.label": "Beveiligingen voor geschiedenisquery's",
     "advanced.enable_history_query_guardrails.help": "Wijs recorderquery's af die de conservatieve budgetten voor entiteiten en tijdsbereik overschrijden. Standaard uitgeschakeld.",
-    "advanced.hacs_refresh_after_update.label": "Vernieuw de component in HACS na een update",
-    "advanced.hacs_refresh_after_update.help": "Vraag bij het opstarten na een serverupdate aan HACS (de Marketplace op Home Assistant 2026.11+) om de HA-MCP-repository opnieuw te controleren, zodat de bijbehorende update direct verschijnt in plaats van te wachten op de volgende achtergrondcontrole. Standaard uitgeschakeld; installaties die dit al hebben gedaan, behouden deze instelling.",
+    "advanced.hacs_refresh_after_update.label": "Vernieuw de component in de Marketplace na een update",
+    "advanced.hacs_refresh_after_update.help": "Vraag bij het opstarten na een serverupdate aan de Marketplace om de HA-MCP-repository opnieuw te controleren, zodat de bijbehorende update direct wordt getoond in plaats van te wachten op de volgende achtergrondcontrole. Standaard uitgeschakeld; installaties die dit al deden, behouden deze instelling.",
     "advanced.ha_tool_concurrency.label": "Home Assistant-toolgelijktijdigheid",
     "advanced.ha_tool_concurrency.help": "Optionele limiet voor uiterste Home Assistant-toolaanroepen over alle sessies heen. Interne REST-, WebSocket- en per-tool fan-out-gelijktijdigheid blijft ongewijzigd. 0 behoudt onbeperkt gedrag. Een aanroep die wacht op capaciteit mislukt na 60 seconden.",
     "advanced.dashboard_screenshot_engine_url.label": "Dashboard screenshot engine URL",
     "advanced.dashboard_screenshot_engine_url.help": "Basis-URL van de screenshot engine. Laat leeg voor Supervisor auto-ontdekking. Wordt onmiddellijk toegepast.",
-    "advanced.enable_websocket.label": "WebSocket inschakelen",
-    "advanced.enable_websocket.help": "WebSocket-statusmonitoring. Uitschakelen valt terug op pollen en degradeert veel tools.",
+    "advanced.instance_identifier.label": "Instantie-identificatie",
+    "advanced.instance_identifier.help": "Optioneel enkel cijfer 0-9. Indien ingesteld, wordt elke tool die deze server aanbiedt genaamd haN_… waarbij N dat cijfer is (bijvoorbeeld ha_get_overview wordt ha0_get_overview), zodat meerdere Home Assistant-instanties verbonden kunnen blijven zonder identieke toolnamen. PINNED_TOOLS en opgeslagen tool-instellingen gebruiken de canonieke ha_* namen. Een aangeboden haN_* naam wordt geaccepteerd en opgeslagen als die canonieke naam. Laat leeg om de gebruikelijke ha_ namen te behouden. Vereist een herstart; ververs daarna de toollijst van de client.",
+    "advanced.instance_identifier.choices.": "Uit",
     "advanced.custom_instructions.label": "Aangepaste serverinstructies",
     "advanced.custom_instructions.help": "Tekst die naar elke verbindende AI-assistent wordt verzonden als onderdeel van de MCP-serverinstructies — bijvoorbeeld waar huishoudelijke notities worden bewaard en wanneer je deze moet lezen of bijwerken. Maakt ook deel uit van de prompt van Home Assistant-gespreksagenten (Assist) die deze toolset gebruiken. Gebruik dit voor richtlijnen die al je clients tegelijk moeten bereiken; houd het kort en vrij van geheimen. Laat leeg om niets toe te voegen. Vereist een herstart; clients zien de wijziging wanneer ze opnieuw verbinden.",
     "advanced.enabled_tool_modules.label": "Ingeschakelde toolmodules",
     "advanced.enabled_tool_modules.help": "Door komma's gescheiden modulenamen, of 'all'.",
-    "advanced.enable_dashboard_partial_tools.label": "Dashboard tools voor gedeeltelijke updates",
-    "advanced.enable_dashboard_partial_tools.help": "Token-efficiënte gedeeltelijke dashboardtools. Uitschakelen voor clients met programmatisch toolgebruik.",
     "advanced.mcp_server_name.label": "MCP servernaam",
     "advanced.mcp_server_name.help": "Gerapporteerd in de MCP-handshake.",
     "advanced.mcp_server_version.label": "MCP serverversie",
     "advanced.mcp_server_version.help": "Standaard de pakketversie. Overschrijven kan clients in de war brengen.",
-    "advanced.environment.label": "Omgeving",
-    "advanced.environment.help": "development of production. Heeft invloed op de uitgebreidheid van logboekregistratie.",
     "advanced.http_transport_diagnostics.label": "HTTP-transportdiagnostiek",
     "advanced.http_transport_diagnostics.help": "Experimenteel. Schakel automatisch INFO-logboekregistratie in voor HTTP-diagnostiek terwijl de server draait, zonder payloads of inloggegevens. Andere loggers blijven ongewijzigd; expliciete Home Assistant-loggeroverchrijvingen en -filters zijn nog steeds van toepassing. Bevestigt ontvangst door client niet. Alleen HTTP.",
     "advanced.http_json_response.label": "JSON-responsen in plaats van streamen",
     "advanced.http_json_response.help": "Experimenteel. Retourneer een enkel JSON-antwoord in plaats van een SSE-stream. Heeft invloed op alle HTTP-clients op deze server en schakelt gestreamde voortgang voor deze antwoorden uit. Alleen HTTP.",
     "advanced.log_level.label": "Logniveau",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
-    "advanced.debug.label": "Foutopsporingsmodus",
-    "advanced.debug.help": "Uitgebreide aanvraaglogboekregistratie. Kan gevoelige gegevens blootstellen.",
     "advanced.code_mode_max_duration.label": "Code-modus max. duur (s)",
     "advanced.code_mode_max_duration.help": "Budget voor kloktijd per sandbox-uitvoering.",
     "advanced.code_mode_max_memory.label": "Code-modus max. geheugen (bytes)",
@@ -514,26 +570,35 @@
     "advanced.code_mode_saved_tools_path.label": "Pad voor opgeslagen tools",
     "advanced.code_mode_saved_tools_path.help": "JSON-bestand dat wordt gebruikt om aangepaste tools te behouden na herstarts.",
     "advanced.extra_yaml_write_keys.label": "Extra YAML-schrijfsleutels",
-    "advanced.extra_yaml_write_keys.help": "Extra sleutels op topniveau die ha_config_set_yaml kan schrijven naast de ingebouwde, voor YAML-first integraties op deze installatie (bijv. alert2). Voer één sleutel per regel in of scheid sleutels met komma's. Sleutels die de eigen vertrouwensgrens van Home Assistant herdefiniëren kunnen nooit worden toegevoegd en worden genegeerd. Vereist custom component 1.2.4 of nieuwere.",
-    "advanced.redact_app_option_keys.label": "Extra app-optiesleutels om te verbergen",
-    "advanced.redact_app_option_keys.help": "Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden, voor apps waarvan het schema een geheim opslaat als platte tekst (bijvoorbeeld backup_password). Scheid namen met komma's of nieuwe regels. Een naam is van toepassing op elke app; schrijf app_slug:name om het te beperken tot één app. Het benoemen van een optiegroep dekt elke optie daarin. Alleen gebruikt wanneer Verberg geheimen aan staat. Standaard leeg.",
+    "advanced.extra_yaml_write_keys.help": "Extra sleutels op het topniveau die ha_config_set_yaml kan wegschrijven naast de ingebouwde, voor YAML-gerichte integraties op deze installatie (bijv. alert2). Voer één sleutel per regel in of scheid sleutels met komma's. Sleutels die de eigen vertrouwensgrens van Home Assistant herdefiniëren, kunnen nooit worden toegevoegd en worden genegeerd.",
+    "advanced.strict_bps_ungated_tools.label": "Best-practices-sleutel per tool",
+    "advanced.strict_bps_ungated_tools.help": "Welke van de door de strikte modus gedekte tools de bevestigingssleutel nodig hebben. Vink op de instellingenpagina een tool uit om clients deze te laten aanroepen zonder de sleutel. De app-optie (add-on) bevat alleen de uitgeschakelde tools als door komma's gescheiden namen (bijv. ha_call_service); leeg betekent dat elke gedekte tool de sleutel nodig heeft. ha_call_service en ha_manage_pipeline kunnen automatiseringen uitvoeren en wijzigen, dus door deze uit te schakelen geef je clients een manier om de sleutel te omzeilen voor de andere tools.",
+    "advanced.redact_app_option_keys.label": "Extra te verbergen namen",
+    "advanced.redact_app_option_keys.help": "Namen om te anonimiseren, gescheiden door komma's of nieuwe regels. Een naam is een app-optie (add-on) om te anonimiseren zoals een wachtwoordveld, voor apps waarvan het schema een geheim als platte tekst opslaat (bijvoorbeeld backup_password), en tevens een veld van elk tool-antwoord (bijvoorbeeld access_token). Schrijf app:naam voor alleen app-opties, app_slug:naam voor één app, of entity_id:naam (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van toepassing wanneer een antwoord het veld bevat binnen het eigen record van die entiteit, en een antwoord dat het in een andere vorm bevat, behoudt het. Alleen het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals het token in de entity_picture van een camera, blijft leesbaar tenzij dat veld ook wordt vermeld. Een veld binnen tekst, zoals de inhoud van een YAML-bestand, wordt niet gematcht. Terwijl de lijst een veld benoemt, wordt een schrijfactie die een anonimiseringstemarkering terugstuurt geweigerd, zodat een geanonimiseerde waarde nooit over de echte wordt opgeslagen; om naar het veld te schrijven, haal je het van de lijst en lees je het opnieuw. Het noemen van een optiegroep dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen, die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl [%key:features.redact_secrets.label%] aan staat; de weigering van een dergelijke schrijfactie is van toepassing wanneer een veld op de lijst staat. Standaard leeg.",
     "advanced.sidecar_pin_port.label": "Instellingen UI sidecar-poort",
     "advanced.sidecar_pin_port.help": "0 kiest een vrije poort bij de eerste start en behoudt deze voor latere herstarts; een poort in het bereik zet een voorkeurspoort vast (valt terug op een vrije poort als deze bezet is).",
     "advanced.enable_dev_mode.label": "Ontwikkelaarsmodus",
-    "advanced.enable_dev_mode.help": "⚠ Registreert verborgen tools die instellingen kunnen wijzigen en de actieve server kunnen vervangen. Het kan ook sommige entiteitszichtbaarheid of andere beperkingen omzeilen. Alleen voor ontwikkeling en testen.",
+    "advanced.enable_dev_mode.help": "⚠ Registreert een verborgen tool die instellingen kan wijzigen en de server kan herstarten. Kan ook sommige entiteitzichtbaarheid of andere beperkingen omzeilen. Alleen voor ontwikkeling en testen.",
     "advanced.dev_tools_security_policy_access.label": "Toegang tot beveiligingsbeleid ontwikkelaarstools",
-    "advanced.dev_tools_security_policy_access.help": "⚠ Terwijl de ontwikkelaarsmodus is ingeschakeld, laten de ontwikkelaarstools het beveiligingsbeleid van tools herschrijven, per-tool goedkeuringspoorten toevoegen of verwijderen, en openstaande goedkeuringen namens jou goedkeuren of weigeren — een AI-agent kan zijn eigen afgeschermde oproepen accepteren. Alleen voor beleidstesten. Wordt van kracht zonder herstart.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Laat de ontwikkelaarstool tijdens de ontwikkelaarsmodus toolbeveiligingsbeleid herschrijven, goedkeuringsvereisten per tool toevoegen of verwijderen en in afwachting zijnde goedkeuringen namens jou goedkeuren of weigeren — een AI-agent kan zijn eigen beveiligde aanroepen accepteren. Alleen voor beleidstesten. Wordt van kracht zonder een herstart.",
     "addon.secret_path.name": "Overschrijving van geheim pad",
     "addon.secret_path.description": "Optioneel aangepast HTTP-pad voor de MCP-server. Laat leeg om het automatisch gegenereerde veilige pad te gebruiken.\n",
     "addon.enable_security_policy_tool.name": "Laat AI-agenten het beveiligingsbeleid van tools bewerken",
-    "addon.enable_security_policy_tool.description": "Registreert de ha_manage_security_policy tool, waarmee verbonden AI-agenten het beveiligingsbeleid van tools kunnen lezen en herschrijven — inclusief het verwijderen van goedkeuringspoorten. Standaard uitgeschakeld. Onafhankelijk van de optie 'Tool Security Policies' hierboven: dit bepaalt wie de regels kan bewerken, niet of ze worden afgedwongen. De tool kan openstaande goedkeuringen niet zien of beslissen. Om een mens in de lus te houden, sluit de tool af voordat je deze inschakelt: schakel \"security gated\" in voor 'Manage Security Policy' op het tabblad 'Tools' van de web-UI. Vereist herstart om van kracht te worden.",
+    "addon.enable_security_policy_tool.description": "Registreert de ha_manage_security_policy tool, waarmee verbonden AI-agenten het beveiligingsbeleid van tools kunnen lezen en herschrijven — inclusief het verwijderen van goedkeuringspoorten. Standaard uitgeschakeld. Onafhankelijk van de optie 'Toolbeveiligingsbeleid' hierboven: dit bepaalt wie de regels kan bewerken, niet of ze worden afgedwongen. De tool kan openstaande goedkeuringen niet zien of beslissen. Om een mens in de lus te houden, sluit de tool af voordat je deze inschakelt: schakel \"[%key:tools.states.security_gated%]\" in voor 'Beveiligingsbeleid Beheren' op het tabblad '[%key:tabs.tools%]' van de web-UI. Vereist herstart om van kracht te worden.",
     "addon.disabled_tools.name": "Uitgeschakelde tools (komma-gescheiden)",
-    "addon.disabled_tools.description": "Tools die hier worden vermeld, zijn geforceerd uitgeschakeld en vergrendeld in de webinstellingen-UI (tabblad 'Tools') — ze kunnen daar niet opnieuw worden ingeschakeld zonder eerst deze optie ongedaan te maken. Een kleine set verplichte tools (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan niet worden uitgeschakeld en blijft actief, zelfs als ze hier worden vermeld. ha_get_skill_guide kan alleen worden uitgeschakeld als de strikte best-practices-modus (enable_strict_mandatory_bps) is uitgeschakeld. Door komma's gescheiden toolnamen (bijv. ha_call_event,ha_eval_template).",
+    "addon.disabled_tools.description": "Tools die hier worden vermeld, zijn geforceerd uitgeschakeld en vergrendeld in de webinstellingen-UI (tabblad '[%key:tabs.tools%]') — ze kunnen daar niet opnieuw worden ingeschakeld zonder eerst deze optie ongedaan te maken. Een kleine set verplichte tools (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan niet worden uitgeschakeld en blijft actief, zelfs als ze hier worden vermeld. ha_get_skill_guide kan alleen worden uitgeschakeld als de strikte best-practices-modus (enable_strict_mandatory_bps) is uitgeschakeld. Door komma's gescheiden toolnamen (bijv. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Vastgezette tools (komma-gescheiden)",
-    "addon.pinned_tools.description": "Tools die hier worden vermeld, zijn vastgezet — ze verschijnen bovenaan het tabblad 'Tools' en kunnen niet worden losgemaakt vanuit de webinstellingen-UI zonder eerst deze optie ongedaan te maken. Handig in combinatie met Tool Search. Door komma's gescheiden toolnamen.",
+    "addon.pinned_tools.description": "Tools die hier worden vermeld, zijn vastgezet — ze verschijnen bovenaan het tabblad '[%key:tabs.tools%]' en kunnen niet worden losgemaakt vanuit de webinstellingen-UI zonder eerst deze optie ongedaan te maken. Handig in combinatie met Tool Search. Door komma's gescheiden toolnamen.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "Voor een Cloudflare Tunnel naar de poort van deze app (add-on) achter een Cloudflare Access-applicatie, zoals een met Managed OAuth. Zodra beide velden zijn ingesteld, heeft een verzoek dat via Cloudflare binnenkomt een geldig Access-token voor die applicatie nodig, anders krijgt het een 403. Clients op je lokale netwerk en Home Assistant ingress hebben dit niet nodig. Webhook Proxy-appaanroepen die Home Assistant bereiken via Cloudflare worden geweigerd. Vereist een herstart.",
+    "addon.cloudflare_access.team_domain.name": "Teamdomein",
+    "addon.cloudflare_access.team_domain.description": "Je Cloudflare Zero Trust-teamnaam of -domein, bijvoorbeeld myteam of myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Applicatie-audience (AUD)-tag",
+    "addon.cloudflare_access.audience.description": "De Application Audience (AUD)-tag van de Access-applicatie, te vinden bij de aanvullende instellingen in Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Vervang de volledige toolcatalogus door zoekgebaseerde ontdekking. Vermindert inactieve context met ongeveer 90%, tot ongeveer 5K tokens. ⚠️ Schakel dit NIET in bij clients met een ingebouwde toolzoekfunctie / uitgestelde tools (claude.ai, Claude Desktop, Claude Code) — de twee zoeklagen conflicteren en de ingebouwde toolzoekfunctie van de client heeft daar de voorkeur; laat dit uitgeschakeld. Of tools worden uitgesteld hangt af van je client- en modelcombinatie: gebruik dit wanneer je opstelling de volledige catalogus vooraf laadt — modellen zonder native uitgestelde tools (bijv. Gemini, OpenAI-compatibele lokale modellen, Claude Haiku), clients die alle toolschema's inline opnemen ongeacht het model (bijv. GitHub Copilot CLI), of kleinere contextvensters. Sommige Codex-modellen en ChatGPT bevatten ook uitgestelde tools — controleer je client/model direct om de functies te bevestigen zodat je dit niet onnodig ingeschakeld laat. Tools worden gevonden via ha_search_tools en uitgevoerd via gecategoriseerde proxy's (lezen/schrijven/verwijderen). Vereist een herstart van de app (add-on) om van kracht te worden — maak daarna opnieuw verbinding of vernieuw de MCP-server in je AI-client zodat deze de toollijst opnieuw laadt. Alleen de app (add-on) herstarten vernieuwt de gecached toollijst van een client NIET; dit is van toepassing na het wijzigen van een instelling hier.",
     "policies.global.event_decisions.label": "Goedkeuren/afwijzen toestaan via Home Assistant-gebeurtenissen",
-    "policies.global.event_decisions.help": "Standaard uitgeschakeld. Indien ingeschakeld, beslist een <code>ha_mcp_approval_response</code>-gebeurtenis met het token van een openstaand verzoek, een beslissing en de onderstaande pincode over dat verzoek — zodat je eigen meldingsautomatisering dit vanaf een telefoon kan goedkeuren. Vereist een pincode voordat dit kan worden ingeschakeld.",
+    "policies.global.event_decisions.help": "Standaard uitgeschakeld. Indien ingeschakeld, beslist een <code>ha_mcp_approval_response</code>-gebeurtenis met daarin het token van een openstaand verzoek, een beslissing en de onderstaande PIN over dat verzoek — zodat je eigen automatisme dit vanaf een telefoon kan goedkeuren. Elk vastgehouden verzoek wordt aangekondigd als <code>ha_mcp_approval_requested</code> met bijbehorende tool, argumenten, vervaltijd en token, zodat een automatisme een Companion app-notificatie kan sturen met Goedkeuren- en Afwijzen-knoppen; de FAQ bevat een kant-en-klaar voorbeeld. Vereist een PIN voordat het kan worden ingeschakeld.",
+    "policies.global.event_decisions.faq_link": "Notificatierecept in de FAQ",
     "policies.global.event_decisions.warning": "Een AI-agent met voldoende toegang kan deze pincode raden of verkrijgen — door erom te vragen, of door een automatisering te schrijven die deze uitleest uit een antwoordgebeurtenis — en zo zijn eigen verzoeken goedkeuren. Home Assistant kan een gebeurtenis die door je automatisering is gestart niet onderscheiden van een die door een agent is gestart, dus de pincode is het enige dat ertussenstaat. Dit inschakelen betekent dat je die beperking accepteert. Beslissingen nemen in de lijst met openstaande verzoeken blijft ongewijzigd — op de instellingen-gebruikersinterface die de server zelf aanbiedt. De instellingenpagina van de stdio-sidecar stelt de pincode en het beleid in, maar kan openstaande goedkeuringen niet weergeven of erover beslissen: die bevinden zich in het serverproces dat deze niet kan bereiken.",
     "policies.global.pin.label": "Goedkeuringspincode",
     "policies.global.pin.help": "Minimaal 4 tekens. Opgeslagen als een gehashte waarde met zout en nooit meer getoond, en buiten het beleidsdocument gehouden zodat niets dat beleid leest of schrijft deze meedraagt. Vijf fout ingevoerde pincodes binnen vijf minuten sluiten het kanaal voor de rest van dat venster — de lijst met openstaande verzoeken in de instellingen-gebruikersinterface van de server blijft werken (de pagina van de stdio-sidecar kan deze niet weergeven).",
@@ -553,9 +618,9 @@
     "policies.operations.clear_pin": "Pincode verwijderen"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Bulkbediening",
-      "description": "Beheer expliciete bewerkingen of één deterministische structurele bulkactie."
+    "ha_call_assist": {
+      "title": "Apparaten bedienen",
+      "description": "Roep een van de eigen Assist-hulpmiddelen van Home Assistant aan om apparaten te bedienen: in- of uitschakelen, openen of sluiten, vergrendelen of ontgrendelen, op een knop drukken, een positie instellen of stoppen, en verlichting, klimaat, ventilatoren, luchtbevochtigers, mediaspelers, stofzuigers en robotmaaiers instellen."
     },
     "ha_call_event": {
       "title": "Roep Gebeurtenis aan",
@@ -563,7 +628,7 @@
     },
     "ha_call_service": {
       "title": "Roep Service aan",
-      "description": "Roep een willekeurige Home Assistant-service of eenmalige WebSocket-opdracht aan: de alles-in-één ontsnappingsroute."
+      "description": "Roep een willekeurige Home Assistant-service of WebSocket-commando aan: de allesomvattende escape hatch."
     },
     "ha_config_delete_dashboard": {
       "title": "Verwijder Dashboard",
@@ -575,7 +640,7 @@
     },
     "ha_config_get_automation": {
       "title": "Haal Automatisering Config op",
-      "description": "Haal de opgeslagen configuratie van een Home Assistant-automatisering op."
+      "description": "Haal de configuratie van een Home Assistant-automation op."
     },
     "ha_config_get_calendar_events": {
       "title": "Haal Kalendergebeurtenissen op",
@@ -671,7 +736,7 @@
     },
     "ha_config_set_helper": {
       "title": "Maak of Werk Helper bij",
-      "description": "Maak of werk Home Assistant-helpers bij: opslagtypen, elke helper"
+      "description": "Maak of werk Home Assistant-helpers bij: opslagtypen, elk helper-proces dat HA vermeldt, en configuratie-subvermeldingen."
     },
     "ha_config_set_label": {
       "title": "Maak of Werk Label bij",
@@ -693,17 +758,13 @@
       "title": "Verwijder Bestand",
       "description": "Verwijder een bestand uit toegestane mappen."
     },
-    "ha_dev_manage_server": {
-      "title": "Beheer MCP Server (dev)",
-      "description": "Beheer de draaiende ha-mcp server zelf (ontwikkelaarsmodus)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Beheer Serverinstellingen (dev)",
-      "description": "Beheer ha-mcp serverinstellingen en de Tools/Policies/Backups-oppervlakken (ontwikkelaarsmodus)."
+    "ha_dev_manage_mcp_server": {
+      "title": "MCP-server beheren (dev)",
+      "description": "Beheer de draaiende ha-mcp-server en de instellingen ervan (ontwikkelaarsmodus)."
     },
     "ha_eval_template": {
       "title": "Evalueer Sjabloon",
-      "description": "Voer een Jinja2-sjabloonweergave of een automatiseringsvoorwaardecontrole uit in Home Assistant."
+      "description": "Voer een Jinja2-templaterender, een automatiseringsvoorwaardecheck of een triggerwachtrij uit in Home Assistant."
     },
     "ha_get_app": {
       "title": "Apps ophalen (add-ons)",
@@ -715,7 +776,7 @@
     },
     "ha_get_camera_image": {
       "title": "Haal Camerabeeld op",
-      "description": "Haal een snapshot-afbeelding op van een Home Assistant-camera-entiteit."
+      "description": "Haal een snapshot-afbeelding op van een Home Assistant-camera of -entiteit voor afbeeldingen."
     },
     "ha_get_dashboard_screenshot": {
       "title": "Haal Dashboard Screenshot op",
@@ -727,15 +788,11 @@
     },
     "ha_get_entity": {
       "title": "Haal Entiteit op",
-      "description": "Haal entiteitsregisterinformatie op voor één of meer entiteiten."
-    },
-    "ha_get_entity_exposure": {
-      "title": "Haal Entiteitsblootstelling op",
-      "description": "Haal entiteitsblootstellingsinstellingen op - lijst alle of haal instellingen op voor een specifieke entiteit."
+      "description": "Haal entiteitsregistervermeldingen op, of zonder een entiteit de registerinstellingen en blootgestelde entiteiten."
     },
     "ha_get_hacs_info": {
-      "title": "Haal HACS Info op",
-      "description": "Haal HACS (Home Assistant Community Store) gegevens op — zoek in de winkel of haal repositorydetails op."
+      "title": "Marktplaats-info ophalen",
+      "description": "Gegevens ophalen van de Marketplace van Home Assistant, wat HACS werd in 2026.11."
     },
     "ha_get_history": {
       "title": "Haal Entiteitsgeschiedenis of Statistieken op",
@@ -749,21 +806,17 @@
       "title": "Haal Logs op",
       "description": "Haal Home Assistant-logs op uit verschillende bronnen."
     },
-    "ha_get_operation_status": {
-      "title": "Haal Operatiestatus op",
-      "description": "Haal de status op van één of meer apparaatbewerkingen met real-time WebSocket-verificatie."
-    },
     "ha_get_overview": {
       "title": "Haal Systeemoverzicht op",
       "description": "Haal AI-vriendelijk systeemoverzicht op met intelligente categorisatie."
     },
     "ha_get_state": {
       "title": "Haal Entiteitsstatus op",
-      "description": "Haal de huidige status, toestand en attributen op van één of meer entiteiten (lampen, schakelaars, sensoren, klimaat, covers, sloten, fa"
+      "description": "Haal de huidige status, toestand en attributen op van een of meer entiteiten (lampen, schakelaars, sensoren, klimaat, rolluiken, sloten, ventilatoren, enz.)."
     },
     "ha_get_system_health": {
-      "title": "Haal Systeemgezondheid op (incl. ZHA/Z-Wave/integratiediagnostiek)",
-      "description": "Haal Home Assistant-systeemgezondheid op, inclusief Zigbee (ZHA), Z-Wave JS en diagnostische dumps per integratie."
+      "title": "Systeemstatus ophalen (incl. ZHA/Z-Wave/Thread/Matter-netwerken)",
+      "description": "Haal de systeemstatus van Home Assistant op, inclusief Zigbee (ZHA)-, Z-Wave JS-, Thread- en Matter-netwerken."
     },
     "ha_get_todo": {
       "title": "Haal Taken op",
@@ -779,11 +832,11 @@
     },
     "ha_list_floors_areas": {
       "title": "Lijst Verdiepingen en Gebieden",
-      "description": "Lijst verdiepingen gesorteerd op niveau oplopend, elk met hun toegewezen geneste gebieden, plus gebieden zonder verdieping."
+      "description": "Lijst verdiepingen in de volgorde waarin Home Assistant ze bijhoudt, elk met hun toegewezen ruimtes genest, plus ruimtes zonder verdieping."
     },
     "ha_list_services": {
-      "title": "Lijst Beschikbare Services",
-      "description": "Lijst beschikbare Home Assistant-services met optionele paginering en detailcontrole."
+      "title": "Services, commando's en LLM-tools weergeven",
+      "description": "Beschikbare Home Assistant-services, WebSocket-commando's of LLM API-tools weergeven."
     },
     "ha_manage_app": {
       "title": "App beheren (add-on)",
@@ -803,19 +856,23 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Voorkeuren Energie Dashboard Beheren",
-      "description": "Beheer de voorkeuren van het Home Assistant Energy Dashboard: elektriciteitsnet / zonne-energie /"
+      "description": "Beheer de voorkeuren van het Home Assistant Energy-dashboard."
     },
     "ha_manage_hacs": {
-      "title": "HACS Beheren",
-      "description": "Beheer HACS (Home Assistant Community Store) — installeer/update, verwijder, voeg aangepaste repositories toe, of vernieuw repository in"
+      "title": "Marktplaats beheren",
+      "description": "Beheer de Marketplace van Home Assistant (wat HACS werd in 2026.11): repositories installeren, bijwerken, verwijderen en toevoegen."
+    },
+    "ha_manage_logs": {
+      "title": "Recorder, statistieken en logboeken beheren",
+      "description": "Beheer de recorder van Home Assistant, de langetermijnstatistieken en de bijbehorende logboeken."
     },
     "ha_manage_pipeline": {
-      "title": "Assist Pijplijn Beheren",
-      "description": "Beheer Home Assistant Assist pijplijnen."
+      "title": "Assist beheren",
+      "description": "Beheer Assist via de eigen WebSocket-commando's en -services van de integraties, en roep de tools aan van de LLM-API's die zijn geregistreerd in Home Assistant: pijplijnen, conversatie-agenten, spraakengines, satellieten, timerlijsten en de tools die integraties aan assistenten geven."
     },
     "ha_manage_radio": {
       "title": "Radio's Beheren (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Beheer Home Assistant radio's — Z-Wave, Zigbee, Matter en Thread."
+      "description": "Beheer Z-Wave, Zigbee (ZHA), Matter en Thread via de eigen WebSocket-commando's en services van hun integraties."
     },
     "ha_manage_security_policy": {
       "title": "Beveiligingsbeleid Beheren",
@@ -827,7 +884,7 @@
     },
     "ha_manage_updates": {
       "title": "Updates Beheren",
-      "description": "Beheer Home Assistant-updates (lijst, details, installeren, overslaan) en Reparaties-problemen (negeren)."
+      "description": "Beheer Home Assistant-updates (lijst, ophalen, vernieuwen, installeren, overslaan, clear_skipped, set_channel) en Reparaties-problemen (negeren, niet negeren, oplossen)."
     },
     "ha_read_file": {
       "title": "Bestand Lezen",
@@ -871,11 +928,11 @@
     },
     "ha_search": {
       "title": "Zoeken",
-      "description": "Zoek naar entiteiten (lampen, sensoren, schakelaars, klimaat, etc.) op naam, domein of gebied — EN binnen automatisering/script/s"
+      "description": "Zoek naar entiteiten (lampen, sensoren, schakelaars, klimaat, enz.) op naam, domein of gebied — EN in configuraties van automatiseringen/scripts/scènes/helpers/dashboards — in één aanroep."
     },
     "ha_set_area_or_floor": {
-      "title": "Gebied of Verdieping Aanmaken of Bijwerken",
-      "description": "Maak een Home Assistant gebied of verdieping aan of werk deze bij."
+      "title": "Ruimtes of verdiepingen aanmaken, bijwerken of herordenen",
+      "description": "Maak, werk of herorden Home Assistant-ruimtes of -verdiepingen bij."
     },
     "ha_set_device": {
       "title": "Apparaat Instellen",
@@ -883,7 +940,7 @@
     },
     "ha_set_entity": {
       "title": "Entiteit Instellen",
-      "description": "Werk entiteitseigenschappen bij in het entiteitregister."
+      "description": "Werk entiteitsregistervermeldingen bij, of zonder entity_id de registerbrede instellingen."
     },
     "ha_set_integration": {
       "title": "Integratie Instellen",

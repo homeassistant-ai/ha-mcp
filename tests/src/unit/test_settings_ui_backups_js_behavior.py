@@ -6,13 +6,9 @@ import json
 
 import pytest
 
-from ._js_harness import run_script
-from .test_settings_ui_js_behavior import (
-    DEFAULT_FETCHES,
-    MIN_DOM,
-    _assert_clean_init,
-    _probe,
-)
+from ._js_harness import _assert_clean_init, run_script
+from ._settings_ui_dom import DEFAULT_FETCHES, MIN_DOM
+from ._settings_ui_js_helpers import probe
 
 
 class TestBackupActionErrorToast:
@@ -57,7 +53,7 @@ class TestBackupActionErrorToast:
             invoke=invoke,
         )
         _assert_clean_init(result)
-        toast = _probe(result, "toast") or ""
+        toast = probe(result, "toast") or ""
         assert "ha-toast-error" in toast, (
             f"expected an error toast for a failed {act}; got {toast!r}"
         )
@@ -122,16 +118,21 @@ class TestBackupRestoreDiagnostics:
         ("mapping", "extra", "expected"),
         [
             (
-                {"created_entity_id": "sensor.new", "restored_entity_id": "sensor.old"},
+                [
+                    {
+                        "created_entity_id": "sensor.new",
+                        "restored_entity_id": "sensor.old",
+                    }
+                ],
                 {},
                 "Entity ID: sensor.new → sensor.old",
             ),
             (
-                {"created_entity_id": "sensor.new", "target_entity_id": "sensor.old"},
+                [{"created_entity_id": "sensor.new", "target_entity_id": "sensor.old"}],
                 {},
                 "Entity rename could not be confirmed: sensor.new → sensor.old",
             ),
-            ({}, {"entity_ids_restored": False}, "This snapshot has no entity mapping"),
+            ([], {"entity_ids_restored": False}, "This snapshot has no entity mapping"),
             (
                 # A flow helper with several entities reports one pair each.
                 [
@@ -144,7 +145,7 @@ class TestBackupRestoreDiagnostics:
         ],
     )
     def test_recreated_outcome_renders_mapping_and_safety_as_plain_text(
-        self, settings_script: str, mapping: dict | list, extra: dict, expected: str
+        self, settings_script: str, mapping: list, extra: dict, expected: str
     ) -> None:
         outcome = {
             "apply_status": "applied",
@@ -168,10 +169,38 @@ class TestBackupRestoreDiagnostics:
             ),
         )
         _assert_clean_init(result)
-        message = _probe(result, "message") or ""
+        message = probe(result, "message") or ""
         assert "Restore was applied and verified" in message
         assert "Recreated config entry: new-entry" in message
         assert expected in message
         assert "sensor.occupied is already in use" in message
         assert "Safety backup:" in message
-        assert _probe(result, "injected") == "0"
+        assert probe(result, "injected") == "0"
+
+    def test_a_recreated_subentry_is_named_by_its_new_id(
+        self, settings_script: str
+    ) -> None:
+        """Its entry is not new, so naming that one as recreated would mislead."""
+        outcome = {
+            "apply_status": "applied",
+            "verification_status": "matched",
+            "restore_mode": "recreated",
+            "entry_id": "e1",
+            "subentry_id": "s2",
+            "entity_id": "e1/s2",
+            "result": {"entry_id": "e1", "subentry_id": "s2"},
+        }
+        result = run_script(
+            settings_script,
+            initial_html=MIN_DOM,
+            fetch_map=DEFAULT_FETCHES,
+            settle_ms=300,
+            invoke=(
+                "document.body.setAttribute('data-message', "
+                f"backupRestoreOutcomeMessage({json.dumps(outcome)}));"
+            ),
+        )
+        _assert_clean_init(result)
+        message = probe(result, "message") or ""
+        assert "Recreated subentry: e1/s2" in message
+        assert "config entry" not in message

@@ -32,6 +32,7 @@ AdvancedSection = Literal[
     "beta_codemode",
     "beta_yamlkeys",
     "redact_keys",
+    "strict_bps",
     "developer",
 ]
 
@@ -57,6 +58,10 @@ class AppOption:
     flavors: tuple[Literal["stable", "dev"], ...] = ("stable", "dev")
     # The dev flavor's default when it differs from the field default.
     dev_default: bool | None = None
+    # A nested option the Configuration page shows as its own section. The
+    # field name must start with ``<group>_``; the option is
+    # ``<group>: {<field name without "<group>_">: ...}``.
+    group: str | None = None
 
 
 @dataclass(frozen=True)
@@ -70,7 +75,13 @@ class Setting:
     # Gated by the ``enable_beta_features`` master toggle.
     beta: bool = False
     app: AppOption | None = None
+    # Only an app, Docker or standalone server offers it: the embedded
+    # server's settings page and settings tool leave it out.
+    external_only: bool = False
     restart_required: bool = False
+    # Feature flags only: a save takes full effect at once. A flag the running
+    # server reads on use but that also shapes start-up still needs a restart.
+    applies_live: bool = False
     # Inclusive bounds. ``off_value`` is a value outside them that means off.
     range: tuple[float, float] | None = None
     off_value: int | None = None

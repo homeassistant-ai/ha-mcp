@@ -14,9 +14,8 @@ from .model import VisibilityConfig
 VISIBILITY_FILENAME = "entity_visibility.json"
 
 # Parsed-config memo keyed by resolved path, invalidated whenever the file's
-# ``(mtime_ns, size)`` changes. ``ha_search`` loads this config up to 3x per
-# call (visibility_filter_active / device_registry_needed_for_visibility /
-# load_hidden_set); the memo turns the repeat reads into one stat() each. A
+# ``(mtime_ns, size)`` changes. ``ha_search`` loads this config more than once
+# per call; the memo turns the repeat reads into one stat() each. A
 # concurrent double-parse across ``asyncio.to_thread`` workers is benign (both
 # compute the same value; last write wins).
 _CONFIG_MEMO: dict[str, tuple[tuple[int, int], VisibilityConfig]] = {}

@@ -15,7 +15,7 @@ from ._config import (
     INDIVIDUAL_FETCH_BATCH_SIZE,
     SCENE_CONFIG_TIME_BUDGET,
 )
-from ._fetch import (
+from .fetch import (
     ConfigFetchMixin,
     http_500_diagnosis_hint,
     is_timeout_error,
@@ -61,7 +61,7 @@ class SceneSearchMixin(ConfigFetchMixin):
         missing from the response would be misclassified as
         integration-managed and never fetched. Detecting a truncated
         registry response is not generally possible from its shape — the
-        function trusts ``success: True`` as a completeness signal.
+        function trusts an answered read as a completeness signal.
         """
         homeassistant_scene_uids: set[str] = set()
         # Issue #1168 R7 blocker 17/21: registry-derived slug->storage map.
@@ -70,40 +70,22 @@ class SceneSearchMixin(ConfigFetchMixin):
         slug_to_storage_id: dict[str, str] = {}
         try:
             # The ha_search orchestrator may hand us the registry list it already
-            # fetched for the entity branch (one list instead of two). A
-            # pre-fetched non-success payload flows through the same else-branch
-            # below → registry_failed=True, matching a self-fetched soft failure.
+            # fetched for the entity branch (one list instead of two).
             if prefetched_registry is not None:
-                reg_resp = prefetched_registry
+                rows = prefetched_registry
             else:
-                reg_resp = await asyncio.wait_for(
-                    self.client.send_websocket_message(
-                        {"type": "config/entity_registry/list"}
-                    ),
+                rows = await asyncio.wait_for(
+                    self.client.run_ws_command({"type": "config/entity_registry/list"}),
                     timeout=ENTITY_REGISTRY_TIMEOUT,
                 )
-            if isinstance(reg_resp, dict) and reg_resp.get("success"):
-                for entry in reg_resp.get("result") or []:
-                    self._index_scene_registry_entry(
-                        entry, homeassistant_scene_uids, slug_to_storage_id
-                    )
-            else:
-                # Soft-failure path: `send_websocket_message` returns
-                # `{"success": False, "error": ...}` for a command HA rejected,
-                # including a post-retry 403 that is not transport death (a
-                # dead transport raises instead since #1947). Treat it the same as
-                # the raise branch — without the platform filter we cannot
-                # tell HA-managed from integration-managed scenes, so route
-                # to attempt-all + registry_failed=True. Falling through to
-                # `return ..., False` here would produce a fully-complete-
-                # looking response with no scene configs.
-                logger.warning(
-                    "Scene entity-registry list returned non-success: %r; "
-                    "integration-platform filter unavailable, attempting all scenes",
-                    reg_resp,
+            for entry in rows:
+                self._index_scene_registry_entry(
+                    entry, homeassistant_scene_uids, slug_to_storage_id
                 )
-                return homeassistant_scene_uids, slug_to_storage_id, True
         except Exception as e:  # noqa: BLE001
+            # Without the platform filter we cannot tell HA-managed from
+            # integration-managed scenes, so a refused read routes to
+            # attempt-all like an unanswered one.
             # Issue #1168 R5 blocker 11: promote DEBUG -> WARNING and signal the
             # fallback so partial_reason can explain why the count looks
             # elevated. A true registry outage previously looked identical to
@@ -166,7 +148,10 @@ class SceneSearchMixin(ConfigFetchMixin):
         scene's ``name``, never re-keying storage). Comparing them directly
         classified every renamed HA scene as integration-managed and skipped
         its fetch, so its config never loaded. ``slug_to_storage_id`` -- built
-        by the registry walk for exactly this mapping -- translates first.
+        by the registry walk for exactly this mapping -- translates first. A
+        slug it does not map belongs to an unregistered scene (``scene.create``,
+        a YAML scene without an id): it has no stored config and is counted as
+        skipped too.
 
         Returns ``(sids_to_fetch, integration_skipped_count)``, in SLUG terms:
         the caller fetches by storage key but keys the result by slug, which
@@ -181,7 +166,7 @@ class SceneSearchMixin(ConfigFetchMixin):
         for _, _, sid, _ in scored:
             if not sid:
                 continue
-            if slug_to_storage_id.get(sid, sid) in homeassistant_scene_uids:
+            if slug_to_storage_id.get(sid) in homeassistant_scene_uids:
                 sids.append(sid)
             else:
                 integration_skipped += 1
@@ -199,9 +184,9 @@ class SceneSearchMixin(ConfigFetchMixin):
           1. ``scene_config["id"]`` -- present whenever the per-id config carried it.
           2. ``slug_to_storage_id`` -- registry-derived; covers integration-
              managed scenes and any scene whose config omitted ``id``.
-          3. ``scene_id`` itself (the entity-id slug) -- final fallback when the
-             registry walk also failed; surfaced via ``logger.warning`` so the
-             silent-slug-mismatch path becomes observable.
+          3. ``scene.<scene_id>``, the entity_id -- final fallback when the
+             registry walk also failed, surfaced via ``logger.warning``; the bare
+             slug could be another scene's storage key.
         """
         config_id = scene_config.get("id") if isinstance(scene_config, dict) else None
         if isinstance(config_id, str):
@@ -209,13 +194,12 @@ class SceneSearchMixin(ConfigFetchMixin):
         if scene_id in slug_to_storage_id:
             return slug_to_storage_id[scene_id]
         logger.warning(
-            "ha_search scene result fell back to entity-id slug for "
+            "ha_search scene result fell back to its entity_id for "
             "scene_id=%r -- neither the per-id config nor the registry walk produced a "
-            "storage key. ``ha_config_get_scene`` will rely on its resolver "
-            "remap to land on the right scene.",
+            "storage key. ``ha_config_get_scene`` resolves it through the registry.",
             scene_id,
         )
-        return scene_id
+        return f"scene.{scene_id}" if scene_id else None
 
     async def _fetch_one_scene_config(
         self,
@@ -233,8 +217,8 @@ class SceneSearchMixin(ConfigFetchMixin):
         ``"yaml_skipped"``, ``"timeout"`` or ``"failed"``.
         """
         # Hand the client the resolution this scan already made instead of the
-        # bare storage key. The client's own resolver treats its input as an
-        # entity-id slug ("scene.<input>" registry/state lookups), so a bare
+        # bare storage key. The client's own resolver looks a bare id up as
+        # "scene.<input>" in the registry and state machine, so a bare
         # storage key that differs from the name-derived slug misses BOTH
         # lookups and every not-a-storage-scene 404 degrades to the bare
         # "vanished" case — round-6 of #2302's no-component lane caught exactly
@@ -242,9 +226,10 @@ class SceneSearchMixin(ConfigFetchMixin):
         # the 404 classification working AND drops the per-scene registry
         # round-trip the internal re-resolve used to pay.
         #
-        # ONLY when the registry walk succeeded, though: on the failed walk the
-        # map is empty, and a synthesized (sid, registry_hit=False) resolution
-        # would suppress the client's own per-scene resolver — which may work
+        # ONLY when the registry walk succeeded, though, where
+        # ``_select_scene_ids_to_fetch`` passed only slugs the map holds. On the
+        # failed walk the map is empty, and a synthesized resolution would
+        # suppress the client's own per-scene resolver — which may work
         # again by fetch time on a transient list failure, and is the only way
         # a UI-renamed storage scene (storage key != slug) can still resolve.
         # Leaving resolution unset there restores the pre-#2302 per-scene
@@ -253,17 +238,19 @@ class SceneSearchMixin(ConfigFetchMixin):
             None
             if registry_failed
             else SceneResolution(
-                storage_key=slug_to_storage_id.get(sid, sid),
-                registry_hit=sid in slug_to_storage_id,
-                platform=None,
+                storage_key=slug_to_storage_id[sid], registry_hit=True, platform=None
             )
         )
         try:
             config_resp = await asyncio.wait_for(
                 # Fetch by STORAGE key (what the endpoint indexes on),
                 # return under the SLUG (what the scoring pass looks up).
-                self.client.get_scene_config(sid, resolution=resolution),
-                timeout=INDIVIDUAL_CONFIG_TIMEOUT,
+                # ``sid`` is an entity slug: unresolved, it goes as the entity
+                # id, since a bare id would open a storage key of that name.
+                self.client.get_scene_config(
+                    sid if resolution else f"scene.{sid}", resolution=resolution
+                ),
+                timeout=self.config_timeout,
             )
             return (sid, config_resp.get("config", {}), None)
         except SceneStorageConfigNotFoundError as e:
@@ -288,14 +275,15 @@ class SceneSearchMixin(ConfigFetchMixin):
             return (sid, None, "yaml_skipped")
         except HomeAssistantAPIError as e:
             if e.status_code == 404:
-                # A bare 404 (not the subclass above) means the entity is in
-                # neither the registry nor the state machine: it vanished
-                # between get_states() and this fetch. That IS a real gap in
-                # this result, so it belongs in the failed bucket with a
-                # representative sample.
+                # A bare 404 (not the subclass above) means the entity
+                # vanished between get_states() and this fetch, or
+                # ``scene.<sid>`` is unregistered while key ``<sid>`` holds a
+                # scene. That IS a gap in this result, so it belongs in the
+                # failed bucket with a representative sample.
                 logger.debug(
                     f"Scene individual config fetch ({sid}) returned 404 "
-                    "— entity no longer exists since enumeration."
+                    "— the entity vanished since enumeration, or its slug is "
+                    "another scene's storage key."
                 )
             else:
                 logger.debug(f"Scene individual config fetch ({sid}) failed: {e}")
@@ -307,16 +295,16 @@ class SceneSearchMixin(ConfigFetchMixin):
             # (#1784).
             logger.debug(
                 f"Scene individual config fetch ({sid}) timed out "
-                f"after {INDIVIDUAL_CONFIG_TIMEOUT}s."
+                f"after {self.config_timeout}s."
             )
             return (sid, None, "timeout")
         except Exception as e:  # noqa: BLE001
             if is_timeout_error(e):
-                # Client-side HTTP timeout arrived wrapped; still a
+                # Client-side timeout arrived wrapped; still a
                 # timeout. See is_timeout_error in _fetch.
                 logger.debug(
                     f"Scene individual config fetch ({sid}) timed "
-                    f"out (client-side HTTP timeout): {e}"
+                    f"out (client-side timeout): {e}"
                 )
                 return (sid, None, "timeout")
             logger.debug(f"Scene individual config fetch ({sid}) failed: {e}")
@@ -528,7 +516,7 @@ class SceneSearchMixin(ConfigFetchMixin):
                 "status is unknown; this result is not exhaustive. Lower "
                 "HAMCP_INDIVIDUAL_FETCH_BATCH_SIZE and/or raise "
                 "HAMCP_INDIVIDUAL_CONFIG_TIMEOUT (or the matching fields in "
-                "the web Settings UI's Advanced section)."
+                "the web Settings UI's Server Settings tab)."
             )
         if skipped:
             reason_parts.append(
@@ -537,7 +525,7 @@ class SceneSearchMixin(ConfigFetchMixin):
                 "Pass `config_time_budget=` on `ha_search` to raise the "
                 "per-call limit (or, for the default, set "
                 "HAMCP_SCENE_CONFIG_TIME_BUDGET or the matching field in the "
-                "web Settings UI's Advanced section)."
+                "web Settings UI's Server Settings tab)."
             )
         if scene_stats["integration_skipped"]:
             # Informational, not an unknown-match-status condition: these
@@ -561,9 +549,9 @@ class SceneSearchMixin(ConfigFetchMixin):
                 "Entity-registry fetch failed; integration-platform filter "
                 "unavailable, attempted all scenes (false-positive failures "
                 "expected for integration-managed scenes). The registry is "
-                "also where a scene's storage key comes from, so the returned "
-                "`scene_id` values fall back to the entity-id slug and will "
-                "not resolve for a scene that was renamed in the UI."
+                "also where a scene's storage key comes from, so a scene whose "
+                "config could not be read is returned with its entity_id as "
+                "`scene_id`."
             )
         # Use the standardised " ; " separator (matches
         # ``_merge_payload_metadata`` and ``_apply_per_type_partial_flag``).

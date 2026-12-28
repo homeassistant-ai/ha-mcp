@@ -4,7 +4,7 @@
 Parses tool source files statically to extract names, tags, annotations,
 descriptions, and parameter schemas. Produces:
   - site/src/data/tools.json  (for Astro site tool explorer)
-  - README.md update          (table between markers, badge count)
+  - README.md update          (table between markers, badge count and alt text)
 
 Usage:
     python scripts/extract_tools.py
@@ -22,6 +22,9 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NamedTuple, TypeGuard
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # for a load by path
+import tool_count_sites  # type: ignore[import-not-found]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TOOLS_DIR = REPO_ROOT / "src" / "ha_mcp" / "tools"
@@ -152,10 +155,7 @@ def _joined_str_value(node: ast.JoinedStr, scope: ModuleScope) -> Any:
         resolved = _static_value(value.value, scope)
         if resolved is UNRESOLVED:
             return UNRESOLVED
-        convert = _CONVERSIONS.get(value.conversion)
-        if convert is None:
-            return UNRESOLVED
-        parts.append(convert(resolved))
+        parts.append(_CONVERSIONS[value.conversion](resolved))
     return "".join(parts)
 
 
@@ -225,6 +225,19 @@ def _import_source(path: Path, node: ast.ImportFrom) -> Path | None:
     return None
 
 
+def _imports_only_submodules(path: Path, node: ast.ImportFrom) -> bool:
+    """``from . import sibling`` binds modules, which hold no name to pull in;
+    reading the initializer for it walks the package again for every importer."""
+    if node.module is not None or node.level == 0:
+        return False
+    base = path.parents[node.level - 1]
+    return all(
+        (base / f"{alias.name}.py").is_file()
+        or (base / alias.name / "__init__.py").is_file()
+        for alias in node.names
+    )
+
+
 def _apply_imports(path: Path, tree: ast.Module, scope: ModuleScope) -> bool:
     """Pull imported constants and helpers into ``scope``.
 
@@ -233,7 +246,7 @@ def _apply_imports(path: Path, tree: ast.Module, scope: ModuleScope) -> bool:
     """
     hit_cycle = False
     for node in tree.body:
-        if not isinstance(node, ast.ImportFrom):
+        if not isinstance(node, ast.ImportFrom) or _imports_only_submodules(path, node):
             continue
         source = _import_source(path, node)
         if source is None:
@@ -769,7 +782,7 @@ def generate_docs_section(tools: list[dict]) -> str:
         "",
         f"The add-on provides {len(tools)}+ MCP tools for controlling Home Assistant:",
         "",
-        '> **Note:** This list is regenerated from the `master` branch on every push, but the add-on image you have installed only updates on stable releases (biweekly, Wednesdays 10:00 UTC). A tool listed below may not yet be present in your installed runtime. If so, calling it returns an "unknown tool" error until the next stable release.',
+        '> **Note:** This list is regenerated from the `master` branch on every push, but the add-on image you have installed only updates on stable releases (the 1st and 15th of each month, and after each monthly Home Assistant release). A tool listed below may not yet be present in your installed runtime. If so, calling it returns an "unknown tool" error until the next stable release.',
         "",
     ]
     if any("beta" in t["tags"] for t in tools):
@@ -804,8 +817,6 @@ def update_docs(tools: list[dict], *, content: str | None = None) -> str:
     Args:
         tools: Extracted tool metadata.
         content: File content to use instead of reading DOCS_PATH from disk.
-            Pass this when the caller has already read the file (e.g. check_sync)
-            to avoid a redundant read. When None, reads DOCS_PATH internally.
     """
     docs = content if content is not None else DOCS_PATH.read_text(encoding="utf-8")
     if DOCS_START_MARKER not in docs or DOCS_END_MARKER not in docs:
@@ -867,8 +878,6 @@ def update_readme(tools: list[dict], *, content: str | None = None) -> str:
     Args:
         tools: Extracted tool metadata.
         content: File content to use instead of reading README_PATH from disk.
-            Pass this when the caller has already read the file (e.g. check_sync)
-            to avoid a redundant read. When None, reads README_PATH internally.
     """
     readme = content if content is not None else README_PATH.read_text(encoding="utf-8")
     table = generate_readme_table(tools)
@@ -896,33 +905,40 @@ def update_readme(tools: list[dict], *, content: str | None = None) -> str:
         )
 
     readme = re.sub(r"tools-[^-]+-blue", f"tools-{count}-blue", readme)
+    readme = re.sub(r'alt="\d+ Tools"', f'alt="{count} Tools"', readme)
     return readme
 
 
+def generated_files(tools: list[dict]) -> dict[Path, str]:
+    """Every file the sync writes, with its content for ``tools``."""
+    files = {
+        TOOLS_JSON_PATH: generate_tools_json(tools),
+        DOCS_PATH: update_docs(tools),
+        README_PATH: update_readme(tools),
+    }
+    for relative in tool_count_sites.COUNT_SITES:
+        path = REPO_ROOT / relative
+        files[path] = tool_count_sites.update_counts(len(tools), relative)
+    minimum = tool_count_sites.minimum_home_assistant()
+    for relative in tool_count_sites.MINIMUM_SITES:
+        path = REPO_ROOT / relative
+        files[path] = tool_count_sites.update_minimum(
+            minimum, relative, content=files.get(path)
+        )
+    return files
+
+
 def check_sync(tools: list[dict]) -> bool:
-    in_sync = True
-
-    expected_json = generate_tools_json(tools)
-    if TOOLS_JSON_PATH.exists():
-        if TOOLS_JSON_PATH.read_text(encoding="utf-8") != expected_json:
-            print("OUT OF SYNC: site/src/data/tools.json", file=sys.stderr)
-            in_sync = False
-    else:
-        print("MISSING: site/src/data/tools.json", file=sys.stderr)
-        in_sync = False
-
-    readme_content = README_PATH.read_text(encoding="utf-8")
-    if readme_content != update_readme(tools, content=readme_content):
-        print("OUT OF SYNC: README.md", file=sys.stderr)
-        in_sync = False
-
-    if DOCS_PATH.exists():
-        docs_content = DOCS_PATH.read_text(encoding="utf-8")
-        if docs_content != update_docs(tools, content=docs_content):
-            print("OUT OF SYNC: homeassistant-addon/DOCS.md", file=sys.stderr)
-            in_sync = False
-
-    return in_sync
+    try:
+        stale = [
+            f"OUT OF SYNC: {path.relative_to(REPO_ROOT).as_posix()}"
+            for path, expected in generated_files(tools).items()
+            if path.read_text(encoding="utf-8") != expected
+        ]
+    except FileNotFoundError as err:
+        stale = [f"MISSING: {err.filename}"]
+    print(*stale, sep="\n", end="\n" if stale else "", file=sys.stderr)
+    return not stale
 
 
 def _extract_and_apply(args: argparse.Namespace) -> None:
@@ -954,15 +970,13 @@ def _extract_and_apply(args: argparse.Namespace) -> None:
             )
             sys.exit(1)
     else:
+        # All of them before the first write: a file that cannot be
+        # regenerated then leaves the others as they were.
+        files = generated_files(tools)
         TOOLS_JSON_PATH.parent.mkdir(parents=True, exist_ok=True)
-        TOOLS_JSON_PATH.write_text(generate_tools_json(tools), encoding="utf-8")
-        print(f"Wrote {TOOLS_JSON_PATH.relative_to(REPO_ROOT)}")
-
-        README_PATH.write_text(update_readme(tools), encoding="utf-8")
-        print(f"Updated {README_PATH.relative_to(REPO_ROOT)}")
-
-        DOCS_PATH.write_text(update_docs(tools), encoding="utf-8")
-        print(f"Updated {DOCS_PATH.relative_to(REPO_ROOT)}")
+        for path, content in files.items():
+            path.write_text(content, encoding="utf-8")
+            print(f"Wrote {path.relative_to(REPO_ROOT).as_posix()}")
 
 
 def main() -> None:

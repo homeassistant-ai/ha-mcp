@@ -1,1014 +1,580 @@
-"""Unit tests for Assist pipeline MCP tools."""
+"""ha_manage_pipeline sends Assist's integration commands and services to Core.
 
-import json
-from unittest.mock import AsyncMock, MagicMock
+The tool runs on the server's own client connected to a real ``hass`` with
+Core's Assist integrations: every listing, pipeline, conversation answer,
+timer and refusal the tool returns is Core's own. Pipeline runs are in
+test_tools_assist_pipeline_run.py.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from typing import Any
 
 import pytest
+from homeassistant.components.cloud.const import DATA_CLOUD
+from homeassistant.components.timer_list.in_memory import InMemoryTimerListEntity
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import setup_test_component_platform
 
-from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_assist_pipeline import AssistPipelineTools
+from ha_mcp.utils.usage_logger import get_recent_logs
+
+from ._assist_pipeline_core import RecordingAgent, partly_failed, stored_pipeline
+from ._assist_pipeline_core import agent as agent
+from ._assist_pipeline_core import agent_pipeline as agent_pipeline
+from ._assist_pipeline_core import preferred as preferred
+from ._assist_pipeline_core import tool as tool
+from ._client_spies import sent_messages
+from ._command_faults import pooled_socket, received, unanswered
+from ._nabu_casa import log_in_to_nabu_casa
+from ._tool_errors import rejected_call_body
+from ._ws_transport import abort_transport, until
 
 
-def _pipeline(**overrides):
-    """Build a complete Assist pipeline fixture."""
-    pipeline = {
-        "id": "pipeline_1",
-        "conversation_engine": "conversation.openai_conversation",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Voice",
-        "stt_engine": "stt.home_assistant_cloud",
-        "stt_language": "en-US",
-        "tts_engine": "tts.home_assistant_cloud",
-        "tts_language": "en-US",
-        "tts_voice": "MonicaNeural",
-        "wake_word_entity": "wake_word.openwakeword",
-        "wake_word_id": "hey_mycroft_v0.1",
-        "prefer_local_intents": True,
-    }
-    pipeline.update(overrides)
-    return pipeline
-
-
-def _conversation_result(**overrides):
-    """Build an HA ``/conversation/process`` response body."""
-    result = {
-        "response": {
-            "speech": {"plain": {"speech": "Turned on the light", "extra_data": None}},
-            "card": {},
-            "language": "en",
-            "response_type": "action_done",
-            "data": {
-                # Cores before 2026.4 send targets alongside success/failed;
-                # a distinct entity id here keeps the key pinned to what HA
-                # sent rather than to the extraction's own default.
-                "targets": [
-                    {"name": "Kitchen light", "type": "entity", "id": "light.kitchen"}
-                ],
-                "success": [
-                    {"name": "Kitchen light", "type": "entity", "id": "light.kitchen"}
-                ],
-                "failed": [],
-            },
-        },
-        "conversation_id": "01JABCDEF",
-        # True, not the extraction's own False default, so the key is pinned to
-        # what HA sent. ConversationResult.as_dict always carries it.
-        "continue_conversation": True,
-    }
-    result.update(overrides)
-    return result
-
-
-@pytest.fixture
-def mock_client():
-    """Create a mock Home Assistant client."""
-    client = MagicMock()
-    client.send_websocket_message = AsyncMock()
-    client._request = AsyncMock()
-    return client
-
-
-@pytest.fixture
-def tools(mock_client):
-    """Create AssistPipelineTools instance."""
-    return AssistPipelineTools(mock_client)
-
-
-async def test_get_assist_pipeline_lists_pipelines_when_id_omitted(tools):
-    """Omitting pipeline_id should list pipelines and preferred_pipeline."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": {
-            "pipelines": [
-                {"id": "pipeline_1", "name": "Home"},
-                {"id": "conversation.home_assistant", "name": "Home Assistant"},
-            ],
-            "preferred_pipeline": "pipeline_1",
-        },
-    }
-
-    result = await tools.ha_manage_pipeline(action="list")
-
-    assert result == {
-        "success": True,
-        "operation": "list",
-        "count": 2,
-        "pipelines": [
-            {"id": "pipeline_1", "name": "Home"},
-            {"id": "conversation.home_assistant", "name": "Home Assistant"},
-        ],
-        "preferred_pipeline": "pipeline_1",
-        "message": "Found 2 Assist pipeline(s)",
-    }
-    tools._client.send_websocket_message.assert_awaited_once_with(
-        {"type": "assist_pipeline/pipeline/list"}
-    )
-
-
-async def test_get_assist_pipeline_fetches_specific_pipeline(tools):
-    """Providing pipeline_id should fetch that pipeline."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": {"id": "pipeline_1", "name": "Home"},
-    }
-
-    result = await tools.ha_manage_pipeline(action="get", pipeline_id="pipeline_1")
-
-    assert result == {
-        "success": True,
-        "operation": "get",
-        "pipeline_id": "pipeline_1",
-        "pipeline": {"id": "pipeline_1", "name": "Home"},
-        "message": "Found Assist pipeline: Home",
-    }
-    tools._client.send_websocket_message.assert_awaited_once_with(
-        {"type": "assist_pipeline/pipeline/get", "pipeline_id": "pipeline_1"}
-    )
-
-
-async def test_set_preferred_assist_pipeline_sends_preferred_message(tools):
-    """Setting the preferred pipeline should use the set_preferred websocket command."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": None,
-    }
-
-    result = await tools.ha_manage_pipeline(
-        action="set_preferred", pipeline_id="pipeline_1"
-    )
-
-    assert result == {
-        "success": True,
-        "operation": "set_preferred",
-        "pipeline_id": "pipeline_1",
-        "message": "Successfully set preferred Assist pipeline: pipeline_1",
-    }
-    tools._client.send_websocket_message.assert_awaited_once_with(
-        {"type": "assist_pipeline/pipeline/set_preferred", "pipeline_id": "pipeline_1"}
-    )
-
-
-async def test_set_assist_pipeline_creates_from_preferred_pipeline(tools):
-    """Creating a pipeline should clone the preferred pipeline and override fields."""
-    preferred_pipeline = {
-        "id": "preferred",
-        "conversation_engine": "conversation.openai_conversation",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Extended GPT4o",
-        "stt_engine": "stt.home_assistant_cloud",
-        "stt_language": "en-US",
-        "tts_engine": "tts.home_assistant_cloud",
-        "tts_language": "en-US",
-        "tts_voice": "MonicaNeural",
-        "wake_word_entity": "wake_word.openwakeword",
-        "wake_word_id": "hey_mycroft_v0.1",
-        "prefer_local_intents": False,
-    }
-    created_pipeline = {
-        **preferred_pipeline,
-        "id": "new_pipeline",
-        "conversation_engine": "conversation.local_llm",
-        "name": "Local Conversation",
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": preferred_pipeline},
-        {"success": True, "result": created_pipeline},
-    ]
-
-    result = await tools.ha_manage_pipeline(
-        action="create",
-        name="Local Conversation",
-        conversation_engine="conversation.local_llm",
-    )
-
-    assert result == {
-        "success": True,
-        "operation": "created",
-        "pipeline_id": "new_pipeline",
-        "pipeline": created_pipeline,
-        "preferred_changed": False,
-        "message": "Assist pipeline created: Local Conversation",
-    }
-    assert tools._client.send_websocket_message.await_args_list[0].args[0] == {
-        "type": "assist_pipeline/pipeline/get"
-    }
-    assert tools._client.send_websocket_message.await_args_list[1].args[0] == {
-        "type": "assist_pipeline/pipeline/create",
-        "conversation_engine": "conversation.local_llm",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Local Conversation",
-        "stt_engine": "stt.home_assistant_cloud",
-        "stt_language": "en-US",
-        "tts_engine": "tts.home_assistant_cloud",
-        "tts_language": "en-US",
-        "tts_voice": "MonicaNeural",
-        "wake_word_entity": "wake_word.openwakeword",
-        "wake_word_id": "hey_mycroft_v0.1",
-        "prefer_local_intents": False,
-    }
-
-
-async def test_set_assist_pipeline_updates_existing_pipeline_by_merging(tools):
-    """Updating a pipeline should fetch existing values and send a full payload."""
-    existing_pipeline = {
-        "id": "pipeline_1",
-        "conversation_engine": "conversation.openai_conversation",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Voice",
-        "stt_engine": "stt.home_assistant_cloud",
-        "stt_language": "en-US",
-        "tts_engine": "tts.home_assistant_cloud",
-        "tts_language": "en-US",
-        "tts_voice": "MonicaNeural",
-        "wake_word_entity": "wake_word.openwakeword",
-        "wake_word_id": "hey_mycroft_v0.1",
-        "prefer_local_intents": True,
-    }
-    updated_pipeline = {
-        **existing_pipeline,
-        "conversation_engine": "conversation.local_llm",
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": existing_pipeline},
-        {"success": True, "result": updated_pipeline},
-    ]
-
-    result = await tools.ha_manage_pipeline(
-        action="update",
-        pipeline_id="pipeline_1",
-        conversation_engine="conversation.local_llm",
-    )
-
-    assert result["success"] is True
-    assert result["operation"] == "updated"
-    assert result["pipeline_id"] == "pipeline_1"
-    assert result["pipeline"] == updated_pipeline
-    assert tools._client.send_websocket_message.await_args_list[0].args[0] == {
-        "type": "assist_pipeline/pipeline/get",
-        "pipeline_id": "pipeline_1",
-    }
-    assert tools._client.send_websocket_message.await_args_list[1].args[0] == {
-        "type": "assist_pipeline/pipeline/update",
-        "pipeline_id": "pipeline_1",
-        "conversation_engine": "conversation.local_llm",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Voice",
-        "stt_engine": "stt.home_assistant_cloud",
-        "stt_language": "en-US",
-        "tts_engine": "tts.home_assistant_cloud",
-        "tts_language": "en-US",
-        "tts_voice": "MonicaNeural",
-        "wake_word_entity": "wake_word.openwakeword",
-        "wake_word_id": "hey_mycroft_v0.1",
-        "prefer_local_intents": True,
-    }
-
-
-async def test_set_assist_pipeline_normalizes_nullable_empty_strings(tools):
-    """Empty string should clear nullable STT/TTS/wake-word fields."""
-    existing_pipeline = _pipeline()
-    updated_pipeline = {
-        **existing_pipeline,
-        "stt_engine": None,
-        "tts_voice": None,
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": existing_pipeline},
-        {"success": True, "result": updated_pipeline},
-    ]
-
-    result = await tools.ha_manage_pipeline(
-        action="update",
-        pipeline_id="pipeline_1",
-        stt_engine="",
-        tts_voice="",
-    )
-
-    assert result["success"] is True
-    assert (
-        tools._client.send_websocket_message.await_args_list[1].args[0]["stt_engine"]
-        is None
-    )
-    assert (
-        tools._client.send_websocket_message.await_args_list[1].args[0]["tts_voice"]
-        is None
-    )
-
-
-async def test_set_assist_pipeline_rejects_required_empty_strings(tools):
-    """Empty strings on required/non-nullable fields should fail before HA."""
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="update",
-            pipeline_id="pipeline_1",
-            name="",
+async def test_a_command_outside_assist_is_refused_before_core_is_asked(
+    tool: AssistPipelineTools, core_client: HomeAssistantClient
+) -> None:
+    with sent_messages(core_client) as spy:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(command="zwave_js/network_status")
         )
 
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "name" in error_data["error"]["message"]
-    tools._client.send_websocket_message.assert_not_awaited()
-
-
-async def test_set_assist_pipeline_creates_from_explicit_base_pipeline(tools):
-    """base_pipeline_id should drive the create clone source when supplied."""
-    base_pipeline = _pipeline(id="base_pipeline", name="Base Voice")
-    created_pipeline = {
-        **base_pipeline,
-        "id": "new_pipeline",
-        "conversation_engine": "conversation.local_llm",
-        "name": "Local Conversation",
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": base_pipeline},
-        {"success": True, "result": created_pipeline},
-    ]
-
-    result = await tools.ha_manage_pipeline(
-        action="create",
-        base_pipeline_id="base_pipeline",
-        name="Local Conversation",
-        conversation_engine="conversation.local_llm",
-    )
-
-    assert result["pipeline_id"] == "new_pipeline"
-    assert tools._client.send_websocket_message.await_args_list[0].args[0] == {
-        "type": "assist_pipeline/pipeline/get",
-        "pipeline_id": "base_pipeline",
-    }
-
-
-async def test_set_assist_pipeline_can_make_created_pipeline_preferred(tools):
-    """make_preferred should set the resulting pipeline as preferred."""
-    preferred_pipeline = {
-        "id": "preferred",
-        "conversation_engine": "conversation.openai_conversation",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Extended GPT4o",
-        "stt_engine": None,
-        "stt_language": None,
-        "tts_engine": None,
-        "tts_language": None,
-        "tts_voice": None,
-        "wake_word_entity": None,
-        "wake_word_id": None,
-        "prefer_local_intents": False,
-    }
-    created_pipeline = {
-        **preferred_pipeline,
-        "id": "new_pipeline",
-        "conversation_engine": "conversation.local_llm",
-        "name": "Local Conversation",
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": preferred_pipeline},
-        {"success": True, "result": created_pipeline},
-        {"success": True, "result": None},
-    ]
-
-    result = await tools.ha_manage_pipeline(
-        action="create",
-        name="Local Conversation",
-        conversation_engine="conversation.local_llm",
-        make_preferred=True,
-    )
-
-    assert result["success"] is True
-    assert result["pipeline_id"] == "new_pipeline"
-    assert result["preferred_changed"] is True
-    assert tools._client.send_websocket_message.await_args_list[2].args[0] == {
-        "type": "assist_pipeline/pipeline/set_preferred",
-        "pipeline_id": "new_pipeline",
-    }
-
-
-async def test_set_assist_pipeline_can_make_updated_pipeline_preferred(tools):
-    """make_preferred should set an updated pipeline as preferred."""
-    existing_pipeline = _pipeline()
-    updated_pipeline = {
-        **existing_pipeline,
-        "conversation_engine": "conversation.local_llm",
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": existing_pipeline},
-        {"success": True, "result": updated_pipeline},
-        {"success": True, "result": None},
-    ]
-
-    result = await tools.ha_manage_pipeline(
-        action="update",
-        pipeline_id="pipeline_1",
-        conversation_engine="conversation.local_llm",
-        make_preferred=True,
-    )
-
-    assert result["success"] is True
-    assert result["preferred_changed"] is True
-    assert tools._client.send_websocket_message.await_args_list[2].args[0] == {
-        "type": "assist_pipeline/pipeline/set_preferred",
-        "pipeline_id": "pipeline_1",
-    }
-
-
-async def test_manage_pipeline_create_requires_name_and_conversation_engine(tools):
-    """Create should fail locally when required fields are missing."""
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="create",
-            conversation_engine="conversation.local_llm",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
-    assert "name and conversation_engine" in error_data["error"]["message"]
-    tools._client.send_websocket_message.assert_not_awaited()
-
-
-async def test_manage_pipeline_update_requires_pipeline_id(tools):
-    """Update should fail locally when pipeline_id is missing."""
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="update",
-            conversation_engine="conversation.local_llm",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
-    assert "pipeline_id" in error_data["error"]["message"]
-    tools._client.send_websocket_message.assert_not_awaited()
-
-
-async def test_manage_pipeline_update_requires_changes(tools):
-    """Update with no fields and no make_preferred should fail locally."""
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="update",
-            pipeline_id="pipeline_1",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "No Assist pipeline changes requested" in error_data["error"]["message"]
-    tools._client.send_websocket_message.assert_not_awaited()
-
-
-async def test_manage_pipeline_get_requires_pipeline_id(tools):
-    """Get should fail locally when pipeline_id is omitted."""
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(action="get")
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
-    assert "pipeline_id" in error_data["error"]["message"]
-    tools._client.send_websocket_message.assert_not_awaited()
-
-
-async def test_manage_pipeline_create_rejects_unexpected_write_response(tools):
-    """Create should reject non-dict write responses."""
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": _pipeline(id="preferred")},
-        {"success": True, "result": None},
-    ]
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="create",
-            name="Local Conversation",
-            conversation_engine="conversation.local_llm",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "Unexpected Assist pipeline write response" in error_data["error"]["message"]
-
-
-async def test_manage_pipeline_update_rejects_unexpected_write_response(tools):
-    """Update should reject non-dict write responses."""
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": _pipeline()},
-        {"success": True, "result": None},
-    ]
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="update",
-            pipeline_id="pipeline_1",
-            conversation_engine="conversation.local_llm",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "Unexpected Assist pipeline write response" in error_data["error"]["message"]
-
-
-async def test_manage_pipeline_create_without_preferred_has_targeted_error(tools):
-    """Create without base should explain the missing preferred pipeline."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": None,
-    }
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="create",
-            name="Local Conversation",
-            conversation_engine="conversation.local_llm",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "No preferred Assist pipeline" in error_data["error"]["message"]
-
-
-async def test_set_assist_pipeline_raises_tool_error_on_create_failure(tools):
-    """HA create failures should become structured ToolError responses."""
-    preferred_pipeline = {
-        "id": "preferred",
-        "conversation_engine": "conversation.openai_conversation",
-        "conversation_language": "*",
-        "language": "en",
-        "name": "Extended GPT4o",
-        "stt_engine": None,
-        "stt_language": None,
-        "tts_engine": None,
-        "tts_language": None,
-        "tts_voice": None,
-        "wake_word_entity": None,
-        "wake_word_id": None,
-    }
-    tools._client.send_websocket_message.side_effect = [
-        {"success": True, "result": preferred_pipeline},
-        {"success": False, "error": {"code": "invalid_format", "message": "bad"}},
-    ]
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="create",
-            name="Local Conversation",
-            conversation_engine="conversation.local_llm",
-        )
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "bad" in error_data["error"]["message"]
-    assert error_data["operation"] == "create"
-
-
-async def test_get_assist_pipeline_raises_tool_error_on_ha_failure(tools):
-    """HA websocket failure responses should become structured ToolError."""
-    tools._client.send_websocket_message.return_value = {
-        "success": False,
-        "error": {"code": "not_found", "message": "unknown item"},
-    }
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(action="get", pipeline_id="missing")
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "unknown item" in error_data["error"]["message"]
-    assert error_data["pipeline_id"] == "missing"
-
-
-async def test_set_preferred_assist_pipeline_raises_tool_error_on_ha_failure(tools):
-    """set_preferred HA failures should become structured ToolError."""
-    tools._client.send_websocket_message.return_value = {
-        "success": False,
-        "error": {"code": "not_found", "message": "unknown item"},
-    }
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(action="set_preferred", pipeline_id="missing")
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
-    assert "unknown item" in error_data["error"]["message"]
-    assert error_data["pipeline_id"] == "missing"
-
-
-async def test_get_assist_pipeline_maps_unexpected_exception(tools):
-    """Unexpected client exceptions should be mapped through structured errors."""
-    tools._client.send_websocket_message.side_effect = RuntimeError("network down")
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(action="list")
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "INTERNAL_ERROR"
-    assert "network down" in error_data["error"]["details"]
-
-
-async def test_process_sends_sentence_and_normalizes_response(tools):
-    """action='process' posts the sentence and flattens HA's answer."""
-    tools._client._request.return_value = _conversation_result()
-
-    result = await tools.ha_manage_pipeline(
-        action="process", sentence="turn on the kitchen light"
-    )
-
-    tools._client._request.assert_awaited_once_with(
-        "POST",
-        "/conversation/process",
-        json={"text": "turn on the kitchen light"},
-    )
-    # No pipeline_id was passed, so nothing may fetch a pipeline first.
-    tools._client.send_websocket_message.assert_not_awaited()
-    assert result == {
-        "success": True,
-        "operation": "process",
-        "pipeline_id": None,
-        "agent_id": None,
-        "response_type": "action_done",
-        "speech": "Turned on the light",
-        "language": "en",
-        "conversation_id": "01JABCDEF",
-        "continue_conversation": True,
-        "targets": [{"name": "Kitchen light", "type": "entity", "id": "light.kitchen"}],
-        "service_calls": {
-            "success": [
-                {"name": "Kitchen light", "type": "entity", "id": "light.kitchen"}
-            ],
-            "failed": [],
-        },
-        "error_code": None,
-        "message": "Turned on the light",
-    }
-    # A fully successful intent carries no warnings key at all.
-    assert "warnings" not in result
-
-
-async def test_process_passes_optional_conversation_fields(tools):
-    """language, conversation_id and agent_id reach HA when supplied."""
-    tools._client._request.return_value = _conversation_result()
-
-    await tools.ha_manage_pipeline(
-        action="process",
-        sentence="and the hallway?",
-        language="de",
-        conversation_id="01JPREV",
-        agent_id="conversation.home_assistant",
-    )
-
-    tools._client._request.assert_awaited_once_with(
-        "POST",
-        "/conversation/process",
-        json={
-            "text": "and the hallway?",
-            "language": "de",
-            "conversation_id": "01JPREV",
-            "agent_id": "conversation.home_assistant",
-        },
-    )
-
-
-async def test_process_takes_agent_and_language_from_pipeline(tools):
-    """pipeline_id resolves the agent, and '*' falls back to the STT language."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": _pipeline(),
-    }
-    tools._client._request.return_value = _conversation_result()
-
-    result = await tools.ha_manage_pipeline(
-        action="process",
-        sentence="turn on the kitchen light",
-        pipeline_id="pipeline_1",
-    )
-
-    tools._client.send_websocket_message.assert_awaited_once_with(
-        {"type": "assist_pipeline/pipeline/get", "pipeline_id": "pipeline_1"}
-    )
-    tools._client._request.assert_awaited_once_with(
-        "POST",
-        "/conversation/process",
-        json={
-            "text": "turn on the kitchen light",
-            "language": "en-US",
-            "agent_id": "conversation.openai_conversation",
-        },
-    )
-    assert result["pipeline_id"] == "pipeline_1"
-    assert result["agent_id"] == "conversation.openai_conversation"
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert "ha_manage_pipeline()" in body["error"]["suggestion"]
+    spy.assert_not_awaited()
 
 
 @pytest.mark.parametrize(
-    ("overrides", "expected"),
+    ("arguments", "named"),
     [
         pytest.param(
-            {"stt_language": "zh-CN", "tts_language": "zh-TW", "language": "zh"},
-            "zh-CN",
-            id="stt-beats-tts-and-language",
-        ),
-        pytest.param(
-            {"stt_language": None, "tts_language": "zh-TW", "language": "zh"},
-            "zh-TW",
-            id="tts-when-no-stt",
-        ),
-        pytest.param(
-            {"stt_language": None, "tts_language": None, "language": "zh"},
-            "zh",
-            id="pipeline-language-last",
-        ),
-        pytest.param(
-            {"stt_language": None, "tts_language": None, "language": None},
-            None,
-            id="nothing-resolvable-omits-the-key",
+            {
+                "command": "assist_pipeline/run",
+                "data": {"start_stage": "intent", "id": 7},
+            },
+            "id, type",
+            id="a-run-with-the-envelopes-id",
         ),
         pytest.param(
             {
-                "conversation_language": "",
-                "stt_language": "zh-CN",
-                "tts_language": None,
-                "language": "zh",
+                "command": "assist_pipeline/pipeline/update",
+                "data": {"pipeline_id": "<redacted>"},
             },
-            "zh-CN",
-            id="empty-conversation-language-falls-through",
+            "pipeline_id",
+            id="a-redaction-placeholder",
         ),
     ],
 )
-async def test_process_resolves_the_pipeline_language_ladder(
-    tools, overrides, expected
-):
-    """Each rung of the STT/TTS/language fallback, and its precedence.
+async def test_data_the_bridge_cannot_carry_is_refused_before_anything_is_sent(
+    tool: AssistPipelineTools,
+    core_client: HomeAssistantClient,
+    arguments: dict[str, Any],
+    named: str,
+) -> None:
+    """Data may neither replace the command's envelope nor store a redaction
+    placeholder over a real value."""
+    with sent_messages(core_client) as spy:
+        body = await rejected_call_body(tool.ha_manage_pipeline(**arguments))
 
-    Core resolves MATCH_ALL the same way and prefers the more specific STT
-    value, so swapping two rungs is a real behaviour change. An empty
-    conversation_language is not a language either: HA's async_converse
-    substitutes its default for a missing language but not for an empty
-    string, so "" would go on the wire verbatim.
-    """
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": _pipeline(**{"conversation_language": "*", **overrides}),
-    }
-    tools._client._request.return_value = _conversation_result()
+    assert named in body["error"]["message"]
+    spy.assert_not_awaited()
 
-    await tools.ha_manage_pipeline(
-        action="process", sentence="turn on the light", pipeline_id="pipeline_1"
+
+async def test_a_service_may_have_a_field_named_like_the_envelope(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    """A service's data is a field of its own and cannot replace the envelope, so
+    Core judges it."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="conversation.process", data={"text": "hi", "id": 7}
+        )
     )
 
-    payload = tools._client._request.await_args.kwargs["json"]
-    if expected is None:
-        assert "language" not in payload
-    else:
-        assert payload["language"] == expected
+    assert body["ha_error_code"] == "invalid_format"
 
 
-async def test_process_uses_pipeline_conversation_language_when_specific(tools):
-    """A pipeline naming a real conversation language wins over STT/TTS."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": _pipeline(conversation_language="nl"),
-    }
-    tools._client._request.return_value = _conversation_result()
+# --- listing -----------------------------------------------------------------
 
-    await tools.ha_manage_pipeline(
-        action="process", sentence="doe het licht aan", pipeline_id="pipeline_1"
+
+async def test_the_listing_of_one_integration_holds_only_its_schemas(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """Each command comes with Core's request schema."""
+    listing = await tool.ha_manage_pipeline(integration="conversation")
+
+    (rows,) = listing["commands"].values()
+    commands = {row["command"]: row for row in rows}
+    assert "text" in commands["conversation/process"]["schema"]["properties"]
+    # Core's validators that have no JSON schema are named.
+    assert listing["warnings"]
+
+
+async def test_the_whole_listing_names_commands_without_their_schemas(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """Every integration's schemas at once filled the caller's context."""
+    listing = await tool.ha_manage_pipeline()
+
+    assert "assist_pipeline/run" in listing["commands"]["assist_pipeline"]
+    assert "conversation/process" in listing["commands"]["conversation"]
+    assert "schema" not in str(listing)
+    # An integration Core has not loaded has no commands.
+    assert listing["commands"]["timer_list"] == []
+    assert "warnings" not in listing
+
+
+async def test_the_listing_without_the_component_says_once_why_it_is_empty(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    listing = await tool.ha_manage_pipeline()
+
+    assert listing["commands"] == {}
+    assert "llm_apis" not in listing
+    (warning,) = listing["warnings"]
+    assert "assist_pipeline" in warning and "cloud" in warning
+    assert "LLM APIs" in warning
+    assert "No ha_mcp_tools component answered" in warning
+
+
+async def test_a_command_core_has_not_loaded_points_to_its_integration(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """The tool sends it; Core answers that it does not know it."""
+    body = await rejected_call_body(tool.ha_manage_pipeline(command="wyoming/info"))
+
+    assert body["ha_error_code"] == "unknown_command"
+    assert "integration='wyoming'" in body["error"]["suggestion"]
+
+
+# --- pipelines ---------------------------------------------------------------
+
+
+async def test_a_read_returns_cores_answer_whole(
+    tool: AssistPipelineTools, core_client: HomeAssistantClient, preferred: str
+) -> None:
+    result = await tool.ha_manage_pipeline(command="assist_pipeline/pipeline/get")
+
+    assert result["result"] == await stored_pipeline(core_client)
+    assert result["ws_command"] == "assist_pipeline/pipeline/get"
+
+
+async def test_cores_refusal_of_a_partial_update_reaches_the_caller(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    """Core's update takes the whole pipeline; its schema refuses a part."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="assist_pipeline/pipeline/update",
+            data={"pipeline_id": preferred, "name": "Renamed"},
+        )
     )
 
-    assert tools._client._request.await_args.kwargs["json"]["language"] == "nl"
+    assert body["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert body["ha_error_code"] == "invalid_format"
+    # Without the component there is no listing to send the caller to.
+    assert "No ha_mcp_tools component answered" in body["error"]["suggestion"]
+    assert "ha_manage_pipeline(" not in body["error"]["suggestion"]
 
 
-async def test_process_explicit_arguments_override_the_pipeline(tools):
-    """Explicit agent_id and language are not overwritten by pipeline_id."""
-    tools._client.send_websocket_message.return_value = {
-        "success": True,
-        "result": _pipeline(),
-    }
-    tools._client._request.return_value = _conversation_result()
-
-    await tools.ha_manage_pipeline(
-        action="process",
-        sentence="turn on the kitchen light",
-        pipeline_id="pipeline_1",
-        agent_id="conversation.home_assistant",
-        language="fr",
+async def test_an_engine_core_does_not_know_points_to_the_engines(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """Core names the engine it does not know, not where to find the others."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="tts/engine/voices",
+            data={"engine_id": "tts.nope", "language": "en"},
+        )
     )
 
-    payload = tools._client._request.await_args.kwargs["json"]
-    assert payload["agent_id"] == "conversation.home_assistant"
-    assert payload["language"] == "fr"
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert "tts.nope" in body["error"]["message"]
+    assert "tts/engine/list" in body["error"]["suggestion"]
+    # The call takes no entity.
+    assert "ha_search" not in str(body["error"])
 
 
-@pytest.mark.parametrize("sentence", [None, "", "   "])
-async def test_process_requires_a_non_empty_sentence(tools, sentence):
-    """process without a usable sentence fails before any HA call."""
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(action="process", sentence=sentence)
-
-    error_data = json.loads(str(exc_info.value))
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
-    tools._client._request.assert_not_awaited()
-
-
-async def test_process_reports_an_unmatched_sentence_without_raising(tools):
-    """Assist declining a sentence is an answer, not a tool failure."""
-    tools._client._request.return_value = _conversation_result(
-        response={
-            "speech": {"plain": {"speech": "Sorry, I couldn't understand that"}},
-            "card": {},
-            "language": "en",
-            "response_type": "error",
-            "data": {"code": "no_intent_match"},
-        }
+async def test_without_an_administrator_the_pointer_does_not_blame_the_install(
+    component_core_client: HomeAssistantClient,
+    read_only_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """The component is installed and refuses this token's user."""
+    body = await rejected_call_body(
+        AssistPipelineTools(read_only_client).ha_manage_pipeline(
+            command="tts/engine/voices",
+            data={"engine_id": "tts.nope", "language": "en"},
+        )
     )
 
-    result = await tools.ha_manage_pipeline(
-        action="process", sentence="make me a sandwich"
-    )
-
-    assert result["success"] is True
-    assert result["response_type"] == "error"
-    assert result["error_code"] == "no_intent_match"
-    assert result["service_calls"] == {"success": [], "failed": []}
+    assert "tts.nope" in body["error"]["message"]
+    assert "administrators only" in body["error"]["suggestion"]
+    assert not re.search(r"\binstall\b", body["error"]["suggestion"], re.IGNORECASE)
 
 
 @pytest.mark.parametrize(
-    "body",
+    ("command", "data", "code", "status"),
     [
-        pytest.param({}, id="no-envelope"),
-        pytest.param({"response": "not a mapping"}, id="envelope-not-a-mapping"),
-        pytest.param([], id="body-not-a-mapping"),
-        pytest.param({"response": {}}, id="empty-envelope"),
-        pytest.param({"response": {"data": {}, "speech": {}}}, id="no-response-type"),
         pytest.param(
-            {"response": {"response_type": "action_done", "data": "nope"}},
-            id="data-not-a-mapping",
+            "assist_pipeline/pipeline/list", {}, "TIMEOUT_OPERATION", None, id="read"
         ),
         pytest.param(
-            {"response": {"response_type": "action_done", "speech": {}}},
-            id="no-data",
+            "assist_pipeline/pipeline/set_preferred",
+            {"pipeline_id": "any"},
+            "SERVICE_CALL_FAILED",
+            "applied_but_unverified",
+            id="write",
         ),
     ],
 )
-async def test_process_rejects_a_malformed_conversation_response(tools, body):
-    """A malformed envelope fails instead of reporting success.
-
-    ``IntentResponse.as_dict`` always writes both ``response_type`` and
-    ``data``, so every body here is malformed rather than a variant: no
-    envelope at all (``{}``, which is what ``_request`` normalizes an empty or
-    undecodable 2xx body to), a non-mapping envelope, a non-mapping body, an
-    empty envelope, and either required key missing or of the wrong type.
-    Accepting any of them would return success with a null response_type or
-    with service_calls indistinguishable from an intent that touched nothing.
-    """
-    tools._client._request.return_value = body
-
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="process", sentence="unlock the front door for Alex"
+async def test_an_unanswered_command_says_whether_it_may_have_changed_anything(
+    hass: HomeAssistant,
+    monkeypatch: pytest.MonkeyPatch,
+    tool: AssistPipelineTools,
+    preferred: str,
+    command: str,
+    data: dict[str, Any],
+    code: str,
+    status: str | None,
+) -> None:
+    """A read that got no answer changed nothing and is safe to retry; a write
+    may have been applied."""
+    async with unanswered(hass, command, monkeypatch):
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(command=command, data=data)
         )
 
-    raw = str(exc_info.value)
-    # Same guarantee as the transport-failure path: this raise site must not
-    # echo the utterance back into an error payload either.
-    assert "Alex" not in raw
-    error_data = json.loads(raw)
-    assert error_data["success"] is False
-    assert error_data["error"]["code"] == "SERVICE_CALL_FAILED"
+    assert body["error"]["code"] == code
+    assert body.get("status") == status
 
 
-async def test_process_keeps_the_sentence_out_of_error_payloads(tools):
-    """A transport failure must not echo the utterance back."""
-    tools._client._request.side_effect = RuntimeError("upstream said no")
+async def test_a_delete_returns_the_pipeline_as_stored(
+    tool: AssistPipelineTools,
+    core_client: HomeAssistantClient,
+    agent_pipeline: str,
+) -> None:
+    """Core cannot restore a deleted pipeline; what it held comes back."""
+    stored = await stored_pipeline(core_client, agent_pipeline)
 
-    with pytest.raises(ToolError) as exc_info:
-        await tools.ha_manage_pipeline(
-            action="process", sentence="unlock the front door for Alex"
+    result = await tool.ha_manage_pipeline(
+        command="assist_pipeline/pipeline/delete",
+        data={"pipeline_id": agent_pipeline},
+    )
+
+    assert result["deleted_pipeline"] == stored
+    listed = await tool.ha_manage_pipeline(command="assist_pipeline/pipeline/list")
+    assert agent_pipeline not in {p["id"] for p in listed["result"]["pipelines"]}
+
+
+async def test_a_delete_core_refuses_does_not_read_as_deleted(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    """Core keeps its preferred pipeline."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="assist_pipeline/pipeline/delete", data={"pipeline_id": preferred}
+        )
+    )
+
+    assert body["ha_error_code"] == "not_allowed"
+    assert "deleted_pipeline" not in body
+    assert body["pipeline_before_delete"]["id"] == preferred
+    # Looking the pipeline up would not help here.
+    assert "ha_manage_pipeline(" not in str(body["error"]["suggestions"])
+
+
+async def test_a_delete_without_a_pipeline_is_refused_by_cores_schema(
+    tool: AssistPipelineTools, preferred: str
+) -> None:
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(command="assist_pipeline/pipeline/delete", data={})
+    )
+
+    assert body["ha_error_code"] == "invalid_format"
+
+
+async def test_a_delete_of_a_pipeline_core_cannot_read_is_not_sent(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """The refusal names where the pipelines are, not the read that failed or a
+    write."""
+    with sent_messages(component_core_client) as spy:
+        body = await rejected_call_body(
+            tool.ha_manage_pipeline(
+                command="assist_pipeline/pipeline/delete",
+                data={"pipeline_id": "gone"},
+            )
         )
 
-    raw = str(exc_info.value)
-    assert "Alex" not in raw
-    error_data = json.loads(raw)
-    assert error_data["error"]["code"] == "INTERNAL_ERROR"
+    assert body["ha_error_code"] == "not_found"
+    assert "assist_pipeline/pipeline/list" in body["error"]["suggestion"]
+    for useless in ("pipeline/get", "pipeline/delete"):
+        assert useless not in body["error"]["suggestion"]
+    sent = [awaited.args[0]["type"] for awaited in spy.await_args_list]
+    assert sent == ["assist_pipeline/pipeline/get"]
 
 
-async def test_process_warns_when_some_targets_failed(tools):
-    """A partial intent failure is reported, not hidden in a nested list.
+# --- conversation ------------------------------------------------------------
 
-    HA raises only when no target succeeded, so one failing integration still
-    comes back as action_done with the intent's ordinary speech.
-    """
-    tools._client._request.return_value = _conversation_result(
-        response={
-            "speech": {"plain": {"speech": "Turned on the lights"}},
-            "card": {},
-            "language": "en",
-            "response_type": "action_done",
-            "data": {
-                "success": [
-                    {"name": "Kitchen light", "type": "entity", "id": "light.kitchen"}
-                ],
-                "failed": [
-                    {"name": "Hallway light", "type": "entity", "id": "light.hallway"}
-                ],
-            },
-        }
+
+async def test_process_returns_cores_answer(
+    tool: AssistPipelineTools, agent: RecordingAgent
+) -> None:
+    result = await tool.ha_manage_pipeline(
+        command="conversation/process",
+        data={"text": "turn on the light", "agent_id": agent.agent_id},
     )
 
-    result = await tools.ha_manage_pipeline(
-        action="process", sentence="turn on the lights"
-    )
-
-    assert result["success"] is True
-    assert result["message"] == "Turned on the lights"
-    assert result["service_calls"]["failed"] == [
-        {"name": "Hallway light", "type": "entity", "id": "light.hallway"}
-    ]
-    assert result["warnings"] == [
-        "1 target(s) the intent resolved failed: light.hallway. "
-        "See service_calls.failed."
-    ]
-
-
-async def test_process_warns_when_handling_the_intent_failed(tools):
-    """failed_to_handle is HA reporting a matched intent that did not run."""
-    tools._client._request.return_value = _conversation_result(
-        response={
-            "speech": {"plain": {"speech": "Sorry, something went wrong"}},
-            "card": {},
-            "language": "en",
-            "response_type": "error",
-            "data": {"code": "failed_to_handle"},
-        }
-    )
-
-    result = await tools.ha_manage_pipeline(
-        action="process", sentence="turn on the kitchen light"
-    )
-
-    assert result["success"] is True
-    assert result["error_code"] == "failed_to_handle"
-    assert result["warnings"] == [
-        "Assist matched the intent but handling it failed. The command was "
-        "understood and not carried out."
-    ]
-
-
-async def test_process_does_not_warn_about_an_unmatched_sentence(tools):
-    """no_intent_match is Assist answering, so it carries no warning."""
-    tools._client._request.return_value = _conversation_result(
-        response={
-            "speech": {"plain": {"speech": "Sorry, I couldn't understand that"}},
-            "card": {},
-            "language": "en",
-            "response_type": "error",
-            "data": {"code": "no_intent_match"},
-        }
-    )
-
-    result = await tools.ha_manage_pipeline(
-        action="process", sentence="make me a sandwich"
-    )
-
-    assert result["error_code"] == "no_intent_match"
+    assert agent.inputs[0].text == "turn on the light"
+    assert result["result"]["response"]["data"]["success"][0]["id"] == "light.kitchen"
     assert "warnings" not in result
 
 
-@pytest.mark.parametrize(
-    "speech",
-    [
-        pytest.param(None, id="no-speech-key"),
-        pytest.param("just a string", id="speech-not-a-mapping"),
-        pytest.param({}, id="no-plain-key"),
-        pytest.param({"plain": "just a string"}, id="plain-not-a-mapping"),
-        pytest.param({"plain": {}}, id="no-speech-text"),
-        pytest.param({"plain": {"speech": 42}}, id="speech-text-not-a-string"),
-    ],
-)
-async def test_process_survives_a_response_without_usable_speech(tools, speech):
-    """An agent that acts without speaking must not turn into INTERNAL_ERROR.
-
-    Every guard in the speech extraction is a shape HA's own response can
-    take; reaching into the nested keys unguarded would raise here and report
-    a call that ran the intent as a tool failure.
-    """
-    response = {
-        "card": {},
-        "language": "en",
-        "response_type": "action_done",
-        "data": {"success": [], "failed": []},
-    }
-    if speech is not None:
-        response["speech"] = speech
-    tools._client._request.return_value = _conversation_result(response=response)
-
-    result = await tools.ha_manage_pipeline(
-        action="process", sentence="turn on the kitchen light"
+@pytest.mark.parametrize("command", ["conversation.process", "conversation.PROCESS"])
+async def test_a_service_returns_its_response_in_any_case(
+    tool: AssistPipelineTools, agent: RecordingAgent, command: str
+) -> None:
+    """Core lists and calls a service lowercase, so its response is asked for
+    whatever case the call spells it in."""
+    result = await tool.ha_manage_pipeline(
+        command=command,
+        data={"text": "turn on the light", "agent_id": agent.agent_id},
     )
 
-    assert result["success"] is True
-    assert result["speech"] is None
-    assert result["message"] == "Assist responded with action_done"
+    assert result["result"]["response"]["response"]["data"]["success"][0]["id"] == (
+        "light.kitchen"
+    )
+
+
+@pytest.mark.parametrize(
+    ("command", "answer_keys"),
+    [
+        ("conversation/process", ("response",)),
+        # A service's result holds its response under one more key.
+        ("conversation.process", ("response", "response")),
+        ("conversation.PROCESS", ("response", "response")),
+    ],
+)
+async def test_process_warns_of_targets_that_failed(
+    tool: AssistPipelineTools,
+    agent: RecordingAgent,
+    command: str,
+    answer_keys: tuple[str, ...],
+) -> None:
+    """Core keeps response_type action_done when only some targets failed."""
+    agent.reply = partly_failed
+
+    result = await tool.ha_manage_pipeline(
+        command=command,
+        data={"text": "turn on the lights", "agent_id": agent.agent_id},
+    )
+
+    answer = result["result"]
+    for key in answer_keys:
+        answer = answer[key]
+    assert [target["id"] for target in answer["data"]["failed"]] == ["light.hallway"]
+    assert len(result["warnings"]) == 1
+
+
+# --- timers ------------------------------------------------------------------
+
+
+class _Kitchen(InMemoryTimerListEntity):
+    _attr_unique_id = "kitchen"
+    _attr_name = "Kitchen"
+
+
+@pytest.fixture
+async def timer_list(hass: HomeAssistant, core_client: HomeAssistantClient) -> str:
+    """Core's timer lists, with one that keeps its timers in memory."""
+    assert await async_setup_component(hass, "homeassistant", {})
+    setup_test_component_platform(hass, "timer_list", [_Kitchen()])
+    assert await async_setup_component(
+        hass, "timer_list", {"timer_list": {"platform": "test"}}
+    )
+    await hass.async_block_till_done()
+    return "timer_list.kitchen"
+
+
+async def test_a_timer_service_and_the_list_command_reach_core(
+    tool: AssistPipelineTools, timer_list: str
+) -> None:
+    await tool.ha_manage_pipeline(
+        command="timer_list.create_timer",
+        data={"entity_id": timer_list, "name": "Pasta", "duration": "00:05:00"},
+    )
+
+    listed = await tool.ha_manage_pipeline(
+        command="timer_list/item/list", data={"entity_id": timer_list}
+    )
+
+    (timer,) = listed["result"]["timers"]
+    assert timer["name"] == "Pasta"
+    # A running timer would outlive the test.
+    await tool.ha_manage_pipeline(
+        command="timer_list.cancel_timer",
+        data={"entity_id": timer_list, "timer_id": timer["timer_id"]},
+    )
+
+
+async def test_a_timer_core_does_not_know_points_to_the_timers(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    timer_list: str,
+) -> None:
+    """A refused service leads to the command of its own integration that lists
+    the ids, not to the pipelines."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="timer_list.cancel_timer",
+            data={"entity_id": timer_list, "timer_id": "nope"},
+        )
+    )
+
+    assert body["ha_error_code"] == "service_validation_error"
+    assert "timer_list/item/list" in body["error"]["suggestion"]
+    assert "assist_pipeline" not in str(body["error"])
+
+
+async def test_a_subscription_is_collected_for_the_listen_window(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tool: AssistPipelineTools,
+    timer_list: str,
+) -> None:
+    """A timer created while the tool listens arrives as an event."""
+    socket = await pooled_socket(core_client)
+    # A failure in the group cancels the call and waits for it.
+    async with asyncio.TaskGroup() as group:
+        with received(hass, "timer_list/item/subscribe") as seen:
+            listening = group.create_task(
+                tool.ha_manage_pipeline(
+                    command="timer_list/item/subscribe",
+                    data={"entity_id": timer_list},
+                    listen=600,
+                )
+            )
+            await until(lambda: bool(seen["timer_list/item/subscribe"]))
+        # Core answers a ping after what it sent before: the subscription's
+        # answer here, the timer's event below.
+        await socket.send_command("ping")
+        await hass.services.async_call(
+            "timer_list",
+            "create_timer",
+            {"entity_id": timer_list, "name": "Pasta", "duration": "00:05:00"},
+            blocking=True,
+        )
+        await socket.send_command("ping")
+        assert not listening.done()
+        # Ends the window without waiting it out.
+        abort_transport(socket)
+    result = listening.result()
+
+    changes = [e for e in result["events"] if e.get("type") == "change"]
+    assert changes[0]["timer"]["name"] == "Pasta"
+    await hass.services.async_call(
+        "timer_list",
+        "cancel_timer",
+        {"entity_id": timer_list, "timer_id": changes[0]["timer"]["timer_id"]},
+        blocking=True,
+    )
+
+
+# --- cloud -------------------------------------------------------------------
+
+
+async def test_the_google_pin_reaches_core_but_no_log(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    tool: AssistPipelineTools,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Bug reports attach the usage log and the debug log."""
+    await log_in_to_nabu_casa(hass, hass_storage, "https://example.ui.nabu.casa")
+    caplog.set_level(logging.DEBUG, logger="ha_mcp")
+
+    await tool.ha_manage_pipeline(
+        command="cloud/update_prefs", data={"google_secure_devices_pin": "8642975"}
+    )
+
+    call = get_recent_logs(1)[0]
+    prefs = hass.data[DATA_CLOUD].client.prefs
+    assert prefs.google_secure_devices_pin == "8642975"
+    assert call["parameters"]["data"] == ["google_secure_devices_pin"]
+    logged = [r.getMessage() for r in caplog.records if r.name.startswith("ha_mcp")]
+    assert any("cloud/update_prefs" in line for line in logged)
+    assert not [line for line in logged if "8642975" in line]
+
+
+async def test_a_pointer_names_only_reads_core_has_registered(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    """Core has not loaded cloud, so none of its reads would answer."""
+    body = await rejected_call_body(tool.ha_manage_pipeline(command="cloud/status"))
+
+    assert body["ha_error_code"] == "unknown_command"
+    assert "cloud/" not in body["error"]["suggestion"]
+
+
+async def test_a_refused_service_is_named_in_the_client_log(
+    tool: AssistPipelineTools, preferred: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The frame's type is the same for every service call."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(command="conversation.nope")
+    )
+
+    assert body["ha_error_code"] == "not_found"
+    (line,) = [
+        r.getMessage() for r in caplog.records if "message failed" in r.getMessage()
+    ]
+    assert "conversation" in line and "nope" in line
+
+
+async def test_a_refused_service_points_to_the_services(
+    tool: AssistPipelineTools,
+    component_core_client: HomeAssistantClient,
+    preferred: str,
+) -> None:
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(command="conversation.nope")
+    )
+
+    suggestions = str(body["error"]["suggestions"])
+    assert "ha_list_services(domain='conversation')" in suggestions
+    assert "ha_manage_pipeline(" not in suggestions
+
+
+async def test_a_value_core_refuses_stays_out_of_the_client_log(
+    tool: AssistPipelineTools, preferred: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Core's refusal repeats the value, and the client logs it as an error."""
+    body = await rejected_call_body(
+        tool.ha_manage_pipeline(
+            command="assist_pipeline/pipeline/get", data={"pipeline_id": 8642975}
+        )
+    )
+
+    assert "8642975" in body["error"]["message"]
+    (line,) = [
+        r.getMessage() for r in caplog.records if "message failed" in r.getMessage()
+    ]
+    assert "invalid_format" in line and "8642975" not in line

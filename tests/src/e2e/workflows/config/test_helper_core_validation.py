@@ -127,12 +127,7 @@ class TestHomeAssistantJudgesStorageHelperFields:
                         "helper_id": entity_id,
                     },
                 )
-                if described["source"] == "unavailable":  # a lane without the component
-                    kept = described["stored"]["options"]
-                else:
-                    fields = {f["name"]: f for f in described["fields"]}
-                    kept = fields["options"]["current"]
-                assert kept == ["a", "b", "c"]
+                assert described["stored"]["options"] == ["a", "b", "c"]
             finally:
                 await safe_call_tool(
                     mcp_client,

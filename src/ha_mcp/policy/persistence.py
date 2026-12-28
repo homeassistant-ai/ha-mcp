@@ -5,11 +5,17 @@ import logging
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from pydantic import ValidationError
 
-from ..renamed_tools import RENAMED_TOOLS, current_tool_name
-from .model import Policy, Rule
+from ..renamed_tools import (
+    RENAMED_TOOLS,
+    RETIRED_ACTIONS,
+    SETTINGS_NOT_INHERITED,
+    current_tool_name,
+)
+from .model import Policy, Predicate, Rule
 
 logger = logging.getLogger(__name__)
 
@@ -40,24 +46,32 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
 
     Re-keying can leave two rules on one tool, and both are kept on purpose:
     gating is additive — ANY matching rule requires approval — so dropping
-    either would weaken the gate the user configured. What the duplication does
-    decide is ``remember_minutes``, which the middleware reads off the FIRST
-    matching rule, so an inherited rule moves behind the rules that already
-    name the current tool: the one authored against the tool as it is called
-    today is the deliberate one.
+    either would weaken the gate the user configured. In an allow list a rule
+    approves instead, so there a rule of a tool in ``RETIRED_ACTIONS`` is
+    narrowed to the actions that tool had (``_renamed``). What the duplication
+    does decide is ``remember_minutes``, which the middleware reads off the FIRST matching
+    rule, so an inherited rule moves behind the rules that already name the
+    current tool: the one authored against the tool as it is called today is
+    the deliberate one.
 
     Nothing else moves. An inherited rule with no same-tool counterpart keeps
     its position, so a ``*`` rule that used to sit behind it still does — this
     re-keying is not the place to change which rule answers for a tool that
     only ever had one.
     """
-    if not any(rule.tool_name in RENAMED_TOOLS for rule in policy.rules):
+
+    def follows(rule: Rule) -> bool:
+        # An approval of a tool in SETTINGS_NOT_INHERITED approves nothing of
+        # the wider tool that replaced it; a gate on one still gates.
+        return rule.tool_name in RENAMED_TOOLS and not (
+            policy.rule_effect == "allow" and rule.tool_name in SETTINGS_NOT_INHERITED
+        )
+
+    if not any(map(follows, policy.rules)):
         return policy
 
     resolved: list[tuple[Rule, bool]] = [
-        (rule.model_copy(update={"tool_name": current_tool_name(rule.tool_name)}), True)
-        if rule.tool_name in RENAMED_TOOLS
-        else (rule, False)
+        (_renamed(rule, policy), True) if follows(rule) else (rule, False)
         for rule in policy.rules
     ]
     authored: dict[str, int] = {
@@ -75,6 +89,28 @@ def _follow_renamed_tools(policy: Policy) -> Policy:
 
     order = sorted(range(len(resolved)), key=anchor)
     return policy.model_copy(update={"rules": [resolved[index][0] for index in order]})
+
+
+def _renamed(rule: Rule, policy: Policy) -> Rule:
+    """``rule`` under its tool's current name.
+
+    A rule of a tool in ``RETIRED_ACTIONS`` grants nothing it did not: in an
+    allow list it keeps to that tool's actions, and as it now also matches
+    calls other rules used to decide, it remembers an approval no longer than
+    the strictest of them. Any other rule only changes its name.
+    """
+    current = current_tool_name(rule.tool_name)
+    update: dict[str, Any] = {"tool_name": current}
+    if actions := RETIRED_ACTIONS.get(rule.tool_name):
+        if policy.rule_effect == "allow":
+            only = Predicate(path="args.action", op="in", value=list(actions))
+            update["when"] = [*rule.when, only]
+        update["remember_minutes"] = min(
+            other.remember_minutes
+            for other in policy.rules
+            if other.tool_name == "*" or RENAMED_TOOLS.get(other.tool_name) == current
+        )
+    return rule.model_copy(update=update)
 
 
 def migrate_policy_any_semantics(data_dir: Path) -> bool:
@@ -118,7 +154,7 @@ def _migrate_policy_any_semantics_locked(data_dir: Path) -> bool:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         return False
-    except (OSError, json.JSONDecodeError):
+    except OSError, json.JSONDecodeError:
         logger.warning("policy migration: cannot read %s; leaving as-is", path)
         return False
     if not isinstance(raw, dict) or raw.get("schema_version") is not None:
@@ -132,13 +168,29 @@ def _migrate_policy_any_semantics_locked(data_dir: Path) -> bool:
             exc_info=True,
         )
         return False
+    migrated, split = unpack_legacy_policy(policy)
+    save_policy(data_dir, migrated)
     if policy.rule_effect == "allow":
-        # An allow list postdates #1993, so its rules were never packed by the
-        # old editor; splitting one would turn an AND into an OR and widen
-        # what it approves.
-        save_policy(data_dir, policy)
         logger.info("Stamped schema_version on %s (allow list, rules untouched).", path)
         return True
+    logger.info(
+        "Migrated %s to ANY-match condition semantics: split %d multi-condition "
+        "rule(s) into one rule per condition (%d -> %d rules) and stamped "
+        "schema_version. Conditions that previously ALL had to match now EACH "
+        "gate on their own.",
+        path,
+        split,
+        len(policy.rules),
+        len(migrated.rules),
+    )
+    return True
+
+
+def unpack_legacy_policy(policy: Policy) -> tuple[Policy, int]:
+    """Resolve an unstamped document as startup would, without touching disk."""
+    if policy.rule_effect == "allow":
+        # Allow lists postdate the old editor; splitting one would widen it.
+        return policy, 0
     new_rules: list[Rule] = []
     split = 0
     for rule in policy.rules:
@@ -154,18 +206,7 @@ def _migrate_policy_any_semantics_locked(data_dir: Path) -> bool:
             )
         else:
             new_rules.append(rule)
-    save_policy(data_dir, policy.model_copy(update={"rules": new_rules}))
-    logger.info(
-        "Migrated %s to ANY-match condition semantics: split %d multi-condition "
-        "rule(s) into one rule per condition (%d -> %d rules) and stamped "
-        "schema_version. Conditions that previously ALL had to match now EACH "
-        "gate on their own.",
-        path,
-        split,
-        len(policy.rules),
-        len(new_rules),
-    )
-    return True
+    return policy.model_copy(update={"rules": new_rules}), split
 
 
 def save_policy(data_dir: Path, policy: Policy) -> None:

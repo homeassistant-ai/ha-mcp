@@ -7,6 +7,8 @@ import errno
 import os
 from pathlib import Path
 
+from homeassistant.util import package
+
 # write_file refusals that name a directory, keyed by _write_file_sync's _error.
 PARENT_ERRORS = {
     "no_parent": "Parent directory does not exist: {}",
@@ -14,19 +16,14 @@ PARENT_ERRORS = {
 }
 
 
-def _in_container() -> bool:
-    """True when Core runs in a container (HAOS, Supervised, Container)."""
-    return os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv")
-
-
-def _mount_points() -> set[str]:
+def mount_points() -> set[str]:
     """Mount points from /proc/self/mountinfo, which also lists a bind mount
     from the same filesystem (``os.path.ismount`` only sees a device change).
     Empty where it can't be read."""
     try:
         with open("/proc/self/mountinfo", encoding="utf-8") as info:
             return {line.split()[4].replace("\\040", " ") for line in info}
-    except (OSError, IndexError):
+    except OSError, IndexError:
         return set()
 
 
@@ -45,7 +42,7 @@ def on_mounted_volume(target: Path, root: str) -> bool:
     /media/music alone still counts. Outside a container (a Core install) the
     root is the host's own directory, so it only has to exist.
     """
-    if not _in_container():
+    if not package.is_docker_env():
         return os.path.isdir(root)
     top = Path(os.path.realpath(root))
     probe = Path(os.path.realpath(target.parent))
@@ -53,7 +50,7 @@ def on_mounted_volume(target: Path, root: str) -> bool:
         probe = top
     while probe != top and not probe.exists():
         probe = probe.parent
-    mounts = _mount_points()
+    mounts = mount_points()
     while probe != top and not (str(probe) in mounts or os.path.ismount(probe)):
         probe = probe.parent
     return str(probe) in mounts or os.path.ismount(probe)

@@ -1,9 +1,8 @@
 name: Close issues still missing a report
 
-# The issue-intake gate labels a bug report that has neither an
-# ha_report_issue report nor a reason why there is none. This sweep closes it
-# once the label is 24 hours old, or clears the label if the answer arrived
-# without an event the gate saw. A maintainer removing the label stops it.
+# Sweep both report labels. A missing-report issue gets 24 hours from labeling.
+# A maintainer override gets 24 hours from its request notice. If the label
+# event was missed, the sweep sends that notice before starting the clock.
 on:
   schedule:
     - cron: "47 * * * *"
@@ -42,7 +41,7 @@ jobs:
         id: app-token
         if: steps.check.outputs.due != '0'
         timeout-minutes: 1
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
         with:
           app-id: ${{ vars.HA_MCP_APP_ID }}
           private-key: ${{ secrets.HA_MCP_APP_PRIVATE_KEY }}

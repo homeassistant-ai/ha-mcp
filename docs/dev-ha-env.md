@@ -7,8 +7,7 @@ and without touching your own instance. It boots HA with the E2E suite's own
 bring-up and config (user `mcp` / `mcp`, token `TEST_TOKEN` in
 `tests/test_constants.py`). The E2E seed gives `mcp` a French interface; after
 logging in, change it under your profile (your name at the bottom of the
-sidebar) → **Localisation** → **Language** on Home Assistant 2026.11
-(**General → Language** on older versions). It is separate from the test suite:
+sidebar) → **Localisation** → **Language**. It is separate from the test suite:
 nothing in CI runs it, and its runner script (`.github/dev-ha-env/hold.py`) is
 copied into the tracked branch's E2E directory only for the run.
 
@@ -66,19 +65,26 @@ Run it **from your fork only**. The job refuses to run in
      -f platform=docker -f server=embedded \
      -f public_key="$(openssl pkey -in devenv-key.pem -pubout | openssl base64 -A)"
    ```
-4. Once the run reaches "Keep running", download and decrypt the URLs:
+4. Once the run reaches "Keep running", download and decrypt the URLs. The first
+   command lists your latest runs; use the ID of the one you started. The second
+   one shows the step it is at:
    ```bash
+   gh run list -R <you>/ha-mcp --workflow dev-ha-env.yml --limit 5
+   gh run view <run-id> -R <you>/ha-mcp --json jobs --jq '.jobs[].steps[] | select(.status=="in_progress").name'
    gh run download <run-id> -R <you>/ha-mcp -n dev-ha-env-urls
    openssl pkeyutl -decrypt -inkey devenv-key.pem -pkeyopt rsa_padding_mode:oaep -in dev-ha-env-urls.enc -out dev-ha-env-urls.txt
    cat dev-ha-env-urls.txt
    ```
    `HA:` is the HA UI and API. `MCP:` is your branch's server (streamable
-   HTTP, path included), ready to add to an MCP client.
+   HTTP, path included).
 
-   A tunnel that fails to start or stops later is restarted, which gives it a
-   new URL, and the run uploads `dev-ha-env-urls` again: download it into an
-   empty directory and decrypt it again. A tunnel still being retried shows
-   as `down`. After three restarts, newer URLs are only in the job log, as a
+   A new tunnel shows as `down` until the runner can resolve its name. The
+   **Keep running** step retries DNS every minute. It restarts a tunnel if
+   its process exits, except for OAuth's fixed issuer. When either address
+   changes, download `dev-ha-env-urls` into an empty directory and decrypt
+   it again. If DNS stays unavailable,
+   [run the client on the runner](#using-the-client-on-the-runner).
+   After three updates, newer URLs are only in the job log, as a
    `DEVENV_URLS` line holding the same encrypted file in base64. The API
    serves a job's log only once the run ends, so copy the latest value from
    the live log in the browser and decode it before decrypting as above:
@@ -93,7 +99,9 @@ Run it **from your fork only**. The job refuses to run in
    example built on the vendored FastMCP client, so it negotiates protocol
    versions, follows pagination and prints whole results (structured content
    and errors included) as a real client receives them; agents can modify it
-   as needed:
+   as needed. It runs from a clone of this repository and needs `uv` and a C++
+   compiler (`g++` on Debian and Ubuntu, the Xcode command-line tools on macOS),
+   because a development dependency builds from source:
    ```bash
    uv run python .github/dev-ha-env/mcpshim.py dev-ha-env-urls.txt tools
    uv run python .github/dev-ha-env/mcpshim.py dev-ha-env-urls.txt describe ha_search
@@ -102,27 +110,79 @@ Run it **from your fork only**. The job refuses to run in
    To run BAT scenarios or stories against the environment, pass the
    decrypted file to the BAT runners' `--dev-env` option
    ([`tests/uat/README.md`](../tests/uat/README.md#dev-environment)).
-   Do the setup and the checks with the tools as well. Creating or verifying
-   state through `HA:`'s REST API routes around the tools under test, so a
-   gap in them goes unnoticed.
-5. Iterate the way you would update ha-mcp on any Home Assistant. The run
-   stays on the commit it started from; the standalone and embedded servers
-   run in developer mode:
-   - Embedded server: push, then call
-     `ha_dev_manage_server(action="update_source",
-     pip_spec="ha-mcp @ git+https://github.com/<you>/ha-mcp@<commit>")`.
-     The server reinstalls and comes back within a few minutes;
-     `ha_dev_manage_server(action="info")` shows the spec it runs. The run
-     starts from a wheel built from your branch's checkout.
-   - Component: add your fork to HACS once with
-     `ha_manage_hacs(action="add_repository", repository="<you>/ha-mcp",
-     category="integration")`, redownload your branch with
-     `ha_manage_hacs(action="download", repository_id=<id>, version="<branch>")`,
-     then restart Core with `ha_restart`. Right after a push, HACS can still
-     fetch the previous commit: wait a minute and read a changed `.py` file
-     with `ha_read_file` before restarting. The component keeps its pending
-     version number across dev builds, so HACS's `installed_version` (the
-     branch) is what names the build.
+   For a change to the tools, do its setup and its checks with the tools as
+   well: creating or verifying state through `HA:`'s REST API routes around
+   the tools under test, so a gap in them goes unnoticed. That says what
+   counts as a test of the tools; it does not limit how you reach the
+   instance. Read or change anything else directly: log in to `HA:` as
+   `mcp` / `mcp` in a headless browser to see what a page or dialog shows
+   and compare it with a tool's answer, call `HA:`'s REST or WebSocket API
+   with `TEST_TOKEN`, or, on HAOS, use the Advanced SSH app's terminal.
+5. The run starts on `track_ref`'s commit. For a **standalone or embedded
+   server**, push the next commit to the run's switch ref on your fork.
+   Only push code you trust to run on the runner.
+
+   ```bash
+   git push -f <fork-remote> <commit>:refs/dev-ha-env/<run-id>
+   ```
+
+   The runner checks this ref every ten seconds. Both servers run in
+   developer mode and keep the same MCP URL. Reconnect if a call fails
+   during the switch.
+
+   - **Embedded** on Docker or HAOS builds the bundle on the runner,
+     replaces the entire component, restarts Core and waits for the
+     embedded webhook. On HAOS the runner waits for Supervisor to finish
+     the previous Core job before replacing the files, even if the webhook
+     already answers. Home Assistant keeps its configuration. Check
+     `ha_dev_manage_mcp_server(action="info")` after the restart. Both
+     `running_server_source` and `installed_server_source` should match
+     `git rev-parse <commit>:src/ha_mcp`. These IDs describe the server
+     source, so a component-only change can leave them unchanged.
+   - **Standalone** (`standalone` or `oauth`) syncs dependencies and
+     restarts only the server. Home Assistant stays up. Use the Marketplace
+     steps below for a component change on this kind of run.
+
+   Read the outcome with
+   `ha_get_logs(source="error_log", search="dev-ha-env")`. A successful
+   switch names the running commit. If an embedded build fails before
+   installation, Core stays up when the runner verifies that the previous
+   component is still installed. If you replaced it through the Marketplace
+   or the new server fails to start, the runner tries to reinstall the
+   previous commit and logs whether it recovered. The runner waits up to
+   ten minutes for Core's API and then up to five minutes for the webhook.
+   If Core's WebSocket is unreachable on HAOS, the runner uses the HA CLI
+   to check Supervisor's jobs and restart Core after restoring the files.
+   The runner tries each new ref value once. Push a different commit to
+   try again, including the starting commit to go back. If the server is
+   unavailable, the job log's `STATUS` lines show the switch and any errors.
+
+   For install and update testing, use the same route as a live installation.
+
+   - **Marketplace** exercises component installation, updates and bundle
+     loading. No workflow publishes a branch's build. Push a snapshot of
+     the commit to your fork and download that.
+     1. On the commit to load (for someone else's pull request, run
+        `gh pr checkout <number>` first), build the bundle and push it with
+        the commit as a snapshot branch:
+        ```bash
+        git switch --detach
+        uv run --locked python scripts/bundle_component.py --check --archives build
+        jq 'del(.zip_release, .filename, .hide_default_branch)' hacs.json > hacs.json.tmp && mv hacs.json.tmp hacs.json
+        git add -f hacs.json custom_components/ha_mcp_tools/bundle
+        git commit -m "Marketplace snapshot"
+        git push -f <fork-remote> HEAD:refs/heads/marketplace/<name>
+        git reset HEAD^ && git restore hacs.json && git switch -
+        ```
+        Git ignores the built bundle, hence `git add -f`. Without the three
+        `hacs.json` keys the Marketplace installs the branch's files; with
+        them it looks for a release ZIP under the branch's name, finds none
+        and refuses the install, which is why a source branch cannot be
+        downloaded. The last line returns to your branch and keeps the
+        built bundle for the next build. Delete the snapshot branch when
+        you are done.
+     2. In Settings > Marketplace, add your fork as a custom integration repository and download `marketplace/<name>`. With the MCP tools, use `ha_manage_hacs(action="add_repository", repository="<you>/ha-mcp", category="integration")`, then `ha_manage_hacs(action="download", repository_id=<id>, version="marketplace/<name>")`. On a new run, read and accept the Marketplace warning first.
+     3. Restart Core from the Marketplace Repairs card, then confirm the change through the server: `ha_dev_manage_mcp_server(action="info")` reports `running_server_source`, which equals `git rev-parse <sha>:src/ha_mcp` for the commit the running server was built from. `installed_server_source` is the archive on disk, and differs from it between a download and the restart. For each later commit, repeat step 1 with the same branch name, download the branch again and restart Core: the running server stays the old one until the restart.
    - App: install your branch's build as a second app and update it like
      any app. Stage the checkout as an app repository and push it to a
      branch of your fork:
@@ -141,20 +201,19 @@ Run it **from your fork only**. The job refuses to run in
      swap. Supervisor builds the app on the instance from your checkout.
      For each later commit, stage again with a higher version (commit in
      the same `/tmp/app-repo`), push, run
-     `ha_manage_app(action="check_updates")`, and update the app from
-     Settings → Apps: an app cannot update itself through its own MCP.
-   - Standalone server: start a new run on the new commit.
+     `ha_manage_app(action="check_updates")`, then use `ha_manage_updates`
+     to list and install the app's update by entity ID, or use Settings → Apps.
+     Reconnect after the server restarts and check the installed version.
 
-   The job log's `STATUS` lines show the commit the run started from and any
-   boot error. If the embedded server fails at boot, Home Assistant stays up
-   but the server's own tools are gone: log in to `HA:` as `mcp` / `mcp`,
-   open the HA-MCP integration's server entry under
-   Settings → Devices & services, and put the fixed spec in Configure →
-   "Developer: ha-mcp package override".
+   If the embedded server fails at boot, push a working commit to the
+   switch ref. You can also log in to `HA:` as `mcp` / `mcp` and open
+   **Settings → System → Repairs** for the startup error. Redownload the
+   installed version from the Marketplace and restart Home Assistant if
+   the bundle cannot be imported.
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run
-   `ha core update --version 2026.10.0` in the Advanced SSH app's terminal;
+   `ha core update --version 2026.12.0` in the Advanced SSH app's terminal;
    apps, integrations and the component install and uninstall as usual. IPv6
    is under Settings → System → Network; the HAOS VM's LAN address is in
    `fec0::/64`. Docker
@@ -165,6 +224,79 @@ Run it **from your fork only**. The job refuses to run in
    ```bash
    gh run cancel <run-id> -R <you>/ha-mcp
    ```
+   If you used the switch ref, delete it with
+   `git push <fork-remote> :refs/dev-ha-env/<run-id>`.
 
 Anyone who has a tunnel URL has admin on that instance through the public test
 credentials. Don't share the URLs, and don't put anything real in it.
+
+## Using the client on the runner
+
+If Cloudflare registers a tunnel but its name returns `NXDOMAIN`, the
+embedded server can still be healthy. To use the same MCP client on the
+Docker runner, add this step to a branch of your fork's `dev-ha-env.yml`
+before the first **Keep running** step. Dispatch with `--ref <workflow-branch>`
+and keep `track_ref` set to the revision you want to exercise.
+
+```yaml
+      - name: Check MCP from the runner
+        working-directory: src
+        run: |
+          umask 077
+          urls="$RUNNER_TEMP/runner-urls.txt"
+          printf 'MCP: %s%s\n' "$(cat ../tunnel-mcp.target)" "$(cat ../mcp-path)" > "$urls"
+          uv run --no-sync python .github/dev-ha-env/mcpshim.py "$urls" call ha_get_skill_guide '{}' > "$RUNNER_TEMP/guide.json"
+```
+
+Use `"$urls"` for further shim calls in that step. The target and webhook
+path are the ones the tunnel forwards to. A headless browser on the same
+runner can open the address in `../tunnel-ha.target` and sign in as above.
+These addresses work inside the job. Keep the URLs and tool output out of
+public logs and artifacts. Testing the public tunnel or OAuth still needs
+a working public URL.
+
+## Radios without hardware
+
+The runner has no radio. That is not a reason to leave a radio change
+untested: emulators stand in below Home Assistant's own integrations, each the
+way its upstream tests emulate it. They are optional and start nothing unless
+asked for.
+
+On a HAOS run they are apps. `.github/dev-ha-env/stage_emulators_repo.py`
+stages them as an app repository:
+
+```bash
+python3 .github/dev-ha-env/stage_emulators_repo.py /tmp/emulators
+cd /tmp/emulators && git init -q -b devenv/emulators && git add -A \
+  && git commit -qm emulators && git push -f git@github.com:<you>/ha-mcp devenv/emulators
+```
+
+Then, in the running instance,
+`ha_manage_app(action="add_repository", repository="https://github.com/<you>/ha-mcp#devenv/emulators")`,
+and install and start the apps you need; `ha_get_app(source="available")`
+lists their slugs.
+
+| App | What it runs | Set up Home Assistant |
+|---|---|---|
+| `zwave_mock` | A Z-Wave JS server on zwave-js's mock controller with one switch node. When inclusion starts, a device joins and runs the S2 key exchange; its DSK and PIN are in the app log. Left unanswered, it is included without security after four minutes. An exclusion removes the device that joined last. | `ha_set_integration(domain="zwave_js")`, answered with `intent_custom`, `use_addon: false` and `ws://127.0.0.1:3000` |
+| `zwave_mock_b` | The plain mock in `tests/zwave_mock` (one switch node, no joining device), as a second controller. | The same, with `ws://127.0.0.1:3001` |
+| `matter_device`, `matter_device_b` | matter.js virtual on/off lights, commissionable over IP. The pairing code is in the app log. | Install the Matter Server app, set its `enable_test_net_dcl` option, add `matter`, then send `matter/commission` with the code and `network_only: true` |
+| `otbr_fake` | The OpenThread Border Router's REST API, with a network it keeps in memory. | `ha_set_integration(domain="otbr")` with `http://127.0.0.1:8081` |
+| `zha_emulated` | Started once, it copies the `zha_emulated` integration into the config directory and exits. The integration runs Core's `zha` on an in-memory zigpy radio with a coordinator, two lights and a switch. | `ha_restart`, then `ha_set_integration(domain="zha_emulated")` |
+
+To load a change to an emulator, stage again with a higher version as the
+second argument, push, run `ha_manage_app(action="check_updates")` and update
+the app.
+
+A Docker run has no apps. Start it with `-f emulators=true` and, once the URLs
+are published, the runner builds the same emulators in the background and runs
+them as containers, with the Matter Server (`enable_test_net_dcl` set) beside
+them; they answer about a minute after the URLs arrive. Home Assistant reaches
+them at Docker's bridge gateway, so the set-up column changes only in its
+addresses: `ws://172.17.0.1:3000` and `ws://172.17.0.1:3001` for Z-Wave (the
+flow asks for the URL at once), `ws://172.17.0.1:5580/ws` for `matter`,
+`http://172.17.0.1:8081` for `otbr`. The `zha_emulated` integration is copied
+into the config directory first; `ha_restart` and add it as above. The lights'
+pairing codes are `34970112332` and `33331812334`, and the joining Z-Wave
+device's PIN is the first five digits of its DSK, `45264`. The job log's last
+step prints the emulators' own log.

@@ -318,6 +318,7 @@ async def test_python_transform_hash_conflict(mcp_client, ha_client):
         {
             "url_path": "test-python-conflict",
             "config": {"views": [{"cards": [{"type": "button"}]}]},
+            "config_hash": config_hash,
         },
     )
 

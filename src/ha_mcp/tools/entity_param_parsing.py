@@ -3,10 +3,19 @@
 import json
 from typing import Any
 
-from ..errors import ErrorCode, create_error_response
+from ..errors import ErrorCode, create_error_response, create_validation_error
+from ..redaction import sentinel_option_keys
 from .coercion import parse_json_param, parse_string_list_param
 from .helpers import raise_tool_error
-from .tools_voice_assistant import KNOWN_ASSISTANTS
+
+
+def _unique_entity_ids(entity_ids: list[str]) -> list[str]:
+    """Each entity once, as the caller first spelled it: Core lowercases an
+    entity_id, so ``light.a`` and ``LIGHT.A`` are one entity."""
+    first: dict[str, str] = {}
+    for eid in entity_ids:
+        first.setdefault(eid.lower(), eid)
+    return list(first.values())
 
 
 def _parse_string_list_field(
@@ -119,30 +128,33 @@ def _parse_options_param(
                     "or omit the parameter entirely.",
                 )
             )
-        bad_subs = [
-            f"{k!r}: {type(v).__name__}"
-            for k, v in parsed_opts.items()
-            if not isinstance(v, dict)
-        ]
-        if bad_subs:
+        if placeholders := sentinel_option_keys(parsed_opts):
             raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "options sub-values must be dicts, got non-dict for: "
-                    f"{', '.join(bad_subs)}",
+                create_validation_error(
+                    "options carries redaction placeholders at: "
+                    + ", ".join(placeholders)
+                    + ". Home Assistant would store them over the real values. "
+                    "Leave out each domain entry that carries one: ha_set_entity "
+                    "updates only the domains that options names.",
+                    parameter="options",
                 )
             )
+        # The settings dialog sends a code as text. Core stores a number as given,
+        # and a call without a code of its own then fails on it.
+        for values in parsed_opts.values():
+            if type(values.get("default_code")) is int:
+                values["default_code"] = str(values["default_code"])
         return parsed_opts
     return None
 
 
 def _parse_expose_to_param(
-    expose_to: dict[str, bool] | None,
+    value: dict[str, bool] | None, param: str = "expose_to"
 ) -> dict[str, bool] | None:
-    """Parse and validate the expose_to parameter."""
-    if expose_to is not None:
+    """Parse and validate an assistant -> bool parameter named ``param``."""
+    if value is not None:
         try:
-            parsed = parse_json_param(expose_to, "expose_to")
+            parsed = parse_json_param(value, param)
         except ValueError as e:
             raise_tool_error(
                 create_error_response(
@@ -154,18 +166,8 @@ def _parse_expose_to_param(
             raise_tool_error(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "expose_to must be a dict mapping assistant IDs to booleans, "
+                    f"{param} must be a dict mapping assistant IDs to booleans, "
                     'e.g. {"conversation": true, "cloud.alexa": false}',
-                )
-            )
-        # Validate assistant names
-        invalid_assistants = [a for a in parsed if a not in KNOWN_ASSISTANTS]
-        if invalid_assistants:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"Invalid assistant(s) in expose_to: {invalid_assistants}. "
-                    f"Valid: {KNOWN_ASSISTANTS}",
                 )
             )
         # Values are already bool (enforced by the dict[str, bool] annotation)

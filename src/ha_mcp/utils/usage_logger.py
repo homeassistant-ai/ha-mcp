@@ -20,6 +20,7 @@ from pathlib import Path
 from queue import Queue
 from typing import Any
 
+from ..errors import ErrorCode
 from .data_paths import get_data_dir
 
 # The usage log records tool arguments and results, so it is created owner-only.
@@ -325,6 +326,8 @@ def preserve_startup_collector() -> Iterator[None]:
 _SENSITIVE_PARAM_KEYS = frozenset(
     {
         "code",
+        # A lock's or alarm panel's code in its entity options.
+        "default_code",
         "pin",
         "password",
         "passwd",
@@ -336,10 +339,9 @@ _SENSITIVE_PARAM_KEYS = frozenset(
         "apikey",
         "client_secret",
         "authorization",
-        # Not a credential but user speech: ha_manage_pipeline(action='process')
-        # takes whatever the user said, which is as likely to name a person or
-        # an address as it is to turn on a light.
-        "sentence",
+        # A settings export: the in-process server's carries its secret path and
+        # signing keys under names the key match does not cover.
+        "settings_file",
     }
 )
 # Suffix match only for families with a low false-positive rate. Deliberately
@@ -364,7 +366,14 @@ def _is_sensitive_key(key: Any) -> bool:
     return lowered in _SENSITIVE_PARAM_KEYS or lowered.endswith(_SENSITIVE_KEY_SUFFIXES)
 
 
-def _redact_parameters(value: Any, _depth: int = 0) -> Any:
+def _is_error_code(key: Any, value: Any) -> bool:
+    """Whether this ``code`` is one of HA-MCP's own error codes, not a door code."""
+    return key == "code" and isinstance(value, str) and value in ErrorCode
+
+
+def _redact_parameters(
+    value: Any, _depth: int = 0, *, error_codes: bool = False
+) -> Any:
     """Return a copy of ``value`` with sensitive values masked by key name.
 
     Never mutates the input: it is the live tool ``kwargs`` dict, still
@@ -378,14 +387,18 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
     the container it encodes. Any other text that names a sensitive key as a
     JSON member, such as a truncated or otherwise malformed object, is left
     out whole, because its value cannot be told apart from the rest.
+
+    ``error_codes`` keeps HA-MCP's own error codes readable, for an error's data.
     """
     if _depth > _MAX_REDACT_DEPTH:
         return _REDACTED_VALUE
     if isinstance(value, str):
         if _JSON_CONTAINER_START.match(value):
             try:
-                return _redact_parameters(json.loads(value), _depth + 1)
-            except (ValueError, RecursionError):
+                return _redact_parameters(
+                    json.loads(value), _depth + 1, error_codes=error_codes
+                )
+            except ValueError, RecursionError:
                 pass
         if any(_is_sensitive_key(name) for name in _QUOTED_MEMBER_NAME.findall(value)):
             return _UNPARSED_VALUE
@@ -395,17 +408,83 @@ def _redact_parameters(value: Any, _depth: int = 0) -> Any:
             key: (
                 _REDACTED_VALUE
                 if _is_sensitive_key(key)
-                else _redact_parameters(item, _depth + 1)
+                and not (error_codes and _is_error_code(key, item))
+                else _redact_parameters(item, _depth + 1, error_codes=error_codes)
             )
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
-        return [_redact_parameters(item, _depth + 1) for item in value]
+        return [
+            _redact_parameters(item, _depth + 1, error_codes=error_codes)
+            for item in value
+        ]
     if value is None or isinstance(value, (int, float, bool)):
         return value
     # Entries are dumped as JSON (log file, ha_report_issue); keep odd objects
     # from breaking that.
     return repr(value)
+
+
+#: Tools whose data holds what a user said, under names only Core knows, with
+#: the parameters whose values are logged and the types these take.
+_NAMES_ONLY_TOOLS: dict[str, dict[str, type | tuple[type, ...]]] = {
+    "ha_manage_pipeline": {
+        "command": str,
+        "integration": str,
+        "llm_api": str,
+        "listen": (int, float),
+        "timeout": (int, float),
+    }
+}
+
+
+def _names_only(
+    parameters: dict[str, Any], shown: dict[str, type | tuple[type, ...]]
+) -> dict[str, Any]:
+    """The arguments with the values of ``shown`` and an object's field names.
+
+    A call refused for its arguments arrives here too, with a field of ``data``
+    beside it or a value of another type.
+    """
+    return {
+        name: value
+        if value is None or isinstance(value, shown.get(name, ()))
+        else list(value)
+        if isinstance(value, dict)
+        else _REDACTED_VALUE
+        for name, value in parameters.items()
+    }
+
+
+def _masked_error(message: str) -> str:
+    """A structured error's text with the data beside its ``error`` object
+    masked as the parameters are, except that HA-MCP's own error codes stay
+    readable; the ``error`` object stays whole."""
+    try:
+        body = json.loads(message)
+    except ValueError:
+        return message
+    if not isinstance(body, dict):
+        return message
+    masked = {
+        key: value if key == "error" else _redact_parameters(value, error_codes=True)
+        for key, value in body.items()
+    }
+    return message if masked == body else json.dumps(masked, indent=2, default=str)
+
+
+def _error_codes(message: str) -> str:
+    """The codes of a structured error, whose text and context repeat the data;
+    any other text is HA-MCP's own (a refused argument, a cancelled call)."""
+    try:
+        body = json.loads(message)
+    except ValueError:
+        return message
+    try:
+        codes = (body["error"]["code"], body.get("ha_error_code"), body.get("status"))
+    except TypeError, KeyError:
+        return _REDACTED_VALUE
+    return ", ".join(str(code) for code in codes if code)
 
 
 @dataclass
@@ -493,9 +572,11 @@ class UsageLogger:
 
     def _log_writer_worker(self) -> None:
         """Background thread worker for writing logs to disk."""
-        while not self._stop_event.is_set():
+        while True:
             try:
-                # Wait for log entry with timeout to check stop event
+                # Read before the queue: once the stop flag is seen, every entry
+                # queued before shutdown() is in the queue.
+                stopping = self._stop_event.is_set()
                 if not self._log_queue.empty():
                     log_entry = self._log_queue.get(timeout=1.0)
                     try:
@@ -504,6 +585,8 @@ class UsageLogger:
                         # Lets a caller wait until the entry is written, not
                         # only taken off the queue.
                         self._log_queue.task_done()
+                elif stopping:
+                    return
                 else:
                     # Wait briefly to avoid busy waiting; shutdown() wakes it at once.
                     self._stop_event.wait(0.1)
@@ -573,6 +656,11 @@ class UsageLogger:
             # reaches the ring buffer or disk. Returns a copy — never mutates the
             # caller's live kwargs dict.
             redacted_parameters = _redact_parameters(parameters)
+            error_message = error_message and _masked_error(error_message)
+            if shown := _NAMES_ONLY_TOOLS.get(tool_name):
+                # After the masking, which parses an object sent as a JSON string.
+                redacted_parameters = _names_only(redacted_parameters, shown)
+                error_message = error_message and _error_codes(error_message)
             log_entry = ToolUsageLog(
                 timestamp=datetime.now(UTC).isoformat(),
                 tool_name=tool_name,
@@ -611,7 +699,7 @@ class UsageLogger:
             return list(reversed(buffer_list[-count:]))
 
     def shutdown(self) -> None:
-        """Gracefully shutdown logger."""
+        """Stop the writer once it has drained the queue, waiting up to 2 s."""
         self._stop_event.set()
         if self._logger_thread and self._logger_thread.is_alive():
             self._logger_thread.join(timeout=2.0)

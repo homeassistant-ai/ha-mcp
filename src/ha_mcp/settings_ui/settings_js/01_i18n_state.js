@@ -92,23 +92,22 @@ function _translatedToolField(tool, field, expectedSource, fallback = expectedSo
   return translated;
 }
 
-function localizedToolCopy(tool, description) {
+function localizedToolCopy(tool) {
   const sourceTitle = tool.title || tool.name;
   return {
     title: _translatedToolField(tool, 'title', sourceTitle),
-    // Validate the translated description against the DISPLAYED condensed
-    // text (the same first-line summary shown in the row), not the full
-    // runtime docstring: deeper docstring lines carry API-path tokens like
-    // {slug}/{type} that never appear in the summary, and comparing against
-    // them would wrongly drop an otherwise-valid translation. Mirrors the
-    // title branch, which compares against the displayed sourceTitle.
-    description: _translatedToolField(tool, 'description', description),
+    description: _translatedToolField(tool, 'description', tool.description || ''),
   };
 }
 
 function applyStaticTranslations(root = document) {
   root.querySelectorAll('[data-i18n]').forEach(el => {
     el.textContent = t(el.dataset.i18n, {}, el.textContent);
+  });
+  // A title on two lines must not break at the hyphen of the product name.
+  root.querySelectorAll('h1[data-i18n]').forEach(el => {
+    el.innerHTML = escapeHtml(el.textContent)
+      .replace('HA-MCP', '<span class="product-name">HA-MCP</span>');
   });
   root.querySelectorAll('[data-i18n-html]').forEach(el => {
     // Rewrite only from the catalog: the server-rendered markup already is
@@ -297,13 +296,18 @@ let READ_ONLY_EXEMPT = new Set();
 // absence as false renders the switch off-and-editable, and the next save
 // would overwrite an enabled server value with it.
 function flagReported(flag) {
-  return !!flag && flag.value !== undefined && flag.value !== null;
+  return !!flag && !flag.unknown && flag.value !== undefined && flag.value !== null;
 }
+
+// When the newest answered read in loadPolicyState was asked for. The answer to an
+// older request is not used at all: a save of one flag can change what others report.
+let _latestFlagsRead = 0;
 
 // Reset every flag-backed switch to "unknown". Shared by loadPolicyState's
 // two failure paths so a transient 503 and a network error leave identical
 // state — the switches then render indeterminate + disabled, not "off".
-function _clearFlagSwitchState() {
+function _clearFlagSwitchState(asked) {
+  if (asked < _latestFlagsRead) return;
   policyState.enabled = false;
   policyState.enabledKnown = false;
   policyState.masterFlag = null;
@@ -316,32 +320,34 @@ function _clearFlagSwitchState() {
 }
 
 async function loadPolicyState() {
-  // policyState.enabled mirrors the addon-config flag
-  // (enable_tool_security_policies) — the single source of truth for
-  // whether the middleware is active. Read it from /api/settings/features
+  // policyState.enabled mirrors the saved flag
+  // (enable_tool_security_policies), which the running server follows.
+  // Read it from /api/settings/features
   // where it appears via FEATURE_FLAG_FIELDS. readOnlyState piggybacks
   // on the same fetch (read_only_mode is in the same flags payload).
+  const asked = performance.now();
   try {
     const fresp = await fetch('./api/settings/features');
     if (fresp.ok) {
       const fdata = await fresp.json();
-      // The payload also carries is_addon, which envLockedNoteHtml needs
-      // for its add-on-vs-standalone wording. Landing straight on the
-      // Policies tab never runs loadFeatureFlags(), so pick it up here too.
-      if (typeof fdata.is_addon === 'boolean') IS_ADDON_MODE = fdata.is_addon;
-      const flags = fdata.flags || {};
-      const flag = flags['enable_tool_security_policies'];
-      policyState.enabled = !!(flag && flag.value);
-      policyState.enabledKnown = flagReported(flag);
-      policyState.masterFlag = flag || null;
-      const toolFlag = flags['enable_security_policy_tool'];
-      policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
-      policyState.manageToolKnown = flagReported(toolFlag);
-      policyState.manageToolFlag = toolFlag || null;
-      const roFlag = flags['read_only_mode'];
-      readOnlyState.enabled = !!(roFlag && roFlag.value);
-      readOnlyState.enabledKnown = flagReported(roFlag);
-      readOnlyState.flag = roFlag || null;
+      if (asked >= _latestFlagsRead) {
+        _latestFlagsRead = asked;
+        noteFeaturesAnswer(fdata);
+        const flags = fdata.flags || {};
+        updateFeatureFlags(flags, asked);
+        const flag = flags['enable_tool_security_policies'];
+        policyState.enabled = !!(flag && flag.value);
+        policyState.enabledKnown = flagReported(flag);
+        policyState.masterFlag = flag || null;
+        const toolFlag = flags['enable_security_policy_tool'];
+        policyState.manageToolEnabled = !!(toolFlag && toolFlag.value);
+        policyState.manageToolKnown = flagReported(toolFlag);
+        policyState.manageToolFlag = toolFlag || null;
+        const roFlag = flags['read_only_mode'];
+        readOnlyState.enabled = !!(roFlag && roFlag.value);
+        readOnlyState.enabledKnown = flagReported(roFlag);
+        readOnlyState.flag = roFlag || null;
+      }
     } else {
       // Log it: this handler is now the evidence the ambiguous-save path
       // branches on, so "why did a security switch go unknown?" has to be
@@ -349,13 +355,13 @@ async function loadPolicyState() {
       console.warn(
         '[ha-mcp] /api/settings/features returned HTTP ' + fresp.status +
         '; flag switches shown as unknown');
-      _clearFlagSwitchState();
+      _clearFlagSwitchState(asked);
     }
   } catch (e) {
     // A malformed payload lands here as a TypeError, indistinguishable from
     // a network drop unless we say which we saw.
     console.warn('[ha-mcp] failed to read feature flags', e);
-    _clearFlagSwitchState();
+    _clearFlagSwitchState(asked);
   }
   try {
     const r = await fetch('./api/policy/config');

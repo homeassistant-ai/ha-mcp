@@ -12,7 +12,7 @@ duplicate guidance in the same change.
 **ha-mcp** is a Model Context Protocol (MCP) server that enables AI assistants to control Home Assistant smart homes. It provides tools for entity control, automations, device management, and configuration via Home Assistant's REST and WebSocket APIs.
 
 **Key Technologies:**
-- Python 3.13, FastMCP framework
+- Python 3.14, FastMCP framework
 - Home Assistant REST API & WebSocket API
 - MCP Protocol (Model Context Protocol)
 - Architecture: Tool registry with lazy loading, service layer pattern, WebSocket state verification
@@ -21,7 +21,7 @@ duplicate guidance in the same change.
 - `src/ha_mcp/tools/` - MCP tools (auto-discovered; current count: `site/src/data/tools.json`)
 - `src/ha_mcp/client/` - REST and WebSocket clients
 - `tests/src/e2e/` - End-to-end tests with real Home Assistant instance
-- `tests/src/unit/` - Unit tests for utilities
+- `tests/src/unit/` - Unit tests on real Home Assistant Core
 
 ## Test Coverage Requirements
 
@@ -39,7 +39,7 @@ severity for manual verification.
 
 **Test locations:**
 - E2E tests (tool wiring and real Home Assistant behaviour): `tests/src/e2e/`
-- Unit tests (logic): `tests/src/unit/`
+- Unit tests (logic, on real Home Assistant Core): `tests/src/unit/`
 
 Check new and changed tests against the
 [test design rules](../tests/AGENTS.md#test-design-rules).
@@ -55,6 +55,19 @@ Bugs — `TypeError`, `AttributeError`, `KeyError`, `AssertionError`, etc. — *
 - Broad `except Exception` at top-level setup/teardown handlers or cleanup loops marked `# pragma: no cover - cleanup best-effort`, where recovery is the same regardless of error class.
 
 See issue #1266.
+
+## Local stdio
+
+Local stdio is deprecated and unsupported, and its own files are frozen
+([CONTRIBUTING.md](../CONTRIBUTING.md#local-stdio-support)).
+
+**Do NOT flag** anything about a Local stdio code path, in a frozen file or in
+a file it shares with supported modes (the stdio entry point in `__main__.py`,
+the sidecar branches of the settings UI, the `haos_stdio` test lane).
+
+**Flag HIGH severity** when a change edits a frozen file or its hash in
+`tests/src/unit/local_stdio_frozen.json` and no change to supported code in
+the same pull request requires it.
 
 ## Security Patterns
 
@@ -81,7 +94,7 @@ Verify that safety annotations match actual tool behavior:
 - State-changing operations should have `idempotentHint: True` only if safe to
   retry; the hint is meaningful only when `readOnlyHint` is false
 - Tool with `openWorldHint: True` must reach an external,
-  third-party-authored world (HACS store, app (add-on) repositories, GitHub
+  third-party-authored world (Marketplace store, app (add-on) repositories, GitHub
   release feeds, arbitrary import URLs); a tool whose domain is the local Home
   Assistant instance should use `False`. It is open-world if its output
   carries externally-authored content back to the client, even when a local
@@ -90,23 +103,16 @@ Verify that safety annotations match actual tool behavior:
   `ha_manage_blueprints` and `ha_config_list_dashboard_resources` return
   externally authored content from otherwise local reads.
 
-FastMCP omits a hint that is not set, and the MCP `ToolAnnotations` schema
-then defines the value clients assume: `readOnlyHint=false`,
-`destructiveHint=true`, `idempotentHint=false`, and `openWorldHint=true`.
-
-Set all four hints and a `title` explicitly on every tool. Home Assistant
-2026.10+ copies them into its LLM tool metadata and fills each omitted hint
-with that least-safe default even when another hint makes it irrelevant, so a
-read-only tool without `destructiveHint: False` reaches Home Assistant as
-destructive, and a local tool without `openWorldHint: False` as open-world.
-`tests/src/unit/test_tool_annotations_complete.py` enforces this. Build the
-annotations with `read_only_hints()` or `write_hints()` from
-`src/ha_mcp/tools/tool_hints.py`, which take the title and each hint that
-matters for the tool as required arguments and fill in the rest.
-Annotations describe behavior against current supported upstream versions. A
-side effect present only in an outdated external build does not demote a tool
-from `readOnlyHint`; document the required upstream update instead (the old
-screenshot-engine `settheme` write is the precedent from issue #1991).
+Set all four hints and a `title` explicitly on every tool, built with
+`read_only_hints()` or `write_hints()` from `src/ha_mcp/tools/tool_hints.py`.
+An omitted hint takes the MCP schema's least-safe default (`readOnlyHint=false`,
+`destructiveHint=true`, `idempotentHint=false`, `openWorldHint=true`), and Home
+Assistant copies the hints into its LLM tool metadata, so a read-only tool
+without `destructiveHint: False` reaches it as destructive.
+`tests/src/unit/test_tool_annotations_complete.py` enforces this. Annotations
+describe behavior on current supported upstream versions: a side effect only an
+outdated external build has does not demote a tool from `readOnlyHint` (issue
+#1991).
 
 Flag HIGH severity if annotation contradicts actual behavior in the implementation.
 
@@ -133,12 +139,12 @@ Accepted natural-name exceptions are:
 
 - `ha_restart`, `ha_reload_core`, `ha_eval_template`
 - `ha_report_issue`
-- `ha_read_file`, `ha_write_file`, `ha_bulk_control`, `ha_search`
+- `ha_read_file`, `ha_write_file`, `ha_search`
 
 When no verb fits, update this list rather than forcing an inaccurate name.
 This section is the single source of truth for tool naming.
 
-Flag MEDIUM severity if a tool name violates the rules defined there.
+Flag MEDIUM severity if a tool name violates these rules.
 
 ## Tool File Organization
 
@@ -151,17 +157,13 @@ add manual central registration.
 `register_tool_methods()` discovers decorated methods and adds them to the
 server.
 
-Numeric parameter bounds use `ge=`/`le=`, never `gt=`/`lt=`. From Home
-Assistant 2026.9, Core re-emits every LLM-API tool schema through Probatio's
-OpenAPI 3.0 codec, which writes an exclusive bound the Draft-4 way; the
-Anthropic API validates `input_schema` as draft 2020-12 and rejects the whole
-request, so one exclusive bound anywhere in the toolset fails every
-conversation turn rather than only calls to the tool carrying it (#2361). Pick
-an inclusive floor below any usable value.
-`tests/src/unit/test_tool_schema_exclusive_bounds.py` enforces this over the
-tools the registry registers. It does not reach a schema built outside the
-registry — the search transform's synthesized meta-tools, for instance — so
-those carry the rule without a net under them.
+Numeric parameter bounds use `ge=`/`le=`, never `gt=`/`lt=`: Core re-emits
+LLM-API tool schemas with exclusive bounds in Draft-4 form, which the Anthropic
+API rejects for the whole request, so one such bound breaks every conversation
+turn (#2361). Pick an inclusive floor below any usable value.
+`tests/src/unit/test_tool_schema_exclusive_bounds.py` enforces this for the
+registered tools only; a schema built outside the registry (the search
+transform's meta-tools) has no test.
 
 ```python
 from typing import Any
@@ -224,9 +226,12 @@ handler remaps the intentional error to `INTERNAL_ERROR`.
 
 For validation, call
 `raise_tool_error(create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ...))`.
-For service failures, check `result.get("success")` and raise
-`ErrorCode.SERVICE_CALL_FAILED` with `result.get("error", "Operation failed")`
-as the message. Batch items may append `create_error_response(...)` without
+`client.run_ws_command()` returns Core's `result` and raises Core's refusal as
+`HomeAssistantCommandError`. Let it propagate, so the error carries Core's code
+as `ha_error_code`, or catch it on purpose: `raise_core_refusal()` adds what
+failed, context and suggestions; `read_or_warn()` serves a read the answer can
+do without and warns with Core's code; branch on `.code`, never on the text.
+Never turn a refusal into an empty answer. Batch items may append `create_error_response(...)` without
 raising. Use `raise_error=False` only when the payload must be adjusted before
 raising, and never add timezone metadata to errors.
 
@@ -254,12 +259,12 @@ Guidance that earns its keep in the suggestions:
 
 ### MCP Tool Docstrings
 
-These rules apply to new or modified tool docstrings in the PR diff only -- not to pre-existing docstrings in unchanged files.
+These rules apply to the docstrings of tools the PR adds or changes, not to tools it leaves untouched.
 
 **Flag MEDIUM severity when a new or modified tool docstring:**
 - Does not start with an action verb (`Returns...` should be `Get...`; valid verbs: `Get`, `List`, `Search`, `Create`, `Update`, `Delete`, `Remove`, `Execute`, `Call`, `Manage`, or the tool's own verb when its name is an accepted natural-name exception, such as `Read` for `ha_read_file`)
 - Is missing entirely or is still a placeholder
-- References a non-existent tool (e.g., `ha_get_domain_docs` -- the correct name is `ha_get_skill_guide`)
+- References a non-existent tool (e.g., `ha_get_domain_docs` -- the correct name is `ha_get_skill_guide`). In any text of the server or component, a call written as `ha_name(param=...)` whose tool or parameter does not exist fails `tests/src/unit/test_tool_calls_in_texts.py`.
 - Embeds a full parameter schema instead of deferring to `ha_get_skill_guide`
 - Is a workflow-entry tool but gives no hint about the next natural tool to call
 - Multi-line docstring does not follow this structure: (1) what the tool does, (2) when NOT to use it with preferred alternatives, (3) when to use it, and (4) caveats.
@@ -299,15 +304,8 @@ Python type hints and async/await usage are canonical in [`AGENTS.md` → Code C
 ## Documentation Standards
 
 1. **Comments**: The rule is canonical in [`AGENTS.md` → Code Conventions](../AGENTS.md#code-conventions). Flag comments that restate what the code already says.
-2. **CHANGELOG.md**: The root file and its `homeassistant-addon/` copy are generated by semantic-release (see [`AGENTS.md` → Code Conventions](../AGENTS.md#code-conventions)); flag manual edits to them.
+2. **CHANGELOG.md**: The root file is generated by semantic-release, and `homeassistant-addon/CHANGELOG.md` is written from it at release by `scripts/app_changelog.py` (see [`AGENTS.md` → Code Conventions](../AGENTS.md#code-conventions)); flag manual edits to either.
 3. **Apps, not add-ons**: Follow the canonical terminology and identifier exceptions in [the development reference](../docs/agents/development.md#terminology-apps-not-add-ons). Flag MEDIUM severity when new user-facing text uses the retired product term by itself.
-
-## Architecture Alignment
-
-1. **New tools**: Create `tools_<domain>.py` with `register_<domain>_tools()` function
-2. **Shared logic**: Use service layer (`smart_search/`, `device_control.py`)
-3. **WebSocket operations**: Verify state changes in real-time
-4. **Tool completion**: Operations should wait for completion (not just API acknowledgment)
 
 ## Tool Tags and Return Values
 
@@ -315,26 +313,27 @@ Every tool needs a native FastMCP `tags={"Category Name"}`. Tags feed the
 generated README table, `site/src/data/tools.json`, and the Home Assistant app
 documentation. `sync-tool-docs.yml` regenerates them after merge; use
 `python scripts/extract_tools.py` only when local generated output is needed.
+The same run writes the tool count wherever the docs and the site state it
+(`COUNT_SITES` in `scripts/tool_count_sites.py`), so a pull request that adds a
+tool types no count anywhere; a new sentence that states the count gets an entry
+there. The run also writes the minimum Home Assistant version from `hacs.json`
+into the docs (`MINIMUM_SITES`); the site reads `hacs.json` itself. A pull
+request that changes that version leaves the docs alone: the tests do not
+compare them with `hacs.json`, and the sync writes them after merge.
 
-A tool returns a dict of its result fields. FastMCP sends a returned dict as
-the MCP result's `structuredContent` exactly as returned, with its JSON
-serialization as a text block for older clients, and the MCP specification
-places no requirement on that object's keys beyond a declared `outputSchema`.
-Success and failure are signalled at the protocol level instead: a failure
-raises `ToolError`, which sets `isError: true`. The dict itself therefore
-carries the result fields directly (`{"success": True, "entity_id": ...,
-"state": ...}`); nest them under a key such as `data` only where the payload is
-itself one record distinct from the response metadata, as `ha_config_set_helper`
-does. Whatever shape a tool chooses, it returns that one shape on every branch,
-so a caller never has to guess which key holds the result (issue #1293).
+A tool returns a dict of its result fields, which FastMCP sends as the MCP
+result's `structuredContent`; failure is signalled by raising `ToolError`
+(`isError: true`), not by a key. Put the result fields at the top level
+(`{"success": True, "entity_id": ..., "state": ...}`), nesting them under a key
+such as `data` only where the payload is one record distinct from the response
+metadata, as `ha_config_set_helper` does. A tool returns one shape on every
+branch (issue #1293).
 
 `warnings` is always a top-level `list[str]`, omitted when empty. It is
 never nested in a payload key and never represented by a singular `warning`
-string. Tool-level failure raises `ToolError`; only an item inside a batch
-result may use `{"success": False, "error": {...}}`.
-For a tool that builds its response on several branches, see
+string. For a tool that builds its response on several branches, see
 `config_helpers/schemas.py::HelperResponse` / `_helper_response` and
-`tests/src/unit/test_helper_response_shape.py`.
+`tests/src/unit/helpers/test_helper_response_shape.py`.
 
 ## Tool Waiting Behavior
 
@@ -343,15 +342,15 @@ when a reliable completion signal exists. An optional `wait` parameter
 defaults to `True`:
 
 - Configuration operations poll until the entity is queryable or removed.
-- State-changing service calls poll for the expected state transition.
+- State-changing service calls wait for their targets to report a state.
 - Fire-and-forget automation triggers and external async operations return
   immediately.
 - Query tools return immediately and do not expose `wait`.
 
 Use the shared helpers in `src/ha_mcp/tools/ws_waiters.py`:
 `wait_for_entity_registered()`, `wait_for_entity_removed()`, and
-`wait_for_state_change()`. For bulk work, callers may use `wait=False` and
-then batch-verify.
+`wait_for_state_change()`. A service call through the component confirms all
+its targets from Home Assistant's own events, so it needs none of them.
 
 ## Tool Consolidation and Module Size
 
@@ -364,21 +363,22 @@ This repository exceeds the
 where selection accuracy degrades, so reducing count is a priority. See also
 [Anthropic's tool-design guidance](https://www.anthropic.com/engineering/writing-tools-for-agents).
 
-Consolidation, renaming with a migration path, parameter evolution, and return
-restructuring are not breaking when the same outcome and information remain
-available. Removing functionality with no replacement is breaking.
-
-A rename is not breaking, but a client keeps the tool list it fetched before
+What counts as breaking is under [Breaking Changes](#breaking-changes). A rename
+is not breaking, but a client keeps the tool list it fetched before
 the update until its user refreshes it, and many never do. Keep the old name
 callable for those clients without listing it: add a retired tool name to
 `RENAMED_TOOLS` and a retired parameter name to `RENAMED_PARAMETERS` in
 `src/ha_mcp/renamed_tools.py`. `RenamedToolAliasMiddleware` then serves the
-call under the current name, adds a warning with the refresh steps to the
+call under the current name, sends the notice that makes some clients fetch
+the list again, adds a warning with the refresh steps to the
 result and logs the first use. Never declare the old name in the tool's schema
 or register it as a second tool; either puts it back in `tools/list`. A tool
-folded into another goes in `RENAMED_TOOLS` as well, with an adapter in
-`_RETIRED_ARGUMENT_ADAPTERS` that maps its old arguments onto the tool that
-serves it now. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
+folded into another goes in `RENAMED_TOOLS` as well. Do not adapt its old
+arguments to the tool that serves it now: the call is refused with a pointer to
+the stale tool list (`_RETIRED_ARGUMENT_ADAPTERS` holds older folds and gets no
+new entry). When that tool stood beside the retired one and does more,
+add the retired name to `SETTINGS_NOT_INHERITED`, so that an approval or a
+disabled state stored for it does not carry over. `RENAMED_PARAMETERS` takes only a pure rename: a parameter
 whose meaning or format changed stays rejected, and the unknown-parameter
 rejection names a stale tool list as the likely cause.
 
@@ -399,20 +399,18 @@ This project follows [context engineering](https://www.anthropic.com/engineering
    - Example: Dashboard updates use content hashing, not session tracking
 
 2. **Validation delegation (MEDIUM severity):**
-   - Let Home Assistant's backend handle validation when possible
-   - Keep tool parameters simple - backend handles coercion, defaults, validation
-   - Only add tool-side validation when it genuinely adds value
+   - Home Assistant validates; keep tool parameters simple and pass values on for Core's coercion, defaults and validation
+   - A tool-side check is an HA-MCP safeguard (see [Native Core contracts](#native-core-contracts)), never a copy of a Core rule
 
 3. **Progressive disclosure (flag if violated):**
    - Tool descriptions should be concise, NOT embed full documentation
    - Hint at documentation tools for complex schemas
-   - Error responses should guide next steps (include `suggestions` array)
+   - Error responses guide next steps where Home Assistant's own message does not (a `suggestions` array; [when and how](../docs/agents/native-core-contracts.md#decide-on-the-code-not-the-wording))
    - Return essential data only - let users request details via follow-up tools
 
 4. **When tool-side logic IS valuable:**
-   - Format normalization for UX convenience (e.g., `"09:00"` → `"09:00:00"`)
    - Parsing JSON strings from MCP clients that stringify arrays
-   - Combining multiple HA API calls into one logical operation
+   - Combining the Home Assistant calls one logical operation needs, such as a write and its readback; never rebuilding on the server what Home Assistant does not serve
 
 ## Breaking Changes
 
@@ -451,24 +449,31 @@ Both rendered surfaces — the Astro docs site (`site/`) and the app settings UI
 
 ## Addressing CodeRabbit Reviews
 
-Ensure ALL CodeRabbit review comments are addressed, both inline threads and
-top-level review bodies. CodeRabbit nests some findings — *Outside diff range
-comments* and *Nitpick comments* — inside collapsed sections of the review
-body rather than as inline threads, so they create no unresolved-thread
-signal and a green check while unaddressed. Everything must be addressed:
-read each review body in full and assess those findings exactly like inline
-comments. See the [GitHub workflow reference](../docs/agents/github-workflow.md#review-comments) for the full-body sweep.
+Every CodeRabbit finding is addressed, including the *Outside diff range* and
+*Nitpick* findings collapsed inside review bodies, which open no thread. The
+[GitHub workflow reference](../docs/agents/github-workflow.md#review-comments)
+has the full-body sweep.
 
-## Non-Blocking Suggestions and Scope
+## Suggestions and Scope
 
-Scope is defined by the user (the maintainer / author of the PR), not by the reviewer (bot or human). **Never unilaterally file a follow-up issue or PR** — raise scope concerns in the PR review and let the user decide whether to address inline, defer, or dismiss. Do not skip legitimate findings — surface them.
-
-If you believe a finding is likely out of scope, say so explicitly so the user can verify: *"This may be out of scope — user should verify. I think it is out of scope because [specific reason]."* Do not bucket findings as "for a future PR" or "post-merge follow-up."
-
-Do not phrase findings as "post-merge follow-up," "nice to have," or "happy to file an issue" when the change is small and bundleable. Either apply the suggestion inline with a code suggestion block, or raise it plainly and let the user decide.
-
-See AGENTS.md § *Boy Scout Rule — Handling Discovered Improvements* for the author/agent-side rule.
+Scope is the PR author's call, not the reviewer's (bot or human); the author-side rule is AGENTS.md § *Boy Scout Rule — Handling Discovered Improvements*. Raise every legitimate finding in the review, with a code suggestion where it fits, and never file a follow-up issue or PR. Never label one "for a future PR", "post-merge follow-up" or "nice to have"; if it may be out of scope, say why and let the author decide.
 
 ## Native Core contracts
 
-Read and write wrappers follow the [native Core contract guidance](../docs/agents/native-core-contracts.md). Native covers Core, the frontend, Supervisor and the hassio proxy alike, and the `ha_mcp_tools` component is the in-process route to Core's own objects, served by either of its config entries (the embedded server has it without the File & YAML Tools entry). A migration rebuilds the tool on the native path that serves it best, comparing every native path (Core REST vs WebSocket, Supervisor vs Core) instead of defaulting to the one the tool uses today; the current transport, parameters and response shape are not constraints, and every capability an agent has today stays reachable. Keep domain validation in Core; distinguish wrapper safeguards and incomplete schema descriptions from native validation. A hand-copied Core rule, field list or accepted-value set on the server side is a finding whether or not the change touches the component; the fix is a component bridge with a native fallback. A Home Assistant flow is answered step by step with its `flow_id`: one step per call, or several from an ordered list of answers, each sent unchanged to the step the flow is then at. It is never walked from one packed payload.
+Read and write wrappers follow the [native Core contract guidance](../docs/agents/native-core-contracts.md). Native covers Core, the frontend, Supervisor and the hassio proxy alike. The `ha_mcp_tools` component is the in-process route to Core's own objects and to the installed frontend build, served by either of its config entries (the embedded server has it without the File & YAML Tools entry). Domain validation stays in Core; name wrapper safeguards and incomplete schema descriptions as such, never as Core's validation.
+
+Flag:
+
+- A hand-copied Core or frontend rule, field list or accepted-value set on the server side, whether or not the change touches the component. The fix reads it from Home Assistant: Core's REST or WebSocket API where that serves it, otherwise the component (Core's objects in process, or the installed frontend build for a rule only the frontend holds).
+- A rework that keeps the tool on the native path it uses today without comparing the others (Core REST vs WebSocket, Supervisor vs Core). The current transport, parameters and response shape are not constraints, and every capability an agent has today stays reachable.
+- A bridge that works only while the File & YAML Tools entry is present.
+- A new no-component route, or new behaviour, an option or a refinement (more fields compared, more of what it missed named) on an existing one; such an installation gets a hint that the feature needs the component. A no-component route is code that serves only an installation without the component (the **Absent** case in [compatibility](../docs/agents/custom-component.md#compatibility)); the opt-in `legacy_component_fallback` also turns it on, unsupported and frozen, for an outdated or failing one. It never runs in the embedded server. A read or write every installation sends straight to Core, the embedded server included, is not one: do not flag a change to it for reaching installations without the component, and do not ask for it to be gated.
+- A change that breaks a no-component route without deleting it. Do not raise a finding that asks for other work on one (a fix, a test, a refinement), nor one about a case that arises only with `legacy_component_fallback` on.
+- An installed component that is outdated, or that itself fails or does not answer a command, answered from a no-component route instead of an error; [compatibility](../docs/agents/custom-component.md#compatibility) says what advice each case gets and which cases are not findings.
+- Code or a test that keeps a mismatched server and component working (a request key or argument only the other version sends, a second code path, an automatic fallback): a version mismatch is not a supported installation. The version check and its update error are not this; the routes the opt-in `legacy_component_fallback` turns on are frozen like any no-component route.
+- A call that hides Core's error, reports a skipped command as failed, treats startup as absence, or reports a saved write as failed. A malformed reply is an internal error to report.
+- A dependency on Home Assistant's own MCP server being set up. Where Core ships its own tool for the job, the component calls it in process through Core's LLM API and returns its answer whole, with additions beside Core's keys.
+- A Home Assistant flow walked from one packed payload. A flow is answered step by step with its `flow_id`: one step per call, or several from an ordered list of answers, each sent unchanged to the step the flow is then at.
+- An error routed on its wording; route on its code, HTTP status or exception type. A wording test outside `error_wording.py` is a finding (`scripts/error_wording.py`).
+- A change that adds its own tool's contract to the contracts document.
+- A new entry in `tests/src/unit/native_contract_exceptions.yml`. `scripts/native_contract_ratchet.py` fails a new or edited handwritten copy, and an entry needs a maintainer's approval ([development reference](../docs/agents/development.md#code-quality)). Flag one whose expression is not HA-MCP's own vocabulary or policy and does not pass on or disclose what Core sent, one that keeps a scope Core itself lists, and a frozen route whose call path does not show it serves only installations without the component.

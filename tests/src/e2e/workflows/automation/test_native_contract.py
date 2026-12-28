@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import (
     wait_for_condition,
     wait_for_entity_registration,
@@ -48,14 +49,13 @@ async def _registry_disable(ha_client: Any, entity_id: str) -> None:
     ha_set_entity refuses to registry-disable an automation, so this goes
     through Core's registry command directly.
     """
-    reply = await ha_client.send_websocket_message(
+    await ha_client.run_ws_command(
         {
             "type": "config/entity_registry/update",
             "entity_id": entity_id,
             "disabled_by": "user",
         }
     )
-    assert reply.get("success") is True, reply
 
     async def _state_gone() -> bool:
         states = await ha_client.get_states()
@@ -129,7 +129,8 @@ async def test_fresh_explicit_id_reports_created_then_updated(mcp_client) -> Non
             )
             assert first["operation"] == "created", first
             second = await mcp.call_tool_success(
-                "ha_config_set_automation", {"entity_id": config_id, "config": config}
+                "ha_config_set_automation",
+                {"entity_id": config_id, "config": config, "force_replace": True},
             )
             assert second["operation"] == "updated", second
         finally:
@@ -384,7 +385,7 @@ async def test_component_validates_with_cores_own_validator(ha_client) -> None:
     """The automation_config bridge finds Core's validator on this Core: a
     missing one would answer ``unavailable`` and every write would fall back
     to Core's REST answer without the bridge."""
-    reply = await ha_client.send_websocket_message(
+    reply = await ha_client.run_ws_command(
         {
             "type": "ha_mcp_tools/automation_config",
             "action": "validate",
@@ -394,9 +395,8 @@ async def test_component_validates_with_cores_own_validator(ha_client) -> None:
             },
         }
     )
-    assert reply.get("success") is True, reply
-    assert reply["result"]["status"] == "failed_triggers", reply
-    assert "Invalid trigger 'battery.low' specified" in reply["result"]["error"], reply
+    assert reply["status"] == "failed_triggers", reply
+    assert "Invalid trigger 'battery.low' specified" in reply["error"], reply
 
 
 async def test_get_entity_row_is_cores_registry_row(mcp_client, ha_client) -> None:
@@ -415,11 +415,10 @@ async def test_get_entity_row_is_cores_registry_row(mcp_client, ha_client) -> No
             got = await mcp.call_tool_success(
                 "ha_config_get_automation", {"entity_id": entity_id}
             )
-            core = await ha_client.send_websocket_message(
+            core = await ha_client.run_ws_command(
                 {"type": "config/entity_registry/get", "entity_id": entity_id}
             )
-            assert core.get("success") is True, core
-            assert set(got["entity"]) == set(core["result"]), (got, core)
+            assert set(got["entity"]) == set(core), (got, core)
             assert {"aliases", "capabilities"} <= set(got["entity"]), got
         finally:
             await _remove(mcp_client, config_id)
@@ -499,9 +498,11 @@ async def test_blueprint_change_that_breaks_an_automation_is_reported(
             assert got["validation"]["status"] == "failed_blueprint", got
             assert "Missing input" in (got["validation"]["error"] or ""), got
             # Core holds only an unavailable placeholder for it, whose
-            # reference readers answer empty sets; the read says the
-            # references are unavailable rather than listing none.
-            assert got["references"] is None, got
+            # reference readers answer empty sets; the read names the
+            # blueprint and warns that it is all there is.
+            # Only the component can name the blueprint of what did not load.
+            expected = {"blueprint": path} if component_surface_available() else None
+            assert got["references"] == expected, got
             assert got["warnings"], got
         finally:
             # Home Assistant refuses to delete a blueprint an automation uses.
@@ -554,16 +555,13 @@ async def test_get_reports_the_entities_core_says_it_uses(mcp_client) -> None:
             await _remove(mcp_client, config_id)
 
 
+@pytest.mark.component_topology
 async def test_get_lists_what_the_automation_uses_with_or_without_the_component(
     mcp_client,
 ) -> None:
     """Without the component's bridge the read cannot list the references, so
     it carries Core's broader Related set (search/related) under its own key
-    and says so; with the bridge the references stand alone (#2967).
-
-    Which one answers follows the live component rather than the lane: a HAOS
-    test enables the baked server entry mid-session and leaves it enabled.
-    """
+    and says so; with the bridge the references stand alone (#2967)."""
     tag = _tag()
     config_id = f"e2e_related_{tag}"
     config = _config(
@@ -590,7 +588,7 @@ async def test_get_lists_what_the_automation_uses_with_or_without_the_component(
                 predicate=_lists_the_light,
                 description="automation read lists the light it targets",
             )
-            if got["references"] is not None:
+            if component_surface_available():
                 assert "related" not in got, got
             else:
                 assert "light.bed_light" in got["related"]["entity"], got
@@ -661,3 +659,47 @@ async def test_none_and_all_targets_are_not_warned(mcp_client) -> None:
             assert not any(w.get("value") in ("none", "all") for w in warnings), created
         finally:
             await _remove(mcp_client, config_id)
+
+
+_YAML_PACKAGE = "custom_packages/e2e_yaml_defined.yaml"
+
+
+@pytest.mark.component_topology
+async def test_package_automation_and_script_read_as_loaded_and_refuse_writes(
+    mcp_client: Any,
+) -> None:
+    """An automation and a script from a YAML package were reported as having
+    no config, and a script write stored a second copy in scripts.yaml."""
+    with_component = component_surface_available()
+    reads = {
+        "automation": ("entity_id", "automation.e2e_yaml_defined_night", "actions", 4),
+        "script": ("script_id", "e2e_yaml_defined_speakers", "sequence", 14),
+    }
+    async with MCPAssertions(mcp_client) as mcp:
+        for domain, (param, target, steps, line) in reads.items():
+            data = await mcp.call_tool_success(
+                f"ha_config_get_{domain}", {param: target}
+            )
+            assert data["config"][steps] == [
+                {"event": f"e2e_yaml_defined_{domain}_only"}
+            ]
+            assert data["source"] == {
+                "kind": "yaml",
+                "editable": False,
+                "file": _YAML_PACKAGE if with_component else None,
+                "line": line if with_component else None,
+            }, data["source"]
+            # Without the component the file is unknown, and the read says so.
+            says_so = any("loaded_config command" in w for w in data["warnings"])
+            assert says_so != with_component, data["warnings"]
+
+        refused = await mcp.call_tool_failure(
+            "ha_config_set_script",
+            {
+                "script_id": "e2e_yaml_defined_speakers",
+                "config": {"alias": "Changed", "sequence": [{"delay": 1}]},
+            },
+            expected_error="defined in YAML",
+        )
+        assert refused["error"]["code"] == "CONFIG_NOT_FOUND", refused
+        assert refused["source"]["kind"] == "yaml", refused

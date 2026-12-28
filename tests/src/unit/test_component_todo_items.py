@@ -40,7 +40,6 @@ from pytest_homeassistant.common import (
 )
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools import todo_items
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantAuthError,
@@ -50,8 +49,9 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.client.rest_client import HomeAssistantError as ClientError
 from ha_mcp.tools import component_todo
-from ha_mcp.tools.component_api import ComponentCaps
+from ha_mcp.tools.component_api import get_component_caps
 
+from ._command_faults import dropped_on, pooled_socket
 from ._component_core import ws_call, ws_result
 
 LIST = "todo.tasks"
@@ -171,7 +171,7 @@ async def _reply(
 ) -> dict[str, Any]:
     """Core's WebSocket reply to one ``ha_mcp_tools/todo_item`` action."""
     return await ws_call(
-        ws, todo_items.WS_TODO_ITEM, entity_id=entity_id, action=action, **fields
+        ws, "ha_mcp_tools/todo_item", entity_id=entity_id, action=action, **fields
     )
 
 
@@ -585,11 +585,9 @@ class TestComponent:
         )
         assert reply["success"], reply
 
-    async def test_command_registered_and_advertised(
+    async def test_command_registered(
         self, component_ws: MockHAClientWebSocket
     ) -> None:
-        info = await ws_result(component_ws, "ha_mcp_tools/info")
-        assert todo_items.CAPABILITY in info["capabilities"]
         assert (await _run(component_ws, "resolve", refs=["Milk"]))["success"]
 
     async def test_command_is_admin_gated(
@@ -604,30 +602,6 @@ class TestComponent:
 
 
 # --- server client --------------------------------------------------------------
-
-
-class _Client:
-    def __init__(self, result: Any = None, raise_: Exception | None = None) -> None:
-        self.sent: list[dict[str, Any]] = []
-        self.result = result
-        self.raise_ = raise_
-
-    async def send_websocket_message(self, message: dict[str, Any]) -> Any:
-        self.sent.append(message)
-        if self.raise_ is not None:
-            raise self.raise_
-        return self.result
-
-
-@pytest.fixture
-def caps(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    served = ComponentCaps(1, "2.2.2", frozenset({component_todo.CAPABILITY}), {})
-    monkeypatch.setattr(
-        component_todo, "get_component_caps", AsyncMock(return_value=served)
-    )
-    invalidate = MagicMock()
-    monkeypatch.setattr(component_todo, "invalidate_caps", invalidate)
-    return invalidate
 
 
 @pytest.mark.usefixtures("tasks")
@@ -660,11 +634,12 @@ class TestClient:
         # after it would raise here.
         monkeypatch.setattr(
             core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantConnectionError("must not be sent")),
         )
         assert await component_todo.todo_item(core_client, LIST, "resolve") is None
 
+    @pytest.mark.legacy_component_fallback
     async def test_not_sent_falls_back(
         self,
         component_core_client: HomeAssistantClient,
@@ -673,7 +648,7 @@ class TestClient:
     ) -> None:
         monkeypatch.setattr(
             component_core_client,
-            "send_websocket_message",
+            "run_ws_command",
             AsyncMock(side_effect=HomeAssistantCommandNotSent("down")),
         )
         got = await component_todo.todo_item(
@@ -719,26 +694,47 @@ class TestClient:
         assert body["error"]["code"] == "AUTH_INVALID_TOKEN"
         assert "write_outcome_unknown" not in json.dumps(body)
 
-    async def test_rejection_after_a_sent_attempt_is_an_unknown_outcome(
-        self, caps: MagicMock
+    async def test_write_dropped_after_core_got_it_is_an_unknown_outcome(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        tasks: _TaskList,
     ) -> None:
-        # Raised when an earlier attempt may have sent the command.
-        dropped = HomeAssistantConnectionError("rejected")
-        dropped.__cause__ = HomeAssistantAuthError("WebSocket authentication failed")
-        with pytest.raises(ToolError) as exc_info:
-            await component_todo.todo_call(_Client(raise_=dropped), LIST, "add")
+        """The add may have landed, so a retry could add the item twice."""
+        assert await get_component_caps(component_core_client) is not None
+        socket = await pooled_socket(component_core_client)
+        with (
+            dropped_on(hass, "ha_mcp_tools/todo_item", socket),
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await component_todo.todo_call(
+                component_core_client, LIST, "add", data={"item": "Eggs"}
+            )
         body = json.loads(str(exc_info.value))
         assert body["error"]["code"] == "SERVICE_CALL_FAILED"
         assert body["write_outcome_unknown"] is True
+        assert len(tasks.rows) == 3
 
-    async def test_unknown_command_falls_back(
-        self, core_client: HomeAssistantClient, caps: MagicMock
+    @pytest.mark.legacy_component_fallback
+    async def test_command_the_component_no_longer_has_falls_back(
+        self,
+        hass: HomeAssistant,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        # The capabilities say todo_item; Core, without the component, answers
-        # unknown_command.
-        assert await component_todo.todo_item(core_client, LIST, "add") is None
-        caps.assert_called_once_with(core_client)
+        """The capabilities still say todo_item; Core answers unknown_command
+        for the command a downgraded component no longer registers."""
+        assert await get_component_caps(component_core_client) is not None
+        monkeypatch.delitem(hass.data["websocket_api"], "ha_mcp_tools/todo_item")
+        invalidated = MagicMock(wraps=component_todo.invalidate_caps)
+        monkeypatch.setattr(component_todo, "invalidate_caps", invalidated)
+        got = await component_todo.todo_item(
+            component_core_client, LIST, "add", data={"item": "Eggs"}
+        )
+        assert got is None
+        invalidated.assert_called_once_with(component_core_client)
 
+    @pytest.mark.legacy_component_fallback
     async def test_core_without_todo_parts_falls_back(
         self,
         component_core_client: HomeAssistantClient,
@@ -749,6 +745,33 @@ class TestClient:
             component_core_client, LIST, "add", data={"item": "Eggs"}
         )
         assert got is None
+
+    async def test_a_missing_todo_api_preserves_the_components_refusal(
+        self,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delattr(todo_entity, "api_items_factory")
+        with pytest.raises(ToolError) as failed:
+            await component_todo.todo_call(
+                component_core_client, LIST, "resolve", refs=["Milk"]
+            )
+        body = json.loads(str(failed.value))
+        assert body["ha_error_code"] == "unsupported"
+        assert "Marketplace" not in str(body)
+
+    async def test_a_failed_write_keeps_cores_code_and_the_unknown_outcome(
+        self, component_core_client: HomeAssistantClient, tasks: _TaskList
+    ) -> None:
+        tasks.failure = HomeAssistantError("boom")
+        with pytest.raises(ToolError) as failed:
+            await component_todo.todo_call(
+                component_core_client, LIST, "add", data={"item": "Eggs"}
+            )
+        body = json.loads(str(failed.value))
+        assert body["write_outcome_unknown"] is True
+        assert body["ha_error_code"] == "home_assistant_error"
+        assert "boom" in body["error"]["message"]
 
     async def test_failed_command_is_an_error(
         self, component_core_client: HomeAssistantClient, tasks: _TaskList

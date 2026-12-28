@@ -7,20 +7,18 @@ entity search, and the enrichment methods of the search tool class.
 import asyncio
 import logging
 from collections.abc import Mapping
-from typing import Any, Literal
+from typing import Any
 
+from ...client.exceptions import HomeAssistantCommandError
 from ...errors import create_validation_error
-from ...utils.device_registry_semantics import (
-    build_device_registry_snapshot,
-    effective_entity_area_id,
-)
 from ...utils.entity_membership import normalize_member_entity_ids
 from ...utils.fuzzy_search import apply_hidden_penalty
-from ...visibility.resolver import (
-    device_registry_needed_for_visibility,
-    load_hidden_set,
-)
+from ...visibility.resolver import load_hidden_set
 from ..coercion import parse_string_list_param
+from ..component_advice import component_unusable_warning
+from ..component_api import ComponentCaps
+from ..component_devices import device_areas, device_list_rows, entity_area
+from ..component_registries import registry_list_rows
 from ..helpers import (
     raise_tool_error,
 )
@@ -37,8 +35,7 @@ logger = logging.getLogger(__name__)
 
 
 # The documented per-record entity surface (result_fields= "Available keys").
-# Both legacy entity paths emit exactly these; the component path is trimmed
-# to them in _shape_component_search_response.
+# Both legacy entity paths emit exactly these.
 _ENTITY_RECORD_KEYS = (
     "entity_id",
     "friendly_name",
@@ -50,11 +47,10 @@ _ENTITY_RECORD_KEYS = (
 
 
 # Opt-in enrichment fields result_fields= can request on top of the base record
-# (issue #1813 C1). Emitted per entity ONLY when named in result_fields — the
-# default record shape stays the six _ENTITY_RECORD_KEYS. The component search
-# already computes these per hit (its area/floor/labels/aliases registry join);
-# the legacy path joins them from the registries on demand
-# (SearchTools._fetch_entity_enrichment). Ordered so a projected record lists them
+# (issue #1813 C1). Emitted per entity ONLY when named in result_fields. The route
+# without the component joins them from the registries on demand
+# (SearchTools._fetch_entity_enrichment); the component returns labels and aliases as
+# the entity registry holds them. Ordered so a projected record lists them
 # consistently regardless of the caller's result_fields order.
 _ENRICHMENT_FIELDS: tuple[str, ...] = ("area", "floor", "labels", "aliases")
 
@@ -67,67 +63,41 @@ _MEMBERSHIP_FIELDS: tuple[str, ...] = ("is_group", "member_entity_ids")
 # attribute). Only the component can ask Core for it, so a record carries it
 # on the component path alone.
 _COMPOSED_NAME_FIELD = "name"
-# A search without a current component sees less (an entity only by its id,
-# legacy friendly_name and aliases), so a search that finds nothing may be one
-# the component would have answered.
-_NO_COMPONENT_EMPTY_SEARCH_HINT = (
-    "No ha_mcp_tools component detected; for full search functionality, "
-    "install it via HACS (the Marketplace on Home Assistant 2026.11+)."
-)
-_OLD_COMPONENT_EMPTY_SEARCH_HINT = (
-    "The installed ha_mcp_tools component is out of date; for full search "
-    "functionality, update it."
-)
 _COMPOSED_NAME_UNAVAILABLE = (
     "name was requested, but the ha_mcp_tools component did not serve this "
     "search and only it can ask Home Assistant for an entity's composed name; "
     "the records carry friendly_name, the legacy name"
 )
-_COMPOSED_NAME_NEEDS_UPDATE = (
-    "name was requested, but the installed ha_mcp_tools component predates "
-    "composed names; update it. The records carry friendly_name, the legacy name"
-)
-
-
-ComponentNaming = Literal["absent", "outdated", "current"]
 
 
 def _composed_name_notes(
     *,
     name_served: bool,
-    component: ComponentNaming,
+    caps: ComponentCaps | None,
     name_requested: bool,
     nothing_found: bool,
 ) -> list[str]:
-    """Warnings for a search that ran without a current component.
+    """Warnings for a search the component did not serve.
 
-    ``name_served`` is true when a component that composes names answered;
-    nothing is missing then. Otherwise a requested ``name`` and a search that
-    found nothing each say what is in the way: no component (or none that
-    answered), or one that is out of date. A search the legacy path served
-    while a current component is installed carries no hint.
+    ``name_served`` is true when the component answered; nothing is missing
+    then. Otherwise a requested ``name`` says only the component composes it,
+    and a search that found nothing without a current component says to install or
+    update it: it saw an entity only by its id, legacy friendly_name and aliases.
     """
     if name_served:
         return []
     notes: list[str] = []
     if name_requested:
-        notes.append(
-            _COMPOSED_NAME_NEEDS_UPDATE
-            if component == "outdated"
-            else _COMPOSED_NAME_UNAVAILABLE
-        )
-    if nothing_found and component != "current":
-        notes.append(
-            _OLD_COMPONENT_EMPTY_SEARCH_HINT
-            if component == "outdated"
-            else _NO_COMPONENT_EMPTY_SEARCH_HINT
-        )
+        notes.append(_COMPOSED_NAME_UNAVAILABLE)
+    if nothing_found and (caps is None or caps.outdated):
+        notes.append(component_unusable_warning(caps, "this search saw less"))
     return notes
 
 
-# Every field name result_fields= accepts — base record keys plus opt-in
-# enrichment and membership keys. Unknown names are rejected up front rather
-# than silently projecting to empty records.
+# ha_search's own field names for result_fields= — base record keys plus
+# opt-in enrichment and membership keys. Without the component any other name
+# is rejected up front rather than silently projecting to empty records; with
+# it, any other name is a field of Core's entity registry record.
 _ALLOWED_RESULT_FIELDS: frozenset[str] = (
     frozenset(_ENTITY_RECORD_KEYS)
     | frozenset(_ENRICHMENT_FIELDS)
@@ -136,14 +106,28 @@ _ALLOWED_RESULT_FIELDS: frozenset[str] = (
 )
 
 
-def _validate_result_field_names(parsed: list[str] | None) -> None:
+# With the component every other name is a field of Core's registry record. Home
+# Assistant's own searches give an order, so no score or match_type.
+_COMPONENT_RESULT_FIELDS = frozenset(
+    {*_ENTITY_RECORD_KEYS[:4], _COMPOSED_NAME_FIELD, *_MEMBERSHIP_FIELDS}
+)
+
+
+def _registry_fields(parsed_result_fields: list[str] | None) -> list[str]:
+    """The requested names that are not keys of the component's records, which it
+    checks as fields of Home Assistant's entity registry record."""
+    return [f for f in parsed_result_fields or () if f not in _COMPONENT_RESULT_FIELDS]
+
+
+def _validate_result_field_names(
+    parsed: list[str] | None, *, allow_registry_fields: bool = False
+) -> None:
     """Reject unknown ``result_fields`` names with the standard validation error.
 
-    ``result_fields`` now drives area/floor/labels/aliases enrichment (issue #1813
-    C1), so an unrecognised name is a hard error rather than a silently-empty
-    projection: the server must know which fields to compute. Empty is rejected too
-    (omit the parameter for full records). Called once in ``ha_search`` so both the
-    component and legacy serving paths share one contract.
+    An unrecognised name is an error, not a silently empty projection. Empty is rejected too
+    (omit the parameter for full records). With ``allow_registry_fields`` (the
+    component serves the search) a name ha_search does not know is a field of
+    Core's entity registry record, which the component checks.
     """
     if parsed is None:
         return
@@ -155,12 +139,16 @@ def _validate_result_field_names(parsed: list[str] | None) -> None:
                 parameter="result_fields",
             )
         )
+    if allow_registry_fields:
+        return
     unknown = [f for f in parsed if f not in _ALLOWED_RESULT_FIELDS]
     if unknown:
         raise_tool_error(
             create_validation_error(
                 f"Unknown result_fields: {unknown}. "
-                f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}.",
+                f"Valid keys: {sorted(_ALLOWED_RESULT_FIELDS)}. Fields of "
+                "Home Assistant's entity registry record need a current "
+                "ha_mcp_tools component.",
                 parameter="result_fields",
             )
         )
@@ -170,8 +158,7 @@ def _requested_enrichment(parsed_result_fields: list[str] | None) -> tuple[str, 
     """The enrichment fields named in ``result_fields``, in canonical order.
 
     Empty when ``result_fields`` is unset or names only base record keys — the
-    signal that no enrichment work (component key retention or a legacy registry
-    join) is needed, keeping the default search path cost-free.
+    signal that no registry join is needed.
     """
     if not parsed_result_fields:
         return ()
@@ -224,28 +211,22 @@ def _add_membership_fields(
 
 
 def _ws_result_map(resp: Any) -> dict[str, dict[str, Any]]:
-    """The ``{entity_id: entry}`` map from a ``config/entity_registry/get_entries`` reply."""
-    if isinstance(resp, dict) and resp.get("success"):
-        result = resp.get("result")
-        if isinstance(result, dict):
-            return {k: v for k, v in result.items() if isinstance(v, dict)}
+    """The ``{entity_id: entry}`` map of a ``config/entity_registry/get_entries`` read."""
+    if isinstance(resp, dict):
+        return {k: v for k, v in resp.items() if isinstance(v, dict)}
     return {}
 
 
 def _ws_registry_rows(resp: Any) -> list[Any]:
-    """Return rows from a successful registry-list response, else an empty list."""
-    if isinstance(resp, dict) and resp.get("success"):
-        result = resp.get("result")
-        if isinstance(result, list):
-            return result
-    return []
+    """The rows of a gathered registry read, empty when it raised."""
+    return resp if isinstance(resp, list) else []
 
 
 def _ws_registry_index(resp: Any, key: str) -> dict[str, dict[str, Any]]:
-    """Index a ``config/*_registry/list`` reply by its id field (area_id/floor_id/…).
+    """Index the rows of ``config/*_registry/list`` by their id field (area_id/floor_id/…).
 
-    A failed / malformed reply (the ``return_exceptions=True`` gather may hand back
-    an exception) yields an empty index so the enrichment degrades that field to
+    A failed read (the ``return_exceptions=True`` gather hands back its
+    exception) yields an empty index so the enrichment degrades that field to
     empty rather than raising.
     """
     out: dict[str, dict[str, Any]] = {}
@@ -256,15 +237,14 @@ def _ws_registry_index(resp: Any, key: str) -> dict[str, dict[str, Any]]:
 
 
 def _ws_read_failed(resp: Any) -> bool:
-    """True when a gathered registry read raised or returned a non-success reply.
+    """True when a gathered registry read raised.
 
-    Mirrors the guard inside :func:`_ws_result_map` / :func:`_ws_registry_index`
-    (which quietly degrade a bad reply to an empty map). Surfacing the same
-    condition lets the enrichment join report the degradation instead of emitting
-    present-but-null area/floor/labels/aliases indistinguishable from a genuinely
-    unassigned entity.
+    :func:`_ws_result_map` / :func:`_ws_registry_index` quietly degrade it to an
+    empty map. Surfacing the same condition lets the enrichment join report the
+    degradation instead of emitting present-but-null area/floor/labels/aliases
+    indistinguishable from a genuinely unassigned entity.
     """
-    return not (isinstance(resp, dict) and resp.get("success"))
+    return not isinstance(resp, (dict, list))
 
 
 def _entity_enrichment_fields(
@@ -273,17 +253,15 @@ def _entity_enrichment_fields(
     floors: dict[str, dict[str, Any]],
     labels: dict[str, dict[str, Any]],
     devices: dict[str, dict[str, Any]],
-    device_areas: dict[str, str | None],
+    areas_by_device: dict[str, str | None],
     requested: tuple[str, ...],
 ) -> dict[str, Any]:
     """Compute the requested enrichment fields for one entity from registry data.
 
-    Mirrors the component's ``_registry_enrichment`` so the legacy and
-    component-served ``result_fields`` values agree: device-inherited area/labels
-    (the entity's own value wins, else the device's direct-or-parent effective
-    area), area→floor resolution, and
-    label id→name (falling back to the id when a label has no name). ``aliases``
-    pass through from the registry entry. Only the requested keys are returned.
+    Device-inherited area/labels (the entity's own value wins, else the device's
+    direct-or-parent effective area), area→floor resolution, and label id→name
+    (falling back to the id when a label has no name). ``aliases`` pass through
+    from the registry entry. Only the requested keys are returned.
 
     String aliases only: HA core's aliases can carry the COMPUTED_NAME sentinel,
     which serializes as ``null`` over the WS registry read; a blind ``str()`` would
@@ -292,7 +270,7 @@ def _entity_enrichment_fields(
     the sentinel stands for is already matched via the friendly name).
     """
     aliases = sorted(a for a in (entry.get("aliases") or []) if isinstance(a, str))
-    area_id = effective_entity_area_id(entry, device_areas)
+    area_id = entity_area(entry, areas_by_device)
     label_ids = set(entry.get("labels") or [])
     device_id = entry.get("device_id")
     device = devices.get(device_id) if device_id else None
@@ -423,27 +401,6 @@ def _validate_entity_search_params(
     return query, domain_filter, area_filter, parsed_result_fields
 
 
-def _raise_gather_exceptions(
-    state_result: Any, registry_result: Any, device_result: Any
-) -> None:
-    """Re-raise fatal exceptions captured by an ``asyncio.gather(..., return_exceptions=True)``.
-
-    ``state_result`` failure is always fatal. Auth/connection errors must
-    propagate so the agent sees "your token is invalid" instead of "zero
-    entities matched". ``CancelledError`` on the registry/device results
-    comes through gather as a captured exception even when
-    ``return_exceptions=True``; it has to propagate or the canceller waits
-    forever. Other registry/device failures are tolerated by the caller (we
-    just lose the hidden filter).
-    """
-    if isinstance(state_result, BaseException):
-        raise state_result
-    if isinstance(registry_result, asyncio.CancelledError):
-        raise registry_result
-    if isinstance(device_result, asyncio.CancelledError):
-        raise device_result
-
-
 def _match_exact_search_entity(
     entity: dict[str, Any],
     query_lower: str,
@@ -523,16 +480,13 @@ async def _exact_match_search(
 
     ``prefetched_states`` / ``prefetched_registry`` are the snapshots the
     ha_search orchestrator shares with the config branch when both run (``None``
-    = fetch here). The device registry is fetched only when the loaded visibility
-    config has an area/label dimension that consumes it.
+    = fetch here).
     """
     # Fetch states + entity registry in parallel (unless the orchestrator already
     # shared them). Registry-list failure is tolerated (we just lose the hidden
     # filter); states-fetch failure is fatal — auth/connection errors must
     # propagate so the agent sees "your token is invalid" instead of "zero
-    # entities matched". The device registry is gated: it only feeds the
-    # visibility area/label dimensions, so a default/area-free config skips it.
-    need_device = await device_registry_needed_for_visibility()
+    # entities matched".
     fetch_coros: list[Any] = []
     fetch_slots: list[str] = []
     if prefetched_states is None:
@@ -540,14 +494,9 @@ async def _exact_match_search(
         fetch_slots.append("states")
     if prefetched_registry is None:
         fetch_coros.append(
-            client.send_websocket_message({"type": "config/entity_registry/list"})
+            client.run_ws_command({"type": "config/entity_registry/list"})
         )
         fetch_slots.append("registry")
-    if need_device:
-        fetch_coros.append(
-            client.send_websocket_message({"type": "config/device_registry/list"})
-        )
-        fetch_slots.append("device")
     fetched = (
         await asyncio.gather(*fetch_coros, return_exceptions=True)
         if fetch_coros
@@ -562,19 +511,19 @@ async def _exact_match_search(
         if prefetched_registry is not None
         else slots.get("registry")
     )
-    device_result: Any = slots.get("device")
-    _raise_gather_exceptions(state_result, registry_result, device_result)
+    # States failure is fatal: an auth or connection error must reach the agent
+    # instead of reading as zero matches; a registry failure only loses the
+    # hidden filter.
+    if isinstance(state_result, BaseException):
+        raise state_result
     all_entities = state_result
     hidden_ids = _build_hidden_ids(registry_result)
     # Opt-in visibility filter: a hard exclude (unlike the hidden_by score
-    # penalty). Fails open — load_hidden_set returns an empty set on any
-    # config/load error, so a bad config never blanks results. Do NOT wrap in
-    # try/except here, or the failure mode inverts to fail-closed (hide all).
-    # states + client let the allowlist reach states-only entities and the
-    # opt-in Assist-exposure dimension fetch its data; the device registry lets
-    # the area/label dimensions match a device-bound entity by its device.
+    # penalty). A config that cannot be loaded hides nothing, so it never blanks
+    # results; a failing component raises its own error. Do NOT wrap in
+    # try/except here: that would show what the filter hides.
     visibility_hidden, visibility_warnings = await load_hidden_set(
-        registry_result, state_result, client, device_result
+        registry_result, state_result, client
     )
 
     query_lower = query.lower().strip()
@@ -632,9 +581,9 @@ class EntityEnrichmentMixin(SearchToolsBase):
         one ``config/entity_registry/get_entries`` gives each id's aliases + area_id
         + label ids + device_id, and the area/floor/label registry lists resolve
         those ids to NAMES (the device registry supplies device-inherited
-        area/labels, matching the component's ``_registry_enrichment``). Only the
-        registries a requested field actually needs are fetched — an aliases-only
-        request skips the four ``*_registry/list`` reads, and a caller that already
+        area/labels). Only the registries a requested field actually needs are
+        fetched — an aliases-only
+        request skips the four registry list reads, and a caller that already
         holds the registry entries (the area-mode haystack fetch) passes them as
         ``prefetched_entries`` so no second ``get_entries`` round-trip is made.
         Each fetch is fault-tolerant (``return_exceptions=True`` + the ``_ws_*``
@@ -651,7 +600,7 @@ class EntityEnrichmentMixin(SearchToolsBase):
         coros: list[Any] = []
         if prefetched_entries is None:
             coros.append(
-                self._client.send_websocket_message(
+                self._client.run_ws_command(
                     {
                         "type": "config/entity_registry/get_entries",
                         "entity_ids": entity_ids,
@@ -660,19 +609,11 @@ class EntityEnrichmentMixin(SearchToolsBase):
             )
         if need_names:
             coros.extend(
-                self._client.send_websocket_message({"type": command})
-                for command in (
-                    "config/area_registry/list",
-                    "config/floor_registry/list",
-                    "config/label_registry/list",
-                    "config/device_registry/list",
-                )
+                registry_list_rows(self._client, kind)
+                for kind in ("area", "floor", "label")
             )
+            coros.append(device_list_rows(self._client))
         fetched = await asyncio.gather(*coros, return_exceptions=True)
-        for item in fetched:
-            # A cancelled read must propagate, not degrade to an empty field.
-            if isinstance(item, asyncio.CancelledError):
-                raise item
         failed_reads: list[str] = []
         if prefetched_entries is None:
             if _ws_read_failed(fetched[0]):
@@ -701,9 +642,8 @@ class EntityEnrichmentMixin(SearchToolsBase):
         floors = _ws_registry_index(names[1], "floor_id") if need_names else {}
         labels = _ws_registry_index(names[2], "label_id") if need_names else {}
         device_rows = _ws_registry_rows(names[3]) if need_names else []
-        device_snapshot = build_device_registry_snapshot(device_rows)
-        devices = device_snapshot.by_id
-        device_areas = device_snapshot.effective_area_by_id
+        devices = {row["id"]: row for row in device_rows}
+        areas_by_device = device_areas(device_rows)
         enrichment = {
             eid: _entity_enrichment_fields(
                 entries.get(eid) or {},
@@ -711,7 +651,7 @@ class EntityEnrichmentMixin(SearchToolsBase):
                 floors,
                 labels,
                 devices,
-                device_areas,
+                areas_by_device,
                 requested,
             )
             for eid in entity_ids
@@ -777,8 +717,8 @@ class EntityEnrichmentMixin(SearchToolsBase):
 
         Returns the full ``get_entries`` result map so the caller can derive the
         alias haystack AND reuse the same entries for opt-in enrichment without a
-        second round-trip. ``None`` (NOT an empty map) signals a FAILED read — a
-        non-success reply or a malformed payload — so the caller can tell a genuine
+        second round-trip. ``None`` (NOT an empty map) signals a read Core
+        refused, so the caller can tell a genuine
         empty-but-successful prefetch (which correctly enriches to empty with no
         warning) from a read failure, and let the enrichment re-fetch and report the
         degradation instead of silently trusting the empty map. An empty ``{}`` is
@@ -788,28 +728,17 @@ class EntityEnrichmentMixin(SearchToolsBase):
         if not area_entity_ids:
             return entries_map
         try:
-            entries_resp = await self._client.send_websocket_message(
+            entries = await self._client.run_ws_command(
                 {
                     "type": "config/entity_registry/get_entries",
                     "entity_ids": area_entity_ids,
                 }
             )
-            if isinstance(entries_resp, dict) and entries_resp.get("success"):
-                return {
-                    eid: entry
-                    for eid, entry in (entries_resp.get("result", {}) or {}).items()
-                    if isinstance(entry, dict)
-                }
+        except HomeAssistantCommandError as refusal:
             logger.warning(
-                "alias_enrichment_failed: get_entries returned non-success "
-                "for %d area entities (resp=%r)",
+                "alias_enrichment_failed: get_entries refused for %d area entities: %s",
                 len(area_entity_ids),
-                entries_resp,
+                refusal,
             )
-        except (KeyError, TypeError, AttributeError) as alias_err:
-            logger.warning(
-                "alias_enrichment_failed: malformed payload for %d area entities (err=%r)",
-                len(area_entity_ids),
-                alias_err,
-            )
-        return None
+            return None
+        return {eid: entry for eid, entry in entries.items() if entry is not None}

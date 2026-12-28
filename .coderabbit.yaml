@@ -6,6 +6,16 @@ reviews:
   pre_merge_checks:
     docstrings:
       mode: "off"
+  # Local stdio is deprecated and its own files are frozen (CONTRIBUTING.md,
+  # "Local stdio support"), so a finding in one cannot be acted on. Exclusions
+  # only: a pattern without "!" would limit review to the files it matches.
+  # Every file in tests/src/unit/local_stdio_frozen.json must be covered.
+  path_filters:
+    - "!tests/src/manual_stdio/**"
+    - "!src/ha_mcp/stdio_settings_sidecar.py"
+    - "!tests/src/e2e/haos_only/test_stdio_entity_visibility.py"
+    - "!.github/workflows/stdio-unit-tests.yml"
+    - "!.github/workflows/haos-e2e-stdio.yml"
   auto_review:
     drafts: true
     base_branches:

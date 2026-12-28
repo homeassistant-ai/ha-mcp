@@ -1,25 +1,27 @@
 """Feature-flag and advanced-setting overrides read from ``feature_flags.json``."""
 
+import json
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 from ha_mcp._version import is_running_in_addon
 from ha_mcp.config_registry import (
-    _ADVANCED_SETTINGS_BOUNDS,
     _ADVANCED_SETTINGS_CHOICES,
     _ADVANCED_SETTINGS_SENTINELS,
     _FEATURE_FLAG_INT_BOUNDS,
     _FEATURE_FLAG_OVERRIDE_FILENAME,
+    ADVANCED_SETTINGS_BOUNDS,
     ADVANCED_SETTINGS_FIELDS,
     BETA_FEATURE_FIELDS,
     FEATURE_FLAG_FIELDS,
     RegistryFieldType,
 )
 from ha_mcp.config_settings import Settings
+from ha_mcp.runtime_config import coerce_feature_flag_bool, environment_value
 
-# All config modules log under the ``ha_mcp.config`` logger name.
-logger = logging.getLogger("ha_mcp.config")
+logger = logging.getLogger(__name__)
 
 
 # Names of beta sub-flags the master gate has already logged a
@@ -27,7 +29,7 @@ logger = logging.getLogger("ha_mcp.config")
 # INFO log so we don't spam addon logs on every Settings rebuild
 # now that the cascade-clear is gone and the file may carry truthy
 # sub-flag values long-term. Reset alongside
-# the Settings singleton in ``_reset_global_settings``.
+# the Settings singleton in ``reset_global_settings``.
 _BETA_GATE_LOGGED: set[str] = set()
 
 
@@ -90,12 +92,12 @@ def get_feature_flag_origin(env_name: str) -> str:
             # to "schema-bound on dev only"; the same env-var-presence
             # signal now distinguishes both for the master and the
             # beta sub-flags.
-            if os.environ.get(env_name) is not None:
+            if environment_value(os.environ, env_name) is not None:
                 return "addon"
             # else: stable / legacy-dev-no-master-key, fall through.
         else:
             return "addon"
-    if os.environ.get(env_name) is not None:
+    if environment_value(os.environ, env_name) is not None:
         return "env"
     if field_name is None:
         return "default"
@@ -105,8 +107,41 @@ def get_feature_flag_origin(env_name: str) -> str:
     return "default"
 
 
+# What a file that cannot be read counts as. It may hold a switch the user turned
+# on to restrict the AI, so those are on until the file is fixed.
+_UNREADABLE: dict[str, object] = {
+    "enable_tool_security_policies": True,
+    "read_only_mode": True,
+}
+_UNREADABLE_EFFECT = (
+    "until it is fixed or deleted, Read Only Mode and Tool Security Policies are "
+    "on unless an environment variable or app option turns them off, and every "
+    "other setting in it has its default"
+)
+
+
+def settings_file_error() -> str | None:
+    """Why the feature-flag override file cannot be read; None when it can."""
+    from .utils.data_paths import get_data_dir
+
+    try:
+        _parse_override_file(get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as err:
+        return str(err)
+    return None
+
+
+def _parse_override_file(path: Path) -> dict[str, object]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"a JSON {type(data).__name__}, not an object")
+    return data
+
+
 def _read_feature_flag_override_file() -> dict[str, object]:
-    """Return the contents of the feature-flag override file, or ``{}``.
+    """Return the contents of the feature-flag override file.
 
     Best-effort: a corrupt file MUST NOT break Settings loading. But
     the failure modes split into two categories that need different
@@ -116,11 +151,12 @@ def _read_feature_flag_override_file() -> dict[str, object]:
       a missing file is the normal "user has never edited" state and
       should not log.
     * **Loud (WARNING)**: file exists but is unreadable
-      (``PermissionError``, broken filesystem) or unparseable
-      (``JSONDecodeError``). The user toggled something, the UI said
-      "Saved", and the value is silently being ignored. Without a log
-      line they have no diagnostic; with one, the sidecar/server log
-      tells them exactly what to fix.
+      (``PermissionError``, broken filesystem) or not a JSON object in
+      UTF-8. The user toggled something, the UI said "Saved", and the
+      value is being ignored. Without a log line they have no
+      diagnostic; with one, the server log tells them exactly what to
+      fix. ``_UNREADABLE`` stands in for the contents, and for a value
+      in it that is not a bool.
 
     Data-dir resolution itself can raise (``RuntimeError`` when
     ``Path.home()`` cannot determine a home directory — typical of
@@ -129,47 +165,36 @@ def _read_feature_flag_override_file() -> dict[str, object]:
     is treated as silent: the user could not have created an override
     file in a directory we cannot resolve.
     """
-    import json
-    from pathlib import Path
-
     try:
         from .utils.data_paths import get_data_dir
 
-        path: Path = get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME
-    except (RuntimeError, OSError):
+        path = get_data_dir() / _FEATURE_FLAG_OVERRIDE_FILENAME
+    except RuntimeError, OSError:
         # Couldn't resolve the data dir at all — user has no override
         # file by definition. Silent.
         return {}
     try:
-        raw = path.read_text()
+        data = _parse_override_file(path)
     except FileNotFoundError:
         return {}
-    except OSError:
+    except (OSError, ValueError) as err:
         logger.warning(
-            "Feature-flag override file at %s exists but is unreadable; "
-            "falling back to defaults. Check filesystem permissions.",
+            "Feature-flag override file at %s cannot be read (%s); %s.",
             path,
-            exc_info=True,
+            err,
+            _UNREADABLE_EFFECT,
         )
-        return {}
-    try:
-        data = json.loads(raw)
-    except ValueError:
-        logger.warning(
-            "Feature-flag override file at %s is not valid JSON; "
-            "falling back to defaults. Delete or fix the file to "
-            "re-enable persisted toggles.",
-            path,
-        )
-        return {}
-    if not isinstance(data, dict):
-        logger.warning(
-            "Feature-flag override file at %s is not a JSON object "
-            "(got %s); falling back to defaults.",
-            path,
-            type(data).__name__,
-        )
-        return {}
+        return dict(_UNREADABLE)
+    for name, restricted in _UNREADABLE.items():
+        if name in data and not coerce_feature_flag_bool(data[name])[0]:
+            logger.warning(
+                "Feature-flag override file at %s has %r as %s, not true or false; "
+                "it counts as on.",
+                path,
+                name,
+                type(data[name]).__name__,
+            )
+            data[name] = restricted
     return data
 
 
@@ -183,14 +208,15 @@ def _coerce_feature_flag_value(
     applying it. Mirrors the original inline ``continue`` behavior.
     """
     if ftype is bool:
-        if not isinstance(raw, bool | int):
+        ok, bool_coerced = coerce_feature_flag_bool(raw)
+        if not ok:
             logger.warning(
                 "Override for %r is %s; expected bool — ignoring.",
                 field_name,
                 type(raw).__name__,
             )
             return False, None
-        return True, bool(raw)
+        return True, bool_coerced
     elif ftype is int:
         if isinstance(raw, bool) or not isinstance(raw, int):
             logger.warning(
@@ -215,7 +241,7 @@ def _coerce_feature_flag_value(
 
 
 def _apply_one_feature_flag_override(
-    settings: "Settings",
+    settings: Settings,
     field_name: str,
     env_name: str,
     ftype: RegistryFieldType,
@@ -228,7 +254,7 @@ def _apply_one_feature_flag_override(
     if in_addon and not is_beta:
         # Non-beta addon mode: start.py owns it. Skip.
         return
-    if os.environ.get(env_name) is not None:
+    if environment_value(os.environ, env_name) is not None:
         # Explicit env var wins over file for that field.
         return
     if field_name not in overrides:
@@ -256,7 +282,7 @@ def _apply_one_feature_flag_override(
         )
 
 
-def _apply_beta_master_gate(settings: "Settings") -> None:
+def _apply_beta_master_gate(settings: Settings) -> None:
     """Force BETA_FEATURE_FIELDS to False when ``enable_beta_features`` is off.
 
     This is the "master toggle" semantics: even a power user who sets
@@ -300,7 +326,7 @@ def _apply_beta_master_gate(settings: "Settings") -> None:
                 )
 
 
-def _apply_feature_flag_overrides(settings: "Settings") -> None:
+def _apply_feature_flag_overrides(settings: Settings) -> None:
     """Patch ``settings`` with override-file values + apply the master beta gate.
 
     Two behaviors interleave:
@@ -401,7 +427,7 @@ def _coerce_advanced_override_value(
 
 def _advanced_override_passes_constraints(fname: str, coerced: Any) -> bool:
     """Bounds/sentinel/choices gate for a coerced ADVANCED_SETTINGS_FIELDS value."""
-    bounds = _ADVANCED_SETTINGS_BOUNDS.get(fname)
+    bounds = ADVANCED_SETTINGS_BOUNDS.get(fname)
     sentinel = _ADVANCED_SETTINGS_SENTINELS.get(fname)
     if (
         bounds is not None
@@ -429,7 +455,7 @@ def _advanced_override_passes_constraints(fname: str, coerced: Any) -> bool:
 
 
 def _apply_one_advanced_override(
-    settings: "Settings",
+    settings: Settings,
     fname: str,
     env_name: str,
     ftype: RegistryFieldType,
@@ -450,7 +476,7 @@ def _apply_one_advanced_override(
                 fname,
             )
         return
-    if os.environ.get(env_name) is not None:
+    if environment_value(os.environ, env_name) is not None:
         return
     if fname not in overrides:
         return
@@ -461,7 +487,7 @@ def _apply_one_advanced_override(
         return
     try:
         setattr(settings, fname, coerced)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         # Narrowed from bare ``Exception`` to match the parallel
         # _apply_feature_flag_overrides handler. Pydantic validation
         # surfaces failures as ValueError; an
@@ -474,7 +500,7 @@ def _apply_one_advanced_override(
         )
 
 
-def _apply_advanced_overrides(settings: "Settings") -> None:
+def _apply_advanced_overrides(settings: Settings) -> None:
     """Patch ``settings`` with advanced-section override values from
     ``feature_flags.json``.
 
@@ -488,7 +514,7 @@ def _apply_advanced_overrides(settings: "Settings") -> None:
     (``ADDON_SYNCED_ADVANCED_FIELDS``) are in the addon ``config.yaml``
     schemas. For those, ``start.py`` exports the env var on every boot and the
     env-var-wins check in ``_apply_one_advanced_override`` skips them. All other advanced
-    fields (code_mode_* sub-numerics, mcp_server_*, log_level, debug,
+    fields (code_mode_* sub-numerics, mcp_server_*, log_level,
     enabled_tool_modules, fuzzy_threshold, etc.) are NOT in any addon
     schema; the override file is the authoritative source and applies
     in either deployment mode.

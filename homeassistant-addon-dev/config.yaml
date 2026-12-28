@@ -1,8 +1,10 @@
 name: "Home Assistant MCP Server (Dev)"
 description: "Development channel - AI assistant integration via MCP (unstable)"
-version: "9.2.0.dev3482"
+version: "10.0.1.dev4272"
 slug: "ha_mcp_dev"
 url: "https://github.com/homeassistant-ai/ha-mcp"
+# Level with hacs.json: Supervisor offers no install or update below it.
+homeassistant: "2026.12.1"
 stage: experimental
 arch:
   - aarch64
@@ -19,7 +21,7 @@ hassio_api: true
 # via live test — `default` returns 403 for both. See #1116.
 hassio_role: manager
 # Announces this server to Home Assistant's Model Context Protocol
-# integration (Core 2026.10+); src/ha_mcp/app_discovery.py posts the URL to
+# integration; src/ha_mcp/app_discovery.py posts the URL to
 # /discovery when the server starts.
 discovery:
   - mcp
@@ -40,9 +42,11 @@ options:
   read_only_mode: false
   redact_secrets: false
   redact_app_option_keys: ""
+  legacy_component_fallback: false
   ipv6_allowed_networks: ""
   enable_mandatory_bps: true
   enable_strict_mandatory_bps: true
+  strict_bps_ungated_tools: ""
   enable_yaml_config_editing: false
   enable_yaml_edit_confirm: true
   enable_yaml_packages_automation: false
@@ -57,10 +61,14 @@ options:
   auto_backup_retain_per_entity: 100
   enable_snapshot_actions: true
   backup_read_only: false
+  enable_settings_transfer_actions: false
   enable_snapshot_delete: false
   snapshot_delete_min_age_days: 7
   disabled_tools: ""
   pinned_tools: ""
+  cloudflare_access:
+    team_domain: ""
+    audience: ""
 schema:
   verify_ssl: bool?
   ha_tool_concurrency: int(0,32)?
@@ -73,9 +81,11 @@ schema:
   read_only_mode: bool?
   redact_secrets: bool?
   redact_app_option_keys: str?
+  legacy_component_fallback: bool?
   ipv6_allowed_networks: str?
   enable_mandatory_bps: bool?
   enable_strict_mandatory_bps: bool?
+  strict_bps_ungated_tools: str?
   enable_yaml_config_editing: bool?
   enable_yaml_edit_confirm: bool?
   enable_yaml_packages_automation: bool?
@@ -90,10 +100,14 @@ schema:
   auto_backup_retain_per_entity: int(1,10000)?
   enable_snapshot_actions: bool?
   backup_read_only: bool?
+  enable_settings_transfer_actions: bool?
   enable_snapshot_delete: bool?
   snapshot_delete_min_age_days: int(0,365)?
   disabled_tools: str?
   pinned_tools: str?
+  cloudflare_access:
+    team_domain: str?
+    audience: str?
   secret_path: str?
 ports:
   9583/tcp: 9583

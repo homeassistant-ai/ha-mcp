@@ -9,19 +9,15 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class VisibilityWire(TypedDict):
-    """Exact visibility payload the server emits to component search.
+    """Exact visibility payload the server emits to the component.
 
     Keep these fields in lockstep with :meth:`VisibilityConfig.to_wire` and the
-    component's visibility schema. The server gates on the receiver's advertised
-    capabilities before sending (``_resolve_component_search_visibility``); this
-    type only describes what it emits.
+    component's visibility schema (``_resolve_component_search_visibility``
+    and ``load_hidden_set`` build it); this type only describes what it emits.
 
-    The nine required keys are exactly :meth:`VisibilityConfig.to_wire`.
-    ``allowlist_authorization`` is added by the server only for a component that
-    advertises ``search_visibility_allowlist_authorization`` and opts it into the
-    revised precedence (an allow match authorizes past the category, HA-hidden,
-    and Assist filters). Absent, the component keeps the legacy conjunctive
-    precedence, so a newer component stays correct against an older server.
+    The required keys are exactly :meth:`VisibilityConfig.to_wire`: the nine hide
+    dimensions. An allow match authorizes past the category, HA-hidden, and
+    Assist filters.
     """
 
     exclude_categories: list[str]
@@ -33,16 +29,7 @@ class VisibilityWire(TypedDict):
     allow_areas: list[str]
     allow_labels: list[str]
     respect_assist_exposure: bool
-    allowlist_authorization: NotRequired[bool]
-
-
-def wire_has_allowlist_dimensions(visibility: VisibilityWire) -> bool:
-    """Whether an already-active wire payload carries allowlist dimensions."""
-    return bool(
-        visibility["allow_entity_ids"]
-        or visibility["allow_areas"]
-        or visibility["allow_labels"]
-    )
+    enforce: NotRequired[bool]
 
 
 class VisibilityConfig(BaseModel):
@@ -81,35 +68,50 @@ class VisibilityConfig(BaseModel):
     # The report-tool exception is controlled separately below. This is NOT a hide
     # dimension: it changes how strongly the same hidden set is applied, not which
     # entities are hidden, so it is deliberately absent from ``to_wire`` and
-    # ``config_has_active_hide_dimensions``.
+    # ``may_hide``.
     enforce: bool = False
     # ``ha_report_issue`` stays outside the barrier on every call by default,
     # not only when visibility inputs fail, so diagnostics remain reachable.
     # Operators can opt it into the normal inbound/outbound scans. Like ``enforce``,
     # this changes application strength rather than the hidden set, so it is
-    # deliberately absent from ``to_wire`` and
-    # ``config_has_active_hide_dimensions``.
+    # deliberately absent from ``to_wire`` and ``may_hide``.
     restrict_report_issue: bool = False
 
     @property
+    def may_hide(self) -> bool:
+        """Whether the config is enabled and sets a hide dimension.
+
+        Category names are not judged here: the component reads them against
+        Core's ``EntityCategory`` and warns about one Core does not have.
+        """
+        return self.enabled and bool(
+            self.exclude_categories
+            or self.exclude_hidden
+            or self.deny_entity_ids
+            or self.exclude_areas
+            or self.exclude_labels
+            or self.allow_entity_ids
+            or self.allow_areas
+            or self.allow_labels
+            or self.respect_assist_exposure
+        )
+
+    @property
     def allowlist_active(self) -> bool:
-        """Whether any allow_* dimension is set (restrict mode); same rule as
-        :func:`wire_has_allowlist_dimensions` over the emitted wire."""
+        """Whether any allow_* dimension is set (restrict mode)."""
         return bool(self.allow_entity_ids or self.allow_areas or self.allow_labels)
 
     def to_wire(self) -> VisibilityWire:
-        """Serialize the hide dimensions for the component ``search`` fast path.
+        """Serialize the hide dimensions for the component.
 
-        Emits the nine hide dimensions the ha_mcp_tools component's ``search``
-        ``visibility`` param consumes (``_visibility_hidden_set``), one-to-one
-        with what ``config_has_active_hide_dimensions`` and ``hidden_entity_ids``
-        read. The optional ``allowlist_authorization`` flag is not a dimension;
-        the routing gate adds it per receiver. ``version``/``enabled`` are omitted: the
+        Emits the nine hide dimensions the ``visibility`` param of the component's
+        ``search`` and ``hidden_entities`` consumes (``_visibility_hidden_set``),
+        one-to-one with what ``may_hide`` and ``hidden_entity_ids`` read.
+        ``version``/``enabled`` are omitted: the
         component applies the dimensions unconditionally, and the server only ever
         sends this dict when the filter is active, so an ``enabled`` gate would be
         redundant. Kept in lockstep with ``_visibility_hidden_set``; a new
-        dimension must be added on both sides (a new component capability), not
-        silently dropped here.
+        dimension must be added on both sides, not silently dropped here.
         """
         return {
             "exclude_categories": list(self.exclude_categories),

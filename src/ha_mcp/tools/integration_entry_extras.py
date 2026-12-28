@@ -1,0 +1,83 @@
+"""What ``ha_get_integration(entry_id=...)`` adds to the entry row.
+
+Every read carries the flows Home Assistant has in progress for the entry (a
+reauth flow) and the integration's manifest (``manifest/get``). On request it
+adds Core's ``search/related`` answer (the entry's devices, entities and what
+refers to them) and the entry's health as the integration health dialog rates
+it.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any
+
+from ..client.exceptions import HomeAssistantError
+from .config_flows_in_progress import flows_of_entry, read_flows_in_progress
+from .core_refusals import failure_warning
+from .integration_entry_health import read_entry_health
+
+logger = logging.getLogger(__name__)
+
+
+async def _ws_result(client: Any, message: dict[str, Any], warnings: list[str]) -> Any:
+    """One WebSocket read; its failure becomes a warning naming the command."""
+    try:
+        return await client.run_ws_command(message)
+    except HomeAssistantError as exc:
+        logger.warning("%s failed", message["type"], exc_info=True)
+        warnings.append(failure_warning(f"{message['type']} failed", exc))
+        return None
+
+
+async def _attach_related(
+    client: Any, resp: dict[str, Any], entry_id: str, warnings: list[str]
+) -> None:
+    message = {
+        "type": "search/related",
+        "item_type": "config_entry",
+        "item_id": entry_id,
+    }
+    if (related := await _ws_result(client, message, warnings)) is not None:
+        resp["related"] = related
+
+
+async def _attach_health(
+    client: Any, resp: dict[str, Any], entry_id: str, warnings: list[str]
+) -> None:
+    rated = await read_entry_health(client, entry_id)
+    if rated["status"] == "available":
+        resp["health"] = rated["entries"][0]["health"]
+    else:
+        warnings.append(rated["reason"])
+
+
+async def attach_entry_extras(
+    client: Any,
+    resp: dict[str, Any],
+    entry_id: str,
+    *,
+    include_related: bool,
+    include_health: bool,
+) -> None:
+    entry = resp.get("entry") or {}
+    warnings: list[str] = []
+    flows, manifest = await asyncio.gather(
+        read_flows_in_progress(client, warnings),
+        _ws_result(
+            client,
+            {"type": "manifest/get", "integration": entry.get("domain")},
+            warnings,
+        ),
+    )
+    if flows is not None:
+        resp["flows_in_progress"] = flows_of_entry(flows, entry_id)
+    if manifest is not None:
+        resp["manifest"] = manifest
+    if include_related:
+        await _attach_related(client, resp, entry_id, warnings)
+    if include_health:
+        await _attach_health(client, resp, entry_id, warnings)
+    if warnings:
+        resp.setdefault("warnings", []).extend(warnings)

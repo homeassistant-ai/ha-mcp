@@ -11,12 +11,13 @@ from typing import Any, cast
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
+from ..tools.core_refusals import raise_core_refusal
 from ..tools.dashboard_read_errors import (
-    CONFIG_NOT_FOUND_CODE,
-    NO_STORED_CONFIG_MESSAGES,
     NO_STORED_CONFIG_NOTE,
-    UNKNOWN_CONFIG_PREFIX,
+    config_not_found,
+    no_stored_config,
 )
 from ..tools.helpers import raise_tool_error
 from .capture import _normalize_dashboard_path
@@ -260,8 +261,10 @@ def _fallback_view_target(
         view_index=view_index,
         stable=False,
         warnings=(
-            f"Configured view path '{view_path}' {reason}; the verified numeric "
-            f"fallback '{base_path}/{fallback_suffix}' is used.",
+            (
+                f"Configured view path '{view_path}' {reason}; the verified numeric "
+                f"fallback '{base_path}/{fallback_suffix}' is used."
+            ),
         ),
     )
 
@@ -280,9 +283,32 @@ async def fetch_dashboard_render_config(
         request["url_path"] = base_path
 
     try:
-        response = await client.send_websocket_message(request)
+        config = await client.run_ws_command(request)
     except ToolError:
         raise
+    except HomeAssistantCommandError as refusal:
+        if no_stored_config(refusal):
+            return None
+        if config_not_found(refusal):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.RESOURCE_NOT_FOUND,
+                    f"Could not load dashboard '{url_path}': {refusal}",
+                    context={"url_path": url_path, "ha_error_code": refusal.code},
+                    suggestions=[
+                        "Use ha_config_get_dashboard(list_only=True) to list dashboard URL paths"
+                    ],
+                )
+            )
+        raise_core_refusal(
+            f"Failed to load dashboard '{url_path}'",
+            refusal,
+            {"url_path": url_path},
+            [
+                "Check Home Assistant permissions and logs",
+                "Retry after confirming the Home Assistant connection is healthy",
+            ],
+        )
     except Exception as exc:  # noqa: BLE001
         raise_tool_error(
             create_error_response(
@@ -296,49 +322,6 @@ async def fetch_dashboard_render_config(
                 ],
             )
         )
-    if isinstance(response, dict) and not response.get("success", True):
-        error = response.get("error", {})
-        if isinstance(error, dict):
-            error_code = str(error.get("code") or "").lower()
-            message = str(error.get("message", error))
-        else:
-            error_code = ""
-            message = str(error)
-        if message in NO_STORED_CONFIG_MESSAGES:
-            return None
-        missing_dashboard = error_code == CONFIG_NOT_FOUND_CODE or message.startswith(
-            (
-                f"{UNKNOWN_CONFIG_PREFIX}:",
-                f"Command failed: {UNKNOWN_CONFIG_PREFIX}:",
-            )
-        )
-        if missing_dashboard:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.RESOURCE_NOT_FOUND,
-                    f"Could not load dashboard '{url_path}': {message}",
-                    context={"url_path": url_path},
-                    suggestions=[
-                        "Use ha_config_get_dashboard(list_only=True) to list dashboard URL paths"
-                    ],
-                )
-            )
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"Failed to load dashboard '{url_path}': {message}",
-                context={
-                    "url_path": url_path,
-                    "home_assistant_error_code": error_code or None,
-                },
-                suggestions=[
-                    "Check Home Assistant permissions and logs",
-                    "Retry after confirming the Home Assistant connection is healthy",
-                ],
-            )
-        )
-
-    config = response.get("result") if isinstance(response, dict) else response
     if not isinstance(config, dict):
         raise_tool_error(
             create_error_response(
@@ -517,8 +500,10 @@ async def _resolve_legacy_dashboard_target(
             view_index=numeric_index,
             stable=False,
             warnings=(
-                "Routes of a dashboard without a stored config are accepted; "
-                "the selected view cannot be verified.",
+                (
+                    "Routes of a dashboard without a stored config are accepted; "
+                    "the selected view cannot be verified."
+                ),
             ),
         )
     if len(parts) == 1:
@@ -533,8 +518,10 @@ async def _resolve_legacy_dashboard_target(
             view_index=None,
             stable=False,
             warnings=(
-                "This strategy dashboard generates views at runtime; the raw "
-                "view suffix cannot be verified against static config.",
+                (
+                    "This strategy dashboard generates views at runtime; the raw "
+                    "view suffix cannot be verified against static config."
+                ),
             ),
         )
     numeric_index = _numeric_view_index(raw_view)
@@ -574,8 +561,10 @@ async def _resolve_legacy_dashboard_target(
                 view_index=view_index,
                 stable=False,
                 warnings=(
-                    f"Configured view path '{raw_view}' is duplicated; Home "
-                    "Assistant selects the first matching view in config order.",
+                    (
+                        f"Configured view path '{raw_view}' is duplicated; Home "
+                        "Assistant selects the first matching view in config order."
+                    ),
                 ),
             )
         return resolve_dashboard_view(dashboard_root, validated_config, raw_view)
@@ -671,8 +660,10 @@ async def resolve_dashboard_render_target(
             view_index=None,
             stable=False,
             warnings=(
-                "No named view path was supplied; the built-in dashboard base route "
-                "renders the first view visible to the screenshot engine's Home Assistant user.",
+                (
+                    "No named view path was supplied; the built-in dashboard base route "
+                    "renders the first view visible to the screenshot engine's Home Assistant user."
+                ),
             ),
         )
     config = await fetch_dashboard_render_config(client, url_path)
@@ -714,7 +705,7 @@ async def _validate_legacy_dashboard_root(
         except ToolError as exc:
             try:
                 error_payload = json.loads(str(exc))
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 # A non-JSON ToolError (e.g. a WS-layer error whose str() is not
                 # the raise_tool_error JSON form) must surface as its original
                 # ToolError, not as the leaked parse exception.

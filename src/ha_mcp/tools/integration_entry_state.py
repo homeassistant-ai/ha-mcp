@@ -7,16 +7,11 @@ first), and both refuse ha-mcp's own ``ha_mcp_tools`` entries.
 
 from typing import Any
 
+from ..client.exceptions import HomeAssistantCommandError
 from ..errors import ErrorCode, create_error_response
 from .config_entry_flow import refuse_component_entry
-from .helpers import raise_tool_error, ws_failure_code
-
-# How long a level lasts under each of Core's persistence values.
-_PERSISTENCE_NOTES = {
-    "none": "Applies now, until the next Home Assistant restart.",
-    "once": "Applies now and through the next Home Assistant restart.",
-    "permanent": "Applies now and after every Home Assistant restart until changed.",
-}
+from .core_refusals import raise_core_refusal
+from .helpers import raise_tool_error
 
 
 async def set_log_level(
@@ -50,36 +45,28 @@ async def set_log_level(
         entry = await client.get_config_entry(entry_id)
         domain = entry.get("domain")
     refuse_component_entry(domain, action="set the log level of", entry_id=entry_id)
-    result = await client.send_websocket_message(
-        {
-            "type": "logger/integration_log_level",
-            "integration": domain,
-            # NOTSET is what the UI's Disable debug logging sends.
-            "level": "NOTSET" if log_level == "DEFAULT" else log_level,
-            "persistence": persistence,
-        }
-    )
-    if not result.get("success"):
-        raise_tool_error(
-            create_error_response(
-                ws_failure_code(result),
-                f"Failed to set the log level for '{domain}': "
-                f"{result.get('error') or 'unknown error'}",
-                context={"domain": domain, "entry_id": entry_id},
-            )
+    try:
+        await client.run_ws_command(
+            {
+                "type": "logger/integration_log_level",
+                "integration": domain,
+                # NOTSET is what the UI's Disable debug logging sends.
+                "level": "NOTSET" if log_level == "DEFAULT" else log_level,
+                "persistence": persistence,
+            }
+        )
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            f"Failed to set the log level for '{domain}'",
+            refusal,
+            {"domain": domain, "entry_id": entry_id},
         )
     return {
         "success": True,
         "action": "set_log_level",
         "domain": domain,
         "log_level": log_level,
-        "note": (
-            "Override cleared: the integration now logs at the inherited "
-            "default level; a level set for it in configuration.yaml returns "
-            "after the next restart."
-            if log_level == "DEFAULT"
-            else _PERSISTENCE_NOTES.get(persistence, "Applies now.")
-        ),
+        **({} if log_level == "DEFAULT" else {"persistence": persistence}),
     }
 
 
@@ -97,21 +84,16 @@ async def set_entry_enabled(
         "disabled_by": None if enabled else "user",
     }
 
-    result = await client.send_websocket_message(message)
-
-    if not result.get("success"):
-        error_msg = result.get("error", {})
-        if isinstance(error_msg, dict):
-            error_msg = error_msg.get("message", str(error_msg))
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"Failed to {'enable' if enabled else 'disable'} integration: {error_msg}",
-                context={"entry_id": entry_id},
-            )
+    try:
+        result = await client.run_ws_command(message)
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            f"Failed to {'enable' if enabled else 'disable'} integration",
+            refusal,
+            {"entry_id": entry_id},
         )
 
-    require_restart = (result.get("result") or {}).get("require_restart", False)
+    require_restart = result.get("require_restart", False)
 
     if require_restart:
         note = "Home Assistant restart required for changes to take effect."

@@ -1,15 +1,53 @@
 """Failure guidance for Supervisor calls and the app HTTP and WebSocket proxies."""
 
+import json
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
-from .._version import is_running_in_addon
+from .._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import HomeAssistantClient
 from ..errors import ErrorCode
+from .helpers import structured_error_body, tool_error_from_response
 
 _SUPERVISOR_AVAILABILITY_SUGGESTION = (
     "Check Home Assistant connection and Supervisor availability"
 )
 _APP_SUPPORT_SUGGESTION = "Check that this installation supports apps (add-ons)."
+
+
+def supervisor_error_parts(error: ToolError) -> tuple[str | None, str | None, str]:
+    """Read the code, write outcome, and original Supervisor detail from a tool error."""
+    raw = str(error)
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        return None, None, raw
+    if not isinstance(payload, dict):
+        return None, None, raw
+    details = payload.get("error")
+    if not isinstance(details, dict):
+        return None, payload.get("outcome"), raw
+    return (
+        details.get("code"),
+        payload.get("outcome"),
+        str(details.get("details") or details.get("message") or raw),
+    )
+
+
+@contextmanager
+def errors_with_app_state(addon: dict[str, Any]) -> Iterator[None]:
+    """Add the state Supervisor reports for the app to each tool error raised
+    inside: a stopped app can fail like one that is merely unreachable."""
+    try:
+        yield
+    except ToolError as exc:
+        payload = structured_error_body(exc)
+        if payload is None:
+            raise
+        payload["state"] = addon.get("state")
+        raise tool_error_from_response(payload) from exc
 
 
 def add_supervisor_error_suggestions(error_details: dict[str, Any]) -> None:
@@ -62,15 +100,23 @@ def addon_connection_failure_suggestions(
             + "Assistant's container network. On PyPI/uvx installs, drop "
             + "the 'port' parameter to route through Ingress instead.",
         ]
-    if is_running_in_addon():
-        return [
-            "The target app (add-on) container may not be reachable from this "
-            + "MCP app. Check that the target app is running.",
-            "If the failure persists, the app (add-on) Docker network may be "
-            + "unhealthy — try restarting the target app, then this "
-            + "MCP app.",
-        ]
     return [
         f"Verify Home Assistant is reachable at {client.base_url}",
         "Check network connectivity from the MCP host to HA Core",
     ]
+
+
+def refusal_names_a_repository(detail: str, repos: list[dict[str, Any]]) -> bool:
+    """Whether Supervisor's refusal names one of the store's built-in
+    repositories, which it holds under a name, not a URL: it resolves an alias
+    of one (the official apps repository's URLs to ``core``) and refuses the
+    add by that name. A held URL can appear in any refusal (git's own error
+    quotes the command), so URLs do not count."""
+    names = [row.get("source") for row in repos]
+    return any(
+        isinstance(name, str)
+        and name
+        and "/" not in name
+        and re.search(rf"(?<![\w./:#-]){re.escape(name)}(?![\w./:#-])", detail)
+        for name in names
+    )

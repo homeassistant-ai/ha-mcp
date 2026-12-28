@@ -315,26 +315,33 @@ async def test_exempt_tool_write_action_blocked(readonly_mcp):
 
 
 @pytest.mark.asyncio
-async def test_radio_read_action_works(readonly_mcp):
-    """ha_manage_radio is exempt: a read action (network_status) stays
-    callable in read-only mode. Z-Wave JS is not configured on the test
-    container, so this also exercises the graceful integration-absent read
-    path (available=False but success=True)."""
+async def test_radio_reads_pass_the_read_only_gate(readonly_mcp):
+    """ha_manage_radio is exempt: its listing and a read command stay callable
+    in read-only mode. Core refuses the read command, as unknown_command
+    without zwave_js or with the handler's own error once a radio test in this
+    session has set zwave_js up and removed it: either way not the gate."""
     client, _server = readonly_mcp
-    result = await client.call_tool(
-        "ha_manage_radio", {"radio": "zwave", "action": "network_status"}
+    listing = parse_mcp_result(
+        await client.call_tool("ha_manage_radio", {"radio": "zwave"})
     )
-    body = parse_mcp_result(result)
-    assert body.get("success") is True, body
+    assert listing.get("success") is True, listing
+    async with MCPAssertions(client) as mcp:
+        read = await mcp.call_tool_failure(
+            "ha_manage_radio",
+            {"radio": "zwave", "command": "zwave_js/network_status"},
+        )
+    assert read.get("error", {}).get("code") != "READ_ONLY_MODE", read
 
 
 @pytest.mark.asyncio
-async def test_radio_write_action_blocked(readonly_mcp):
-    """A ha_manage_radio write action (zwave 'add') is blocked with the
-    structured READ_ONLY_MODE error before the handler runs."""
+async def test_radio_write_command_blocked(readonly_mcp):
+    """A ha_manage_radio write command (zwave_js/add_node) is blocked with the
+    structured READ_ONLY_MODE error before the tool runs."""
     client, _server = readonly_mcp
     body = await _expect_read_only_blocked(
-        client, "ha_manage_radio", {"radio": "zwave", "action": "add"}
+        client,
+        "ha_manage_radio",
+        {"radio": "zwave", "command": "zwave_js/add_node"},
     )
     assert body["tool_name"] == "ha_manage_radio", body
     assert body["blocked_operation"], body
@@ -346,23 +353,14 @@ async def test_proxy_dispatched_write_blocked_with_tool_search(readonly_toolsear
     the inner call must hit the read-only blocker even though the proxy
     itself passes through."""
     client, _server = readonly_toolsearch_mcp
-    try:
-        result = await client.call_tool(
-            "ha_call_write_tool",
-            {
-                "name": "ha_set_zone",
-                "arguments": {
-                    "name": "ro_test_zone",
-                    "latitude": 1.0,
-                    "longitude": 1.0,
-                },
-            },
-        )
-    except ToolError as exc:
-        body = tool_error_to_result(exc)
-    else:
-        body = parse_mcp_result(result)
-    assert body.get("error", {}).get("code") == "READ_ONLY_MODE", body
+    await _expect_read_only_blocked(
+        client,
+        "ha_call_write_tool",
+        {
+            "name": "ha_set_zone",
+            "arguments": {"name": "ro_test_zone", "latitude": 1.0, "longitude": 1.0},
+        },
+    )
 
 
 @pytest.mark.asyncio
@@ -598,7 +596,7 @@ async def test_inaddon_read_only_mode_blocks_radio_writes(
     into the Supervisor add-on options the production way (a bare options POST
     replaces them in full and resets the others to defaults) — self-restarts ONLY the add-on
     (~10s; Home Assistant is untouched) so it boots with ``READ_ONLY_MODE=true``,
-    asserts ha_manage_radio's read action still works while a write is blocked with
+    asserts ha_manage_radio's listing still works while a write is blocked with
     the structured READ_ONLY_MODE error, then RESTORES read-only to off.
 
     xdist runs a worker's tests serially and each worker owns an isolated add-on
@@ -682,12 +680,12 @@ async def test_inaddon_read_only_mode_blocks_radio_writes(
         await _await_read_only(True)
         url = wait_for_addon_mcp_ready(timeout=30.0)
         async with Client(StreamableHttpTransport(url=url)) as mcp:
-            result = await mcp.call_tool(
-                "ha_manage_radio", {"radio": "zwave", "action": "network_status"}
-            )
+            result = await mcp.call_tool("ha_manage_radio", {"radio": "zwave"})
             assert parse_mcp_result(result).get("success") is True, result
             blocked = await _expect_read_only_blocked(
-                mcp, "ha_manage_radio", {"radio": "zwave", "action": "add"}
+                mcp,
+                "ha_manage_radio",
+                {"radio": "zwave", "command": "zwave_js/add_node"},
             )
             assert blocked.get("tool_name") == "ha_manage_radio", blocked
     finally:

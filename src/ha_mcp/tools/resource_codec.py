@@ -129,7 +129,7 @@ def _is_data_url(url: str) -> bool:
 
     ``urlsplit`` applies WHATWG's leading C0-control-or-space strip and
     ASCII tab/newline/CR removal before reading the scheme (the
-    CVE-2023-24329 hardening; this package requires Python >=3.13), and
+    CVE-2023-24329 hardening; this package requires Python >=3.14), and
     lowercases it. A raw ``url[:5]`` check would miss ``" data:..."`` and
     ``"da\\tta:..."``, which browsers still load.
     """
@@ -236,7 +236,7 @@ def _decode_legacy_worker_url(url: str) -> str | None:
         return None
 
 
-def _summarize_resources(
+def summarize_resources(
     resources: list[Any],
     keep_start: int,
     keep_stop: int,
@@ -343,14 +343,3 @@ def _process_resource_list(
 
         processed.append(res)
     return processed, truncated_count
-
-
-def _check_ws_error(result: Any) -> str | None:
-    """Check a WebSocket result for errors. Returns error message or None."""
-    if isinstance(result, dict) and not result.get("success", True):
-        error = result.get("error", {})
-        if isinstance(error, dict):
-            msg: str = error.get("message", str(error)) or "Unknown error"
-            return msg
-        return str(error) or "Unknown error"
-    return None

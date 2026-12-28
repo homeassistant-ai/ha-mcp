@@ -3,8 +3,8 @@
 
 The script boots a vanilla HAOS qcow2 inside QEMU/KVM, runs first-user
 onboarding to obtain OAuth credentials, registers the ha-mcp app (add-on)
-repository, installs the apps listed in ``ADDONS``, performs the HACS
-bootstrap, then powers HAOS off and emits an uncompressed qcow2 image.
+repository, installs the apps listed in ``ADDONS``, then powers HAOS off and
+emits an uncompressed qcow2 image.
 
 Invoke from a Linux host with /dev/kvm available — both the local developer
 flow and the build-haos-test-image.yml workflow follow the same path. The
@@ -32,15 +32,19 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-if __package__:  # imported by the unit tests
+if TYPE_CHECKING:
+    from websockets.sync.client import ClientConnection
+if TYPE_CHECKING or __package__:  # imported by the unit tests (and mypy)
     from .dev_addon_tree import stage_dev_addon_tree
     from .python_base import copy_addon_tree
+    from .store_calls import ensure_listed, reload_store
     from .supervisor_logs import log_supervisor_tail
 else:  # python3 tests/haos_image_build/build_image.py
     from dev_addon_tree import stage_dev_addon_tree
     from python_base import copy_addon_tree
+    from store_calls import ensure_listed, reload_store
     from supervisor_logs import log_supervisor_tail
 
 LOG = logging.getLogger("haos_image_build")
@@ -50,9 +54,9 @@ LOG = logging.getLogger("haos_image_build")
 # renovate: datasource=custom.ha-os-stable depName=home-assistant/operating-system
 STABLE_HAOS_VERSION = "18.4"
 # renovate: datasource=custom.ha-supervisor-stable depName=home-assistant/supervisor
-STABLE_SUPERVISOR_VERSION = "2026.10.5"
+STABLE_SUPERVISOR_VERSION = "2026.12.4"
 # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-STABLE_CORE_VERSION = "2026.11.1"
+STABLE_CORE_VERSION = "2026.12.3"
 
 HAOS_VERSION = os.environ.get("HAOS_BUILD_OS_VERSION", STABLE_HAOS_VERSION)
 if re.fullmatch(r"[0-9]+\.[0-9]+(?:\.rc[0-9]+)?", HAOS_VERSION) is None:
@@ -87,11 +91,11 @@ HA_ALT_HOST_PORT = int(os.environ.get("HAOS_BUILD_HA_ALT_PORT", "18124"))
 SSH_HOST_PORT = int(os.environ.get("HAOS_BUILD_SSH_PORT", "12222"))
 
 # OVMF firmware path varies by distribution. Default matches the
-# Debian/Ubuntu ``ovmf`` package layout, which is what the GitHub-hosted
-# runner image used by build-haos-test-image.yml provides. Override via
+# Debian/Ubuntu ``ovmf`` package layout: Ubuntu 22.04 ships both the 2 MB and
+# 4 MB builds, Ubuntu 24.04 and Debian 13 only the 4 MB one. Override via
 # HAOS_BUILD_OVMF on other distros (Fedora ships it under /usr/share/edk2,
 # Arch under /usr/share/edk2-ovmf).
-OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE.fd")
+OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 
 # Stable uses the tracked Supervisor minimum and exact Core pin. Supervisor
 # may self-update past that minimum; beta lanes supply their channel's values.
@@ -183,16 +187,6 @@ ADDONS: tuple[Addon, ...] = (
     ),
 )
 
-# Get HACS addon — bootstraps HACS into /config/custom_components/.
-# Has to start so it can do its one-shot install before we restart HA Core.
-# Explicit ``start=True`` for visual symmetry with the ADDONS tuple
-# entries; matches Addon's field default but reads more obviously.
-GET_HACS_ADDON = Addon(
-    repo="https://github.com/hacs/addons",
-    name="Get HACS",
-    start=True,
-)
-
 # Advanced SSH & Web Terminal — used by the inaddon CI tier for network
 # diagnostics (#1349 item 7 debugging). The official ``core_ssh`` addon
 # wants port 22 which conflicts with HAOS's host SSHD; the community
@@ -226,13 +220,12 @@ HA_MCP_TEST_SECRET_PATH = "/mcp_e2e_test_path"
 # the ha_mcp_tools component (``entry_type="server"``), so no separate component
 # is copied — the ha_mcp_tools staging loop already lays down the component; this
 # only injects the server config entry, seeded DISABLED. The entry is baked
-# disabled on purpose: enabling it triggers a multi-minute runtime pip install of
-# the fastmcp tree plus a server thread, and we only want that cost on the one
-# session that runs the embedded-server test (the
+# disabled on purpose: enabling it starts a server thread, and we only want
+# that cost on the one session that runs the embedded-server test (the
 # ``tests/src/e2e/haos_only/test_embedded_server_haos.py`` fixture enables it via
-# the ``config_entries/disable`` WS command). The ``pip_spec`` is a placeholder
-# here; the _conftest_haos.py HAOS branch overwrites it with a ``file://`` URL to a wheel
-# built from the checkout before boot (haos_runtime.stage_embedded_server_wheel_in_qcow2).
+# the ``config_entries/disable`` WS command). The _conftest_haos.py HAOS branch
+# replaces the baked component with the checkout's before boot
+# (haos_runtime.stage_embedded_component_in_qcow2).
 #
 # These constants MUST stay in sync with tests/src/haos_runtime.py's copies
 # (same manual-sync arrangement as HA_MCP_TEST_SECRET_PATH above); a cross-
@@ -246,13 +239,6 @@ HA_MCP_SERVER_ENTRY_ID = "e2e_test_ha_mcp_server_entry"
 HA_MCP_SERVER_WEBHOOK_ID = "mcp_e2e_ha_mcp_server_haos"
 HA_MCP_SERVER_SECRET_PATH = "/private_e2e_ha_mcp_server_haos"
 HA_MCP_SERVER_PORT = 9584
-# Placeholder file:// wheel spec — deliberately points at a nonexistent wheel so
-# that if the _conftest_haos.py delivery step ever fails to overwrite it, the entry's
-# bring-up fails cleanly (repair issue, webhook never registers) and only the
-# embedded-server test times out, rather than silently installing wrong code.
-HA_MCP_SERVER_PLACEHOLDER_PIP_SPEC = (
-    "ha-mcp @ file:///config/ha_mcp-0.0.0-py3-none-any.whl"
-)
 
 # Webhook-proxy addon baked into the qcow2 from local source so the addon's
 # ``start.py`` runtime (Supervisor auto-discovery of the MCP addon, webhook
@@ -296,7 +282,7 @@ def _run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, check=True, text=True, **kwargs)
 
 
-def _http(
+def http(
     method: str,
     url: str,
     *,
@@ -333,7 +319,7 @@ def _http(
         err_body: str = ""
         try:
             err_body = e.read().decode()
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             # Closed socket or non-utf8 body — best-effort only; never hide
             # the original HTTPError, which is re-raised below.
             pass
@@ -361,7 +347,7 @@ def _remaining_deadline_budget(deadline: float, operation: str) -> float:
     return remaining
 
 
-def _wait_any_port(
+def wait_any_port(
     ports: tuple[int, ...], host: str = "127.0.0.1", timeout: float = 180.0
 ) -> int:
     """Return the first of ``ports`` to accept a connection.
@@ -385,7 +371,7 @@ def _wait_any_port(
     raise TimeoutError(f"none of {host}:{list(ports)} opened within {timeout}s")
 
 
-def _wait_http_ok(url: str, timeout: float = 300.0) -> None:
+def wait_http_ok(url: str, timeout: float = 300.0) -> None:
     deadline = time.monotonic() + timeout
     last_err: Exception | None = None
     while time.monotonic() < deadline:
@@ -403,7 +389,7 @@ def _wait_http_ok(url: str, timeout: float = 300.0) -> None:
     )
 
 
-def _discover_ha_base_url(timeout: float = 600.0) -> str:
+def discover_ha_base_url(timeout: float = 600.0) -> str:
     """Return the base URL of whichever forwarded port HA answers on.
 
     HA 2026.8 changed the Supervisor-managed default HTTP port from 8123 to
@@ -533,7 +519,7 @@ def onboard(base_url: str) -> OAuthCredentials:
     not copy an OAuth access or refresh token value into the emitted qcow2.
     """
     LOG.info("Onboarding first user")
-    resp = _http(
+    resp = http(
         "POST",
         f"{base_url}/api/onboarding/users",
         body={
@@ -545,7 +531,7 @@ def onboard(base_url: str) -> OAuthCredentials:
         },
     )
     auth_code = resp["auth_code"]
-    token_resp = _http(
+    token_resp = http(
         "POST",
         f"{base_url}/auth/token",
         # /auth/token uses await request.post() — must be form-encoded.
@@ -557,15 +543,11 @@ def onboard(base_url: str) -> OAuthCredentials:
             "code": auth_code,
         },
     )
-    access_token = token_resp.get("access_token")
-    if not isinstance(access_token, str) or not access_token:
-        raise RuntimeError("OAuth authorization exchange returned no access token")
-    refresh_token = token_resp.get("refresh_token")
-    if not isinstance(refresh_token, str) or not refresh_token:
-        raise RuntimeError("OAuth authorization exchange returned no refresh token")
+    # Core answers an authorization code it accepted with both tokens; a code
+    # it refuses is an HTTP error, raised by ``http``.
     return OAuthCredentials(
-        access_token=access_token,
-        refresh_token=refresh_token,
+        access_token=token_resp["access_token"],
+        refresh_token=token_resp["refresh_token"],
     )
 
 
@@ -592,14 +574,14 @@ class HAWebSocket:
             + "/api/websocket"
         )
         self._credentials = credentials
-        self._ws = None  # type: ignore[var-annotated]
+        self._ws: ClientConnection | None = None
         self._next_id = 0
 
     def __enter__(self) -> HAWebSocket:
-        self._connect()
+        self.connect()
         return self
 
-    def _connect(self, *, deadline: float | None = None) -> None:
+    def connect(self, *, deadline: float | None = None) -> None:
         """Open and authenticate a WebSocket within an optional deadline."""
         # Imported lazily so the module still imports on systems without the
         # websockets package (e.g. local lint without the build venv).
@@ -628,7 +610,7 @@ class HAWebSocket:
         if deadline is None:
             self._ws.send(auth_message)
         else:
-            self._send_with_deadline(
+            self.send_with_deadline(
                 auth_message,
                 deadline=deadline,
                 operation="WebSocket authentication send",
@@ -644,11 +626,12 @@ class HAWebSocket:
 
     def _recv_auth_frame(self, deadline: float | None) -> str | bytes:
         """Receive one authentication frame within an optional deadline."""
+        if self._ws is None:
+            raise ConnectionError("WebSocket is not connected for authentication")
         if deadline is None:
             return self._ws.recv()
-        return self._ws.recv(
-            timeout=_remaining_deadline_budget(deadline, "WebSocket authentication")
-        )
+        budget = _remaining_deadline_budget(deadline, "WebSocket authentication")
+        return self._ws.recv(timeout=budget)
 
     def __exit__(self, *_: object) -> None:
         if self._ws is not None:
@@ -657,7 +640,7 @@ class HAWebSocket:
             except (OSError, RuntimeError) as e:
                 LOG.debug("WS close error (already-closed or transport): %r", e)
 
-    def _refresh_access_token(self, *, timeout: float | None = None) -> None:
+    def refresh_access_token(self, *, timeout: float | None = None) -> None:
         """Exchange the refresh token before opening a replacement WebSocket."""
         form = {
             "client_id": self._base_url,
@@ -665,23 +648,17 @@ class HAWebSocket:
             "refresh_token": self._credentials.refresh_token,
         }
         if timeout is None:
-            token_resp = _http("POST", f"{self._base_url}/auth/token", form=form)
+            token_resp = http("POST", f"{self._base_url}/auth/token", form=form)
         else:
-            token_resp = _http(
+            token_resp = http(
                 "POST",
                 f"{self._base_url}/auth/token",
                 form=form,
                 timeout=timeout,
             )
-        access_token = token_resp.get("access_token")
-        if not isinstance(access_token, str) or not access_token:
-            raise RuntimeError("OAuth refresh returned no access token")
-        rotated_refresh_token = token_resp.get("refresh_token")
-        if rotated_refresh_token is not None:
-            if not isinstance(rotated_refresh_token, str) or not rotated_refresh_token:
-                raise RuntimeError("OAuth refresh returned an invalid refresh token")
-            self._credentials.refresh_token = rotated_refresh_token
-        self._credentials.access_token = access_token
+        # Core answers a refresh with a new access token and keeps the refresh
+        # token; a revoked refresh token is an HTTP error, raised by ``http``.
+        self._credentials.access_token = token_resp["access_token"]
 
     def reconnect(self, *, deadline: float | None = None) -> None:
         """Tear down the current WS and re-establish + re-auth.
@@ -695,7 +672,7 @@ class HAWebSocket:
         authentication, readiness probes, and backoff sleeps all share that
         absolute deadline.
 
-        ``_wait_http_ok(/manifest.json)`` confirms HA Core's HTTP layer
+        ``wait_http_ok(/manifest.json)`` confirms HA Core's HTTP layer
         is up before we get here, but Core's WS layer can be accepting
         connections while the ``hassio`` integration is still loading —
         and the ``supervisor/api`` WS command is registered by that
@@ -718,19 +695,19 @@ class HAWebSocket:
             self._ws = None
         self._next_id = 0
         if deadline is None:
-            self._refresh_access_token()
-            self._connect()
-            self._wait_supervisor_api_ready()
+            self.refresh_access_token()
+            self.connect()
+            self.wait_supervisor_api_ready()
             return
-        self._refresh_access_token(
+        self.refresh_access_token(
             timeout=_remaining_deadline_budget(deadline, "OAuth token refresh")
         )
-        self._connect(deadline=deadline)
-        self._wait_supervisor_api_ready(
+        self.connect(deadline=deadline)
+        self.wait_supervisor_api_ready(
             timeout=_remaining_deadline_budget(deadline, "Supervisor API readiness")
         )
 
-    def _wait_supervisor_api_ready(self, timeout: float = 60.0) -> None:
+    def wait_supervisor_api_ready(self, timeout: float = 60.0) -> None:
         """Poll ``supervisor/api`` until Core's dispatcher accepts it.
 
         Probe with the cheapest read-only Supervisor endpoint
@@ -786,12 +763,7 @@ class HAWebSocket:
             f"within {timeout:.0f}s after Core restart (attempts={attempts})"
         ) from last_error
 
-    def _raise_unknown_send_outcome(
-        self,
-        connection: Any,
-        *,
-        operation: str,
-    ) -> None:
+    def _raise_unknown_send_outcome(self, connection: Any, *, operation: str) -> None:
         """Invalidate a socket after a timed-out send may have been dispatched."""
         try:
             connection.close_socket()
@@ -805,7 +777,7 @@ class HAWebSocket:
             "command outcome is unknown"
         )
 
-    def _send_with_deadline(
+    def send_with_deadline(
         self,
         message: str,
         *,
@@ -883,7 +855,7 @@ class HAWebSocket:
         if data is not None:
             msg["data"] = data
         message = json.dumps(msg)
-        self._send_with_deadline(
+        self.send_with_deadline(
             message,
             deadline=deadline,
             operation=f"supervisor/api {method} {endpoint} send",
@@ -937,48 +909,24 @@ def _parse_supervisor_api_frame(
     method: str,
     endpoint: str,
 ) -> dict[str, Any] | None:
-    """Validate one WebSocket frame and return a matching command result."""
-    try:
-        resp = json.loads(raw)
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise RuntimeError(
-            f"supervisor/api {method} {endpoint} returned an invalid "
-            f"WebSocket result: {exc} (raw={raw!r})"
-        ) from exc
-    if not isinstance(resp, dict):
-        raise RuntimeError(
-            f"supervisor/api {method} {endpoint} returned an invalid "
-            f"WebSocket result: expected an object, got {resp!r}"
-        )
+    """Return the command's result from one of Core's frames, or None for another.
+
+    Core sends every frame as a JSON object, and the one for a command as
+    ``{"id": N, "type": "result", "success": bool, ...}``: on success
+    ``result`` is Supervisor's data object, on failure ``error`` carries
+    Core's ``code`` and ``message``.
+    """
+    resp = json.loads(raw)
     if resp.get("id") != msg_id:
         return None
-    if resp.get("type") != "result" or not isinstance(resp.get("success"), bool):
-        raise RuntimeError(
-            f"supervisor/api {method} {endpoint} returned an invalid "
-            f"WebSocket result frame: {resp!r}"
-        )
     if not resp["success"]:
-        err = resp.get("error") or {}
-        raw_code = err.get("code") if isinstance(err, dict) else None
-        code = raw_code if isinstance(raw_code, str) else None
-        supervisor_message = (
-            err.get("message")
-            if isinstance(err, dict) and isinstance(err.get("message"), str)
-            else None
-        )
+        err = resp["error"]
         raise WSCommandError(
             f"supervisor/api {method} {endpoint} failed: {err}",
-            code=code,
-            supervisor_message=supervisor_message,
+            code=err["code"],
+            supervisor_message=err["message"],
         )
-    result = resp.get("result")
-    if result is None:
-        return {}
-    if not isinstance(result, dict):
-        raise RuntimeError(
-            f"supervisor/api {method} {endpoint} returned an invalid "
-            f"WebSocket result payload: {result!r}"
-        )
+    result: dict[str, Any] = resp["result"]
     return result
 
 
@@ -991,7 +939,8 @@ def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
 
     Idempotent: HAOS ships the Home Assistant Community Add-ons repo
     pre-installed, and the Supervisor returns ``"Can't add ..., already in
-    the store"`` for any duplicate add. Treat that as success.
+    the store"`` for any duplicate add. Treat that as success. Supervisor reads
+    an added repository's apps itself: no reload (a git pull of every repo).
     """
     LOG.info("Adding addon repository %s", repo_url)
     try:
@@ -1008,17 +957,12 @@ def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
         raise
 
 
-def _reload_store(ws: HAWebSocket) -> None:
-    """Force the Supervisor store to refresh after adding a repository."""
-    ws.supervisor_api("/store/reload", method="post", timeout=120.0)
-
-
 # Wall-clock pause before retrying a transient add-on build failure, giving a
 # flaky apt mirror / npm registry / base-image pull a moment to recover.
 _ADDON_INSTALL_RETRY_DELAY = 20.0
 
 # Transient errors while the Supervisor restarts to apply its self-update (see
-# _wait_supervisor_ready). Supervisor self-update restarts Supervisor, and Core
+# wait_supervisor_ready). Supervisor self-update restarts Supervisor, and Core
 # may return a structured WSCommandError OR drop the WS transport during that
 # restart window. websockets lives only in the build venv, so fold its drop
 # exception in lazily.
@@ -1080,7 +1024,7 @@ def _install_addon_with_retry(
             # failure, and exhausting ``attempts`` re-raises.
             try:
                 ws.reconnect()
-                _reload_store(ws)
+                reload_store(ws)
             except transient + (RuntimeError, AssertionError) as prep_err:
                 LOG.warning(
                     "reconnect/store-reload before retry failed (%r); retrying anyway",
@@ -1202,7 +1146,6 @@ def _install_one(ws: HAWebSocket, addon: Addon) -> str:
     """
     if addon.repo:
         _add_repository(ws, addon.repo)
-        _reload_store(ws)
     slug = _discover_slug(ws, addon)
     LOG.info("Installing %s (slug=%s)", addon.name, slug)
     _install_addon_with_retry(ws, slug, timeout=900.0)
@@ -1264,7 +1207,7 @@ def _check_core_auth(base_url: str, token: str) -> None:
     we know auth itself is sound and can fail fast on it.
     """
     try:
-        cfg = _http("GET", f"{base_url}/api/config", token=token, timeout=10.0)
+        cfg = http("GET", f"{base_url}/api/config", token=token, timeout=10.0)
         LOG.info(
             "AUTH OK: /api/config version=%s state=%s",
             cfg.get("version"),
@@ -1276,7 +1219,7 @@ def _check_core_auth(base_url: str, token: str) -> None:
             "Auth middleware did not parse the bearer token — token exchange is broken."
         ) from e
     try:
-        states = _http("GET", f"{base_url}/api/states", token=token, timeout=10.0)
+        states = http("GET", f"{base_url}/api/states", token=token, timeout=10.0)
         LOG.info(
             "AUTH OK: /api/states returned %d entities",
             len(states) if isinstance(states, list) else 0,
@@ -1526,34 +1469,32 @@ def install_ha_mcp_dev_addon(ws: HAWebSocket) -> str:
     """Install the local ha-mcp dev addon during the bake's running phase.
 
     Assumes ``stage_dev_addon_source`` ran before start_qemu so the source
-    is already at /supervisor/addons/local/ha_mcp_dev/. Supervisor's local store
-    scanner picks up the addon automatically on boot; we reload to be
-    explicit, install (which builds the Docker image — slow, ~5 min, but
-    only paid once per cache lifetime), set options including a
+    is already at /supervisor/addons/local/ha_mcp_dev/, which Supervisor lists
+    on boot. Install (builds the Docker image — slow, ~5 min, but only paid
+    once per cache lifetime), set options including a
     deterministic secret_path so test harness can construct the MCP URL,
     and start the addon container.
 
     Returns the installed slug (``local_ha_mcp_dev``).
     """
-    _reload_store(ws)
     slug = HA_MCP_DEV_ADDON_SLUG
+    ensure_listed(ws, slug)
     LOG.info("Installing ha-mcp dev addon (slug=%s) — building Docker image...", slug)
     # 900s install timeout matches the existing install_addons flow and
     # covers the worst-case from-scratch uv sync + image build.
     _install_addon_with_retry(ws, slug, timeout=900.0)
 
-    # Pre-set every dev-channel flag the test suite relies on so the addon
-    # exposes the full tool surface (mirrors the env-var setup in _conftest_haos.py's
-    # external-HAOS branch). The schema in homeassistant-addon-dev/config.yaml
-    # lists every flag we toggle here.
+    # Pre-set every dev flag the suite relies on (mirrors _conftest_haos.py's
+    # external-HAOS env). The POST replaces all options and Supervisor requires
+    # every nested section, so the flags are merged over the installed options.
     LOG.info("Setting ha-mcp dev addon options (preset secret_path + all dev flags on)")
-    # Supervisor's options POST replaces the full options dict: a field left
-    # out here falls back to its default in homeassistant-addon-dev/config.yaml.
+    current = ws.supervisor_api(f"/addons/{slug}/info", method="get", timeout=30.0)
     ws.supervisor_api(
         f"/addons/{slug}/options",
         method="post",
         data={
             "options": {
+                **(current.get("options") or {}),
                 "secret_path": HA_MCP_TEST_SECRET_PATH,
                 "enable_tool_search": False,
                 "enable_yaml_config_editing": True,
@@ -1631,8 +1572,8 @@ def install_webhook_proxy_addon(ws: HAWebSocket) -> str:
 
     Returns the installed slug (``local_ha_mcp_webhook_proxy``).
     """
-    _reload_store(ws)
     slug = HA_MCP_WEBHOOK_PROXY_ADDON_SLUG
+    ensure_listed(ws, slug)
     LOG.info(
         "Installing webhook-proxy addon (slug=%s) — building Docker image...", slug
     )
@@ -1677,9 +1618,8 @@ def install_screenshot_engine(ws: HAWebSocket) -> str:
 
     The add-on source is staged into /supervisor/addons/local/puppet/ before
     first boot (``stage_screenshot_engine_source``), so Supervisor's local-store
-    scanner picks it up as ``local_puppet``. We reload the store to be explicit,
-    then install — which builds the mock's small python:3.14-slim image into the
-    cached qcow2. No balloob repo or submodule is involved; the in-repo
+    scanner picks it up as ``local_puppet``. Install builds the mock's small
+    python:3.14-slim image into the cached qcow2. No balloob repo or submodule is involved; the in-repo
     ``screenshot_engine_mock/`` dir is the only source.
 
     Install-only — ``boot`` is set to ``manual`` so the cached qcow2 doesn't
@@ -1692,8 +1632,8 @@ def install_screenshot_engine(ws: HAWebSocket) -> str:
 
     Returns the installed slug (``local_puppet``).
     """
-    _reload_store(ws)
     slug = SCREENSHOT_ENGINE_SLUG
+    ensure_listed(ws, slug)
     LOG.info(
         "Installing mock screenshot engine (slug=%s) — building its small "
         "python:3.14-slim image into the qcow2...",
@@ -1817,7 +1757,7 @@ def _supervisor_readiness_probe_budget(deadline: float, *, delay: bool) -> float
     return min(30.0, remaining)
 
 
-def _wait_supervisor_ready(
+def wait_supervisor_ready(
     ws: HAWebSocket,
     *,
     update_timeout: float = 600.0,
@@ -1913,7 +1853,7 @@ def _wait_supervisor_running(
     has finished its own boot sequence, which continues after Core answers its
     API and restarts after every Supervisor self-update. ``/supervisor/info``
     does not carry the state; the root ``/info`` does. Same transient handling
-    as ``_wait_supervisor_ready``.
+    as ``wait_supervisor_ready``.
     """
     deadline = time.monotonic() + timeout
     last_state: object = None
@@ -1952,7 +1892,7 @@ def _wait_supervisor_running(
     )
 
 
-def _wait_core_version(
+def wait_core_version(
     ws: HAWebSocket,
     expected_version: str,
     *,
@@ -2092,36 +2032,13 @@ def _apply_supervisor_image_update(
         # restart; readiness polling below establishes the actual outcome.
         LOG.info("Supervisor update outcome inconclusive during restart: %r", exc)
 
-    while True:
-        try:
-            _wait_supervisor_ready(
-                ws,
-                update_timeout=max(deadline - time.monotonic(), 0.0),
-                expected_channel=channel,
-                minimum_version=minimum_version,
-            )
-            return
-        except _SupervisorReadinessTimeout:
-            raise
-        except _SUPERVISOR_WAIT_TRANSIENT_ERRORS as exc:
-            if not _is_transient_supervisor_readiness_error(exc):
-                raise
-            if time.monotonic() >= deadline:
-                raise TimeoutError(
-                    "Supervisor did not reconnect before the beta-image deadline"
-                ) from exc
-            LOG.debug("Supervisor still restarting after update: %r", exc)
-            _reconnect_during_supervisor_update(
-                ws,
-                context="after Supervisor update",
-                deadline=deadline,
-            )
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(
-                    "Supervisor did not reconnect before the beta-image deadline"
-                ) from exc
-            time.sleep(min(5.0, remaining))
+    # The readiness wait rides out the restart itself (reconnects included).
+    wait_supervisor_ready(
+        ws,
+        update_timeout=max(deadline - time.monotonic(), 0.0),
+        expected_channel=channel,
+        minimum_version=minimum_version,
+    )
 
 
 def _request_core_image_update(ws: HAWebSocket, core_version: str) -> None:
@@ -2176,8 +2093,8 @@ def _configure_core_image_variant(
     # Updating Core may close the transport after dispatch. Exact-version polling
     # establishes the outcome without blindly retrying an accepted request.
 
-    _wait_http_ok(f"{base_url}/manifest.json", timeout=600.0)
-    _wait_core_version(ws, core_version, timeout=600.0)
+    wait_http_ok(f"{base_url}/manifest.json", timeout=600.0)
+    wait_core_version(ws, core_version, timeout=600.0)
     LOG.info("Requested Core installed: version=%s", core_version)
 
 
@@ -2232,7 +2149,7 @@ def _configure_supervisor_image_variant(
             timeout=timeout,
         )
 
-    if core_version is None:
+    if core_version is None or base_url is None:
         return
 
     _wait_supervisor_running(ws)
@@ -2252,9 +2169,8 @@ def _stage_embedded_server_integration(staging: Path) -> None:
     server config entry with the webhook id / secret / options the HAOS
     embedded-server E2E addresses. The entry is ``disabled_by="user"`` so the
     multi-minute server bring-up only fires when the test enables it — every
-    other HAOS session boots with the entry present but inert. The ``pip_spec``
-    is a placeholder; the _conftest_haos.py HAOS branch rewrites it to a ``file://`` wheel
-    built from the checkout before boot.
+    other HAOS session boots with the entry present but inert. Before boot the
+    worker refreshes the component from the checkout and sets the test credential.
     """
     ce_path = staging / ".storage" / "core.config_entries"
     ce_data = json.loads(ce_path.read_text())
@@ -2290,14 +2206,9 @@ def _stage_embedded_server_integration(staging: Path) -> None:
                 "discovery_keys": {},
                 "domain": HA_MCP_SERVER_DOMAIN,
                 "entry_id": HA_MCP_SERVER_ENTRY_ID,
-                "minor_version": 2,  # past the one-time pip_spec clear
+                "minor_version": 3,
                 "modified_at": "2025-09-07T23:56:28.040747+00:00",
                 "options": {
-                    # Overwritten with the checkout wheel by the _conftest_haos.py HAOS
-                    # branch before boot; placeholder points at a nonexistent
-                    # wheel so an un-delivered entry fails loudly rather than
-                    # installing wrong code.
-                    "pip_spec": HA_MCP_SERVER_PLACEHOLDER_PIP_SPEC,
                     "server_port": HA_MCP_SERVER_PORT,
                     "bind_host": "127.0.0.1",
                     "webhook_auth": "none",
@@ -2318,7 +2229,7 @@ def _stage_embedded_server_integration(staging: Path) -> None:
         )
 
 
-def bake_test_state(qcow2: Path) -> None:  # noqa: PLR0915
+def bake_test_state(qcow2: Path) -> None:
     """Inject tests/initial_test_state into the qcow2 via libguestfs.
 
     Runs *after* HAOS has been shut down so the qcow2 isn't in use. Uses
@@ -2342,8 +2253,8 @@ def bake_test_state(qcow2: Path) -> None:  # noqa: PLR0915
     LOG.info("Baking seed state into qcow2 via libguestfs from %s", initial_state_path)
     workdir = Path(tempfile.mkdtemp(prefix="haos-bake-"))
     try:
-        # Stage the seed under a temp dir so we can normalise the recorder
-        # DB and inject custom components before tarring (see below).
+        # Stage the seed under a temp dir so we can inject custom components
+        # before tarring (see below).
         staging = workdir / "config"
         shutil.copytree(initial_state_path, staging)
 
@@ -2390,7 +2301,7 @@ def bake_test_state(qcow2: Path) -> None:  # noqa: PLR0915
             ce_data = json.loads(ce_path.read_text())
             # Shape guard: silently creating ``data.entries`` on a malformed
             # file would near-empty-wipe core.config_entries on the next
-            # write — losing the seed integrations (HACS, demo, etc.).
+            # write — losing the seed integrations (Marketplace, demo, etc.).
             # If the storage schema ever bumps and breaks this expectation,
             # fail loudly so we update the bake instead of shipping a
             # broken image.
@@ -2447,29 +2358,6 @@ def bake_test_state(qcow2: Path) -> None:  # noqa: PLR0915
                 }
             )
         )
-
-        # Recorder DB normalisation. initial_test_state ships
-        # home-assistant_v2.db in WAL journal mode but WITHOUT the
-        # companion .wal/.shm files — when HAOS opens it, SQLite finds
-        # the main DB inconsistent (last shutdown didn't checkpoint) and
-        # logs "database disk image is malformed", which crashes the
-        # recorder executor. VACUUM INTO a new file produces a single-
-        # file, journal-mode, fully consistent DB with the same data —
-        # no WAL dependency.
-        db_src = staging / "home-assistant_v2.db"
-        if db_src.exists():
-            import sqlite3
-
-            vacuumed = workdir / "home-assistant_v2.db"
-            con = sqlite3.connect(str(db_src))
-            try:
-                con.execute(f"VACUUM INTO '{vacuumed}'")
-            finally:
-                con.close()
-            shutil.move(str(vacuumed), str(db_src))
-            LOG.info(
-                "Vacuumed recorder DB → %s (size %d B)", db_src, db_src.stat().st_size
-            )
 
         seed_tar = workdir / "seed.tar"
         # --owner=0 --group=0 + --numeric-owner forces the archived files
@@ -2547,43 +2435,13 @@ def install_addons(ws: HAWebSocket) -> dict[str, str]:
     Returns a mapping of addon display name → installed slug for downstream
     steps (e.g. canary tests that need to address a specific addon).
     """
-    _wait_supervisor_ready(ws)
+    wait_supervisor_ready(ws)
     _wait_supervisor_running(ws)
     _add_repository(ws, HA_MCP_ADDON_REPO)
-    _reload_store(ws)
     installed: dict[str, str] = {}
     for addon in ADDONS:
         installed[addon.name] = _install_one(ws, addon)
     return installed
-
-
-def install_hacs(ws: HAWebSocket, base_url: str) -> None:
-    """Install HACS via the Get HACS app (add-on).
-
-    The supported HAOS path registers the Get HACS repository, installs and
-    runs the app, and writes HACS into ``/config/custom_components``. A Core
-    restart loads the component. ``bake_test_state`` later overlays the seeded
-    HACS config entry used by the emitted image's runtime canary.
-
-    HACS-driven custom-component churn is the largest source of E2E flake
-    the testcontainer suite cannot reproduce (#1281), so it must be in the
-    pre-baked image rather than installed per-test-run.
-    """
-    LOG.info("Installing HACS via Get HACS addon")
-    _install_one(ws, GET_HACS_ADDON)
-    # /core/restart kicks every WebSocket connection as part of the restart,
-    # so our recv() raises ConnectionClosedOK before any response arrives.
-    # That's the success signal — the restart got initiated.
-    LOG.info("Restarting HA Core so HACS custom component loads")
-    from websockets.exceptions import ConnectionClosed
-
-    try:
-        ws.supervisor_api("/core/restart", method="post", timeout=300.0)
-    except ConnectionClosed:
-        LOG.info("WS closed during core restart (expected)")
-    _wait_http_ok(f"{base_url}/manifest.json", timeout=300.0)
-    # Reconnect for any subsequent supervisor_api calls (e.g. stop_qemu).
-    ws.reconnect()
 
 
 # ---------------------------------------------------------------------------
@@ -2613,8 +2471,8 @@ def build(work_dir: Path, output: Path) -> None:
     stage_screenshot_engine_source(qcow2)
     qemu = start_qemu(qcow2, work_dir)
     try:
-        _wait_any_port((HA_HOST_PORT, HA_ALT_HOST_PORT), timeout=180)
-        base_url = _discover_ha_base_url(timeout=600)
+        wait_any_port((HA_HOST_PORT, HA_ALT_HOST_PORT), timeout=180)
+        base_url = discover_ha_base_url(timeout=600)
         credentials = onboard(base_url)
         _check_core_auth(base_url, credentials.access_token)
         with HAWebSocket(base_url, credentials) as ws:
@@ -2626,7 +2484,6 @@ def build(work_dir: Path, output: Path) -> None:
                 core_version=CORE_VERSION,
             )
             install_addons(ws)
-            install_hacs(ws, base_url)
             install_ha_mcp_dev_addon(ws)
             # Webhook-proxy must install AFTER the dev addon so its
             # Supervisor auto-discovery (slug-suffix match on _ha_mcp_dev)

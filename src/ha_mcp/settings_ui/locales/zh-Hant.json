@@ -28,18 +28,24 @@
     "tabs.visibility": "實體能見度",
     "tabs.accessibility": "無障礙設定",
     "notice.restart_required": "⚠ 變更已儲存。請重新啟動 HA-MCP 以使變更生效。在下次啟動時，HA-MCP 會從 MCP 工具清單中完全移除停用的工具。然後在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器（例如在 claude.ai 上重新整理工具清單；在 ChatGPT 中開啟「Settings」，然後前往外掛程式設定，選取連接器並點擊「Refresh tools」；中斷連線並重新連線 Claude Desktop 自訂連接器；或者針對 claude_desktop_config.json 中的伺服器結束並重新開啟 Claude Desktop），以便重新載入工具清單，然後開始新的對話。重新啟動應用程式（附加元件）或 Home Assistant 並「不會」重新整理您用戶端的快取工具清單。即使在移除並重新加入連接器之後，ChatGPT 有時仍會繼續提供其快取的工具清單 — 如果工具仍然遺失，請刪除連接器並以不同的名稱建立一個新的。",
-    "notice.shared_settings": "伺服器全域功能（工具搜尋、YAML 設定編輯、檔案系統工具等）同時顯示在<strong>伺服器設定</strong>標籤頁與應用程式（附加元件）組態頁面中；兩處的設定完全相同。無論透過哪一個介面，在應用程式（附加元件）重新啟動後都會與另一個介面保持同步。更改需要重新啟動 HA-MCP。",
-    "notice.env_pins": "列在 <code>DISABLED_TOOLS</code> 或 <code>PINNED_TOOLS</code> 環境變數中的工具會被鎖定為唯讀；請取消設定該環境變數以便在此處進行編輯。釘選切換僅在啟用「工具搜尋」時生效（位於「伺服器設定」標籤頁或應用程式（附加元件）組態頁面）。",
+    "notice.shared_settings": "伺服器全域功能（工具搜尋、YAML 設定編輯、檔案系統工具等）同時顯示在 <strong>[%key:tabs.server%]</strong> 標籤頁與應用程式（附加元件）設定頁面中；兩者為相同的設定。應用程式（附加元件）重新啟動後，任一介面都會與另一個介面保持同步。大多數變更都需要重新啟動 HA-MCP。",
+    "notice.app_options_unread": "無法讀取已儲存的應用程式（附加元件）選項。帶有破折號的開關可能處於開啟或關閉狀態，數字則可能是上次啟動時的數字。請重新載入頁面以重試。",
+    "notice.settings_file_unreadable": "無法讀取設定檔案 feature_flags.json（{message}）。在修復或刪除它之前，其中儲存的設定將會採用預設值，唯獨「唯讀模式」與「工具安全性策略」除外——除非透過環境變數或應用程式（附加元件）選項將其關閉，否則它們會保持開啟狀態，且對其所做的變更將無法儲存。",
+    "notice.embedded_settings": "在 <strong>[%key:tabs.server%]</strong> 中管理伺服器全域功能，例如工具搜尋、YAML 設定編輯與檔案系統工具。大多數變更會在重新啟動 HA-MCP 後生效。若要進行連線設定與啟動通知，請開啟整合頁面，並選取 <strong>HA-MCP Server</strong> 旁邊的齒輪圖示。",
+    "notice.integration_settings_link": "進階整合設定",
+    "notice.integration_settings_embedded_only": "（僅限內嵌安裝）",
+    "notice.env_pins": "列在 <code>DISABLED_TOOLS</code> 或 <code>PINNED_TOOLS</code> 環境變數中的工具會被鎖定為唯讀；請取消設定該環境變數以便在此處進行編輯。釘選切換僅在啟用「工具搜尋」時生效（位於「[%key:tabs.server%]」標籤頁或應用程式（附加元件）組態頁面）。",
     "actions.restart_addon": "重新啟動應用程式（附加元件）",
     "actions.save": "儲存",
     "actions.save_settings": "儲存設定",
     "actions.refresh": "重新整理",
     "actions.close": "關閉",
     "tools.read_only.label": "唯讀模式",
-    "tools.read_only.help": "關閉所有寫入工具，並封鎖所有工具執行寫入或破壞性呼叫。混合讀寫工具（備份、應用程式（附加元件）、能源偏好設定、語音管線，以及啟用時的程式碼模式）仍可使用，但其寫入操作會被封鎖。",
+    "tools.read_only.help": "關閉所有寫入工具，並阻止任何工具進行寫入或破壞性呼叫。兼具讀取與寫入功能、且其讀取功能沒有其他工具可提供的工具仍可使用，但其寫入操作會被封鎖。",
     "tools.read_only.unknown": "無法讀取伺服器設定。唯讀模式狀態未知；此檢視可能無法反映伺服器實際強制執行的狀態。",
     "tools.search": "搜尋工具...",
-    "server.auto_save_notice": "此分頁上的設定會自動儲存。變更僅在您重新啟動 HA-MCP（在伺服器端套用變更）並在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器（重新載入工具清單）後才會生效，例如在 claude.ai 上重新整理工具清單；在 ChatGPT 中開啟「Settings」，然後前往外掛程式設定，選取連接器並點擊「Refresh tools」；中斷連線並重新連線 Claude Desktop 自訂連接器；或者針對 claude_desktop_config.json 中的伺服器結束並重新開啟 Claude Desktop；然後開始新的對話。即使在移除並重新加入連接器之後，ChatGPT 有時仍會繼續提供其快取的工具清單 — 如果工具仍然遺失，請刪除連接器並以不同的名稱建立一個新的。",
+    "server.auto_save_notice": "此標籤頁上的設定會自動儲存。大多數變更僅在您重新啟動 HA-MCP（在伺服器端套用）並在 AI 用戶端中重新連線或重新整理 MCP 伺服器（重新載入工具清單）後才會生效，例如：在 claude.ai 上重新整理工具清單；在 ChatGPT 中開啟「設定」，然後前往「外掛程式設定」，選取連接器並按一下「重新整理工具」；中斷連線並重新連線 Claude Desktop 自訂連接器；或者針對 claude_desktop_config.json 中的伺服器結束並重新開啟 Claude Desktop，然後開始新的對話。即使移除並重新新增連接器，ChatGPT 有時仍會繼續提供其快取的工具清單——如果仍然缺少工具，請刪除連接器並在不同名稱下建立一個新連接器。",
+    "server.search": "搜尋設定...",
     "server.sections.search": "搜尋與配對",
     "server.sections.operations": "操作",
     "server.sections.tool_surface": "工具介面",
@@ -48,6 +54,47 @@
     "server.sections.beta": "測試版功能（具風險）",
     "server.sections.developer": "開發人員",
     "server.sections.remote_access": "遠端存取",
+    "transfer.title": "匯出與匯入 HA-MCP 設定",
+    "transfer.help": "在不同的 HA-MCP 安裝之間移動您的伺服器設定、工具選擇、安全性原則、實體能見度與備份選項。目標安裝會保留其 Home Assistant 存取權杖與存取開關。雲端供應商可能會指派不同的公開 URL。",
+    "transfer.secrets": "從 Home Assistant 中的 HA-MCP Server 匯出的檔案包含其 webhook ID、密碼路徑以及任何以純文字儲存的 OAuth 憑證。任何擁有該檔案的人都可能存取 HA-MCP。請私密儲存並僅匯入您信任的檔案。",
+    "transfer.export": "下載設定 JSON",
+    "transfer.file": "要匯入的設定檔案",
+    "transfer.import": "匯入設定",
+    "transfer.confirm": "要以此檔案中的設定取代此安裝的 HA-MCP 設定嗎？這可能會使使用目前設定的用戶端中斷連線。",
+    "transfer.confirm_connection": "要以此檔案中的設定取代此安裝的 HA-MCP 設定嗎？該檔案還包含 HA-MCP Server 的連線密碼，這僅適用於 HA-MCP 側邊欄面板。這可能會使使用目前設定的用戶端中斷連線。",
+    "transfer.exporting": "正在準備下載…",
+    "transfer.importing": "正在匯入設定…",
+    "transfer.downloaded": "已開始下載設定。",
+    "transfer.imported": "設定已匯入。請重新載入此頁面以查看還原的設定。",
+    "transfer.restart_server": "設定已匯入。請重新啟動 HA-MCP 以完成套用還原的設定。",
+    "transfer.connection_skipped": "檔案的連線設定僅適用於 Home Assistant 中的 HA-MCP Server，因此此伺服器保留了自身的設定。",
+    "transfer.file_permissions_skipped": "未套用檔案的 File & YAML Tools 權限，因為此處無法使用該整合項目。",
+    "transfer.file_permissions_unreachable_skipped": "未套用檔案的 File & YAML Tools 權限：在 OAuth 模式下，此頁面沒有 Home Assistant 憑證可資更改。請在 Home Assistant 的「設定 File & YAML Tools」中進行設定。",
+    "transfer.export_file_permissions_unreachable": "該檔案未包含 File & YAML Tools 權限：在 OAuth 模式下，此頁面沒有 Home Assistant 憑證可資讀取。",
+    "transfer.restart": "設定已匯入。請重新啟動 Home Assistant 以完成套用還原的設定。",
+    "transfer.too_large": "請選擇 4 MiB 或更小的設定檔案。",
+    "transfer.export_too_large": "這些設定超過 4 MiB 的匯出限制。",
+    "transfer.invalid_backup": "請選擇有效的 HA-MCP 設定匯出檔。",
+    "transfer.allowed_paths_store_unavailable": "Home Assistant 無法讀取或儲存允許的目錄。請開啟「設定 File & YAML Tools」並再次儲存目錄，然後重試。如果仍失敗，請檢查 Home Assistant 儲存空間。",
+    "transfer.extra_yaml_keys_store_unavailable": "Home Assistant 無法讀取或儲存額外的 YAML 金鑰。請開啟「設定 File & YAML Tools」並再次儲存金鑰，然後重試。如果仍失敗，請檢查 Home Assistant 儲存空間。",
+    "transfer.tools_entry_busy": "File & YAML Tools 正在更改狀態。請等待其完成，然後再次匯入設定。",
+    "transfer.tools_entry_unavailable": "File & YAML Tools 已啟用但尚未載入。請開啟「裝置與服務」、解決任何安裝錯誤、重新載入項目，然後再次嘗試匯入。",
+    "transfer.rollback_incomplete": "匯入失敗，部分設定無法還原。請在重試前檢查 Home Assistant 日誌並檢閱目標設定。",
+    "transfer.extra_tools_entry": "此檔案僅包含伺服器項目。請選擇包含 File & YAML Tools 的備份，或使用沒有該項目的目標。",
+    "transfer.tools_must_be_disabled": "File & YAML Tools 在來源上已停用。若有需要，請在 Home Assistant 的目標上新增該項目、予以停用，然後再次匯入。",
+    "transfer.tools_must_be_enabled": "File & YAML Tools 在來源上已啟用。請在 Home Assistant 中啟用目標項目，然後再次匯入。",
+    "transfer.incompatible_version": "此版本的 HA-MCP 無法匯入該檔案格式。請檢查兩個安裝上的 HA-MCP 版本。",
+    "transfer.webhook_in_use": "此 Home Assistant 上的另一個整合已使用此檔案中的 webhook ID。請在匯入前解決衝突。",
+    "transfer.decision_pin_required": "此原則需要決策 PIN 碼。請在此安裝的「[%key:tabs.policies%]」分頁中設定一個，然後再次匯入檔案。",
+    "transfer.server_unavailable": "HA-MCP 伺服器無法使用。請檢查整合並重新開啟面板。",
+    "transfer.session": "請以 Home Assistant 管理員身分重新開啟 HA-MCP 側邊欄面板並重試。",
+    "transfer.restore_failed": "HA-MCP 無法完成匯入設定。請在重試前檢查目標設定。",
+    "transfer.export_failed": "無法下載設定。請重新開啟面板並重試。",
+    "transfer.invalid_source_entries": "無法從檔案還原目前的整合設定。請開啟「設定 HA-MCP Server」與「File & YAML Tools」（如果已安裝），檢查連線與權限設定，然後再次匯出。",
+    "transfer.invalid_server_settings": "HA-MCP 無法讀取此安裝上的其中一個設定檔案。Home Assistant 日誌會列出該檔案名稱。請修正或刪除它，然後重試。",
+    "transfer.origin_denied": "要求並非來自此 Home Assistant 位址的 HA-MCP 側邊欄面板。請從側邊欄開啟面板。反向代理伺服器必須傳遞原始的 Host 標頭。",
+    "transfer.read_failed": "無法讀取所選檔案。請再次選取檔案。",
+    "transfer.permissions_changed": "File & YAML Tools 權限在匯入時已更改，因此匯入已停止並保留了原有權限。請再次匯入檔案。",
     "server.sidecar.disable": "永久停用設定伺服器",
     "server.sidecar.disable_title": "永久停用設定 UI：停止此伺服器並寫入 ~/.ha-mcp/settings_ui_disabled，以便在未來的 ha-mcp 啟動時不會重新衍生。刪除該檔案以重新啟用。",
     "backups.loading": "正在載入備份狀態…",
@@ -57,19 +104,19 @@
     "backups.filter.entity_aria": "依實體 ID 篩選備份",
     "backups.bulk_delete": "批次刪除符合條件的項目…",
     "policies.title": "工具安全性策略",
-    "policies.intro": "針對高風險呼叫進行每個工具的核准控管。<strong>Tools</strong> 分頁上的 <strong>security gated</strong> 開關決定了是否整個工具都需要核准；您可以在這裡使用條件進行精細調整。在封鎖清單中，規則指定需要核准且可以暫時保留核准的呼叫；在允許清單中，規則指定不需要核准即可執行的呼叫。條件運算子：等於、屬於其中之一、正規表示式、包含、存在、大於、小於。",
+    "policies.intro": "針對高風險呼叫進行每個工具的核准控管。<strong>[%key:tabs.tools%]</strong> 分頁上的 <strong>[%key:tools.states.security_gated%]</strong> 開關決定了是否整個工具都需要核准；您可以在這裡使用條件進行精細調整。在封鎖清單中，規則指定需要核准且可以暫時保留核准的呼叫；在允許清單中，規則指定不需要核准即可執行的呼叫。條件運算子：[%key:policies.operators.eq%]、[%key:policies.operators.in%]、[%key:policies.operators.regex%]、[%key:policies.operators.contains%]、[%key:policies.operators.exists_long%]、[%key:policies.operators.gt%]、[%key:policies.operators.lt%]。",
     "policies.global.title": "全域設定",
     "policies.global.rule_effect.label": "核准模式",
-    "policies.global.rule_effect.help": "<strong>封鎖清單</strong>（預設）：下方的規則列出了需要您核准的呼叫，其餘所有呼叫都會執行。<strong>允許清單</strong>：下方的規則列出了無需核准即可執行的呼叫，其餘所有呼叫都需要核准，包含讀取操作；僅保留工具搜尋與管理待處理核准項目不受影響。自您儲存後的下一次呼叫起生效。允許清單的匹配相當嚴格：大小寫須完全一致、萬用字元路徑或清單所能觸及的每個值、持有該欄位的萬用字元路徑的每個分支，且物件僅透過等於或屬於其中之一來匹配。正規表示式和包含仍會匹配子字串，因此請使用 <code>^…$</code> 將正規表示式固定；「不等於」和「不屬於其中之一」會核准所有未命名的項目。帶有逗號或周圍有空白字元的文字除了「存在」之外不匹配任何條件。一條規則僅約束其所命名的引數。",
+    "policies.global.rule_effect.help": "<strong>封鎖清單</strong>（預設）：下方的規則列出了需要您核准的呼叫，所有其他呼叫皆可執行。<strong>允許清單</strong>：下方的規則列出了無需核准即可執行的呼叫，所有其他呼叫（包含讀取）皆需核准；僅工具搜尋與管理待處理核准除外。從您儲存後的下一次呼叫開始生效。允許清單會進行嚴格比對：大小寫須完全相符、萬用字元路徑或清單所能達到的每一個值、包含該欄位的萬用字元路徑的每一個分支，且物件僅透過「[%key:policies.operators.eq%]」或「[%key:policies.operators.in%]」比對。正規表示式與「[%key:policies.operators.contains%]」仍會比對子字串，因此請使用 <code>^…$</code> 固定正規表示式；「[%key:policies.operators.neq%]」與「[%key:policies.operators.not_in%]」會核准所有未命名的項目。包含逗號或前後有空白字元的文字除了「[%key:policies.operators.exists_long%]」之外不符合任何條件。一條規則僅限制其命名的引數。在這兩種模式中，在條件進行數值比較的地方，讀取為數字的文字會被判定為該數字。",
     "policies.global.rule_effect.require_approval": "需要核准匹配的呼叫（封鎖清單）",
     "policies.global.rule_effect.allow": "除非規則匹配否則需要核准（允許清單）",
     "policies.global.rule_effect.confirm": "要從「{from}」切換到「{to}」嗎？\n\n此後下方的每個規則將具有相反的效果：它原本設為管制的呼叫將無需核准即可執行，或者它原本核准的呼叫將需要核准。沒有規則匹配的呼叫會反轉，且在允許清單中，條件的匹配會更加嚴格。",
     "policies.global.unknown": "無法讀取伺服器設定。下方兩個開關顯示為未知，在頁面成功重新載入之前無法更改；此檢視可能無法反映伺服器實際強制執行的狀態。",
     "policies.global.enabled.label": "啟用工具安全性策略",
-    "policies.global.enabled.help": "主開關。對應伺服器設定中的切換開關。預設為關閉。開啟並重新啟動 HA-MCP 以啟用控管中介軟體。關閉時，下方的規則會保留但不會強制執行。",
+    "policies.global.enabled.help": "主開關。會鏡像 [%key:tabs.server%] 中的切換開關。預設為關閉。立即生效。關閉時，下方的規則仍會保留但不會強制執行。",
     "policies.global.manage_tool.label": "允許 AI 代理程式編輯這些策略 (ha_manage_security_policy)",
     "policies.global.manage_tool.help": "註冊 ha_manage_security_policy 工具，該工具可讀取並替換此標籤頁所編輯的策略文件。預設為關閉。與上方的主開關獨立：這控制誰可以編輯規則，而非是否強制執行。該工具不公開待核准佇列操作，但受策略控管的設定動作仍可能需要核准。",
-    "policies.global.manage_tool.warning": "啟用此功能將允許連線的 AI 代理程式重寫此分頁上的安全性政策，包含移除核准閘道。為了保持人工介入，請在啟用工具「之前」為其設定閘道：在「工具」分頁上，將「Manage Security Policy」切換為「已啟用安全性閘道」。該規則可在工具仍處於關閉狀態時建立，並在上述總開關開啟且伺服器重新啟動後強制執行。切換任一開關後，請重新啟動應用程式（附加元件）。",
+    "policies.global.manage_tool.warning": "啟用此功能可讓連線的 AI 代理程式重寫此標籤頁上的安全性策略，包含移除核准閘道。為了讓人類參與決策，請在啟用工具「之前」設定閘道：在 [%key:tabs.tools%] 標籤頁上，為「管理安全性策略」開啟「[%key:tools.states.security_gated%]」。該規則可以在工具仍處於關閉狀態時建立，並在上方的主開關開啟後強制執行。切換此開關後，請重新啟動應用程式（附加元件）。",
     "policies.global.wait.label": "等待秒數 (5-600)",
     "policies.global.wait.help": "中介軟體在逾時前等待核准的時間長度。",
     "policies.global.ttl.label": "核准 TTL 分鐘數 (1-60)",
@@ -79,8 +126,8 @@
     "policies.pending.empty": "沒有待核准的項目。",
     "policies.rules.title": "受控管的工具",
     "policies.rules.title_allow": "已核准的工具",
-    "policies.rules.empty": "目前沒有工具受安全性控管。請從 <a href=\"#\" data-panel-link=\"tools\">工具</a> 標籤頁啟用個別工具的控管。",
-    "policies.rules.empty_allow": "未核准任何工具，因此除了工具搜尋與管理待處理核准項目之外，每個工具呼叫都需要您的核准。透過切換 <a href=\"#\" data-panel-link=\"tools\">Tools</a> 分頁上的工具閘道來核准工具。",
+    "policies.rules.empty": "目前沒有工具受安全性控管。請從 <a href=\"#\" data-panel-link=\"tools\">[%key:tabs.tools%]</a> 標籤頁啟用個別工具的控管。",
+    "policies.rules.empty_allow": "未核准任何工具，因此除了工具搜尋與管理待處理核准項目之外，每個工具呼叫都需要您的核准。透過切換 <a href=\"#\" data-panel-link=\"tools\">[%key:tabs.tools%]</a> 分頁上的工具閘道來核准工具。",
     "accessibility.intro": "這些設定會立即生效，並會儲存於此瀏覽器及伺服器中，因此在所有模式下重新啟動後皆能保留（包含 stdio 模式，在此模式下設定頁面偶爾可能會移至新的連接埠）。文件網站在其導覽列中提供相同的控制項；它沒有伺服器，且設定僅儲存於個別瀏覽器中。",
     "accessibility.storage_blocked": "您的瀏覽器正在阻止網站儲存；選擇僅對本次會話生效。",
     "accessibility.theme.title": "佈景主題",
@@ -103,7 +150,7 @@
     "visibility.boundary": "在沒有強制模式（如下所示）的情況下，這只是降噪而非存取控制：隱藏的實體仍然會透過直接讀取其 entity_id 來回傳，並且仍然會出現在自動化、儀表板和範本內容中。請勿僅依賴此過濾器作為安全性邊界。",
     "visibility.enabled": "啟用實體能見度過濾器",
     "visibility.enforce.title": "強制模式",
-    "visibility.enforce.help": "預設將過濾範圍從精簡搜尋與總覽擴展到除了 ha_report_issue 之外的所有工具讀取。直接讀取隱藏實體會傳回「找不到」，而會顯示該實體的內容讀取將會被拒絕。報告工具的例外情況控制在下方。這是針對偶發暴露的盡力隱藏，而非強化的安全性邊界。它也可能會拒絕過多的內容：僅共用隱藏腳本、情境或自動化金鑰或 ID 的讀取也可能會被拒絕。",
+    "visibility.enforce.help": "預設將過濾範圍從精簡搜尋和概覽擴展至除 ha_report_issue 之外的所有工具讀取操作。直接讀取隱藏的實體會傳回「找不到」，而會暴露隱藏實體的內容讀取則會被拒絕。回報工具例外情形由下方控制。此功能為防止意外暴露的盡力防護，並非強固的安全邊界。它也可能會拒絕超過需要的內容：僅分享隱藏腳本、場景或自動化金鑰或 ID 的讀取操作也可能會被拒絕。當腳本、場景或自動化被隱藏時，設定檔工具（ha_read_file、ha_config_get_yaml、ha_write_file、ha_delete_file）會拒絕讀取定義它的檔案，而 ha_manage_backup 會拒絕檢視、比較、還原或備份該檔案。",
     "visibility.enforce.only_enforced": "使隱藏實體在所有工具讀取中皆無法讀取（預設的議題回報除外）",
     "visibility.enforce.report_issue_help": "當此功能關閉時，ha_report_issue 及其所有診斷輸出（包含記錄）在每次呼叫時都不受強制模式限制，即使能見度資料正常或無法取得亦然。開啟此功能以像其他讀取一樣掃描並拒絕該工具。",
     "visibility.enforce.restrict_report_issue": "將強制模式套用到 ha_report_issue",
@@ -127,42 +174,44 @@
     "visibility.allowlist.entities_help": "允許的實體 ID，每行一個。",
     "visibility.allowlist.entities": "允許的實體 ID",
     "visibility.assist.title": "尊重 Assist 暴露設定",
-    "visibility.assist.help": "隱藏未暴露給 Home Assistant 的 Assist（「對話」）語音助理的實體，這會對應「設定」>「語音助理」>「暴露」列表。當允許清單啟用時不會套用；否則每次搜尋會增加兩次 websocket 讀取。",
+    "visibility.assist.help": "隱藏未暴露給 Home Assistant 的 Assist（「對話」）語音助理的實體，這會對應「設定」>「語音助理」>「關聯」列表。當允許清單啟用時不會套用；否則每次搜尋會增加兩次 websocket 讀取。",
     "visibility.assist.only_exposed": "僅顯示暴露給 Assist 的實體",
     "features.enable_tool_search.label": "啟用工具搜尋",
     "features.enable_tool_search.help": "以基於搜尋的探索取代完整的工具目錄。可將閒置上下文減少約 90%，降至約 5K 個 Token。⚠️ 請勿在具有內建工具搜尋／延遲工具功能的用戶端（claude.ai、Claude Desktop、Claude Code）中啟用此功能 — 這兩個搜尋層會發生衝突，且在此情況下用戶端的內建工具搜尋是更好的選擇；請保持關閉。工具是否延遲取決於您的用戶端與模型組合：當您的設定在前端載入完整目錄時請使用此功能 — 不具備原生延遲工具的模型（例如 Gemini、相容 OpenAI 的本機模型、Claude Haiku）、不論模型為何均內嵌所有工具結構定義的用戶端（例如 GitHub Copilot CLI），或是較小的上下文視窗。某些 Codex 模型和 ChatGPT 也包含延遲工具 — 請直接檢查您的用戶端／模型以確認其功能，以免不必要地保持啟用。工具可透過 ha_search_tools 尋找，並透過已分類的代理程式（讀取／寫入／刪除）執行。需要重新啟動才能生效。",
     "features.tool_search_max_results.label": "工具搜尋最大結果數",
     "features.tool_search_max_results.help": "啟用工具搜尋時，每次 ha_search_tools 呼叫傳回的隱藏工具數目上限；排名前幾名之內的釘選工具會作為僅有名稱的簡短條目加入其上方。較低的值（2-3）可節省上下文權杖（context tokens），但可能會遺漏相關工具。需要重新啟動。",
     "features.enable_tool_security_policies.label": "啟用工具安全性策略（進階）",
-    "features.enable_tool_security_policies.help": "將高風險工具呼叫（鎖定／警報控制、自動化寫入等）限制在使用者核准之後。當呼叫受保護的工具時，代理程式會指示使用者在網頁 UI 中開啟「工具安全性策略」分頁並點擊「核准」，然後呼叫才會繼續。具備選用引數條件的個別工具規則可在「工具安全性策略」分頁中進行設定。預設為關閉。需要重新啟動才能生效。",
+    "features.enable_tool_security_policies.help": "將高風險的工具呼叫（鎖定/警報控制、自動化寫入等）置於使用者核准閘道後方。當呼叫受保護的工具時，代理程式會指示使用者開啟網頁 UI 中的 [%key:tabs.policies%] 標籤頁並按一下「核准」，呼叫才會繼續進行。具有選用引數條件的每個工具規則可在 [%key:tabs.policies%] 標籤頁中進行設定。預設為關閉。",
     "features.read_only_mode.label": "唯讀模式",
-    "features.read_only_mode.help": "將所有寫入工具關閉，並移除工具進行任何寫入或具破壞性呼叫的能力。混合讀取／寫入工具（備份、應用程式（附加元件）、能源偏好設定、語音管線，以及啟用時的程式碼模式）將保持可用，但其寫入操作會被封鎖。與網頁 UI「工具」分頁中的切換開關相同。預設為關閉。需要重新啟動才能生效。",
+    "features.read_only_mode.help": "關閉所有寫入工具，並移除工具進行任何寫入或破壞性呼叫的能力。兼具讀取與寫入功能、且其讀取功能沒有其他工具可提供的工具仍可使用，但其寫入操作會被封鎖。與網頁 UI 的 [%key:tabs.tools%] 標籤頁開關相同。預設為關閉。需要重新啟動才能生效。",
     "features.redact_secrets.label": "遮蔽機密資訊",
-    "features.redact_secrets.help": "在工具回應傳送至 AI 助理之前，從中修訂（隱藏）密碼等機密資訊。應用程式（附加元件）選項以及標記為密碼的整合欄位會被替換為設定/空白標記（以便回答「此憑證是否已設定？」），並且伺服器已見過的其他工具回應中的機密值也會被清除（小於 6 個字元的長度會被跳過，因為替換微小的片段會損壞不相關的輸出）。除了應用程式選項中的私密金鑰以及下方列出的應用程式選項名稱外，不會偵測其他欄位。預設為關閉。",
+    "features.redact_secrets.help": "在工具回應到達 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為已設定/空白標記（以便「此憑證是否已設定？」保持可回答）：app（附加元件）選項以及標記為密碼的整合欄位、app 選項中的私密金鑰、下方列出的名稱、webhook id、Home Assistant 備份加密金鑰以及鎖或警報面板的預設密碼。當 Supervisor 拒絕 app 的選項時，其訊息會引用所有這些選項；它們會被整體替換，包含非機密選項。不會偵測其他機密。當此設定開啟時，這些機密一律會被遮蔽；下方的清單僅能加以補充。當無法預先讀取標記密碼欄位的表單時，不屬於機密的整合選項也可能會被替換，並在回應中附帶警告。以這種方式遮蔽的密碼或金鑰（webhook id 或密碼除外）也會從所有後續的工具回應中移除（小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或實體可見性，因為它們被視為緊急出口（escape-hatch）類型的工具。檔案讀取會傳回儲存時的檔案文字，包含 webhook id，但不包含伺服器已經遮蔽的密碼與金鑰。預設為關閉。",
+    "features.legacy_component_fallback.label": "舊版元件後備",
+    "features.legacy_component_fallback.help": "若元件不是伺服器版本或指令失敗，則使用沒有 ha_mcp_tools 時可用的受限制功能。啟用此項以保留先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。",
     "features.enable_mandatory_bps.label": "寫入時附加最佳實踐技能",
     "features.enable_mandatory_bps.help": "寫入工具技能內容傳遞功能的主開關（issue #1182）。啟用時（預設），六個設定寫入工具（自動化、指令碼、場景、輔助程式、儀表板、原始 YAML）會在每次成功寫入時，於 `skill_content` 下方附加標準的 Home Assistant 最佳實踐參考檔案，並自動嵌入最佳實踐警告所引用的任何參考章節。每個工具也公開了每次呼叫皆有的 `MandatoryBPS` 參數，一旦代理程式取得內容，便可在後續呼叫中將其設定為 false。當此主開關關閉時，無論每次呼叫的參數或最佳實踐警告為何，都不會發出任何 skill_content。建議作為首選保持「開啟」；僅對上下文視窗非常小的模型進行停用。關閉此功能可能會降低寫入準確度。需要重新啟動才能生效。",
     "features.enable_strict_mandatory_bps.label": "嚴格最佳實踐模式",
-    "features.enable_strict_mandatory_bps.help": "嚴格模式：防止用戶端在證明其已閱讀最佳做法之前使用該工具。啟用後，六個最佳做法寫入工具（automations、scripts、scenes、helpers、dashboards、raw YAML）將被封鎖並傳回錯誤，指示用戶端透過 ha_get_skill_guide 閱讀最佳做法技能並傳回其在該處獲得的確認金鑰。啟用後，ha_get_skill_guide 工具將被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「Attach best-practice skills on writes」選項的子選項，當該父選項關閉時處於非作用中狀態。需要重新啟動才能生效。",
+    "features.enable_strict_mandatory_bps.help": "嚴格模式：防止客戶端在使用工具前無法證明已閱讀最佳實務。啟用時，其涵蓋的工具（自動化、腳本、場景、輔助程式、儀表板、原始 YAML、服務呼叫與 Assist 管理，下方排除者除外）將被封鎖並傳回錯誤，引導客戶端透過 ha_get_skill_guide 閱讀最佳實務技能並傳回其取得的確認金鑰。啟用時，ha_get_skill_guide 工具會被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「[%key:features.enable_mandatory_bps.label%]」選項的子選項，當父選項關閉時無效。需要重新啟動才能生效。",
     "features.enable_beta_features.label": "啟用測試版功能 (master)",
-    "features.enable_beta_features.help": "⚠ 危險 —— 這些工具可能會永久損壞您的 Home Assistant 安裝。它們會寫入您的 YAML 設定、檔案系統、安裝自訂元件、執行任意沙盒 Python，以及編輯 AI 看到的工具說明字串。沒有保固且不保證支援 —— 您需自行承擔啟用的風險。啟用前請先建立 Home Assistant 備份，且在沒有備份的情況下切勿在生產環境中啟用。下方實驗性子旗標的主開關；當此主開關關閉時，子旗標在執行階段將被忽略，即使明確設定為 true 也是如此。相同的切換開關也顯示在網頁設定 UI 的「Beta features (dangerous)」下方 —— 重新啟動後，任一介面都會反映另一個介面的狀態。",
+    "features.enable_beta_features.help": "⚠ 危險 —— 這些工具可能會永久損壞您的 Home Assistant 安裝。它們會寫入您的 YAML 設定、檔案系統、安裝自訂元件、執行任意沙盒 Python，以及編輯 AI 看到的工具說明字串。沒有保固且不保證支援 —— 您需自行承擔啟用的風險。啟用前請先建立 Home Assistant 備份，且在沒有備份的情況下切勿在生產環境中啟用。下方實驗性子旗標的主開關；當此主開關關閉時，子旗標在執行階段將被忽略，即使明確設定為 true 也是如此。相同的切換開關也顯示在網頁設定 UI 的「[%key:server.sections.beta%]」下方 —— 重新啟動後，任一介面都會反映另一個介面的狀態。",
     "features.enable_yaml_config_editing.label": "啟用 YAML 設定編輯 (beta)",
-    "features.enable_yaml_config_editing.help": "測試版功能。允許 AI 助理新增、取代或移除 configuration.yaml 和 packages/*.yaml 中的頂層金鑰。僅允許列入白名單的金鑰（例如：template、sensor、command_line、mqtt、knx）；核心金鑰（如 homeassistant、http 和 recorder）會被封鎖。每次編輯都會驗證 YAML 語法、執行設定檢查並建立自動備份。對大多數金鑰的更改需要完整的 HA 重新啟動才能生效。已知限制請參閱 docs/beta.md。可行時應優先使用專用工具（automations、scripts、scenes、helpers、template sensors）。需要上方（以及網頁 UI 中）的「Enable beta features」主開關處於開啟狀態 —— 否則此子旗標在執行階段將被忽略，無論其在此處的值為何。",
+    "features.enable_yaml_config_editing.help": "測試版功能。允許 AI 助理在 configuration.yaml 與套件檔案中新增、替換或移除頂層金鑰。僅允許白名單中的金鑰（例如 template、sensor、command_line、mqtt、knx）；諸如 homeassistant 與 http 等核心金鑰會被封鎖。每次編輯都會驗證 YAML 語法、執行設定檢查並建立自動備份。每次寫入都會執行 Home Assistant 針對該金鑰提供的重新載入；沒有此功能的金鑰需要完全重新啟動 HA。已知限制請參閱 docs/beta.md。當可用時，應優先使用專用工具（自動化、腳本、場景、輔助程式、範本感測器）。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或實體可見性，因為它們被視為緊急逃生口風格的工具。需要開啟上方（以及網頁 UI 中）的主開關「[%key:features.enable_beta_features.label%]」——否則此子旗標在執行階段將被忽略，不論其在此處的值為何。",
     "features.enable_yaml_edit_confirm.label": "要求確認 YAML 編輯（差異預覽）",
     "features.enable_yaml_edit_confirm.help": "YAML 設定編輯的子切換開關，預設為開啟（建議）。第一次 ha_config_set_yaml 呼叫會傳回磁碟上實際變更內容的統一差異（unified diff）以及確認權杖，且不會寫入任何內容；只有在使用該權杖重複呼叫時，編輯才會生效。存在的目的是在請求編輯之外的非預期更改到達磁碟之前將其攔截（問題 #1720）。僅在需要節省每次編輯的一次往返時才關閉。",
-    "features.enable_yaml_packages_automation.label": "允許 packages/*.yaml 中的 automation",
-    "features.enable_yaml_packages_automation.help": "YAML 設定編輯的子切換開關。開啟時，ha_config_set_yaml 接受 packages/*.yaml 內的 yaml_path='automation'。關閉時，該呼叫會在用戶端和伺服器端被拒絕。儲存模式工具 (ha_config_set_automation) 不受影響。預設為關閉；只有在上方「Enable YAML config editing」也開啟時才會生效。",
-    "features.enable_yaml_packages_script.label": "允許 packages/*.yaml 中的 script",
-    "features.enable_yaml_packages_script.help": "YAML 設定編輯的子切換開關。開啟時，ha_config_set_yaml 接受 packages/*.yaml 內的 yaml_path='script'。關閉時，該呼叫會在用戶端和伺服器端被拒絕。儲存模式工具 (ha_config_set_script) 不受影響。預設為關閉；只有在上方「Enable YAML config editing」也開啟時才會生效。",
-    "features.enable_yaml_packages_scene.label": "允許 packages/*.yaml 中的 scene",
-    "features.enable_yaml_packages_scene.help": "YAML 設定編輯的子切換開關。開啟時，ha_config_set_yaml 接受 packages/*.yaml 內的 yaml_path='scene'。關閉時，該呼叫會在用戶端和伺服器端被拒絕。儲存模式工具 (ha_config_set_scene) 不受影響。預設為關閉；只有在上方「Enable YAML config editing」也開啟時才會生效。",
+    "features.enable_yaml_packages_automation.label": "允許套件檔案中的自動化",
+    "features.enable_yaml_packages_automation.help": "YAML 設定編輯的子開關。開啟時，ha_config_set_yaml 接受套件檔案內的 yaml_path='automation'。關閉時，呼叫將被拒絕。儲存模式工具 (ha_config_set_automation) 不受影響。預設為關閉；只有在同時開啟上方的「[%key:features.enable_yaml_config_editing.label%]」時才會生效。",
+    "features.enable_yaml_packages_script.label": "允許套件檔案中的腳本",
+    "features.enable_yaml_packages_script.help": "YAML 設定編輯的子開關。開啟時，ha_config_set_yaml 接受套件檔案內的 yaml_path='script'。關閉時，呼叫將被拒絕。儲存模式工具 (ha_config_set_script) 不受影響。預設為關閉；只有在同時開啟上方的「[%key:features.enable_yaml_config_editing.label%]」時才會生效。",
+    "features.enable_yaml_packages_scene.label": "允許套件檔案中的場景",
+    "features.enable_yaml_packages_scene.help": "YAML 設定編輯的子開關。開啟時，ha_config_set_yaml 接受套件檔案內的 yaml_path='scene'。關閉時，呼叫將被拒絕。儲存模式工具 (ha_config_set_scene) 不受影響。預設為關閉；只有在同時開啟上方的「[%key:features.enable_yaml_config_editing.label%]」時才會生效。",
     "features.enable_filesystem_tools.label": "啟用檔案系統工具 (beta)",
-    "features.enable_filesystem_tools.help": "設定 HAMCP_ENABLE_FILESYSTEM_TOOLS=true。啟用對 Home Assistant 檔案系統的直接檔案讀取/寫入存取權。警告：這會賦予 MCP 伺服器對您系統的敏感直接檔案存取權。只有在您信任 AI 助理進行檔案操作時才啟用。需要重新啟動才能生效。需要上方（以及網頁 UI 中）的「Enable beta features」主開關處於開啟狀態 —— 否則此子旗標在執行階段將被忽略，無論其在此處的值為何。",
+    "features.enable_filesystem_tools.help": "設定 HAMCP_ENABLE_FILESYSTEM_TOOLS=true。啟用對 Home Assistant 檔案系統的直接檔案讀/寫存取。警告：這會賦予 MCP 伺服器對您系統的敏感直接檔案存取權限。僅在您信任 AI 助理進行檔案操作時才啟用。直接檔案存取工具可能無法一致地遵守「[%key:features.redact_secrets.label%]」或「實體可見性」，因為它們被視為逃生口風格的工具。需要重新啟動才能生效。需要開啟上方（以及網頁 UI 中）的主「[%key:features.enable_beta_features.label%]」切換開關，否則此子旗標在執行時將被忽略，不論此處的值為何。",
     "features.enable_code_mode.label": "啟用自訂工具沙盒 (beta)",
-    "features.enable_code_mode.help": "測試版功能。啟用 ha_manage_custom_tool 工具，當沒有內建工具能處理請求時，讓 AI 程式助理能在安全沙盒中建立、執行、儲存和刪除自訂 Python 程式碼。程式碼在沒有檔案系統或任意網路存取權的隔離解譯器中執行。沙盒程式碼可以存取 HA REST API (api_get/api_post)、傳送 WebSocket 命令 (ws_send)、呼叫現有的 MCP 工具 (call_tool)，或移除已儲存的工具 (delete_saved_tool)。已儲存的工具預設會持久化至 /data/saved_tools.json，以便在應用程式（附加元件）重新啟動後保留，並且對任何可以連線的用戶端可見。已知限制請參閱 docs/beta.md。需要重新啟動才能生效。需要上方（以及網頁 UI 中）的「Enable beta features」主開關處於開啟狀態 —— 否則此子旗標在執行階段將被忽略，無論其在此處的值為何。",
+    "features.enable_code_mode.help": "Beta 功能：需要開啟主「[%key:features.enable_beta_features.label%]」切換開關，並重新啟動才能生效。啟用 ha_manage_custom_tool 工具，讓 AI 助理在沒有內建工具能處理請求時，能夠建立、執行、儲存和刪除自訂 Python 工具。程式碼會在有限且安全的沙箱中執行，本身無法存取檔案系統或網路。工具本身擁有與 HA-MCP 相同的權限，可存取 Home Assistant REST API (api_get/api_post)、WebSocket 指令 (ws_send) 與現有的 MCP 工具 (call_tool)，並可移除已儲存的工具 (delete_saved_tool)。已儲存的工具預設會持久化（應用程式中的 /data/saved_tools.json，以及行程內伺服器的 Home Assistant 設定目錄中的 .ha_mcp/saved_tools.json），並且可供任何能連線的客戶端檢視。警告：此工具範圍故意設計得很廣，旨在作為逃生口。它幾乎能執行管理員在 Home Assistant UI 中能做的任何事情，包含變更 HA-MCP 設定。它不適合在無人看管的情況下使用。已知限制請參閱 docs/beta.md。",
     "features.enable_lite_docstrings.label": "啟用精簡工具說明字串 (beta)",
-    "features.enable_lite_docstrings.help": "Beta 功能。將 15 個大型 ha-mcp 工具（ha_config_get_automation、ha_config_set_automation、ha_config_get_script、ha_config_set_script、ha_config_get_scene、ha_config_set_scene、ha_config_list_helpers、ha_config_set_helper、ha_config_get_dashboard、ha_config_set_dashboard、ha_call_service、ha_config_set_yaml、ha_search、ha_manage_backup、ha_report_issue）上的說明字串（docstrings）替換為較短的變體，將結構描述和範例詳細資訊延遲至 ha_get_skill_guide 工具（或其 skill:// 資源）。有一個例外：ha_report_issue 改為延遲至其自身回應的 instructions 欄位。警告：這會減少閒置 Token 的使用量，但可能會降低 LLM 的效能 — 經裁剪的描述依賴 LLM 實際呼叫技能工具或讀取技能資源來取得詳細資訊，這並無法保證（有些模型會略過額外的工具呼叫，導致獲得的指引比以前少）。最適合與支援 MCP 資源或啟用 enable_tool_search 的客戶端搭配使用。需要重新啟動才能生效。需要開啟上方（以及網頁 UI 中）的主開關「啟用 Beta 功能」— 否則此子旗標在執行階段將被忽略，無論此處的值為何。",
+    "features.enable_lite_docstrings.help": "Beta 功能。將 15 個大型 ha-mcp 工具（ha_config_get_automation、ha_config_set_automation、ha_config_get_script、ha_config_set_script、ha_config_get_scene、ha_config_set_scene、ha_config_list_helpers、ha_config_set_helper、ha_config_get_dashboard、ha_config_set_dashboard、ha_call_service、ha_config_set_yaml、ha_search、ha_manage_backup、ha_report_issue）上的說明字串（docstrings）替換為較短的變體，將結構描述和範例詳細資訊延遲至 ha_get_skill_guide 工具（或其 skill:// 資源）。有一個例外：ha_report_issue 改為延遲至其自身回應的 instructions 欄位。警告：這會減少閒置 Token 的使用量，但可能會降低 LLM 的效能 — 經裁剪的描述依賴 LLM 實際呼叫技能工具或讀取技能資源來取得詳細資訊，這並無法保證（有些模型會略過額外的工具呼叫，導致獲得的指引比以前少）。最適合與支援 MCP 資源或啟用 enable_tool_search 的客戶端搭配使用。需要重新啟動才能生效。需要開啟上方（以及網頁 UI 中）的主開關「[%key:features.enable_beta_features.label%]」— 否則此子旗標在執行階段將被忽略，無論此處的值為何。",
     "features.enable_dashboard_screenshot.label": "啟用儀表板截圖模式 (測試版)",
-    "features.enable_dashboard_screenshot.help": "測試版功能 — 預設為停用。新增了 ha_get_dashboard_screenshot 工具以及儀表板取得/設定工具上的 include_screenshot / return_screenshot 選項，讓 AI 助理能夠檢視響應式 Lovelace 影像。支援穩定的具體檢視、手機/平板/桌面批次處理，以及 PNG/JPEG/WebP/BMP 輸出。渲染作業會在獨立應用程式中執行：balloob 的 Puppet 或 WPE Screenshot Engine。請安裝並設定一個具有專屬 Home Assistant 長期存取權杖的引擎。HA OS / Supervised 會透過 Supervisor 自動探索已啟動的引擎；Docker/Container 部署則將其作為 sidecar 執行並設定 HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL。除非您啟用此功能並安裝引擎，否則不會安裝任何大型元件。需要重新啟動才能生效。要求必須開啟上方的主要「啟用測試版功能」切換開關（以及在網頁 UI 中）— 否則此子旗標在執行階段將被忽略，無論在此處的值為何。",
+    "features.enable_dashboard_screenshot.help": "測試版功能 — 預設為停用。新增了 ha_get_dashboard_screenshot 工具以及儀表板取得/設定工具上的 include_screenshot / return_screenshot 選項，讓 AI 助理能夠檢視響應式 Lovelace 影像。支援穩定的具體檢視、手機/平板/桌面批次處理，以及 PNG/JPEG/WebP/BMP 輸出。渲染作業會在獨立應用程式中執行：balloob 的 Puppet 或 WPE Screenshot Engine。請安裝並設定一個具有專屬 Home Assistant 長期存取權杖的引擎。HA OS / Supervised 會透過 Supervisor 自動探索已啟動的引擎；Docker/Container 部署則將其作為 sidecar 執行並設定 HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL。除非您啟用此功能並安裝引擎，否則不會安裝任何大型元件。需要重新啟動才能生效。要求必須開啟上方的主要「[%key:features.enable_beta_features.label%]」切換開關（以及在網頁 UI 中）— 否則此子旗標在執行階段將被忽略，無論在此處的值為何。",
     "actions.restart_server": "重新啟動 HA-MCP 伺服器",
     "actions.restart_confirm": "確定要立即重新啟動 HA-MCP 嗎？上線後頁面將會自動重新載入。",
     "actions.view": "檢視",
@@ -221,8 +270,10 @@
     "common.range_or_value": "範圍 {min}–{max}，或 {value}。",
     "common.restart_required": "需要重新啟動。",
     "common.none": "(無)",
-    "notice.restart.addon": "⚠ 變更已儲存。請點擊「Restart app (add-on)」以使變更生效。停用的工具將在下次啟動時從 MCP 工具清單中移除。然後在您的 AI 用戶端中重新整理工具清單（對於 Claude Desktop 自訂連接器，請中斷連線並重新連線；對於 claude_desktop_config.json 中的伺服器，請結束並重新開啟 Claude Desktop）並開始新的對話；單獨重新啟動應用程式並不會重新整理用戶端的快取清單。",
-    "notice.restart.embedded": "⚠ 變更已儲存。請點擊「Restart HA-MCP Server」以重新載入程序內嵌整合。然後在您的 AI 用戶端中重新整理 MCP 工具清單（對於 Claude Desktop 自訂連接器，請中斷連線並重新連線；對於 claude_desktop_config.json 中的伺服器，請結束並重新開啟 Claude Desktop）並開始新的對話。",
+    "notice.restart.addon": "⚠ 變更已儲存。請點擊「[%key:actions.restart_addon%]」以使變更生效。停用的工具將在下次啟動時從 MCP 工具清單中移除。然後在您的 AI 用戶端中重新整理工具清單（對於 Claude Desktop 自訂連接器，請中斷連線並重新連線；對於 claude_desktop_config.json 中的伺服器，請結束並重新開啟 Claude Desktop）並開始新的對話；單獨重新啟動應用程式並不會重新整理用戶端的快取清單。",
+    "notice.restart.embedded": "⚠ 變更已儲存。請點擊「[%key:actions.restart_server%]」以重新載入程序內嵌整合。然後在您的 AI 用戶端中重新整理 MCP 工具清單（對於 Claude Desktop 自訂連接器，請中斷連線並重新連線；對於 claude_desktop_config.json 中的伺服器，請結束並重新開啟 Claude Desktop）並開始新的對話。",
+    "notice.stdio.deprecated": "本地 stdio 已被棄用且不再支援。請匯出您的設定，然後遷移至 HA-MCP 整合（建議）或其他支援的安裝方式。",
+    "notice.stdio.migrate": "遷移指南",
     "notice.restart.sidecar": "⚠ 變更已儲存。請完全結束並重新開啟您的 MCP 用戶端以使變更生效。停用的工具將在下次啟動時從 MCP 工具清單中移除。然後開始新的對話。",
     "notice.restart.standalone": "⚠ 變更已儲存。請重新啟動 ha-mcp 程序，然後在您的 AI 用戶端中重新整理 MCP 工具清單（對於 Claude Desktop 自訂連接器，請中斷連線並重新連線；對於 claude_desktop_config.json 中的伺服器，請結束並重新開啟 Claude Desktop）並開始新的對話。",
     "server.sidecar.confirm_disable": "⚠ 要永久停用設定伺服器嗎？\n\n這將停止伺服器並寫入一個標記以防止其再次啟動。若要恢復存取，請刪除 ~/.ha-mcp/settings_ui_disabled 並取消設定 HA_MCP_DISABLE_SETTINGS_UI。是否繼續？",
@@ -233,10 +284,10 @@
     "tools.badges.read_only": "唯讀",
     "tools.badges.writes": "寫入",
     "tools.badges.deletes": "刪除",
-    "tools.notes.gated_disabled": "已停用。請開啟 {setting}（策略編輯工具的切換開關位於「工具安全性策略」分頁中），然後重新啟動應用程式（附加元件）。",
+    "tools.notes.gated_disabled": "已停用。請開啟 {setting}（策略編輯工具的切換開關位於「[%key:tabs.policies%]」分頁中），然後重新啟動應用程式（附加元件）。",
     "tools.notes.beta_disabled": "測試版。請在開發應用程式（附加元件）設定中設定 {setting} 或對應的環境變數（請參閱 docs/beta.md）。",
     "tools.notes.env_pinned": "已由 {variable} 固定。請取消設定環境變數以便在此處編輯。",
-    "tools.notes.bps_locked": "當嚴格最佳實踐模式開啟時會被鎖定。請先關閉該設定以停用此工具。",
+    "tools.notes.bps_locked": "當嚴格最佳實務模式開啟時計被鎖定。請先關閉該設定以停用此工具或使其對對話代理程式隱藏。",
     "tools.notes.mandatory_disabled_ignored": "停用要求已被忽略：此工具為強制性工具且會保持啟用。",
     "tools.notes.read_only_off": "關閉。唯讀模式已開啟；寫入工具已停用。",
     "tools.notes.read_only_partial": "唯讀模式：此工具的寫入操作已被封鎖；讀取操作保持可用。",
@@ -258,19 +309,21 @@
     "backup.fields.enable_auto_backup.label": "自動備份編輯",
     "backup.fields.enable_auto_backup.help": "在每次寫入或刪除工具呼叫變更實體之前，儲存實體的快照。當此功能關閉時，檔案與原始 YAML 工具（ha_write_file、ha_delete_file、ha_config_set_yaml）將拒絕寫入。",
     "backup.fields.enable_snapshot_actions.label": "允許完整的 Home Assistant 快照操作",
-    "backup.fields.enable_snapshot_actions.help": "允許 AI 助理透過 ha_manage_backup 以及 ha_call_service 中的對應備份服務和指令來管理完整的 Home Assistant 快照。關閉此功能會封鎖所有快照動作，包括列出快照。刪除快照僅能透過 ha_manage_backup 進行，且需要啟用「允許刪除快照」。使用者在網頁設定介面中進行的備份編輯與備份動作仍然可用。",
+    "backup.fields.enable_snapshot_actions.help": "允許 AI 助理透過 ha_manage_backup 以及 ha_call_service 中的對應備份服務和指令來管理完整的 Home Assistant 快照。關閉此功能會封鎖所有快照動作，包括列出快照。刪除快照僅能透過 ha_manage_backup 進行，且需要啟用「[%key:backup.fields.enable_snapshot_delete.label%]」。使用者在網頁設定介面中進行的備份編輯與備份動作仍然可用。",
+    "backup.fields.enable_settings_transfer_actions.label": "允許 ha_manage_backup 匯出與匯入設定",
+    "backup.fields.enable_settings_transfer_actions.help": "允許 AI 助理下載此伺服器的設定檔案，並透過 ha_manage_backup 匯入檔案，就如同「[%key:tabs.server%]」分頁上的「匯出」與「匯入」按鈕一樣。匯入會保留僅限人類使用的設定，而更改安全性原則、實體能見度或 File & YAML Tools 權限也需要「開發人員工具」安全性原則存取權限。根據檔案內容，匯入也可能會開啟開發人員模式、工具與功能，並關閉諸如密碼隱藏、SSL 驗證與 IPv6 允許清單等保護措施，因此請在 AI 助理匯入後檢查您的設定。",
     "backup.fields.backup_read_only.label": "將備份管理設為唯讀",
-    "backup.fields.backup_read_only.help": "允許 AI 助理列出、檢視及比對（diff）編輯備份，並在啟用快照動作時列出完整的 HA 快照。封鎖手動建立備份、還原（包含編輯還原）與刪除，包含 ha_call_service 中的對應備份服務和指令。自動編輯前備份將繼續運作。使用者在網頁設定介面中進行的備份動作仍然可用。",
+    "backup.fields.backup_read_only.help": "允許 AI 助理列出、檢視、差異編輯備份，並在啟用快照動作時列出完整 HA 快照。封鎖手動建立備份、還原（包含編輯還原）、刪除，以及變更 Home Assistant 的備份設定（包含 ha_call_service 中的對等備份服務與命令）。編輯前的自動備份將會繼續。使用者在網頁設定 UI 中執行的備份動作仍然可用。",
     "backup.fields.auto_backup_throttle_minutes.label": "自動備份節流（分鐘）",
     "backup.fields.auto_backup_throttle_minutes.help": "自動備份擷取同一實體的頻率。0 表示每次寫入時擷取；大於 0 的 N 表示每個實體每 N 分鐘最多擷取一個快照。",
     "backup.fields.auto_backup_retain_per_entity.label": "自動備份保留數量（每個實體）",
     "backup.fields.auto_backup_retain_per_entity.help": "每個實體保留的快照數量上限。每次新的擷取都會移除超過此數量的最舊快照。",
     "backup.fields.auto_backup_dir.label": "覆寫備份目錄",
-    "backup.fields.auto_backup_dir.help": "留空則使用預設值：App (add-on) 中為 /data/ha_mcp_backups，否則為 ha-mcp 資料目錄中的 backups/ 子目錄；先前預設值下已持有快照的安裝將繼續使用該目錄。正在使用的目錄顯示在備份狀態中。或者輸入絕對路徑。",
+    "backup.fields.auto_backup_dir.help": "留空則使用預設值：App (add-on) 中的 /data/ha_mcp_backups，否則為 ha-mcp 資料目錄的 backups/ 子目錄。目前使用的目錄會顯示在備份狀態中。或輸入絕對路徑。",
     "backup.fields.auto_backup_calendar_lookahead_days.label": "行事曆預先查詢（天）",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "為編輯前快照查詢行事曆事件的預先檢視天數。",
     "backup.fields.enable_snapshot_delete.label": "允許刪除快照",
-    "backup.fields.enable_snapshot_delete.help": "允許 ha_manage_backup 刪除完整的 Home Assistant 快照。快照可能是發生錯誤變更後的最後復原手段，因此必須由使用者手動開啟此功能。排程備份、最新快照以及小於最低保留期限的快照將受到保護。",
+    "backup.fields.enable_snapshot_delete.help": "允許 ha_manage_backup 刪除完整的 Home Assistant 快照。快照可能是錯誤變更後的最後復原手段，因此必須由使用者手動開啟。排程備份、最新的快照以及小於最小保留期限的快照將會受到保護。這也允許變更 Home Assistant 保留的備份數量或保留時間；Home Assistant 會刪除不再保留的備份（包含排程備份）。",
     "backup.fields.snapshot_delete_min_age_days.label": "允許刪除的最小快照天數（天）",
     "backup.fields.snapshot_delete_min_age_days.help": "快照在可被刪除之前必須保留的天數。0 表示關閉年限限制；最新快照與排程備份將受到保護。",
     "backup.origins.addon": "已與 Supervisor 同步。儲存後需要重新啟動。",
@@ -312,6 +365,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant 已中止還原流程。",
     "backup.restore.fields": "欄位：{fields}",
     "backup.restore.recreated_entry": "已重新建立的設定項目：{entry_id}",
+    "backup.restore.recreated_subentry": "已重新建立子項目：{entity_id}",
     "backup.restore.entity_mapping": "實體 ID：{created} → {restored}",
     "backup.restore.entity_mapping_unknown": "無法確認實體重新命名：{created} → {target}。請在重試之前檢查新項目。",
     "backup.restore.mapping_unavailable": "此快照沒有實體對應；重新建立的輔助程式可能具有新的實體 ID。",
@@ -324,17 +378,18 @@
     "backup.bulk.in_use": "有 {count} 個備份正在使用中。請在主動擷取或還原完成後重試。",
     "backup.bulk.unknown": "無法確認刪除結果。請在重試之前檢查備份列表。",
     "filesystem.custom.title": "自訂檔案系統路徑（進階）",
-    "filesystem.custom.help": "檔案工具可以<strong>讀取和寫入</strong>的額外路徑（每行一個）。支援與設定相關的路徑（包括精確的檔名，例如 <code>sensor.yaml</code>），以及 <code>/share</code>、<code>/media</code> 和 <code>/ssl</code> 下的路徑（在 HAOS 和 Supervised 上為唯讀）。每個項目允許該路徑及其下方的任何內容。項目會以字面值進行比對；不支援諸如 <code>*</code> 的萬用字元。您也可以在 Home Assistant 的「Settings」→「Devices & Services」→「“HA-MCP — Manage Home Assistant with AI”」（在舊版本安裝中為「“HA-MCP Custom Component”」）→「HA-MCP File & YAML Tools」→「Configure」中管理這些路徑；兩個位置都會編輯相同的設定並立即套用變更。",
+    "filesystem.custom.help": "檔案工具可以<strong>讀取和寫入</strong>的額外路徑（每行一個）。支援與設定相關的路徑（包括精確的檔名，例如 <code>sensor.yaml</code>），以及 <code>/share</code>、<code>/media</code> 和 <code>/ssl</code> 下的路徑（在 HAOS 和 Supervised 上為唯讀）。每個項目允許該路徑及其下方的任何內容。項目會以字面值進行比對；不支援諸如 <code>*</code> 的萬用字元。您也可以在 Home Assistant 的「設定」→「裝置與服務」→「“HA-MCP — Manage Home Assistant with AI”」（在舊版本安裝中為「“HA-MCP Custom Component”」）→「HA-MCP File & YAML Tools」→「設定」中管理這些路徑；兩個位置都會編輯相同的設定並立即套用變更。",
     "filesystem.custom.blocked": "永遠封鎖：{paths}、路徑走訪 (<code>..</code>)，以及允許的 HAOS 磁碟區以外的絕對路徑。",
     "filesystem.custom.enable_first": "請先啟用上方的 Beta 功能與檔案系統工具才能進行編輯。",
     "filesystem.custom.unavailable": "自訂路徑目前無法使用。",
     "filesystem.custom.save": "儲存路徑",
+    "filesystem.custom.newer_text": "您自該時間以來的變更尚未儲存。",
     "filesystem.custom.saved_rejected": "已儲存。已拒絕（遭封鎖或無效）：{paths}",
     "oauth_callbacks.title": "允許的 OAuth 回呼 URL",
-    "oauth_callbacks.help": "當驗證模式為密碼 webhook URL 時，使用 OAuth 登入的用戶端只會被導回此清單上的回呼 URL；任何其他回呼都會被拒絕，並顯示說明如何新增它的頁面。請每行輸入一個 URL，必須與用戶端傳送的完全一致。<code>http://</code> 迴送回呼（127.0.0.1、[::1] 或 localhost）也適用於任何連接埠。不需要 OAuth 登入即可連線的用戶端不需要輸入項目。變更會立即套用至下一次登入，無需重新啟動。",
+    "oauth_callbacks.help": "當驗證模式為密碼 webhook URL 時，使用 OAuth 登入的用戶端只會被導回此清單上的回呼 URL；任何其他回呼都會被拒絕，並顯示說明如何新增它的頁面。請每行輸入一個 URL，必須與用戶端傳送的完全一致。<code>http://</code> 迴送回呼（<code>127.0.0.1</code>、<code>[::1]</code> 或 <code>localhost</code>）也適用於任何連接埠。不需要 OAuth 登入即可連線的用戶端不需要輸入項目。變更會立即套用至下一次登入，無需重新啟動。",
     "oauth_callbacks.default": "預設清單：{urls}",
     "oauth_callbacks.inactive": "目前未使用：此清單僅在遠端存取開啟且驗證模式為秘密 webhook URL 時生效。",
-    "oauth_callbacks.allow_any": "已關閉：「設定」中已啟用「允許任何 OAuth callback URL」，因此會接受任何 https:// 或迴送回呼，且不會使用此清單。",
+    "oauth_callbacks.allow_any": "已關閉：「設定」中已啟用「允許任何 OAuth callback URL」，因此會接受任何 <code>https://</code> 或迴送回呼，且不會使用此清單。",
     "oauth_callbacks.save": "儲存回呼",
     "oauth_callbacks.reset": "恢復預設值",
     "oauth_callbacks.invalid": "未儲存。這些是無法使用的回呼 URL：{urls}。請使用 https://，或在 127.0.0.1、[::1] 或 localhost 上使用 http://，且不得包含使用者名稱、密碼或 #fragment。",
@@ -347,15 +402,15 @@
     "origins.beta_legacy_bridge": "已在應用程式 (add-on) 舊版模式中自動啟用。請在「設定」中明確設定 <code>enable_beta_features</code> 以取得控制權。(環境變數：{variable})",
     "origins.addon_runtime": "由 Supervisor 管理的應用程式 (add-on) 執行階段環境設定；無法在此處變更。(環境變數：{variable})",
     "origins.display_only": "僅供顯示。請透過環境變數或應用程式 (add-on) 設定進行修改。",
-    "features.errors.network": "功能旗標無法使用（連線至 /api/settings/features 時發生網路錯誤）。",
+    "features.errors.network": "功能旗標無法使用（連線至 <code>/api/settings/features</code> 時發生網路錯誤）。",
     "features.errors.http": "功能旗標無法使用 (HTTP {status})。",
     "features.errors.json": "功能旗標回應不是有效的 JSON。",
-    "advanced.errors.network": "進階設定無法使用（連線至 /api/settings/advanced 時發生網路錯誤）。",
+    "advanced.errors.network": "進階設定無法使用（連線至 <code>/api/settings/advanced</code> 時發生網路錯誤）。",
     "advanced.errors.http": "進階設定無法使用 (HTTP {status})。",
     "advanced.errors.json": "進階設定回應不是有效的 JSON。",
     "advanced.sidecar.stdio_only": "僅在 stdio 模式下可用。此 HTTP 伺服器沒有可釘選的設定 UI sidecar。",
-    "advanced.enable_dev_mode.confirm": "⚠ 要啟用開發人員模式嗎？\n\n重新啟動後，隱藏的開發人員工具將會向連線的 AI 代理公開。請僅在開發與測試時啟用。",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ 要讓開發人員工具變更安全性策略嗎？\n\n當開發人員模式開啟時，連線的 AI 代理將能夠重寫工具安全性策略、新增或移除每個工具的核准閘道，以及核准或拒絕待處理的核准（包含其自身的閘道呼叫）。請僅在測試策略時啟用。",
+    "advanced.enable_dev_mode.confirm": "⚠ 要啟用開發者模式嗎？\n\n重新啟動後，將向連線的 AI 代理公開隱藏的開發者工具。它可以變更伺服器設定並重新啟動伺服器。請僅在開發和測試時啟用。",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ 要讓開發者工具變更安全性策略嗎？\n\n在開發者模式開啟時，連線的 AI 代理將能夠重寫工具安全性策略、新增或移除個別工具的核准閘道，以及核准或拒絕待處理的核准——包含它們自己的受控管呼叫。請僅在測試策略時啟用。",
     "advanced.code_mode_saved_tools_path.addon_locked": "在應用程式 (add-on) 模式下硬式編碼為 <code>/data/saved_tools.json</code>，以便已儲存的工具在更新後得以保留。",
     "advanced.code_mode_saved_tools_path.blank_warning": "若留空，自訂工具將僅保留在記憶體中，並在重新啟動時遺失。",
     "policies.errors.conflict": "{operation} 失敗：策略已在另一個分頁或會話中被修改。請重新載入並重新套用您的更改。",
@@ -366,7 +421,7 @@
     "policies.errors.corrupt_suffix": " (tool_policy.json 似乎已損毀；請在伺服器的資料目錄中編輯或刪除它)",
     "policies.errors.load_detail": "載入策略失敗：{detail}",
     "policies.errors.update_tool": "更新工具安全性策略失敗：{message}",
-    "policies.errors.wildcard_rule": "此允許清單中的無條件「*」規則會核准所有工具，因此此開關無法管制單一工具。請先在 Tool Security Policies 分頁上移除該規則。",
+    "policies.errors.wildcard_rule": "此允許清單中的無條件「*」規則會核准所有工具，因此此開關無法管制單一工具。請先在 [%key:tabs.policies%] 分頁上移除該規則。",
     "policies.errors.remove_rule": "移除規則失敗：{message}",
     "policies.errors.master_save": "工具安全性策略變更未儲存。伺服器仍保留先前的值。",
     "policies.errors.manage_tool_save": "策略編輯工具變更未儲存。伺服器仍保留先前的值。",
@@ -394,8 +449,8 @@
     "policies.card.add_and_title_allow": "新增一個也必須符合的子條件。此條件隨後會核准較少次呼叫。",
     "policies.card.and_hint": "也必須符合：{condition}",
     "policies.card.remove_condition": "移除條件",
-    "policies.card.never_matches": "{path} 沒有任何單一值能在此條件中滿足其所有判定。若為清單引數，請對其必須持有的每個值使用「contains」。",
-    "policies.card.never_matches_allow": "{path} 沒有任何單一值能在此條件中滿足其所有判定。若要核准清單引數，請對其項目可能採用每個值使用「is one of」。",
+    "policies.card.never_matches": "{path} 沒有任何單一值能在此條件中滿足其所有判定。若為清單引數，請對其必須持有的每個值使用「[%key:policies.operators.contains%]」。",
+    "policies.card.never_matches_allow": "{path} 沒有任何單一值能在此條件中滿足其所有判定。若要核准清單引數，請對其項目可能採用每個值使用「[%key:policies.operators.in%]」。",
     "policies.card.confirm_loosen": "此變更可能會核准先前需要您核准的「{tool}」呼叫。要儲存嗎？",
     "policies.card.stale_not_saved": "此變更儲存之前，策略已被重新載入。請再次進行變更。",
     "policies.card.save_pending": "變更仍在儲存中或策略正在重新載入。請稍後再試。",
@@ -436,7 +491,7 @@
     "policies.editor.validation.argument_required": "需要引數",
     "policies.editor.validation.still_loading": "仍在載入中，請稍後再試",
     "policies.pending.offline": "與伺服器失去連線 ({message})。正在重試。",
-    "policies.pending.disabled": "工具安全性策略已關閉。請將其開啟並重新啟動 HA-MCP 以啟用閘道功能。",
+    "policies.pending.disabled": "工具安全性策略已關閉。請將其開啟以啟用閘道功能。",
     "policies.pending.unavailable": "即時批准功能無法使用。請檢查 HA-MCP 日誌。",
     "policies.pending.expires": "過期時間：{time}",
     "policies.pending.already_decided": "此核准已被{decision}，可能由另一個分頁或會話完成。",
@@ -445,6 +500,14 @@
     "policies.pending.invalid_token": "此批准權杖已失效（已被使用或已過期）。",
     "policies.pending.action_failed": "批准動作失敗：{detail}",
     "policies.pending.announcement": "待處理核准：{count}",
+    "policies.pending.approve_all": "全部核准 ({count})",
+    "policies.pending.deny_all": "全部拒絕 ({count})",
+    "policies.pending.confirm_approve_all": "要核准所有 {count} 個待處理的要求嗎？\n\n{tools}\n\n每個要求都會以其卡片上顯示的引數執行。",
+    "policies.pending.bulk_approved": "已核准 {count} 個要求中的 {applied} 個。",
+    "policies.pending.bulk_denied": "已拒絕 {count} 個要求中的 {applied} 個。",
+    "policies.pending.bulk_expired": "在您做出決定之前已過期：{tools}。",
+    "policies.pending.bulk_already_decided": "已決定：{tools}。",
+    "policies.pending.bulk_unknown_token": "不再處於待處理狀態：{tools}。",
     "visibility.errors.reach_server": "無法連線至伺服器：{message}",
     "visibility.errors.corrupt_suffix": " （entity_visibility.json 似乎已損壞；請在伺服器的資料目錄中進行編輯或刪除）",
     "visibility.errors.load_detail": "載入可見性設定失敗：{detail}",
@@ -455,14 +518,12 @@
     "advanced.homeassistant_token.help": "僅供顯示。透過 HOMEASSISTANT_TOKEN 設定。基於安全考量，此處已遮罩。",
     "advanced.timeout.label": "HA 請求逾時（秒）",
     "advanced.timeout.help": "每個請求的 HTTP 逾時時間。",
-    "advanced.max_retries.label": "HA 請求最大重試次數",
-    "advanced.max_retries.help": "每個失敗 REST 呼叫的重試預算。",
     "advanced.verify_ssl.label": "驗證 TLS 憑證",
     "advanced.verify_ssl.help": "驗證 Home Assistant 伺服器的 TLS 憑證。僅在受信賴的網路、針對自簽憑證或主機名稱不符的情況下關閉此功能：這會削弱傳輸安全性。",
     "advanced.ipv6_allowed_networks.label": "允許的額外 IPv6 網路",
     "advanced.ipv6_allowed_networks.help": "IPv6 用戶端僅能從本機網路存取此伺服器本身的連接埠：回送（loopback）、鏈路本機（link-local）、唯一本機（fc00::/7）以及 Home Assistant 主機直接連接的網路。IPv4 不受影響。列出要允許的其他 IPv6 網路，以逗號或新行分隔（例如 2001:db8:5::/48）。新增 ::/0 將允許所有 IPv6 用戶端，若您的路由器允許入站 IPv6，也包含來自網際網路的用戶端。",
     "advanced.fuzzy_threshold.label": "模糊搜尋閾值",
-    "advanced.fuzzy_threshold.help": "較低的值允許較寬鬆的實體比對。",
+    "advanced.fuzzy_threshold.help": "較低的值允許更寬鬆的實體比對。僅在沒有 HA-MCP 元件時適用；若有該元件，則由 Home Assistant 自己的搜尋機制決定。",
     "advanced.automation_config_time_budget.label": "自動化設定時間預算（秒）",
     "advanced.automation_config_time_budget.help": "深度搜尋用於擷取自動化設定的最大時間。",
     "advanced.script_config_time_budget.label": "腳本設定時間預算（秒）",
@@ -475,34 +536,29 @@
     "advanced.individual_fetch_batch_size.help": "每個 ID 的並行設定擷取數。在序列式 HA 伺服器上請調低至接近 1。",
     "advanced.enable_history_query_guardrails.label": "歷史記錄查詢安全護欄",
     "advanced.enable_history_query_guardrails.help": "拒絕超出保守實體與時間範圍預算的記錄器查詢。預設為停用。",
-    "advanced.hacs_refresh_after_update.label": "更新後在 HACS 中重新整理元件",
-    "advanced.hacs_refresh_after_update.help": "在伺服器更新後的啟動時，要求 HACS（Home Assistant 2026.11+ 上的 Marketplace）重新檢查 HA-MCP 套件庫，以便立即顯示其符合的更新，而不需要等待下一次背景檢查。預設為關閉；已經這樣做的安裝會保持開啟。",
+    "advanced.hacs_refresh_after_update.label": "更新後在市集中重新整理元件",
+    "advanced.hacs_refresh_after_update.help": "在伺服器更新後的啟動時，要求市集重新檢查 HA-MCP 套件庫，以便立即顯示對應的更新，而無需等待下一次背景檢查。預設為關閉；先前已啟用此功能的安裝將保持開啟狀態。",
     "advanced.ha_tool_concurrency.label": "Home Assistant 工具並行數",
     "advanced.ha_tool_concurrency.help": "跨所有會話的外層 Home Assistant 工具呼叫的選用限制。內部 REST、WebSocket 及每個工具的分支（fan-out）並行性保持不變。0 表示維持無限制行為。等待容量的呼叫將在 60 秒後失敗。",
     "advanced.dashboard_screenshot_engine_url.label": "儀表板截圖引擎 URL",
     "advanced.dashboard_screenshot_engine_url.help": "截圖引擎的基礎 URL。保持空白以進行 Supervisor 自動發現。立即生效。",
-    "advanced.enable_websocket.label": "啟用 WebSocket",
-    "advanced.enable_websocket.help": "WebSocket 狀態監控。停用將改用輪詢（polling）並會降低許多工具的效能。",
+    "advanced.instance_identifier.label": "實例識別碼",
+    "advanced.instance_identifier.help": "選填的單一數字 0-9。設定後，此伺服器公開的每個工具都會命名為 haN_…，其中 N 為該數字（例如 ha_get_overview 變成 ha0_get_overview），以便多個 Home Assistant 實例保持連線而不會有相同的工具名稱。PINNED_TOOLS 和已儲存的工具設定使用規範的 ha_* 名稱。公開的 haN_* 名稱會被接受並儲存為該規範名稱。留空則保留通常的 ha_ 名稱。需要重新啟動；之後請重新整理客戶端的工具清單。",
+    "advanced.instance_identifier.choices.": "關閉",
     "advanced.custom_instructions.label": "自訂伺服器指示",
     "advanced.custom_instructions.help": "作為 MCP 伺服器指示的一部分，發送給每個連線的 AI 助理的文字，例如家庭記事存放的位置以及何時讀取或更新它們。這也是使用此工具集的 Home Assistant 對話代理程式 (Assist) 提示的一部分。請將其用於應同時傳達給所有客戶端的指引；請保持簡短且不要包含機密資訊。留空則不新增任何內容。需要重新啟動；客戶端重新連線時會看到變更。",
     "advanced.enabled_tool_modules.label": "啟用的工具模組",
     "advanced.enabled_tool_modules.help": "以逗號分隔的模組名稱，或 'all'。",
-    "advanced.enable_dashboard_partial_tools.label": "儀表板局部更新工具",
-    "advanced.enable_dashboard_partial_tools.help": "節省權杖的局部儀表板工具。對於透過程式碼使用工具的用戶端，請予以停用。",
     "advanced.mcp_server_name.label": "MCP 伺服器名稱",
     "advanced.mcp_server_name.help": "在 MCP 握手（handshake）中回報。",
     "advanced.mcp_server_version.label": "MCP 伺服器版本",
     "advanced.mcp_server_version.help": "預設為套件版本。覆寫可能會使客戶端混淆。",
-    "advanced.environment.label": "環境",
-    "advanced.environment.help": "development 或 production。會影響日誌記錄的詳細程度。",
     "advanced.http_transport_diagnostics.label": "HTTP 傳輸診斷",
     "advanced.http_transport_diagnostics.help": "實驗性功能。伺服器執行時自動為 HTTP 診斷啟用 INFO 日誌記錄，不包含酬載（payloads）或憑證。其他日誌記錄器保持不變；明確的 Home Assistant 日誌記錄器覆寫與過濾器仍然適用。不確認客戶端接收。僅限 HTTP。",
     "advanced.http_json_response.label": "使用 JSON 回應取代串流",
     "advanced.http_json_response.help": "實驗性功能。傳回單一 JSON 回應，而非 SSE 串流。會影響此伺服器上的所有 HTTP 客戶端，並停用這些回應的串流進度。僅限 HTTP。",
     "advanced.log_level.label": "日誌層級",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL。",
-    "advanced.debug.label": "除錯模式",
-    "advanced.debug.help": "詳細的請求日誌記錄。可能會暴露敏感資料。",
     "advanced.code_mode_max_duration.label": "程式碼模式最大持續時間（秒）",
     "advanced.code_mode_max_duration.help": "每個沙箱執行的實際時間（wall-clock）預算。",
     "advanced.code_mode_max_memory.label": "程式碼模式最大記憶體（位元組）",
@@ -514,26 +570,35 @@
     "advanced.code_mode_saved_tools_path.label": "已儲存工具路徑",
     "advanced.code_mode_saved_tools_path.help": "用於在重新啟動之間保存自訂工具的 JSON 檔案。",
     "advanced.extra_yaml_write_keys.label": "額外的 YAML 寫入金鑰",
-    "advanced.extra_yaml_write_keys.help": "除了內建的頂層鍵之外，ha_config_set_yaml 還可以為此安裝中的 YAML 優先整合（例如 alert2）寫入額外的頂層鍵。每行輸入一個鍵，或用逗號分隔鍵。重新定義 Home Assistant 自身信任邊界的鍵永遠無法被新增且將被忽略。需要自訂元件 1.2.4 或更新版本。",
-    "advanced.redact_app_option_keys.label": "要修訂的額外應用程式選項金鑰",
-    "advanced.redact_app_option_keys.help": "針對其結構描述將機密儲存為純文字（例如 backup_password）的應用程式，指定要像密碼欄位一樣進行修訂的應用程式（附加元件）選項名稱。多個名稱請用逗號或新行分隔。名稱適用於所有應用程式；若要限制為單一應用程式，請寫成 app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「修訂機密」時使用。預設為空白。",
+    "advanced.extra_yaml_write_keys.help": "此安裝中適用於 YAML 優先整合（例如 alert2）的額外頂層鍵，ha_config_set_yaml 除了內建鍵之外亦可寫入這些鍵。每行輸入一個鍵，或以逗號分隔多個鍵。重新定義 Home Assistant 自身信任邊界的鍵永遠無法新增，並會遭到忽略。",
+    "advanced.strict_bps_ungated_tools.label": "每個工具的最佳實務金鑰",
+    "advanced.strict_bps_ungated_tools.help": "嚴格模式涵蓋的哪些工具需要確認金鑰。在設定頁面上，取消勾選某個工具即可讓客戶端在沒有金鑰的情況下呼叫它。應用程式（附加元件）選項僅保留被排除的工具，以逗號分隔名稱（例如 ha_call_service）；留空表示每個涵蓋的工具都需要金鑰。ha_call_service 和 ha_manage_pipeline 可以執行並變更自動化，因此將其排除可讓客戶端繞過其他工具的金鑰。",
+    "advanced.redact_app_option_keys.label": "要遮蔽的額外名稱",
+    "advanced.redact_app_option_keys.help": "要遮蔽的名稱，以逗號或新行分隔。名稱是類似密碼欄位、需要被遮蔽的 app（附加元件）選項，適用於其結構將機密儲存為純文字的 app（例如 backup_password），同時也是任何工具回應的欄位（例如 access_token）。若僅針對 app 選項，請寫成 app:name；若針對某個 app，請寫成 app_slug:name；若針對某個實體（例如 camera.front_door:access_token），請寫成 entity_id:name：這適用於回應將欄位包在該實體自身的記錄中之情況，而以其他格式包覆的回應則會保留。僅會替換列出的欄位：其他欄位中的相同值（例如相機 entity_picture 中的權杖）將保持可讀，除非該欄位也被列出。文字內部的欄位（例如 YAML 檔案的內容）不會被比對。當清單中列出某個欄位時，傳回遮蔽標記的寫入動作將被拒絕，因此遮蔽的值永遠不會覆寫真實的值；若要寫入該欄位，請將其從清單中移除並重新讀取。命名選項群組會涵蓋其中的所有選項。此清單僅會增加內建的遮蔽項目，此處無法將其關閉。僅在 [%key:features.redact_secrets.label%] 開啟時進行遮蔽；只要列出欄位，對此類寫入動作的拒絕就會生效。預設為空白。",
     "advanced.sidecar_pin_port.label": "設定 UI sidecar 連接埠",
     "advanced.sidecar_pin_port.help": "0 會在首次啟動時挑選一個可用連接埠並保留給後續重新啟動使用；範圍內的連接埠會釘選偏好的連接埠（若已被佔用則會改用可用連接埠）。",
     "advanced.enable_dev_mode.label": "開發者模式",
-    "advanced.enable_dev_mode.help": "⚠ 註冊可變更設定並取代執行中伺服器的隱藏工具。它也可能會繞過某些實體可見性或其他限制。僅限開發與測試使用。",
+    "advanced.enable_dev_mode.help": "⚠ 註冊一個可以變更設定並重新啟動伺服器的隱藏工具。它也可能會繞過某些實體可見性或其他限制。僅限開發與測試使用。",
     "advanced.dev_tools_security_policy_access.label": "開發者工具安全性策略存取權",
-    "advanced.dev_tools_security_policy_access.help": "⚠ 當開發者模式開啟時，允許開發者工具重寫工具安全性策略、新增或移除每個工具的批准閘道，以及代表您批准或拒絕待處理的批准——AI 代理程式可以接受其自己的受閘道保護的呼叫。僅限策略測試。無需重新啟動即可生效。",
+    "advanced.dev_tools_security_policy_access.help": "⚠ 在開發者模式開啟時，允許開發者工具替您重寫工具安全性策略、新增或移除個別工具的核准閘道，以及核准或拒絕待處理的核准——AI 代理可以接受其自身的受控管呼叫。僅限策略測試使用。無需重新啟動即可生效。",
     "addon.secret_path.name": "密鑰路徑覆寫",
     "addon.secret_path.description": "MCP 伺服器的選用自訂 HTTP 路徑。保持空白以使用自動產生的安全路徑。\n",
     "addon.enable_security_policy_tool.name": "允許 AI 代理程式編輯工具安全性策略",
-    "addon.enable_security_policy_tool.description": "註冊 ha_manage_security_policy 工具，該工具允許連線的 AI 代理程式讀取和重寫工具安全性策略，包括移除批准閘道。預設為關閉。與上方的「工具安全性策略」選項獨立：這控制誰可以編輯規則，而不是是否強制執行它們。該工具無法看到或決定待處理的批准。若要將人類納入控制流程中，請在啟用該工具之前加上閘道：在網頁 UI 的「工具」分頁中，將「Manage Security Policy」切換為「security gated」。需要重新啟動才能生效。",
+    "addon.enable_security_policy_tool.description": "註冊 ha_manage_security_policy 工具，該工具允許連線的 AI 代理程式讀取和重寫工具安全性策略，包括移除批准閘道。預設為關閉。與上方的「工具安全性策略」選項獨立：這控制誰可以編輯規則，而不是是否強制執行它們。該工具無法看到或決定待處理的批准。若要將人類納入控制流程中，請在啟用該工具之前加上閘道：在網頁 UI 的「[%key:tabs.tools%]」分頁中，將「管理安全性政策」切換為「[%key:tools.states.security_gated%]」。需要重新啟動才能生效。",
     "addon.disabled_tools.name": "停用的工具（以逗號分隔）",
-    "addon.disabled_tools.description": "此處列出的工具會被強制關閉並在網頁設定 UI（「工具」分頁）中鎖定 — 若不先取消此選項，將無法在該處重新啟用。一小組強制性工具（ha_search、ha_get_overview、ha_get_state、ha_report_issue、ha_manage_backup）無法停用，即使列在此處也會繼續執行。ha_get_skill_guide 僅能在嚴格最佳實務模式（enable_strict_mandatory_bps）關閉時停用。以逗號分隔的工具名稱（例如 ha_call_event,ha_eval_template）。",
+    "addon.disabled_tools.description": "此處列出的工具會被強制關閉並在網頁設定 UI（「[%key:tabs.tools%]」分頁）中鎖定 — 若不先取消此選項，將無法在該處重新啟用。一小組強制性工具（ha_search、ha_get_overview、ha_get_state、ha_report_issue、ha_manage_backup）無法停用，即使列在此處也會繼續執行。ha_get_skill_guide 僅能在嚴格最佳實務模式（enable_strict_mandatory_bps）關閉時停用。以逗號分隔的工具名稱（例如 ha_call_event,ha_eval_template）。",
     "addon.pinned_tools.name": "固定的工具（以逗號分隔）",
-    "addon.pinned_tools.description": "此處列出的工具會被鎖定固定 — 牠們會顯示在「工具」分頁的最上方，若不先取消此選項，將無法從網頁設定 UI 取消固定。結合「工具搜尋」使用非常實用。以逗號分隔的工具名稱。",
+    "addon.pinned_tools.description": "此處列出的工具會被鎖定固定 — 牠們會顯示在「[%key:tabs.tools%]」分頁的最上方，若不先取消此選項，將無法從網頁設定 UI 取消固定。結合「工具搜尋」使用非常實用。以逗號分隔的工具名稱。",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "用於透過 Cloudflare Tunnel 連線至此應用程式（附加元件）連接埠，並置於 Cloudflare Access 應用程式（例如具備託管 OAuth 的應用程式）後方。一旦填寫這兩個欄位，透過 Cloudflare 傳入的請求就需要該應用程式的有效 Access 權杖，否則會收到 403 錯誤。您本機網路上的用戶端和 Home Assistant ingress 不需要此權杖。透過 Cloudflare 到達 Home Assistant 的 Webhook Proxy 應用程式呼叫將被拒絕。需要重新啟動。",
+    "addon.cloudflare_access.team_domain.name": "團隊網域",
+    "addon.cloudflare_access.team_domain.description": "您的 Cloudflare Zero Trust 團隊名稱或網域，例如 myteam 或 myteam.cloudflareaccess.com。",
+    "addon.cloudflare_access.audience.name": "應用程式對象 (AUD) 標籤",
+    "addon.cloudflare_access.audience.description": "Access 應用程式的應用程式對象 (AUD) 標籤，來自 Cloudflare Zero Trust 中的「額外設定」(Additional settings)。",
     "addon_stable.enable_tool_search.description": "使用基於搜尋的探索來取代完整的工具目錄。可將閒置上下文減少約 90%，降至約 5K 個 Token。⚠️ 如果用戶端本身具有內建工具搜尋／延遲工具功能（claude.ai、Claude Desktop、Claude Code），請勿啟用此功能——這兩個搜尋層會發生衝突，而用戶端內建的工具搜尋在此處是更好的選擇；請保持關閉。工具是否被延遲取決於您的用戶端與模型組合：當您的設定會預先載入完整目錄時請使用此功能——適用於沒有原生延遲工具的模型（例如 Gemini、相容 OpenAI 的本地模型、Claude Haiku）、無論模型為何都內嵌所有工具結構描述的用戶端（例如 GitHub Copilot CLI），或是較小的上下文視窗。部分 Codex 模型和 ChatGPT 也包含延遲工具——請直接檢查您的用戶端／模型以確認其功能，以免不必要地保持啟用。工具是透過 ha_search_tools 尋找，並透過分類代理（讀取／寫入／刪除）執行。需要重新啟動應用程式（附加元件）才會生效——然後請在您的 AI 用戶端中重新連線或重新整理 MCP 伺服器，以便重新載入工具列表。單獨重新啟動應用程式（附加元件）並不會重新整理用戶端快取的工具列表；這適用於變更此處的任何設定之後。",
     "policies.global.event_decisions.label": "允許從 Home Assistant 事件進行批准／拒絕",
-    "policies.global.event_decisions.help": "預設為關閉。開啟時，攜帶待處理請求權杖、決定及下方 PIN 碼的 <code>ha_mcp_approval_response</code> 事件將決定該請求 — 讓您自己的通知自動化能夠從手機上進行批准。啟用前需要設定 PIN 碼。",
+    "policies.global.event_decisions.help": "預設為關閉。開啟時，帶有待處理請求權杖、決定以及下方 PIN 碼的 <code>ha_mcp_approval_response</code> 事件將決定該請求 — 讓您自己的自動化腳本可以從手機上核准它。每個暫停的請求都會以 <code>ha_mcp_approval_requested</code> 宣布其工具、引數、到期時間與權杖，以便自動化腳本能夠傳送帶有「核准」與「拒絕」按鈕的 Companion 應用程式通知；常見問題集中有現成的範例。啟用前需要設定 PIN 碼。",
+    "policies.global.event_decisions.faq_link": "常見問題集中的通知範例",
     "policies.global.event_decisions.warning": "擁有足夠存取權限的 AI 代理可以猜測或取得此 PIN 碼 — 透過向您索取，或透過編寫從回應事件中讀取它的自動化 — 然後批准它自己的請求。Home Assistant 無法分辨是由您的自動化觸發的事件，還是由代理觸發的事件，因此 PIN 碼是它們之間的唯一防線。開啟此功能即表示接受該限制。「待處理」列表中的決定不受影響 — 該列表位於伺服器本身提供的設定 UI 上。stdio sidecar 的設定頁面可設定 PIN 碼與策略，但無法列出或決定待處理的批准：這些位於其無法觸及的伺服器進程中。",
     "policies.global.pin.label": "批准 PIN 碼",
     "policies.global.pin.help": "至少 4 個字元。以加鹽雜湊值儲存且絕不再顯示，並會從策略文件中排除，確保任何讀取或寫入策略的東西都不會攜帶它。五分鐘內輸入五次錯誤的 PIN 碼將在該時間範圍的剩餘時間內關閉通道 — 伺服器自身設定 UI 上的「待處理」列表會繼續運作（stdio sidecar 頁面無法顯示它）。",
@@ -553,9 +618,9 @@
     "policies.operations.clear_pin": "移除 PIN 碼"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "批次控制",
-      "description": "管理明確的操作或一個具決定性的結構化批次動作。"
+    "ha_call_assist": {
+      "title": "控制裝置",
+      "description": "呼叫 Home Assistant 自身的 Assist 工具來控制裝置：開啟或關閉、開啟或關閉（窗簾等）、鎖定或解鎖、按下按鈕、設定位置或停止，以及設定燈光、空調、風扇、加濕器、媒體播放器、吸塵器和除草機。"
     },
     "ha_call_event": {
       "title": "呼叫事件",
@@ -563,7 +628,7 @@
     },
     "ha_call_service": {
       "title": "呼叫服務",
-      "description": "呼叫任何 Home Assistant 服務或單次 WebSocket 指令：萬能的逃生口。"
+      "description": "呼叫任何 Home Assistant 服務或 WebSocket 指令：萬能的緊急逃生口。"
     },
     "ha_config_delete_dashboard": {
       "title": "刪除儀表板",
@@ -575,7 +640,7 @@
     },
     "ha_config_get_automation": {
       "title": "取得自動化設定",
-      "description": "取得 Home Assistant 自動化的儲存設定。"
+      "description": "取得 Home Assistant 自動化的設定。"
     },
     "ha_config_get_calendar_events": {
       "title": "取得行事曆活動",
@@ -671,7 +736,7 @@
     },
     "ha_config_set_helper": {
       "title": "建立或更新輔助程式",
-      "description": "建立或更新 Home Assistant 輔助程式：儲存類型、每個輔助程式"
+      "description": "建立或更新 Home Assistant 輔助程式：儲存類型、HA 列出的每個輔助程式流程，以及設定子項目。"
     },
     "ha_config_set_label": {
       "title": "建立或更新標籤",
@@ -693,17 +758,13 @@
       "title": "刪除檔案",
       "description": "從允許的目錄中刪除檔案。"
     },
-    "ha_dev_manage_server": {
-      "title": "管理 MCP 伺服器 (開發)",
-      "description": "管理正在執行的 ha-mcp 伺服器本身（開發者模式）。"
-    },
-    "ha_dev_manage_settings": {
-      "title": "管理伺服器設定 (開發)",
-      "description": "管理 ha-mcp 伺服器設定以及工具/政策/備份介面（開發者模式）。"
+    "ha_dev_manage_mcp_server": {
+      "title": "管理 MCP 伺服器（開發）",
+      "description": "管理執行中的 ha-mcp 伺服器及其設定（開發者模式）。"
     },
     "ha_eval_template": {
       "title": "評估範本",
-      "description": "在 Home Assistant 中執行 Jinja2 範本渲染或自動化條件檢查。"
+      "description": "在 Home Assistant 中執行 Jinja2 範本算繪、自動化條件檢查或觸發等待。"
     },
     "ha_get_app": {
       "title": "取得應用程式 (add-ons)",
@@ -715,7 +776,7 @@
     },
     "ha_get_camera_image": {
       "title": "取得相機影像",
-      "description": "從 Home Assistant 相機實體取得快照影像。"
+      "description": "從 Home Assistant 相機或圖片實體取得快照圖片。"
     },
     "ha_get_dashboard_screenshot": {
       "title": "取得儀表板螢幕截圖",
@@ -727,15 +788,11 @@
     },
     "ha_get_entity": {
       "title": "取得實體",
-      "description": "取得一個或多個實體的實體註冊表資訊。"
-    },
-    "ha_get_entity_exposure": {
-      "title": "取得實體暴露狀態",
-      "description": "取得實體暴露設定 - 列出全部或取得特定實體的設定。"
+      "description": "取得實體註冊表項目，若未指定實體則取得註冊表設定與公開的實體。"
     },
     "ha_get_hacs_info": {
-      "title": "取得 HACS 資訊",
-      "description": "取得 HACS (Home Assistant Community Store) 資料 — 搜尋商店或擷取儲存庫詳細資訊。"
+      "title": "取得市集資訊",
+      "description": "從 Home Assistant 的市集（即 HACS 在 2026.11 演變而成的名稱）取得資料。"
     },
     "ha_get_history": {
       "title": "取得實體歷史記錄或統計資料",
@@ -749,21 +806,17 @@
       "title": "取得記錄",
       "description": "從各種來源取得 Home Assistant 記錄。"
     },
-    "ha_get_operation_status": {
-      "title": "取得作業狀態",
-      "description": "透過即時 WebSocket 驗證取得一個或多個裝置作業的狀態。"
-    },
     "ha_get_overview": {
       "title": "取得系統總覽",
       "description": "取得具備智慧分類的 AI 友善系統總覽。"
     },
     "ha_get_state": {
       "title": "取得實體狀態",
-      "description": "取得一個或多個實體的目前狀態、狀態與屬性（燈光、開關、感測器、恆溫器、遮陽簾、鎖、fa"
+      "description": "取得一個或多個實體（燈光、開關、感測器、空調、窗簾、鎖、風扇等）的目前狀態與屬性。"
     },
     "ha_get_system_health": {
-      "title": "取得系統健康狀態 (包含 ZHA/Z-Wave/整合診斷)",
-      "description": "取得 Home Assistant 系統健康狀態，包含 Zigbee (ZHA)、Z-Wave JS 以及每個整合的診斷傾印。"
+      "title": "取得系統健康狀態（包含 ZHA/Z-Wave/Thread/Matter 網路）",
+      "description": "取得 Home Assistant 系統健康狀態，包含 Zigbee (ZHA)、Z-Wave JS、Thread 與 Matter 網路。"
     },
     "ha_get_todo": {
       "title": "取得待辦事項",
@@ -779,11 +832,11 @@
     },
     "ha_list_floors_areas": {
       "title": "列出樓層與區域",
-      "description": "依層級升冪排序列出樓層，每個樓層巢狀包含指派的區域，外加沒有樓層的區域。"
+      "description": "列出 Home Assistant 中保持的樓層順序，每個樓層都巢狀包含其指定的區域，以及沒有樓層的區域。"
     },
     "ha_list_services": {
-      "title": "列出可用服務",
-      "description": "列出可用的 Home Assistant 服務，並提供選用的分頁與詳細控制。"
+      "title": "列出服務、指令與 LLM 工具",
+      "description": "列出可用的 Home Assistant 服務、WebSocket 指令或 LLM API 工具。"
     },
     "ha_manage_app": {
       "title": "管理應用程式 (add-on)",
@@ -803,19 +856,23 @@
     },
     "ha_manage_energy_prefs": {
       "title": "管理能源儀表板偏好設定",
-      "description": "管理 Home Assistant 能源儀表板偏好設定：電網 / 太陽能 /"
+      "description": "管理 Home Assistant 能耗儀表板偏好設定。"
     },
     "ha_manage_hacs": {
-      "title": "管理 HACS",
-      "description": "管理 HACS (Home Assistant Community Store) — 安裝/更新、移除、新增自訂儲存庫，或重新整理儲存庫中的"
+      "title": "管理市集",
+      "description": "管理 Home Assistant 的市集（即 HACS 在 2026.11 演變而成的名稱）：安裝、更新、移除與新增套件庫。"
+    },
+    "ha_manage_logs": {
+      "title": "管理記錄器、統計資料與日誌",
+      "description": "管理 Home Assistant 的記錄器、長期統計資料與其日誌。"
     },
     "ha_manage_pipeline": {
-      "title": "管理語音助理管線",
-      "description": "管理 Home Assistant 語音助理管線。"
+      "title": "管理 Assist",
+      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist，並呼叫 Home Assistant 中註冊的 LLM API 工具：管道、對話代理程式、語音引擎、衛星、計時器清單，以及整合賦予助理的工具。"
     },
     "ha_manage_radio": {
       "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "管理 Home Assistant 無線電通訊晶片 — Z-Wave、Zigbee、Matter 與 Thread。"
+      "description": "透過 Z-Wave、Zigbee (ZHA)、Matter 與 Thread 其整合本身的 WebSocket 指令與服務來管理它們。"
     },
     "ha_manage_security_policy": {
       "title": "管理安全性政策",
@@ -827,7 +884,7 @@
     },
     "ha_manage_updates": {
       "title": "管理更新",
-      "description": "管理 Home Assistant 更新（列出、詳細資訊、安裝、略過）與修復問題（忽略）。"
+      "description": "管理 Home Assistant 更新（列出、取得、重新整理、安裝、略過、clear_skipped、set_channel）以及修復問題（忽略、取消忽略、修復）。"
     },
     "ha_read_file": {
       "title": "讀取檔案",
@@ -871,11 +928,11 @@
     },
     "ha_search": {
       "title": "搜尋",
-      "description": "透過名稱、網域或區域搜尋實體（燈光、感測器、開關、恆溫器等）— 以及自動化/手稿/s 內部"
+      "description": "透過名稱、網域或區域搜尋實體（燈光、感測器、開關、空調等）——以及在自動化/腳本/場景/輔助程式/儀表板組態內——只需一次呼叫。"
     },
     "ha_set_area_or_floor": {
-      "title": "建立或更新區域或樓層",
-      "description": "建立或更新 Home Assistant 區域或樓層。"
+      "title": "建立、更新或重新排序區域或樓層",
+      "description": "建立、更新或重新排序 Home Assistant 的區域或樓層。"
     },
     "ha_set_device": {
       "title": "設定裝置",
@@ -883,7 +940,7 @@
     },
     "ha_set_entity": {
       "title": "設定實體",
-      "description": "更新實體註冊表中的實體屬性。"
+      "description": "更新實體註冊表項目，若未指定 entity_id 則更新全註冊表設定。"
     },
     "ha_set_integration": {
       "title": "設定整合",

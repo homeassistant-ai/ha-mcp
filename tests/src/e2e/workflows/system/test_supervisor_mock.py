@@ -40,8 +40,14 @@ pytestmark = [pytest.mark.external_only]
 
 logger = logging.getLogger(__name__)
 
+# The log reads below reach the mock only where the component's journal
+# reader does not serve them. On HAOS it serves them from the real
+# Supervisor, so they run on the container lane, with and without it.
+_SERVER_FALLBACK_READ = pytest.mark.container_only
+
 
 @pytest.mark.system
+@_SERVER_FALLBACK_READ
 class TestGetLogsSupervisor:
     """ha_get_logs source='supervisor' — addon container logs."""
 
@@ -80,6 +86,7 @@ class TestGetLogsSupervisor:
 class TestGetLogsSystemService:
     """ha_get_logs source='system_service' — Supervisor-managed services."""
 
+    @_SERVER_FALLBACK_READ
     @pytest.mark.parametrize("service", sorted(SYSTEM_SERVICES))
     async def test_each_system_service(self, mcp_client, supervisor_mock, service: str):
         """Every Supervisor-managed service is reachable."""
@@ -94,20 +101,16 @@ class TestGetLogsSystemService:
         assert f"[{service}]" in result["log"]
         assert result["total_lines"] == 3
 
-    async def test_unknown_service_rejected_by_caller_validation(
+    async def test_unknown_service_returns_supervisor_error(
         self, mcp_client, supervisor_mock
     ):
-        """The tool validates the slug against SYSTEM_SERVICE_SLUGS before dispatch.
-
-        Provides regression coverage that an unknown service never reaches the
-        mock — caller-side validation short-circuits.
-        """
-        result = await safe_call_tool(
-            mcp_client,
-            "ha_get_logs",
-            {"source": "system_service", "slug": "not_a_real_service"},
-        )
-        assert result.get("success") is False
+        """An unknown route is rejected by the journal server."""
+        async with MCPAssertions(mcp_client) as mcp:
+            result = await mcp.call_tool_failure(
+                "ha_get_logs",
+                {"source": "system_service", "slug": "notarealservice"},
+            )
+        assert result["error"]["code"] == "RESOURCE_NOT_FOUND"
 
 
 @pytest.mark.system
@@ -133,7 +136,7 @@ class TestSettingsUiRestart:
     Tested via a raw httpx call rather than constructing a starlette Request,
     because the request shape is irrelevant to the Supervisor wire contract;
     the handler's success, token-missing, and connection-drop branches remain
-    covered by unit tests in tests/src/unit/test_settings_ui.py.
+    covered by unit tests in tests/src/unit/test_settings_ui_app_restart.py.
     """
 
     async def test_restart_request_succeeds(self, supervisor_mock):
@@ -186,6 +189,7 @@ class TestMockResilience:
     would miss.
     """
 
+    @_SERVER_FALLBACK_READ
     async def test_concurrent_log_fetches(self, mcp_client, supervisor_mock):
         """Five parallel ha_get_logs calls all succeed.
 
@@ -206,6 +210,7 @@ class TestMockResilience:
         assert {r["slug"] for r in results} == SYSTEM_SERVICES
         assert all(r["total_lines"] == 3 for r in results)
 
+    @_SERVER_FALLBACK_READ
     async def test_addon_logs_limit_truncation(self, mcp_client, supervisor_mock):
         """limit=1 returns the last line only — proves the tool's tail-N
         truncation works against real wire bytes, not just mock dicts.
@@ -221,6 +226,7 @@ class TestMockResilience:
         assert "line 2" in result["log"]
         assert "line 1" not in result["log"]
 
+    @_SERVER_FALLBACK_READ
     async def test_unauthorized_supervisor_call_surfaces_as_tool_error(
         self, mcp_client, supervisor_mock, monkeypatch
     ):
@@ -252,6 +258,7 @@ class TestMockResilience:
             f"got suggestions={suggestions!r}"
         )
 
+    @_SERVER_FALLBACK_READ
     async def test_insufficient_role_supervisor_call_surfaces_403(
         self, mcp_client, supervisor_mock, monkeypatch
     ):

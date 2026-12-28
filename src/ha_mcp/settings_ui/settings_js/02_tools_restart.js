@@ -1,3 +1,30 @@
+// Strict best-practices mode locks its guide's row, so a save of the mode has
+// to update that row. Only that row is taken from the answer: an unsaved edit
+// of it would make every later save fail, and one of another tool stays.
+async function refreshBpsLock() {
+  let data;
+  try {
+    const resp = await fetch('./api/settings/tools');
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    data = await resp.json();
+  } catch (err) {
+    console.error('refreshBpsLock failed:', err);
+    return;
+  }
+  const locked = data.bps_locked_tools || [];
+  for (const name of [...bpsLockedTools, ...locked]) {
+    toolLlm[name] = (data.llm_api || {})[name];
+    for (const [mine, saved] of [
+      [toolStates, data.states], [toolLlmOverrides, data.llm_api_overrides],
+    ]) {
+      if (saved && name in saved) mine[name] = saved[name];
+      else delete mine[name];
+    }
+  }
+  bpsLockedTools = new Set(locked);
+  render();
+}
+
 async function loadTools() {
   let resp;
   try {
@@ -102,8 +129,7 @@ function _applyRestartChrome(info) {
     }
   } else if (info.deployment_mode === 'embedded') {
     // In-process (custom component) server: the restart endpoint reloads
-    // the server config entry, which reinstalls-if-newer and swaps the
-    // worker onto the freshly installed code.
+    // the server config entry, which restarts the worker.
     const rbtn = document.getElementById('restartBtn');
     rbtn.style.display = '';
     restartTargetEmbedded = true;
@@ -124,6 +150,12 @@ function _applyRestartChrome(info) {
       );
     }
     document.getElementById('sidecarStopRow').style.display = '';
+    const warning = document.getElementById('localStdioWarning');
+    // Moving it into the live region makes screen readers announce it once.
+    if (warning.hidden) {
+      warning.hidden = false;
+      document.getElementById('localStdioStatus').appendChild(warning);
+    }
   } else if (noticeEl) {
     // HTTP / Docker / standalone — no button we can wire to a restart,
     // so describe the action in process terms, then the client-refresh
@@ -168,10 +200,34 @@ function _applyVersionFooter(info) {
   if (fEl) fEl.textContent = 'ha-mcp ' + info.version + installation;
 }
 
+function applyIntegrationSettings(isEmbedded) {
+  const notice = document.getElementById('sharedSettingsNotice');
+  if (!notice) return;
+  notice.querySelector('[data-i18n-html="notice.shared_settings"]').hidden = isEmbedded;
+  notice.querySelector('[data-i18n-html="notice.embedded_settings"]').hidden = !isEmbedded;
+  notice.querySelector('[data-i18n="notice.integration_settings_embedded_only"]').hidden = isEmbedded;
+  const link = document.getElementById('integrationSettingsLink');
+  if (isEmbedded) {
+    // The sidebar proxy and HA webhooks share the frontend origin. A direct
+    // server port has no HA frontend, so use Home Assistant's instance picker.
+    const haRoute = location.pathname.startsWith('/api/ha_mcp_tools/ui/app/') ||
+      location.pathname.startsWith('/api/webhook/');
+    link.href = haRoute
+      ? '/config/integrations/integration/ha_mcp_tools'
+      : 'https://my.home-assistant.io/redirect/integration/?domain=ha_mcp_tools';
+    link.removeAttribute('aria-disabled');
+  } else {
+    link.removeAttribute('href');
+    link.setAttribute('aria-disabled', 'true');
+  }
+}
+
 async function applyInfoChrome() {
   try {
     const infoResp = await fetch('./api/settings/info');
+    if (!infoResp.ok) throw new Error(`settings info HTTP ${infoResp.status}`);
     const info = await infoResp.json();
+    applyIntegrationSettings(info.deployment_mode === 'embedded');
     _applyRestartChrome(info);
     _applyVersionFooter(info);
   } catch (e) {
@@ -284,8 +340,7 @@ async function _probeAddonRestarted(previousInstanceId) {
   // proves a NEW process is serving, not the same OLD one (which
   // would happen if supervisor silently failed to restart and the
   // probe just saw the still-running upstream answer 200). When
-  // ``previousInstanceId`` is null (couldn't capture pre-restart,
-  // or server is on an older build that doesn't expose the field)
+  // ``previousInstanceId`` is null (couldn't capture pre-restart)
   // fall back to "any 200 means it's back" — same behavior as
   // before this fix landed, so we degrade gracefully.
   const deadline = Date.now() + RESTART_PROBE_MAX_TOTAL_MS;

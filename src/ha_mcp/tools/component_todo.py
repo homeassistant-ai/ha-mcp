@@ -3,10 +3,13 @@
 The component resolves an item with Core's own lookup, writes through Core's
 todo services and reads the stored rows back from the list entity.
 ``todo_item`` returns ``None`` when the component did not run the action, so
-the caller uses Core's WebSocket commands instead: the capability is absent,
+the caller uses Core's WebSocket commands instead: the component is absent,
 the command was not sent, Core answered ``unknown_command``, or the component
-lacks Core's todo parts. A command not sent because the token was rejected
-raises instead, since those commands would resend the token. A reply with
+lacks Core's todo parts. That fallback runs when no component answers or with
+``legacy_component_fallback`` on; by default an outdated or failing component
+is the tool's error (``component_failed``). A command not
+sent because the token was rejected raises instead, since those commands would
+resend the token. A reply with
 ``success: False`` is the component's refusal: a check before the write, or
 Core's schema or validation error after which the list's rows were unchanged.
 The one exception is ``move_failed``: the update was applied and the move
@@ -19,19 +22,25 @@ from typing import Any
 
 from ..client.rest_client import (
     HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantError,
 )
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
+    is_unknown_command,
 )
-from .helpers import exception_to_structured_error, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    ha_error_code_field,
+    raise_tool_error,
+)
 
 WS_TODO_ITEM = "ha_mcp_tools/todo_item"
-CAPABILITY = "todo_item"
 
 # ``unsupported`` is absent: ``todo_item`` turns it into the fallback.
 _REFUSAL_CODES = {
@@ -52,26 +61,28 @@ async def todo_item(
     failed to answer, raises ``HomeAssistantError``: a write's outcome is then
     unknown. A command not sent because the token was rejected raises
     ``HomeAssistantCommandNotSent``."""
-    if not component_supports(await get_component_caps(client), CAPABILITY):
+    if not component_supports(await get_component_caps(client)):
         return None
     try:
-        result = await client.send_websocket_message(
+        reply = await client.run_ws_command(
             {"type": WS_TODO_ITEM, "entity_id": entity_id, "action": action, **fields}
         )
     except HomeAssistantCommandNotSent as exc:
         if isinstance(exc.__cause__, HomeAssistantAuthError):
             # Core's WebSocket commands would resend the rejected token.
             raise
+        component_failed(WS_TODO_ITEM, f"not sent: {exc}", exc)
         return None
-    if not result.get("success"):
-        if result.get("error_code") == "unknown_command":
+    except HomeAssistantCommandError as refusal:
+        if is_unknown_command(refusal):
             invalidate_caps(client)
+            component_failed(WS_TODO_ITEM, "unknown command", refusal)
             return None
-        raise HomeAssistantError(f"{WS_TODO_ITEM} failed: {result.get('error')}")
-    reply = result.get("result")
+        raise
     if not isinstance(reply, dict):
-        raise HomeAssistantError(f"{WS_TODO_ITEM} answered without a reply: {result}")
+        raise HomeAssistantError(f"{WS_TODO_ITEM}: {reply!r}")
     if (reply.get("error") or {}).get("code") == "unsupported":
+        component_failed(WS_TODO_ITEM, "unsupported action", reply)
         return None
     return reply
 
@@ -94,7 +105,11 @@ async def todo_call(
                 ErrorCode.SERVICE_CALL_FAILED,
                 f"{WS_TODO_ITEM} {action} did not return its outcome, so "
                 f"whether it was applied is unknown: {e}",
-                context={"entity_id": entity_id, "write_outcome_unknown": True},
+                context={
+                    "entity_id": entity_id,
+                    "write_outcome_unknown": True,
+                    **ha_error_code_field(getattr(e, "code", None)),
+                },
                 suggestions=["Check with ha_get_todo() before retrying"],
             )
         )

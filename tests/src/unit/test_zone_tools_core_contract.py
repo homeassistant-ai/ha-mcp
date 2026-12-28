@@ -1,536 +1,812 @@
-"""Zone tools against the answers Home Assistant actually sends (#2632).
+"""Zone tools on a real ``hass``, through the server's own client (#2632).
 
 Core reports a missing zone as ``not_found`` with the text "Unable to find
-zone_id <id>" (``helpers/collection.py``). A storage zone's id is its slugified
+zone_id <id>" (``helpers/collection.py``). A stored zone's id is its slugified
 name and its registry ``unique_id``; its entity_id also follows the name but is
 picked separately, so the two can differ (``zone.home_2`` for a zone named
-"Home"). The home zone and YAML zones have no ``unique_id`` and so no registry
-entry, and the home zone's state says ``editable: True``
-(``components/zone/__init__.py``).
+"Home"). The home zone has no ``unique_id`` and so no registry entry. Without
+Core's ``config`` integration the entity registry commands are unknown, and
+without ``zone`` so is ``zone/list``: those are Core's own failed reads.
 """
 
-import copy
+from __future__ import annotations
+
 import json
-from collections.abc import Iterator
+from contextlib import AbstractContextManager
+from functools import partial
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.zone.const import DATA_ZONE
+from homeassistant.core import HomeAssistant
+from homeassistant.core_config import ConfigSource
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
-    HomeAssistantAPIError,
+    HomeAssistantClient,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools.tools_zones import ZoneTools, _build_zone_result
+from ha_mcp.tools import ws_waiters, zone_home
+from ha_mcp.tools.component_advice import (
+    COMPONENT_INSTALL_HINT,
+)
+from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_zones import ZoneTools
+from ha_mcp.tools.zone_home import send_zone_write
 
-OFFICE = {
-    "id": "office",
-    "name": "Office",
-    "latitude": 52.5,
-    "longitude": 13.4,
-    "radius": 100.0,
-    "passive": False,
-}
-OFFICE_ENTRY = {"entity_id": "zone.office", "platform": "zone", "unique_id": "office"}
-REGISTRY = [
-    OFFICE_ENTRY,
-    {"entity_id": "light.desk", "platform": "hue", "unique_id": "office"},
-]
-HOME_STATE = {
-    "entity_id": "zone.home",
-    "state": "1",
-    "attributes": {
-        "latitude": 52.0,
-        "longitude": 13.0,
-        "radius": 100,
-        "passive": False,
-        "persons": ["person.anna"],
-        "device_trackers": [],
-        "editable": True,
-        "icon": "mdi:home",
-        "friendly_name": "Home",
-    },
-}
-REGISTRY_BLOCKED = {
-    "success": False,
-    "error": "WebSocket request blocked (403 Forbidden)",
-    "error_code": None,
-}
+from ._backup_target_identity_core import create_named
+from ._client_spies import sent_messages
+from ._command_faults import dropped_on, pooled_socket
+from ._core_setup import (
+    started_from_yaml,
+    with_config_component,
+    write_configuration,
+)
+from ._receipt_faults import (
+    at_entity_wait,
+    lose_state_reads,
+    on_receipt,
+    revoke,
+    wait_for_socket_close,
+)
+from ._tool_errors import error_of
+
+WAITS = pytest.mark.parametrize("wait", [True, False], ids=["wait", "no-wait"])
+CALLS = pytest.mark.parametrize("call", ["remove", "update"])
+# What Core answers for a command of an integration that is not set up.
+UNKNOWN_COMMAND = "Unknown command"
 
 
-def _client(
-    replies: dict[str, Any] | None = None,
-    states: dict[str, dict[str, Any]] | None = None,
-) -> MagicMock:
-    """A client answering by WebSocket command type and entity_id."""
-    answers: dict[str, Any] = {
-        "config/entity_registry/list": {"success": True, "result": REGISTRY},
-        "zone/list": {"success": True, "result": [OFFICE]},
-        "zone/create": {"success": True, "result": OFFICE},
-        "zone/update": {"success": True, "result": OFFICE},
-        "zone/delete": {"success": True, "result": None},
-        "config/entity_registry/get": {"success": True, "result": OFFICE_ENTRY},
-        "config/entity_registry/update": {
-            "success": True,
-            "result": {"entity_entry": OFFICE_ENTRY},
-        },
-    }
-    answers.update(replies or {})
-    known = {"zone.office": {"entity_id": "zone.office", "attributes": {}}}
-    known.update(states or {})
-
-    async def send(message: dict[str, Any]) -> Any:
-        answer = answers[message["type"]]
-        if isinstance(answer, Exception):
-            raise answer
-        # A fresh copy each time, like a real reply: the tools write into results.
-        return copy.deepcopy(answer)
-
-    async def state(entity_id: str) -> dict[str, Any]:
-        if entity_id not in known:
-            raise HomeAssistantAPIError("Not found", status_code=404)
-        return known[entity_id]
-
-    client = MagicMock()
-    client.send_websocket_message = AsyncMock(side_effect=send)
-    client.get_entity_state = AsyncMock(side_effect=state)
-    client.get_states = AsyncMock(return_value=list(known.values()))
-    return client
-
-
-def _sent(client: MagicMock, kind: str) -> list[dict[str, Any]]:
-    return [
-        c.args[0]
-        for c in client.send_websocket_message.call_args_list
-        if c.args[0]["type"] == kind
-    ]
-
-
-def _error(exc_info: pytest.ExceptionInfo[ToolError]) -> dict[str, Any]:
-    return json.loads(str(exc_info.value))["error"]  # type: ignore[no-any-return]
+async def _create(client: HomeAssistantClient, name: str = "Office") -> str:
+    """A stored zone called ``name``; its storage id."""
+    return await create_named(client, "zone", name, latitude=52.5, longitude=13.4)
 
 
 @pytest.fixture
-def removed() -> AsyncMock:
-    return AsyncMock(return_value=True)
+async def unregistered_client(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> HomeAssistantClient:
+    """``core_client`` on a Core holding zone "Office", without the ``config``
+    integration that serves the entity registry commands."""
+    assert await async_setup_component(hass, "zone", {})
+    await _create(core_client)
+    return core_client
 
 
 @pytest.fixture
-def registered() -> AsyncMock:
-    return AsyncMock(return_value=True)
+async def office_client(
+    hass: HomeAssistant, unregistered_client: HomeAssistantClient
+) -> HomeAssistantClient:
+    """The same Core with the entity registry commands."""
+    return await with_config_component(hass, unregistered_client)
 
 
-_FETCH_SCHEMAS = "ha_mcp.tools.config_helpers.icon_route.fetch_helper_schemas"
+def _stored(hass: HomeAssistant) -> dict[str, dict[str, Any]]:
+    """Core's stored zones by id."""
+    zones = hass.data[DATA_ZONE].storage_collection.async_items()
+    return {zone["id"]: zone for zone in zones}
 
 
-@pytest.fixture(autouse=True)
-def _no_component(removed: AsyncMock, registered: AsyncMock) -> Iterator[None]:
-    """Serve every call through Core's own WebSocket commands, without waiting."""
-    with (
-        patch(
-            "ha_mcp.tools.tools_zones.get_component_caps",
-            new=AsyncMock(return_value=None),
-        ),
-        patch(
-            "ha_mcp.tools.config_helpers.update.read_stored_helper_item",
-            new=AsyncMock(return_value=None),
-        ),
-        patch(
-            "ha_mcp.tools.config_helpers.create.write_helper_item",
-            new=AsyncMock(return_value=None),
-        ),
-        patch(_FETCH_SCHEMAS, new=AsyncMock(return_value=None)),
-        patch(
-            "ha_mcp.tools.config_helpers.update.wait_for_entity_registered",
-            new=registered,
-        ),
-        patch(
-            "ha_mcp.tools.config_helpers.create.wait_for_entity_registered",
-            new=AsyncMock(return_value=True),
-        ),
-        patch("ha_mcp.tools.tools_zones.wait_for_entity_removed", new=removed),
-    ):
-        yield
+def _deleted_at_receipt(
+    hass: HomeAssistant, zone_id: str
+) -> AbstractContextManager[None]:
+    """Core removes ``zone_id`` as the tool's ``zone/delete`` reaches it, so
+    its own handler answers ``not_found``."""
+    collection = hass.data[DATA_ZONE].storage_collection
+    return on_receipt(
+        hass,
+        "zone/delete",
+        lambda msg: hass.async_create_task(collection.async_delete_item(zone_id)),
+    )
+
+
+def _sent(spy: AsyncMock, kind: str) -> list[dict[str, Any]]:
+    return [c.args[0] for c in spy.call_args_list if c.args[0]["type"] == kind]
+
+
+def _writes(spy: AsyncMock) -> list[dict[str, Any]]:
+    return _sent(spy, "zone/delete") + _sent(spy, "zone/update")
+
+
+async def _change(tools: ZoneTools, call: str, zone_id: str) -> None:
+    if call == "remove":
+        await tools.ha_remove_zone(zone_id=zone_id)
+    else:
+        await tools.ha_set_zone(zone_id=zone_id, radius=50)
 
 
 class TestZoneLookup:
-    async def test_core_not_found_on_delete_is_resource_not_found(self) -> None:
-        """The registry still lists the zone, but Core has already removed it."""
-        client = _client(
-            {
-                "zone/delete": {
-                    "success": False,
-                    "error": "Command failed: Unable to find zone_id office",
-                    "error_code": "not_found",
-                }
-            }
-        )
-
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="office")
-
-        assert _error(exc_info)["code"] == "RESOURCE_NOT_FOUND"
-
-    @pytest.mark.parametrize("call", ["remove", "update"])
-    async def test_unknown_zone_is_resource_not_found_before_any_write(
-        self, call: str
+    async def test_a_zone_core_has_already_removed_is_resource_not_found(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
     ) -> None:
-        client = _client()
-        tools = ZoneTools(client)
+        """Core listed the zone, then removed it before the delete arrived."""
+        with (
+            _deleted_at_receipt(hass, "office"),
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await ZoneTools(office_client).ha_remove_zone(zone_id="office")
+        await hass.async_block_till_done()
 
-        with pytest.raises(ToolError) as exc_info:
-            if call == "remove":
-                await tools.ha_remove_zone(zone_id="nope")
-            else:
-                await tools.ha_set_zone(zone_id="nope", radius=50)
+        assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
 
-        error = _error(exc_info)
+    @CALLS
+    async def test_unknown_zone_is_resource_not_found_before_any_write(
+        self, office_client: HomeAssistantClient, call: str
+    ) -> None:
+        with (
+            sent_messages(office_client) as spy,
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await _change(ZoneTools(office_client), call, "nope")
+
+        error = error_of(exc_info)
         assert error["code"] == "RESOURCE_NOT_FOUND"
         assert "ha_get_zone" in json.dumps(error)
-        assert not _sent(client, "zone/delete") and not _sent(client, "zone/update")
+        assert _writes(spy) == []
 
-    @pytest.mark.parametrize("call", ["remove", "update"])
     @pytest.mark.parametrize("zone_id", ["home", "zone.home"])
-    async def test_home_zone_is_refused_as_not_stored(
-        self, call: str, zone_id: str
+    async def test_home_zone_removal_is_refused_as_not_stored(
+        self, office_client: HomeAssistantClient, zone_id: str
     ) -> None:
-        """The home zone has a state but no registry entry: nothing is sent."""
-        client = _client(states={"zone.home": HOME_STATE})
-        tools = ZoneTools(client)
+        """Core's home zone has a state but no registry entry: nothing is sent."""
+        with (
+            sent_messages(office_client) as spy,
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await _change(ZoneTools(office_client), "remove", zone_id)
+
+        assert "not a stored zone" in error_of(exc_info)["message"]
+        assert _writes(spy) == []
+
+    async def test_a_zone_list_core_refuses_is_a_read_failure_not_a_missing_zone(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """Core cannot list the stored zones: whether zone office exists is
+        unknown, not answered."""
+        assert await async_setup_component(hass, "config", {})
 
         with pytest.raises(ToolError) as exc_info:
-            if call == "remove":
-                await tools.ha_remove_zone(zone_id=zone_id)
-            else:
-                await tools.ha_set_zone(zone_id=zone_id, radius=50)
+            await ZoneTools(core_client).ha_remove_zone(zone_id="office")
 
-        assert "not a stored zone" in _error(exc_info)["message"]
-        assert not _sent(client, "zone/delete") and not _sent(client, "zone/update")
-
-    async def test_an_empty_state_reply_is_a_read_failure(self) -> None:
-        """A non-JSON reply comes back as {}: neither a zone nor its absence."""
-        client = _client(states={"zone.ghost": {}})
-
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="ghost")
-
-        error = _error(exc_info)
+        error = error_of(exc_info)
         assert error["code"] == "SERVICE_CALL_FAILED"
-        assert "Could not read the state" in error["message"]
+        assert UNKNOWN_COMMAND in error["message"]
 
-    async def test_a_failed_zone_list_is_a_read_failure_not_a_yaml_zone(self) -> None:
-        client = _client({"zone/list": {"success": False, "error": "timeout"}})
+    async def test_a_registry_entry_of_no_stored_zone_is_not_deleted(
+        self, office_client: HomeAssistantClient, entity_registry: er.EntityRegistry
+    ) -> None:
+        """The entry's unique_id names no stored zone: there is no zone to delete."""
+        ghost = entity_registry.async_get_or_create("zone", "zone", "ghost")
 
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="office")
+        with (
+            sent_messages(office_client) as spy,
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await ZoneTools(office_client).ha_remove_zone(zone_id=ghost.entity_id)
 
-        assert _error(exc_info)["code"] == "SERVICE_CALL_FAILED"
-        assert _sent(client, "zone/delete") == []
+        assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
+        assert _sent(spy, "zone/delete") == []
 
-    async def test_a_registry_entry_of_no_stored_zone_is_not_written(self) -> None:
-        """zone.ghost's unique_id names no stored zone, so its backup holds
-        nothing to restore."""
-        ghost = {"entity_id": "zone.ghost", "platform": "zone", "unique_id": "ghost"}
-        client = _client(
-            {"config/entity_registry/list": {"success": True, "result": [ghost]}}
-        )
+    async def test_a_bare_id_no_zone_has_deletes_no_zone_by_its_entity(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+    ) -> None:
+        """Zone office's entity was renamed zone.work: a repeated removal of
+        work must not delete office."""
+        entity_registry.async_update_entity("zone.office", new_entity_id="zone.work")
+        await hass.async_block_till_done()
 
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="zone.ghost")
+        with (
+            sent_messages(office_client) as spy,
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await ZoneTools(office_client).ha_remove_zone(zone_id="work")
 
-        assert _error(exc_info)["code"] == "RESOURCE_NOT_FOUND"
-        assert _sent(client, "zone/delete") == []
-
-    async def test_a_bare_id_no_zone_has_deletes_no_zone_by_its_entity(self) -> None:
-        """After zone work's removal zone.work is still office's entity: a
-        repeated removal of work would delete office."""
-        renamed = [{**OFFICE_ENTRY, "entity_id": "zone.work"}]
-        client = _client(
-            {"config/entity_registry/list": {"success": True, "result": renamed}},
-            states={"zone.work": {"entity_id": "zone.work", "attributes": {}}},
-        )
-
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="work")
-
-        error = _error(exc_info)
+        error = error_of(exc_info)
         assert error["code"] == "RESOURCE_NOT_FOUND"
         assert "not a stored zone" not in error["message"]
-        assert _sent(client, "zone/delete") == []
+        assert _sent(spy, "zone/delete") == []
 
-    async def test_a_bare_id_no_zone_has_points_to_the_entity_id(self) -> None:
-        client = _client(
-            {"config/entity_registry/list": {"success": True, "result": []}}
-        )
-
+    async def test_a_bare_id_no_zone_has_points_to_the_entity_id(
+        self, office_client: HomeAssistantClient
+    ) -> None:
         with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="work")
+            await ZoneTools(office_client).ha_remove_zone(zone_id="work")
 
-        error = _error(exc_info)
+        error = error_of(exc_info)
         hints = [error.get("suggestion", ""), *error.get("suggestions", [])]
         assert any("full entity_id" in s for s in hints)
 
-    async def test_blocked_registry_read_is_not_a_missing_zone(self) -> None:
-        client = _client({"config/entity_registry/list": REGISTRY_BLOCKED})
-
+    async def test_an_unreadable_registry_is_not_a_missing_zone(
+        self, hass: HomeAssistant, unregistered_client: HomeAssistantClient
+    ) -> None:
         with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_remove_zone(zone_id="office")
+            await ZoneTools(unregistered_client).ha_remove_zone(zone_id="office")
 
-        error = _error(exc_info)
-        assert error["code"] != "RESOURCE_NOT_FOUND"
-        assert "403" in error["message"]
-        assert _sent(client, "zone/delete") == []
+        error = error_of(exc_info)
+        assert error["code"] == "SERVICE_CALL_FAILED"
+        assert UNKNOWN_COMMAND in error["message"]
+        assert "office" in _stored(hass)
 
     @pytest.mark.parametrize("zone_id", ["office", "zone.office"])
-    async def test_remove_by_zone_id_or_entity_id_deletes_the_storage_item(
-        self, zone_id: str
+    async def test_remove_by_zone_id_or_entity_id_deletes_the_stored_zone(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient, zone_id: str
     ) -> None:
-        client = _client()
+        result = await ZoneTools(office_client).ha_remove_zone(zone_id=zone_id)
 
-        result = await ZoneTools(client).ha_remove_zone(zone_id=zone_id)
-
-        assert _sent(client, "zone/delete") == [
-            {"type": "zone/delete", "zone_id": "office"}
-        ]
+        assert "office" not in _stored(hass)
         assert result["entity_id"] == "zone.office"
 
     async def test_a_storage_id_wins_over_a_renamed_entity_of_the_same_text(
         self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
     ) -> None:
-        """Zone "office" was renamed to zone.work; zone "work" is zone.work_2."""
-        renamed = [
-            {"entity_id": "zone.work", "platform": "zone", "unique_id": "office"},
-            {"entity_id": "zone.work_2", "platform": "zone", "unique_id": "work"},
-        ]
-        work = {**OFFICE, "id": "work", "name": "Work"}
-        client = _client(
-            {
-                "config/entity_registry/list": {"success": True, "result": renamed},
-                "zone/list": {"success": True, "result": [OFFICE, work]},
-            }
-        )
+        """Zone office was renamed to zone.work; zone work is then zone.work_2."""
+        entity_registry.async_update_entity("zone.office", new_entity_id="zone.work")
+        await _create(office_client, "Work")
 
-        await ZoneTools(client).ha_remove_zone(zone_id="work")
+        await ZoneTools(office_client).ha_remove_zone(zone_id="work")
 
-        assert _sent(client, "zone/delete") == [
-            {"type": "zone/delete", "zone_id": "work"}
-        ]
+        assert set(_stored(hass)) == {"office"}
 
 
 class TestRemoveWait:
-    async def test_wait_false_skips_the_removal_check(self, removed: AsyncMock) -> None:
-        await ZoneTools(_client()).ha_remove_zone(zone_id="office", wait=False)
-
-        removed.assert_not_awaited()
-
-    async def test_a_zone_still_present_after_the_wait_is_a_warning(
-        self, removed: AsyncMock
+    @WAITS
+    async def test_the_removal_is_waited_on_only_when_asked(
+        self, office_client: HomeAssistantClient, wait: bool
     ) -> None:
-        removed.return_value = False
+        real = ws_waiters.wait_for_entity_removed
+        with patch.object(ws_waiters, "wait_for_entity_removed", wraps=real) as waiter:
+            result = await ZoneTools(office_client).ha_remove_zone(
+                zone_id="office", wait=wait
+            )
 
-        result = await ZoneTools(_client()).ha_remove_zone(zone_id="office")
+        assert "warnings" not in result
+        if wait:
+            waiter.assert_awaited_once_with(office_client, "zone.office")
+        else:
+            waiter.assert_not_awaited()
+
+    async def test_a_zone_still_present_after_the_wait_is_listed(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        with (
+            at_entity_wait(hass, lambda: hass.states.async_set("zone.office", "0")),
+            patch.object(
+                ws_waiters,
+                "wait_for_entity_removed",
+                partial(ws_waiters.wait_for_entity_removed, timeout=0.05),
+            ),
+        ):
+            result = await ZoneTools(office_client).ha_remove_zone(zone_id="office")
 
         assert result["success"] is True
-        assert "still present" in result["warnings"][0]
+        assert result["still_present"] == ["zone.office"]
 
-    async def test_a_failed_removal_check_is_a_warning(
-        self, removed: AsyncMock
+    async def test_a_removal_check_that_gets_no_answer_is_a_warning(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        removed.side_effect = HomeAssistantConnectionError("socket closed")
+        lose_state_reads(office_client, monkeypatch)
 
-        result = await ZoneTools(_client()).ha_remove_zone(zone_id="office")
+        result = await ZoneTools(office_client).ha_remove_zone(zone_id="office")
 
-        assert "verification failed" in result["warnings"][0]
+        assert "office" not in _stored(hass)
+        assert result["warnings"][0].startswith("Could not read zone.office's state: ")
 
+    @WAITS
     async def test_a_zone_without_an_entity_is_removed_without_a_guessed_one(
-        self, removed: AsyncMock
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+        wait: bool,
     ) -> None:
         """zone.office would be named and waited on, though no registry entry
         links it to the zone."""
-        client = _client(
-            {"config/entity_registry/list": {"success": True, "result": []}}
-        )
+        entity_registry.async_remove("zone.office")
+        real = ws_waiters.wait_for_entity_removed
 
-        result = await ZoneTools(client).ha_remove_zone(zone_id="office")
+        with patch.object(ws_waiters, "wait_for_entity_removed", wraps=real) as waiter:
+            result = await ZoneTools(office_client).ha_remove_zone(
+                zone_id="office", wait=wait
+            )
 
-        assert _sent(client, "zone/delete") == [
-            {"type": "zone/delete", "zone_id": "office"}
-        ]
+        assert "office" not in _stored(hass)
         assert result["entity_id"] is None
-        assert "not waited on" in result["warnings"][0]
-        removed.assert_not_awaited()
-
-    async def test_without_wait_a_zone_without_an_entity_says_only_why(
-        self, removed: AsyncMock
-    ) -> None:
-        client = _client(
-            {"config/entity_registry/list": {"success": True, "result": []}}
-        )
-
-        result = await ZoneTools(client).ha_remove_zone(zone_id="office", wait=False)
-
-        assert result["warnings"] == ["Zone office had no entity in the registry."]
+        (warning,) = result["warnings"]
+        assert ("not waited on" in warning) is wait
+        waiter.assert_not_awaited()
 
     @pytest.mark.parametrize("deleted", [True, False], ids=["removed", "failed"])
     async def test_a_zone_without_an_entity_is_named_by_its_storage_id(
-        self, removed: AsyncMock, deleted: bool
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+        deleted: bool,
     ) -> None:
         """Neither the reply nor the error says "zone None"."""
-        replies: dict[str, Any] = {
-            "config/entity_registry/list": {"success": True, "result": []}
-        }
-        if not deleted:
-            replies["zone/delete"] = {"success": False, "error": "boom"}
-        tools = ZoneTools(_client(replies))
+        entity_registry.async_remove("zone.office")
+        tools = ZoneTools(office_client)
 
         if deleted:
             message = (await tools.ha_remove_zone(zone_id="office"))["message"]
         else:
-            with pytest.raises(ToolError) as exc_info:
+            with (
+                _deleted_at_receipt(hass, "office"),
+                pytest.raises(ToolError) as exc_info,
+            ):
                 await tools.ha_remove_zone(zone_id="office")
-            message = _error(exc_info)["message"]
+            await hass.async_block_till_done()
+            message = error_of(exc_info)["message"]
 
         assert "office" in message and "None" not in message
 
 
 class TestZoneWrites:
-    async def test_update_by_entity_id_writes_the_zone_item(self) -> None:
-        client = _client()
+    async def test_update_by_entity_id_writes_the_stored_zone(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        result = await ZoneTools(office_client).ha_set_zone(
+            zone_id="zone.office", radius=250
+        )
 
-        result = await ZoneTools(client).ha_set_zone(zone_id="zone.office", radius=250)
-
-        (update,) = _sent(client, "zone/update")
-        assert update["zone_id"] == "office"
-        assert update["radius"] == 250
+        assert _stored(hass)["office"]["radius"] == 250
         assert result["zone_id"] == "office"
         assert result["entity_id"] == "zone.office"
         assert result["updated_fields"] == ["radius"]
 
-    async def test_wait_false_skips_the_update_check(
-        self, registered: AsyncMock
+    async def test_a_written_zone_is_readable_when_core_answers(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
     ) -> None:
-        await ZoneTools(_client()).ha_set_zone(zone_id="office", radius=250, wait=False)
+        """Core answers after its zone entity is up to date, so there is
+        nothing to wait for."""
+        tools = ZoneTools(office_client)
 
-        registered.assert_not_awaited()
+        created = await tools.ha_set_zone(name="School", latitude=1, longitude=2)
+        state = hass.states.get(created["entity_id"])
+        assert state is not None and state.attributes["latitude"] == 1
+        await tools.ha_set_zone(zone_id=created["zone_id"], radius=250)
+        state = hass.states.get(created["entity_id"])
+        assert state is not None and state.attributes["radius"] == 250
 
-    async def test_create_leaves_defaults_to_core(self) -> None:
-        """Core applies radius and passive defaults; the tool must not pin its own."""
-        client = _client()
-
-        await ZoneTools(client).ha_set_zone(
-            name="Office", latitude=52.5, longitude=13.4
+    async def test_a_new_zone_is_reported_when_its_entity_id_cannot_be_read(
+        self, hass: HomeAssistant, unregistered_client: HomeAssistantClient
+    ) -> None:
+        """An error after the create would invite a second identical zone."""
+        result = await ZoneTools(unregistered_client).ha_set_zone(
+            name="School", latitude=1, longitude=2
         )
 
-        (create,) = _sent(client, "zone/create")
+        assert "school" in _stored(hass)
+        assert (result["zone_id"], result["entity_id"]) == ("school", None)
+        assert any(UNKNOWN_COMMAND in warning for warning in result["warnings"])
+
+    @pytest.mark.parametrize(
+        ("command", "tool", "given"),
+        [
+            (
+                "zone/create",
+                "ha_set_zone",
+                {"name": "School", "latitude": 1, "longitude": 2},
+            ),
+            ("zone/delete", "ha_remove_zone", {"zone_id": "office"}),
+            ("config/core/update", "ha_set_zone", {"zone_id": "home", "radius": 250}),
+        ],
+    )
+    async def test_a_write_whose_reply_is_lost_says_the_outcome_is_unknown(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        command: str,
+        tool: str,
+        given: dict[str, Any],
+    ) -> None:
+        """Core may have taken the write: a blind retry could create another
+        zone, or report a removed one as not found."""
+        socket = await pooled_socket(office_client)
+
+        with (
+            dropped_on(hass, command, socket),
+            pytest.raises(ToolError) as exc_info,
+        ):
+            await getattr(ZoneTools(office_client), tool)(**given)
+
+        assert "write_outcome_unknown" in str(exc_info.value)
+        assert "ha_get_zone" in json.dumps(error_of(exc_info))
+
+    async def test_a_create_that_was_never_sent_can_be_retried(
+        self, office_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            office_client,
+            "run_ws_command",
+            AsyncMock(side_effect=HomeAssistantCommandNotSent("not connected")),
+        )
+
+        with pytest.raises(ToolError) as exc_info:
+            await ZoneTools(office_client).ha_set_zone(
+                name="School", latitude=1, longitude=2
+            )
+
+        assert "write_outcome_unknown" not in str(exc_info.value)
+
+    async def test_an_updated_zone_without_an_entity_says_so(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        entity_registry: er.EntityRegistry,
+    ) -> None:
+        """No state shows the change, and presence does not use it."""
+        entity_registry.async_remove("zone.office")
+        await hass.async_block_till_done()
+
+        result = await ZoneTools(office_client).ha_set_zone(
+            zone_id="office", radius=250
+        )
+
+        assert _stored(hass)["office"]["radius"] == 250
+        assert hass.states.get("zone.office") is None
+        assert any("No entity" in warning for warning in result["warnings"])
+
+    async def test_create_leaves_defaults_to_core(
+        self, office_client: HomeAssistantClient
+    ) -> None:
+        """Core applies radius and passive defaults; the tool must not pin its own."""
+        with sent_messages(office_client) as spy:
+            await ZoneTools(office_client).ha_set_zone(
+                name="School", latitude=52.5, longitude=13.4
+            )
+
+        (create,) = _sent(spy, "zone/create")
         assert "radius" not in create
         assert "passive" not in create
 
     @pytest.mark.parametrize("zone_id", [None, "office"])
-    async def test_blank_name_is_refused(self, zone_id: str) -> None:
-        client = _client()
-
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_set_zone(
-                name="  ", latitude=52.5, longitude=13.4, zone_id=zone_id
+    async def test_a_blank_name_goes_to_core_as_given(
+        self, office_client: HomeAssistantClient, zone_id: str | None
+    ) -> None:
+        """Core's zone schema judges the name; the tool sends it as given."""
+        with sent_messages(office_client) as spy:
+            await ZoneTools(office_client).ha_set_zone(
+                name="  ", latitude=52.5, longitude=13.4, zone_id=zone_id, wait=False
             )
 
-        assert "name cannot be blank" in _error(exc_info)["message"]
-        assert not _sent(client, "zone/create") and not _sent(client, "zone/update")
+        (write,) = _sent(spy, "zone/create") + _sent(spy, "zone/update")
+        assert write["name"] == "  "
+
+
+class TestHomeZone:
+    """The home zone's location and radius are Core's general settings,
+    written with ``config/core/update`` as the Zones panel writes them."""
+
+    @pytest.mark.parametrize("zone_id", ["home", "zone.home"])
+    @pytest.mark.usefixtures("component_core_client")
+    async def test_the_home_zone_moves_with_the_general_settings(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient, zone_id: str
+    ) -> None:
+        with sent_messages(office_client) as spy:
+            result = await ZoneTools(office_client).ha_set_zone(
+                zone_id=zone_id, latitude=48.1, longitude=11.6, radius=250
+            )
+
+        assert (hass.config.latitude, hass.config.longitude, hass.config.radius) == (
+            48.1,
+            11.6,
+            250,
+        )
+        (update,) = _sent(spy, "config/core/update")
+        assert set(update) == {"type", "latitude", "longitude", "radius"}
+        assert _writes(spy) == []
+        assert result["entity_id"] == "zone.home"
+        assert result["zone_data"]["radius"] == 250
+        assert "warnings" not in result
+
+    async def test_only_the_given_fields_are_sent(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        latitude = hass.config.latitude
+        with sent_messages(office_client) as spy:
+            await ZoneTools(office_client).ha_set_zone(zone_id="zone.home", radius=80)
+
+        (update,) = _sent(spy, "config/core/update")
+        assert set(update) == {"type", "radius"}
+        assert (hass.config.radius, hass.config.latitude) == (80, latitude)
+
+    @pytest.mark.parametrize(
+        "other", [{"name": "Castle"}, {"icon": "mdi:castle"}, {"passive": True}]
+    )
+    async def test_a_field_cores_settings_do_not_take_is_refused_by_core(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        other: dict[str, Any],
+    ) -> None:
+        """Core's config/core/update schema says what the home zone takes, and
+        refuses the whole update for a key it lacks."""
+        radius = hass.config.radius
+        with pytest.raises(ToolError) as exc_info:
+            await ZoneTools(office_client).ha_set_zone(
+                zone_id="zone.home", radius=250, **other
+            )
+
+        error = error_of(exc_info)
+        assert error["code"] == "VALIDATION_INVALID_PARAMETER"
+        assert next(iter(other)) in error["message"]
+        assert hass.config.radius == radius
+
+    async def test_core_refuses_a_home_zone_value_it_does_not_take(
+        self, office_client: HomeAssistantClient
+    ) -> None:
+        with pytest.raises(ToolError) as exc_info:
+            await ZoneTools(office_client).ha_set_zone(
+                zone_id="zone.home", latitude=123.0
+            )
+
+        assert error_of(exc_info)["code"] == "VALIDATION_INVALID_PARAMETER"
+
+    @pytest.mark.usefixtures("component_core_client")
+    async def test_a_radius_core_rounds_is_read_back_as_core_stored_it(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        """Core stores a whole radius; the readback must not wait for 80.5."""
+        result = await ZoneTools(office_client).ha_set_zone(
+            zone_id="zone.home", radius=80.5
+        )
+
+        assert hass.config.radius == 80
+        assert result["zone_data"]["radius"] == 80
+        assert "warnings" not in result
+
+    async def test_a_home_zone_write_without_the_component_says_to_install_it(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        """Only the component can tell whether YAML settings undo the write."""
+        result = await ZoneTools(office_client).ha_set_zone(zone_id="home", radius=250)
+
+        assert hass.config.radius == 250
+        (warning,) = result["warnings"]
+        assert "YAML" in warning
+        assert COMPONENT_INSTALL_HINT in warning
+
+    async def test_every_home_zone_write_over_yaml_settings_warns(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """Core reports its settings as stored from the first update on."""
+        assert await async_setup_component(hass, "zone", {})
+        await with_config_component(hass, core_client)
+        started_from_yaml(hass)
+        tools = ZoneTools(core_client)
+
+        for radius in (250, 260):
+            result = await tools.ha_set_zone(zone_id="home", radius=radius)
+            assert "YAML" in result["warnings"][0]
+
+        assert hass.config.config_source == ConfigSource.STORAGE
+
+    @pytest.mark.usefixtures("component_core_client")
+    async def test_a_reload_of_the_general_settings_decides_the_warning_anew(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        """Core loads its YAML general settings at a reload as at a start."""
+        assert await async_setup_component(hass, "homeassistant", {})
+        tools = ZoneTools(office_client)
+
+        async def reload(text: str) -> None:
+            write_configuration(hass, text)
+            await hass.services.async_call(
+                "homeassistant", "reload_core_config", blocking=True
+            )
+
+        await reload("homeassistant:\n  radius: 200\n")
+        assert hass.config.radius == 200
+        for radius in (250, 260):
+            result = await tools.ha_set_zone(zone_id="home", radius=radius)
+            assert "YAML" in result["warnings"][0]
+
+        # Core keeps what it has loaded when a reload fails.
+        with pytest.raises(HomeAssistantError):
+            await reload("homeassistant: [broken\n")
+        result = await tools.ha_set_zone(zone_id="home", radius=265)
+        assert "YAML" in result["warnings"][0]
+
+        await reload("homeassistant:\n")
+        for radius in (270, 280):
+            result = await tools.ha_set_zone(zone_id="home", radius=radius)
+            assert "warnings" not in result
+
+    async def test_a_lost_readback_does_not_report_the_write_as_failed(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An error after Core took the write would invite the same write again."""
+        with on_receipt(
+            hass,
+            "config/core/update",
+            lambda msg: lose_state_reads(office_client, monkeypatch),
+        ):
+            result = await ZoneTools(office_client).ha_set_zone(
+                zone_id="zone.home", radius=90, wait=False
+            )
+
+        assert hass.config.radius == 90
+        assert result["success"] is True
+        assert any("not read back" in warning for warning in result["warnings"])
+
+    # Revoking the token closes the server socket, leaving its heartbeat timer.
+    @pytest.mark.parametrize("expected_lingering_timers", [True])
+    async def test_a_token_revoked_before_the_readback_does_not_fail_the_write(
+        self,
+        hass: HomeAssistant,
+        office_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Core has answered the write; the readback then gets its 401."""
+        socket = await pooled_socket(office_client)
+
+        async def then_revoked(*sent: Any) -> dict[str, Any]:
+            reply = await send_zone_write(*sent)
+            revoke(hass, office_client.token)
+            await wait_for_socket_close(socket)
+            return reply
+
+        monkeypatch.setattr(zone_home, "send_zone_write", then_revoked)
+
+        result = await ZoneTools(office_client).ha_set_zone(
+            zone_id="zone.home", radius=90
+        )
+
+        assert hass.config.radius == 90
+        assert any("not read back" in warning for warning in result["warnings"])
+
+    async def test_a_yaml_zone_named_home_is_not_the_settings_home_zone(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """A YAML zone called Home takes zone.home in the home zone's place:
+        moving it must not move the home of the general settings."""
+        yaml_home = {"name": "Home", "latitude": 1.0, "longitude": 2.0}
+        assert await async_setup_component(hass, "zone", {"zone": [yaml_home]})
+        client = await with_config_component(hass, core_client)
+        latitude = hass.config.latitude
+
+        with sent_messages(client) as spy, pytest.raises(ToolError) as exc_info:
+            await ZoneTools(client).ha_set_zone(zone_id="zone.home", latitude=48.1)
+
+        assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
+        assert _sent(spy, "config/core/update") == []
+        assert hass.config.latitude == latitude
+        listed = await ZoneTools(client).ha_get_zone()
+        (home,) = [z for z in listed["zones"] if z["entity_id"] == "zone.home"]
+        assert home["source"] == "yaml"
 
 
 class TestListing:
-    async def test_without_component_lists_the_home_zone_and_entity_ids(self) -> None:
-        """Core's zone/list serves stored zones only; the home zone is in the states."""
-        client = _client(states={"zone.home": HOME_STATE})
-
-        result = await ZoneTools(client).ha_get_zone()
+    async def test_the_home_zone_and_entity_ids_are_listed(
+        self, hass: HomeAssistant, office_client: HomeAssistantClient
+    ) -> None:
+        """Core's zone/list serves stored zones only; the home zone is in the
+        states, whose ``editable`` attribute says True."""
+        result = await ZoneTools(office_client).ha_get_zone()
 
         by_id = {z["id"]: z for z in result["zones"]}
         assert by_id["office"]["entity_id"] == "zone.office"
         assert by_id["office"]["source"] == "storage"
-        assert by_id["home"]["entity_id"] == "zone.home"
-        assert by_id["home"]["source"] == "yaml"
-        assert by_id["home"]["editable"] is False
-        assert by_id["home"]["name"] == "Home"
+        home = by_id["home"]
+        assert (home["entity_id"], home["source"], home["editable"]) == (
+            "zone.home",
+            "home",
+            False,
+        )
+        assert home["name"] == hass.config.location_name
         assert "warnings" not in result
 
-    async def test_a_stored_zone_named_home_wins_over_the_home_zone(self) -> None:
-        stored_home = {**OFFICE, "id": "home", "name": "Home"}
-        client = _client(
-            {
-                "zone/list": {"success": True, "result": [stored_home]},
-                "config/entity_registry/list": {
-                    "success": True,
-                    "result": [
-                        {
-                            "entity_id": "zone.home_2",
-                            "platform": "zone",
-                            "unique_id": "home",
-                        }
-                    ],
-                },
-            },
-            states={"zone.home": HOME_STATE},
-        )
+    async def test_a_yaml_zone_is_listed_as_not_editable(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        school = {"name": "School", "latitude": 1.0, "longitude": 2.0}
+        assert await async_setup_component(hass, "zone", {"zone": [school]})
+        client = await with_config_component(hass, core_client)
 
-        result = await ZoneTools(client).ha_get_zone(zone_id="home")
+        zone = (await ZoneTools(client).ha_get_zone(zone_id="school"))["zone"]
+
+        assert (zone["entity_id"], zone["source"], zone["editable"]) == (
+            "zone.school",
+            "yaml",
+            False,
+        )
+        assert (zone["latitude"], zone["longitude"]) == (1.0, 2.0)
+
+    async def test_an_unknown_zone_is_not_found(
+        self, office_client: HomeAssistantClient
+    ) -> None:
+        with pytest.raises(ToolError) as exc_info:
+            await ZoneTools(office_client).ha_get_zone(zone_id="nope")
+
+        assert error_of(exc_info)["code"] == "RESOURCE_NOT_FOUND"
+
+    async def test_a_stored_zone_named_home_wins_over_the_home_zone(
+        self, office_client: HomeAssistantClient
+    ) -> None:
+        """The home zone and a stored zone named Home both have the id "home"."""
+        await _create(office_client, "Home")
+
+        result = await ZoneTools(office_client).ha_get_zone(zone_id="home")
 
         assert result["zone"]["entity_id"] == "zone.home_2"
 
-    def test_a_stored_zone_wins_whatever_the_row_order(self) -> None:
-        """The component lists zones in state-machine order, home zone first."""
-        home_row = {"id": "home", "entity_id": "zone.home", "editable": False}
-        stored = {"id": "home", "entity_id": "zone.home_2", "editable": True}
-
-        result = _build_zone_result([home_row, stored], "home")
-
-        assert result["zone"] is stored
-
-    async def test_a_zone_can_be_fetched_by_its_entity_id(self) -> None:
-        result = await ZoneTools(_client()).ha_get_zone(zone_id="zone.office")
+    async def test_a_zone_can_be_fetched_by_its_entity_id(
+        self, office_client: HomeAssistantClient
+    ) -> None:
+        result = await ZoneTools(office_client).ha_get_zone(zone_id="zone.office")
 
         assert result["zone"]["id"] == "office"
 
-    async def test_without_registry_stored_zones_are_not_listed_twice(self) -> None:
-        """No zone state can be matched to its stored zone without the registry."""
-        client = _client(
-            {"config/entity_registry/list": REGISTRY_BLOCKED},
-            states={"zone.home": HOME_STATE},
-        )
-
-        result = await ZoneTools(client).ha_get_zone()
+    async def test_without_registry_stored_zones_are_not_listed_twice(
+        self, unregistered_client: HomeAssistantClient
+    ) -> None:
+        """No zone state can be matched to its stored zone without the
+        registry; the listing names what it leaves out, and why."""
+        result = await ZoneTools(unregistered_client).ha_get_zone()
 
         assert [z["id"] for z in result["zones"]] == ["office"]
-        assert "'home'" in result["warnings"][0] and "403" in result["warnings"][0]
+        (warning,) = result["warnings"]
+        assert "'home'" in warning
+        assert "icons set in the entity registry" in warning
+        assert UNKNOWN_COMMAND in warning
 
-    async def test_without_registry_the_listing_names_the_missing_icons(self) -> None:
-        client = _client({"config/entity_registry/list": REGISTRY_BLOCKED})
-
-        result = await ZoneTools(client).ha_get_zone()
-
-        assert "icons set in the entity registry" in result["warnings"][0]
-
-    async def test_without_states_the_home_zone_is_named_as_missing(self) -> None:
-        client = _client(states={"zone.home": HOME_STATE})
-        client.get_states.side_effect = HomeAssistantConnectionError("socket closed")
-
-        result = await ZoneTools(client).ha_get_zone()
+    async def test_without_states_the_home_zone_is_named_as_missing(
+        self, office_client: HomeAssistantClient
+    ) -> None:
+        with patch.object(
+            office_client,
+            "get_states",
+            AsyncMock(side_effect=HomeAssistantConnectionError("states down")),
+        ):
+            result = await ZoneTools(office_client).ha_get_zone()
 
         assert [z["id"] for z in result["zones"]] == ["office"]
         assert "'home'" in result["warnings"][0]
 
     async def test_a_zone_missing_from_an_incomplete_listing_is_not_absent(
-        self,
+        self, unregistered_client: HomeAssistantClient
     ) -> None:
-        client = _client(
-            {"config/entity_registry/list": REGISTRY_BLOCKED},
-            states={"zone.home": HOME_STATE},
+        with pytest.raises(ToolError) as exc_info:
+            await ZoneTools(unregistered_client).ha_get_zone(zone_id="home")
+
+        error = error_of(exc_info)
+        assert error["code"] == "SERVICE_CALL_FAILED"
+        assert UNKNOWN_COMMAND in error["message"]
+
+
+async def test_the_helper_removal_names_the_zone_tool(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Removing only the entity, or a config entry a zone does not have, would
+    leave the zone stored."""
+    assert await async_setup_component(hass, "zone", {})
+    await with_config_component(hass, component_core_client)
+    await _create(component_core_client)
+
+    with pytest.raises(ToolError) as exc_info:
+        await IntegrationTools(component_core_client).ha_remove_helpers_integrations(
+            target="zone.office", confirm=True
         )
 
-        with pytest.raises(ToolError) as exc_info:
-            await ZoneTools(client).ha_get_zone(zone_id="home")
-
-        error = _error(exc_info)
-        assert error["code"] == "SERVICE_CALL_FAILED"
-        assert "403" in error["message"]
+    assert "office" in _stored(hass)
+    error = json.dumps(error_of(exc_info))
+    assert "ha_remove_zone('zone.office')" in error
+    assert "ha_remove_entity" not in error

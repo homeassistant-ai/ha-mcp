@@ -28,14 +28,18 @@ import anyio
 from .._vendor import websockets
 from .._vendor.websockets.exceptions import ConnectionClosed
 from ..config import get_global_settings
+from .exceptions import websocket_close_error_type
 from .rest_client import (
     HomeAssistantAuthError,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
-    _is_ssl_error,
 )
+from .tls_notice import log_unverified_tls
+from .transport_errors import is_ssl_error
+from .websocket_collect import CommandCollectingMixin, command_reply
+from .websocket_log import WIRE_LOGGER, frame_for_log
 from .websocket_state import WebSocketConnectionState
 
 logger = logging.getLogger(__name__)
@@ -78,65 +82,8 @@ _SUBSCRIPTION_GONE_CODES = frozenset({"not_found"})
 # later than it planned when the command hangs instead.
 DEFAULT_COMMAND_WAIT_TIMEOUT = 30.0
 
-# Field names whose value must never reach the log, matched case-insensitively
-# wherever they appear in a received frame. The approval-response event carries
-# the user's approval PIN in ``event.data.pin`` (issue #2502), and the debug
-# line below prints whole decoded frames -- so without this, turning on debug
-# logging would write that PIN into Home Assistant's log in clear text.
-_REDACTED_LOG_FIELDS = frozenset({"pin"})
-_REDACTED_PLACEHOLDER = "<redacted>"
 
-
-def _redacted_for_log(value: Any) -> Any:
-    """A copy of ``value`` with ``_REDACTED_LOG_FIELDS`` masked.
-
-    Only for logging: the caller keeps handling the original, so redaction
-    cannot change what the client does with a frame -- verification still
-    sees the real PIN. Containers are rebuilt rather than mutated for the
-    same reason. Anything that is not a dict or a list is returned as it
-    is, which is why this stays cheap enough to run per frame; the caller
-    runs it only when DEBUG is actually enabled.
-    """
-    if isinstance(value, dict):
-        return {
-            key: (
-                _REDACTED_PLACEHOLDER
-                if isinstance(key, str) and key.lower() in _REDACTED_LOG_FIELDS
-                else _redacted_for_log(item)
-            )
-            for key, item in value.items()
-        }
-    if isinstance(value, list):
-        return [_redacted_for_log(item) for item in value]
-    return value
-
-
-def _log_received_frame(data: Any) -> None:
-    """Debug-log one received frame, with secret fields masked.
-
-    Its own function so the redaction cannot cost the message loop a
-    branch it does not need: the guard keeps the copy from being built at
-    all when DEBUG is off, which is every production deployment.
-    """
-    if logger.isEnabledFor(logging.DEBUG):
-        logger.debug("WebSocket received: %s", _redacted_for_log(data))
-
-
-def _extract_ws_error(error: Any) -> tuple[str, str | None]:
-    """Split an HA WebSocket ``error`` payload into ``(message, code)``.
-
-    HA replies to a failed command with ``{"error": {"code": ..., "message":
-    ...}}``. Dict payloads yield both fields; a bare string (or other shape)
-    yields ``str(error)`` as the message and ``None`` for the code. The code is
-    threaded onto ``HomeAssistantCommandError`` so callers route on the stable
-    ``code`` (e.g. ``unknown_command``) instead of the message text.
-    """
-    if isinstance(error, dict):
-        return error.get("message", str(error)), error.get("code")
-    return str(error), None
-
-
-class HomeAssistantWebSocketClient:
+class HomeAssistantWebSocketClient(CommandCollectingMixin):
     """WebSocket client for Home Assistant real-time communication."""
 
     def __init__(self, url: str, token: str, verify_ssl: bool | None = None):
@@ -173,7 +120,7 @@ class HomeAssistantWebSocketClient:
         self._state = WebSocketConnectionState()
         # Releases of subscriptions acknowledged after their caller gave up,
         # held here so the tasks are not garbage-collected mid-flight.
-        self._late_releases: set[asyncio.Task[None]] = set()
+        self._late_releases: set[asyncio.Task[Any]] = set()
         # Reason the most recent connect() attempt failed (exception text),
         # or None. Surfaced by callers so the agent sees *why* a WebSocket
         # connection failed instead of an opaque "Failed to connect" string.
@@ -220,11 +167,8 @@ class HomeAssistantWebSocketClient:
                     if not self._warned_verify_disabled:
                         # Once per client — pool reconnects/HA restarts
                         # otherwise flood logs with the same warning.
-                        logger.warning(
-                            "TLS verification disabled for Home Assistant "
-                            "WebSocket (HA_VERIFY_SSL=false). Connecting to "
-                            "%s with hostname/cert checks off.",
-                            self.ws_url,
+                        log_unverified_tls(
+                            logger, "Home Assistant WebSocket", self.base_url
                         )
                         self._warned_verify_disabled = True
                     ssl_ctx.check_hostname = False
@@ -240,6 +184,7 @@ class HomeAssistantWebSocketClient:
                 additional_headers={"Authorization": f"Bearer {self.token}"},
                 ssl=ssl_ctx,
                 max_size=MAX_WS_MESSAGE_BYTES,
+                logger=WIRE_LOGGER,
             )
             self._state.mark_connected()
 
@@ -261,7 +206,7 @@ class HomeAssistantWebSocketClient:
             # Wait for auth response
             auth_response = await self._wait_for_auth_message("auth_ok", timeout=5)
             if not auth_response:
-                raise HomeAssistantConnectionError("Authentication timeout")
+                raise TimeoutError("Authentication timeout")
 
             self._state.mark_authenticated()
             logger.info("WebSocket connected and authenticated successfully")
@@ -270,7 +215,7 @@ class HomeAssistantWebSocketClient:
         except Exception as e:  # noqa: BLE001
             self._last_connect_error = f"{type(e).__name__}: {e}"
             self._last_connect_exception = e
-            if _is_ssl_error(e) and self.verify_ssl:
+            if is_ssl_error(e) and self.verify_ssl:
                 logger.error(
                     "WebSocket TLS verification failed for %s: %s. "
                     "If this is a self-signed certificate or hostname "
@@ -343,45 +288,39 @@ class HomeAssistantWebSocketClient:
         """Background task to handle incoming WebSocket messages."""
         if not self.websocket:
             raise HomeAssistantConnectionError("WebSocket not connected")
-        # None means a clean exit (the async-for loop simply ended); the
-        # except blocks below fill this in so pending futures — and the
-        # log — carry *why* the connection went away instead of a bare
-        # "WebSocket connection closed" that gave no lead on #1721.
+        error_type = HomeAssistantConnectionError
+        # Keep the close details for callers waiting on a pending command.
         close_reason: str | None = None
         try:
             async for message in self.websocket:
                 try:
                     data = json.loads(message)
-                    _log_received_frame(data)
+                    logger.debug("WebSocket received: %s", frame_for_log(data))
                     await self._process_message(data)
                 except json.JSONDecodeError as e:
                     logger.error(f"Invalid JSON received: {e}")
                 except Exception as e:  # noqa: BLE001
                     logger.error(f"Error processing message: {e}")
         except ConnectionClosed as e:
-            # Prefer the frame we received (the peer closed on us); fall
-            # back to the frame we sent (we failed the connection
-            # ourselves, e.g. an over-max_size frame produces a sent
-            # Close(1009, ...) with no frame received at all).
+            error_type = websocket_close_error_type(e)
+            # A frame exceeding max_size sends Close(1009) locally; the peer
+            # may never send a close frame back. Preserve that local reason.
             close = e.rcvd if e.rcvd is not None else e.sent
+            close_reason = "connection dropped without a close frame"
             if close is not None:
                 verb = "received" if e.rcvd is not None else "sent"
                 close_reason = f"{verb} close code {close.code}"
                 if close.reason:
                     close_reason = f"{close_reason} ({close.reason})"
-            else:
-                close_reason = "connection dropped without a close frame"
 
-            log_message = f"WebSocket connection closed ({close_reason})"
-            if close is None or close.code not in (1000, 1001):
-                logger.warning(log_message)
-            else:
-                logger.info(log_message)
+            normal_close = close is not None and close.code in (1000, 1001)
+            log = logger.info if normal_close else logger.warning
+            log("WebSocket connection closed (%s)", close_reason)
         except Exception as e:  # noqa: BLE001
             close_reason = str(e)
             logger.error(f"WebSocket message handler error: {e}")
         finally:
-            self._state.mark_disconnected(close_reason)
+            self._state.mark_disconnected(close_reason, error_type=error_type)
 
     async def _process_message(self, data: dict[str, Any]) -> None:
         """Process incoming WebSocket message."""
@@ -407,13 +346,23 @@ class HomeAssistantWebSocketClient:
                 if not future.cancelled():
                     future.set_result(data)
                 return
-            if self._state.take_abandoned_subscription(message_id):
+            abandoned = self._state.take_abandoned_subscription(message_id)
+            if abandoned is not None:
                 if message_type == "result" and data.get("success"):
                     task = asyncio.ensure_future(
                         self._release_abandoned_subscription(message_id)
                     )
                     self._late_releases.add(task)
                     task.add_done_callback(self._late_release_done)
+                else:
+                    # The caller gave up waiting; this is the only record, and it
+                    # leaves out Core's message, which can repeat a secret.
+                    logger.warning(
+                        "Late answer to %s (id %s), after the wait ended: %s",
+                        abandoned,
+                        message_id,
+                        frame_for_log(data),
+                    )
                 return
 
         # Handle events
@@ -425,9 +374,8 @@ class HomeAssistantWebSocketClient:
     ) -> None:
         """Handle an incoming event message."""
         if message_id is not None:
-            # Continuous subscriptions take priority: a single ``hacs/subscribe``
-            # can deliver many events sharing one id and the one-shot
-            # ``_event_responses`` future would only catch the first.
+            # Continuous subscriptions take priority: a single ``marketplace/subscribe``
+            # can deliver many events sharing one id.
             # Events delivered to a subscription queue do NOT also
             # fan out to ``add_event_handler`` listeners below — the
             # ``return`` here is intentional; subscribe-via-queue and
@@ -442,12 +390,6 @@ class HomeAssistantWebSocketClient:
                     # drop the event quietly rather than logging an
                     # error for an expected lifecycle race.
                     pass
-                return
-
-            render_future = self._state.resolve_event_response(message_id)
-            if render_future:
-                if not render_future.cancelled():
-                    render_future.set_result(data)
                 return
 
         event_type = data.get("event", {}).get("event_type")
@@ -496,8 +438,8 @@ class HomeAssistantWebSocketClient:
 
         async with self._send_lock:
             if not self.websocket:
-                raise HomeAssistantConnectionError("WebSocket not connected")
-            logger.debug(f"WebSocket sending: {message}")
+                raise HomeAssistantCommandNotSent("WebSocket not connected")
+            logger.debug("WebSocket sending: %s", frame_for_log(message))
             await self.websocket.send(json.dumps(message))
 
     def get_next_message_id(self) -> int:
@@ -514,17 +456,7 @@ class HomeAssistantWebSocketClient:
         """Cancel and drop a pending response future."""
         self._state.cancel_pending_request(message_id)
 
-    def register_event_response(
-        self, message_id: int
-    ) -> asyncio.Future[dict[str, Any]]:
-        """Register a future for a follow-up event."""
-        return self._state.register_event_response(message_id)
-
-    def cancel_event_response(self, message_id: int) -> None:
-        """Cancel and drop a stored event future."""
-        self._state.cancel_event_response(message_id)
-
-    async def send_command(self, command_type: str, **kwargs: Any) -> dict[str, Any]:
+    async def send_command(self, command_type: str, /, **kwargs: Any) -> dict[str, Any]:
         """Send command and wait for response.
 
         Args:
@@ -541,11 +473,11 @@ class HomeAssistantWebSocketClient:
             Response from Home Assistant
         """
         if not self._state.is_ready:
-            # PRE-SEND and send_command's only provably-never-sent site: nothing is
-            # transmitted here. Raise the never-sent subtype so an at-most-once write
-            # consumer can fall back to legacy safely (a subclass of
-            # HomeAssistantConnectionError, so every existing broad handler is
-            # unaffected). A later send() failure is NOT never-sent (see below).
+            # PRE-SEND, like send_json_message's socket check: nothing is transmitted
+            # here. Raise the never-sent subtype so an at-most-once write consumer can
+            # fall back to legacy safely (a subclass of HomeAssistantConnectionError, so
+            # every existing broad handler is unaffected). A later send() failure is
+            # NOT never-sent (see below).
             raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         # Pull the wait timeout out of kwargs rather than making it a positional
@@ -564,58 +496,27 @@ class HomeAssistantWebSocketClient:
 
         try:
             await self.send_json_message(message)
-        except Exception:
+        except BaseException:
             # AMBIGUOUS, not never-sent: websocket.send() raising (e.g. a
             # ConnectionClosed detected mid-write) does NOT prove the frame was not
             # transmitted — bytes may already be on the socket when the close surfaces.
             # Re-raise the ORIGINAL exception unchanged so an at-most-once write
             # consumer treats it like a post-send drop (ambiguous -> partial, never
-            # re-fired), NOT as never-sent; only the readiness guard above is provably
-            # never-sent. Still cancel the pending future so it cannot leak.
-            self.cancel_pending_response(message_id)
-            raise
-        except BaseException:
-            # Cancellation mid-send: same leak potential as the response-wait
-            # clause below — drop the registered future before propagating.
+            # re-fired), NOT as never-sent; only the checks before the send (above, and
+            # send_json_message's socket check) are provably never-sent. A cancellation
+            # mid-send leaks the same way; either way the pending future is dropped.
             self.cancel_pending_response(message_id)
             raise
 
         # Wait for response outside the lock.
         try:
             response = await asyncio.wait_for(future, timeout=wait_timeout)
-            logger.debug(f"WebSocket response for id {message_id}: {response}")
-
-            # Process standard Home Assistant WebSocket response
-            if response.get("type") == "result":
-                if response.get("success") is False:
-                    error_msg, error_code = _extract_ws_error(response.get("error", {}))
-                    raise HomeAssistantCommandError(
-                        f"Command failed: {error_msg}", error_code
-                    )
-
-                # Return success response according to HA WebSocket format
-                return {
-                    "success": response.get("success", True),
-                    "result": response.get("result"),
-                }
-            elif response.get("type") == "pong":
-                # Pong responses are normal keep-alive messages, handle silently
-                return {"success": True, "type": "pong"}
-            else:
-                # Log unexpected response format
-                logger.warning(
-                    f"Unexpected WebSocket response type: {response.get('type')}"
-                )
-                return {"success": True, **response}
-
+            return command_reply(response)
         except TimeoutError as e:
             self.cancel_pending_response(message_id)
             raise HomeAssistantCommandTimeout("Command timeout") from e
-        except Exception:
-            self.cancel_pending_response(message_id)
-            raise
         except BaseException:
-            # Cancellation (or another BaseException) while awaiting the
+            # A failure, a cancellation or another BaseException while awaiting the
             # response: without this clause the registered future stays in
             # _pending_requests until a response with this id arrives — which a
             # hung handler never sends — leaking one entry per cancelled call
@@ -623,81 +524,6 @@ class HomeAssistantWebSocketClient:
             # failure, #2291).
             self.cancel_pending_response(message_id)
             raise
-
-    async def send_command_with_event(
-        self,
-        command_type: str,
-        wait_timeout: float = 10.0,
-        **kwargs: Any,
-    ) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Send a command that returns a result followed by an event response.
-
-        Some HA WebSocket commands (e.g. system_health/info) reply with an
-        immediate result message and then deliver the actual data in a
-        subsequent event message sharing the same message ID.
-
-        Args:
-            command_type: Type of command to send.
-            wait_timeout: Seconds to wait for each response phase.
-            **kwargs: Additional fields merged into the outgoing message.
-
-        Returns:
-            A (result_response, event_response) tuple.
-        """
-        if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
-
-        message_id = self.get_next_message_id()
-        message = {"id": message_id, "type": command_type, **kwargs}
-
-        result_future = self.register_pending_response(message_id)
-        event_future = self.register_event_response(message_id)
-
-        try:
-            await self.send_json_message(message)
-        except Exception:
-            self.cancel_pending_response(message_id)
-            self.cancel_event_response(message_id)
-            raise
-        except BaseException:
-            # Cancellation mid-send: skips the clause above and would leave BOTH
-            # registrations behind — drop them before propagating.
-            self.cancel_pending_response(message_id)
-            self.cancel_event_response(message_id)
-            raise
-
-        try:
-            result_response = await asyncio.wait_for(
-                result_future, timeout=wait_timeout
-            )
-        except BaseException:
-            self.cancel_pending_response(message_id)
-            self.cancel_event_response(message_id)
-            # A connection drop fails BOTH futures via reset_connection;
-            # only result_future gets awaited on this path, so retrieve
-            # event_future's exception too or asyncio logs an ERROR-level
-            # "Future exception was never retrieved" when it is GC'd.
-            if event_future.done() and not event_future.cancelled():
-                event_future.exception()
-            raise
-
-        if not result_response.get("success"):
-            self.cancel_event_response(message_id)
-            error_msg, error_code = _extract_ws_error(result_response.get("error", {}))
-            raise HomeAssistantCommandError(f"Command failed: {error_msg}", error_code)
-
-        try:
-            event_response = await asyncio.wait_for(event_future, timeout=wait_timeout)
-        except BaseException:
-            # A cancelled caller leaves the event registration in
-            # _event_responses until an event with this id arrives, which
-            # nothing sends once the caller is gone. The cleanup is
-            # exception-type-independent and the original exception re-raises
-            # unchanged.
-            self.cancel_event_response(message_id)
-            raise
-
-        return result_response, event_response
 
     async def subscribe_events(self, event_type: str | None = None) -> int:
         """Subscribe to Home Assistant events.
@@ -711,20 +537,6 @@ class HomeAssistantWebSocketClient:
         Subsequent event deliveries arrive as
         ``{"id": N, "type": "event", "event": {...}}`` with the same ``id``.
 
-        The previous implementation called ``send_command`` (which discards
-        the message_id it generated) and then looked for
-        ``response["result"]["subscription"]``, a field HA does not send.
-        That branch never matched, so this function always raised
-        ``"Failed to get subscription ID"`` — even though the underlying
-        subscription on HA's side WAS established. The ``WebSocketListenerService``
-        treated the raised exception as a startup failure and left
-        ``_listener_started = False``, so every device-control call
-        repeatedly retried (and re-failed) and ``OperationManager.process_state_change``
-        was never invoked, leaving every async operation in PENDING until
-        ``OperationManager.get_operation`` flipped it to TIMEOUT after
-        the 10s ``timeout_ms`` budget. Surfaced during PR #1375 HAOS log
-        audit (3x "Failed to get subscription ID" per bulk-control test).
-
         Args:
             event_type: Specific event type to subscribe to (None for all)
 
@@ -732,7 +544,7 @@ class HomeAssistantWebSocketClient:
             Subscription ID (the message_id used when subscribing)
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message: dict[str, Any] = {"id": message_id, "type": "subscribe_events"}
@@ -758,19 +570,16 @@ class HomeAssistantWebSocketClient:
             # before the send, so it is still known here; an unsubscribe for
             # something that was never registered answers not_found, which
             # the release treats as its ordinary outcome.
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"abandoned subscribe_events({message_id})",
+            await self._abandon(
+                message_id, "subscribe_events", f"release subscription({message_id})"
             )
             raise
 
         try:
             response = await asyncio.wait_for(future, timeout=30.0)
         except BaseException:
-            # A cancelled caller leaks the pending future, which nothing ever
-            # resolves once the caller is gone. The cleanup is
+            # A timeout or a cancelled caller leaks the pending future, which
+            # nothing ever resolves once the caller is gone. The cleanup is
             # exception-type-independent and the original exception re-raises
             # unchanged.
             #
@@ -778,21 +587,15 @@ class HomeAssistantWebSocketClient:
             # Assistant may well have registered the subscription: releasing
             # it is this operation's job, not the caller's, because the id it
             # needs is the one the caller never receives.
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"abandoned subscribe_events({message_id})",
+            await self._abandon(
+                message_id, "subscribe_events", f"release subscription({message_id})"
             )
             raise
 
         if response.get("type") == "result" and response.get("success"):
             return message_id
 
-        error_msg, error_code = _extract_ws_error(response.get("error", {}))
-        raise HomeAssistantCommandError(
-            f"subscribe_events failed: {error_msg}", error_code
-        )
+        raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
 
     async def unsubscribe_events(self, subscription_id: int) -> None:
         """Release a subscription previously returned by ``subscribe_events``.
@@ -834,7 +637,7 @@ class HomeAssistantWebSocketClient:
                 e,
             )
 
-    async def _run_cleanup(self, coro: Coroutine[Any, Any, None], what: str) -> bool:
+    async def _run_cleanup(self, coro: Coroutine[Any, Any, object], what: str) -> bool:
         """Run ``coro`` to completion or to a deadline, from a cancelled path.
 
         Returns whether it finished; False means the deadline stopped it.
@@ -906,44 +709,62 @@ class HomeAssistantWebSocketClient:
                 await asyncio.gather(task, return_exceptions=True)
         return finished
 
-    async def _release_abandoned_subscription(self, message_id: int) -> None:
-        """Ask Home Assistant to drop a subscription we can no longer name.
+    async def _abandon(self, message_id: int, command_type: str, what: str) -> None:
+        """Give up on a sent command whose answer nobody will await.
 
-        ``subscribe_events`` allocates the message id before sending, so a
-        cancelled call still knows the id Home Assistant would have used --
-        the id is only lost to the *caller*, which never gets its return
-        value. Without this the subscription stays open on a socket this
-        process keeps using, the next attempt opens a second one, and every
-        event is then delivered once per orphan.
+        The queue and the pending answer are dropped, the id is marked so a
+        late answer is released or logged, and the release goes out at once,
+        finishing in the background if the cleanup deadline cuts it short.
+        """
+        self._state.unregister_subscription_queue(message_id)
+        self.cancel_pending_response(message_id)
+        self._state.mark_abandoned_subscription(message_id, command_type)
+        await self._release_or_finish_later(message_id, what)
+
+    async def _release_abandoned_subscription(self, message_id: int) -> bool | None:
+        """Ask Home Assistant to drop a subscription no caller holds.
+
+        Without this the subscription stays open on a socket this process keeps
+        using, the next attempt opens a second one, and every event is then
+        delivered once per orphan.
+
+        Returns True when Home Assistant dropped a subscription, False when it
+        had none (an error answer without a code counts as none), and None when
+        the socket is not ready, the transport was lost (``OSError``) or Home
+        Assistant refused the release. An unanswered release raises
+        ``HomeAssistantCommandTimeout``, and a connection error other than
+        ``OSError`` raises as from :meth:`send_command`.
 
         "Subscription not found" is the ordinary outcome here rather than a
-        surprise: the command may never have reached Home Assistant, which
-        is exactly the case that needs no cleanup. It is logged at debug for
+        surprise: the command may never have reached Home Assistant, or
+        never subscribed, which is exactly the case that needs no cleanup. It is logged at debug for
         that reason, where ``unsubscribe_events`` logs a warning -- there,
         a rejection means a subscription that was known to exist.
         """
         if not self._state.is_ready:
             logger.debug(
-                "abandoned subscribe_events(%s): socket not ready, nothing to release",
+                "release subscription(%s): socket not ready, nothing to release",
                 message_id,
             )
-            return
+            return None
         try:
             await self.send_command("unsubscribe_events", subscription=message_id)
         except OSError as e:
             logger.debug(
-                "abandoned subscribe_events(%s): transport lost before cleanup: %s",
+                "release subscription(%s): transport lost before cleanup: %s",
                 message_id,
                 e,
             )
+            return None
         except HomeAssistantCommandError as e:
             if e.code is None or e.code in _SUBSCRIPTION_GONE_CODES:
                 logger.debug(
-                    "abandoned subscribe_events(%s): Home Assistant has no such "
-                    "subscription, so the command did not reach it: %s",
+                    "release subscription(%s): Home Assistant has no such "
+                    "subscription: %s",
                     message_id,
                     e,
                 )
+                return False
             else:
                 # Anything else is a rejection of the unsubscribe itself --
                 # not authorised, malformed, a command this build does not
@@ -952,43 +773,45 @@ class HomeAssistantWebSocketClient:
                 # to prevent, so it must not disappear at debug level with
                 # the routine case.
                 logger.warning(
-                    "abandoned subscribe_events(%s): Home Assistant refused "
+                    "release subscription(%s): Home Assistant refused "
                     "the release (code %s); the subscription may still be "
                     "open: %s",
                     message_id,
                     e.code,
                     e,
                 )
+                return None
+        return True
 
     async def subscribe_command(
         self,
         command_type: str,
+        /,
         *,
-        wait_timeout: float = 30.0,
+        _wait_timeout: float = 30.0,
         **kwargs: Any,
     ) -> tuple[int, asyncio.Queue[dict[str, Any]]]:
         """Send a subscribe-style command and return (subscription_id, queue).
 
         For commands that establish a long-lived stream sharing the
         command's ``id`` for every event (HA's ``subscribe_events``,
-        HACS' ``hacs/subscribe`` with a ``signal`` field, etc.).
+        the Marketplace's ``marketplace/subscribe`` with a ``signal`` field, etc.).
         ``subscribe_events`` has its own dedicated entrypoint above
         because it has additional callers wired to the legacy
         event-type handler registry; use this method for everything
         else.
 
-        ``wait_timeout`` is named apart from ``**kwargs`` because those become
-        fields of the command, and some commands (``render_template``) carry a
-        ``timeout`` field of their own.
+        ``_wait_timeout`` is the wait for the answer, underscored as for
+        :meth:`send_command`: every other keyword is a field of the command.
 
         Returns:
             (subscription_id, queue) — ``await queue.get()`` yields each
             incoming ``{"id": N, "type": "event", "event": ...}`` payload.
-            Cancel the subscription via :meth:`unsubscribe_command`, or
-            :meth:`release_subscription` from a ``finally``.
+            Cancel the subscription via :meth:`release_subscription`, from
+            a ``finally``.
         """
         if not self._state.is_ready:
-            raise HomeAssistantConnectionError("WebSocket not authenticated")
+            raise HomeAssistantCommandNotSent("WebSocket not authenticated")
 
         message_id = self.get_next_message_id()
         message: dict[str, Any] = {"id": message_id, "type": command_type, **kwargs}
@@ -1008,32 +831,25 @@ class HomeAssistantWebSocketClient:
             # Cancellation mid-send: skips the clause above and would leave BOTH
             # the queue and the pending future registered — the queue never
             # drains and buffers every later event for this id forever. The
-            # frame may already be on the wire, so release it on Home
-            # Assistant's side too, as subscribe_events does.
-            self._state.unregister_subscription_queue(message_id)
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"abandoned {command_type}({message_id})",
+            # frame may already be on the wire, so _abandon drops both and
+            # releases the id on Home Assistant's side too, as subscribe_events
+            # does.
+            await self._abandon(
+                message_id, command_type, f"abandoned {command_type}({message_id})"
             )
             raise
 
         try:
-            response = await asyncio.wait_for(result_future, timeout=wait_timeout)
+            response = await asyncio.wait_for(result_future, timeout=_wait_timeout)
         except BaseException:
-            # A cancelled caller leaks the pending future AND the subscription
-            # queue, which keeps accumulating events with no reader. The
-            # command is on the wire, so Home Assistant may have registered
+            # A timeout or a cancelled caller leaks the pending future AND the
+            # subscription queue, which keeps accumulating events with no reader.
+            # The command is on the wire, so Home Assistant may have registered
             # the subscription: the caller never receives its id, so releasing
             # it is this method's job. The original exception re-raises
             # unchanged.
-            self._state.unregister_subscription_queue(message_id)
-            self.cancel_pending_response(message_id)
-            self._state.mark_abandoned_subscription(message_id)
-            await self._run_cleanup(
-                self._release_abandoned_subscription(message_id),
-                f"abandoned {command_type}({message_id})",
+            await self._abandon(
+                message_id, command_type, f"abandoned {command_type}({message_id})"
             )
             raise
 
@@ -1041,35 +857,40 @@ class HomeAssistantWebSocketClient:
             return message_id, queue
 
         self._state.unregister_subscription_queue(message_id)
-        error_msg, error_code = _extract_ws_error(response.get("error", {}))
-        raise HomeAssistantCommandError(
-            f"subscribe_command({command_type!r}) failed: {error_msg}", error_code
-        )
+        raise HomeAssistantCommandError.from_ws_error(response.get("error", {}))
 
     async def release_subscription(self, subscription_id: int) -> None:
-        """Release a :meth:`subscribe_command` subscription from a ``finally``.
+        """Release a subscription by its command's id, from a ``finally``.
 
-        Unlike :meth:`unsubscribe_command` this never raises and survives the
-        caller's cancellation: a failed or timed-out release must not replace
-        the result the caller already has, and a cancelled caller must still
-        release, or Home Assistant keeps the subscription for the life of the
-        socket.
+        A release that fails or times out raises nothing here: it must not
+        replace the result the caller already has. The release also outlives a
+        cancellation that reaches the caller through an anyio cancel scope, the
+        shape this is called under (:meth:`_run_cleanup`); a plain
+        ``asyncio.Task.cancel()`` still cancels it. Without the release Home
+        Assistant keeps the subscription for the life of the socket.
         """
         self._state.unregister_subscription_queue(subscription_id)
-        socket = self.websocket
-        if await self._run_cleanup(
-            self._release_abandoned_subscription(subscription_id),
-            f"subscription {subscription_id}",
-        ):
-            return
-        # The deadline stopped the release before ``unsubscribe_events`` went
-        # out (the send lock was held throughout), and the subscription's ack
-        # has already been consumed, so nothing else will release it.
-        task = asyncio.ensure_future(self._finish_release(subscription_id, socket))
-        self._late_releases.add(task)
-        task.add_done_callback(self._late_release_done)
+        await self._release_or_finish_later(
+            subscription_id, f"subscription {subscription_id}"
+        )
 
-    def _late_release_done(self, task: asyncio.Task[None]) -> None:
+    async def _release_or_finish_later(self, subscription_id: int, what: str) -> None:
+        """Release now, or finish in the background what the deadline cut short.
+
+        When the deadline stops the release before ``unsubscribe_events`` went
+        out (the send lock was held throughout), nothing else will release the
+        id: its ack was already consumed, or dropped before :meth:`_abandon`
+        marked the id.
+        """
+        socket = self.websocket
+        if not await self._run_cleanup(
+            self._release_abandoned_subscription(subscription_id), what
+        ):
+            task = asyncio.ensure_future(self._finish_release(subscription_id, socket))
+            self._late_releases.add(task)
+            task.add_done_callback(self._late_release_done)
+
+    def _late_release_done(self, task: asyncio.Task[Any]) -> None:
         """Collect cleanup outcomes while keeping unexpected failures visible."""
         self._late_releases.discard(task)
         if task.cancelled():
@@ -1104,45 +925,6 @@ class HomeAssistantWebSocketClient:
         if self.websocket is not socket:
             return
         await self._release_abandoned_subscription(subscription_id)
-
-    async def unsubscribe_command(
-        self,
-        subscription_id: int,
-        *,
-        unsubscribe_type: str = "unsubscribe_events",
-    ) -> None:
-        """Tear down a subscription opened via :meth:`subscribe_command`.
-
-        HACS' ``hacs/subscribe`` slots into HA's standard
-        ``connection.subscriptions`` map, so ``unsubscribe_events`` cancels
-        it the same way it cancels a native ``subscribe_events`` stream
-        — ``unsubscribe_type`` is exposed only for the rare case a
-        protocol introduces its own teardown command.
-        """
-        # Always drop the local queue first so any in-flight ``get()``
-        # call wakes immediately, even if the HA-side teardown errors.
-        self._state.unregister_subscription_queue(subscription_id)
-
-        if not self._state.is_ready:
-            logger.debug(
-                "unsubscribe_command(%s) skipped: WebSocket not ready",
-                subscription_id,
-            )
-            return
-        try:
-            await self.send_command(unsubscribe_type, subscription=subscription_id)
-        except (OSError, ConnectionClosed, HomeAssistantConnectionError) as e:
-            logger.debug(
-                "unsubscribe_command(%s): transport lost during cleanup: %s",
-                subscription_id,
-                e,
-            )
-        except HomeAssistantCommandError as e:
-            logger.warning(
-                "unsubscribe_command(%s) rejected by HA: %s",
-                subscription_id,
-                e,
-            )
 
     def add_event_handler(
         self,
@@ -1218,6 +1000,11 @@ class HomeAssistantWebSocketClient:
         return self._state.is_ready
 
     @property
+    def in_use(self) -> bool:
+        """Whether a caller still listens on, or awaits a reply over, this connection."""
+        return self._state.in_use
+
+    @property
     def last_connect_error(self) -> str | None:
         """Reason the most recent ``connect()`` attempt failed, or ``None``.
 
@@ -1242,7 +1029,7 @@ class HomeAssistantWebSocketClient:
 MAX_POOL_SIZE = 50
 
 
-def _log_stale_disconnect(future: "concurrent.futures.Future[None]") -> None:
+def _log_stale_disconnect(future: concurrent.futures.Future[None]) -> None:
     """Report how a disconnect scheduled on a stale event loop ended.
 
     Nothing awaits that future, so without this the outcome would be invisible
@@ -1262,8 +1049,10 @@ class WebSocketManager:
 
     Maintains a pool of WebSocket connections keyed by (url, token) so that
     multiple OAuth users can have concurrent connections without interfering
-    with each other.  The pool is bounded to ``MAX_POOL_SIZE`` entries; when
-    this limit is exceeded the least-recently-used connection is evicted.
+    with each other.  When the pool holds more than ``MAX_POOL_SIZE`` entries,
+    least-recently-used idle connections are evicted; a connection a caller
+    still listens on or awaits a reply over is kept, so the pool can stay
+    above the limit until a later new connection finds them idle.
     """
 
     _instance = None
@@ -1274,7 +1063,7 @@ class WebSocketManager:
     _lock_loop: asyncio.AbstractEventLoop | None = None
     _client_factory: Callable[..., HomeAssistantWebSocketClient] | None = None
 
-    def __new__(cls) -> "WebSocketManager":
+    def __new__(cls) -> WebSocketManager:
         if cls._instance is None:
             cls._instance = super().__new__(cls)
             cls._instance._clients = {}
@@ -1329,9 +1118,9 @@ class WebSocketManager:
             ws_url = settings.homeassistant_url
             ws_token = settings.homeassistant_token
         # Key on the EFFECTIVE verification mode: a caller passing the
-        # resolved settings default (send_websocket_message) must share
+        # resolved settings default (run_ws_command) must share
         # the pooled connection with callers that omit the argument
-        # (listener, HACS, installer) — only a genuine override such as
+        # (listener, store, installer) — only a genuine override such as
         # verify_ssl=False gets its own isolated connection.
         key = (
             f"{self._client_key(ws_url, ws_token)}"
@@ -1492,7 +1281,7 @@ class WebSocketManager:
                     # doing network I/O and leave a fresh connection retained
                     # in the pool.
                     raise
-                except (OSError, RuntimeError):
+                except OSError, RuntimeError:
                     logger.warning(
                         "Error disconnecting stale WebSocket client",
                         exc_info=True,
@@ -1521,23 +1310,27 @@ class WebSocketManager:
                     )
                 raise HomeAssistantConnectionError(
                     "Failed to connect to Home Assistant WebSocket" + detail
-                )
+                ) from client.last_connect_exception
 
             self._clients[key] = client
             self._last_used[key] = time.monotonic()
 
-            await self._evict_lru_if_needed()
+            await self._evict_lru_if_needed(keep=key)
 
             return client
 
-    async def _evict_lru_if_needed(self) -> None:
-        """Evict the least-recently-used connection if pool exceeds limit."""
-        if len(self._clients) <= MAX_POOL_SIZE:
-            return
-        oldest_key = min(self._last_used, key=lambda k: self._last_used[k])
-        stale = self._clients.pop(oldest_key, None)
-        self._last_used.pop(oldest_key, None)
-        if stale:
+    async def _evict_lru_if_needed(self, keep: str) -> None:
+        """Evict least-recently-used idle connections while the pool exceeds its
+        limit. ``keep``, the one just handed out, and connections in use stay, so
+        the pool can remain over the limit: closing one in use would fail a reply
+        or end a stream its caller awaits."""
+        while len(self._clients) > MAX_POOL_SIZE:
+            idle = [k for k, c in self._clients.items() if k != keep and not c.in_use]
+            if not idle:
+                return
+            oldest_key = min(idle, key=lambda k: self._last_used[k])
+            stale = self._clients.pop(oldest_key)
+            self._last_used.pop(oldest_key, None)
             try:
                 await stale.disconnect()
             except asyncio.CancelledError:
@@ -1547,7 +1340,7 @@ class WebSocketManager:
                 # cancelled caller (mirror of the stale-replacement clause
                 # in get_client).
                 raise
-            except (OSError, RuntimeError):
+            except OSError, RuntimeError:
                 logger.warning(
                     "Error disconnecting evicted WebSocket client",
                     exc_info=True,
@@ -1577,7 +1370,7 @@ class WebSocketManager:
             for client in clients:
                 try:
                     await client.disconnect()
-                except (OSError, RuntimeError, asyncio.CancelledError):
+                except OSError, RuntimeError, asyncio.CancelledError:
                     logger.warning(
                         "Error disconnecting WebSocket client", exc_info=True
                     )

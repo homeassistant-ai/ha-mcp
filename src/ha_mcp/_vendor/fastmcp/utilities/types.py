@@ -4,17 +4,18 @@ import base64
 import inspect
 import mimetypes
 import os
-import sys
 from collections.abc import Callable
 from functools import lru_cache
 from pathlib import Path
-from types import EllipsisType, SimpleNamespace, UnionType
+from types import EllipsisType, UnionType
 from typing import (
     Annotated,
     Any,
+    Literal,
     Protocol,
     TypeAlias,
     Union,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -24,13 +25,16 @@ from urllib.parse import quote
 from ha_mcp._vendor import mcp_types
 from ha_mcp._vendor.mcp_types import Annotations, ContentBlock, ModelPreferences, SamplingMessage
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, TypeAdapter, UrlConstraints
+from pydantic.json_schema import GenerateJsonSchema, JsonSchemaMode, JsonSchemaValue
+from pydantic_core import CoreSchema, core_schema
 from typing_extensions import TypeVar
 
 T = TypeVar("T", default=Any)
 
-# TODO(sdkv2): the SDK's `mcp.types.AnyFunction` alias was removed with the
-# mcp.types module. FastMCP owns it now; keep the same `Callable[..., Any]`
-# meaning used by tool/prompt/resource decorators.
+CacheScope = Literal["public", "private"]
+"""Whether a cached result may be shared across authorization contexts ("public") or reused only within the one that produced it ("private")."""
+
+# MCP SDK v2 dropped the `AnyFunction` alias; FastMCP owns it now with the same `Callable[..., Any]` meaning.
 AnyFunction: TypeAlias = Callable[..., Any]
 
 # sentinel values for optional arguments
@@ -39,7 +43,7 @@ NotSetT: TypeAlias = EllipsisType
 
 
 def get_fn_name(fn: Callable[..., Any]) -> str:
-    return fn.__name__  # ty: ignore[unresolved-attribute]
+    return fn.__name__  # ty: ignore[missing-attribute]
 
 
 class FastMCPBaseModel(BaseModel):
@@ -49,26 +53,8 @@ class FastMCPBaseModel(BaseModel):
 
 
 def get_function_type_hints(fn: Callable[..., Any]) -> dict[str, Any]:
-    """Resolve a function's type hints, keeping `Annotated` metadata.
-
-    Before Python 3.11, `typing.get_type_hints` wraps the hint of every
-    parameter that defaults to `None` in `Optional[...]`. For
-    `Annotated[int | None, Field(title="Limit")] = None` that produces
-    `Optional[Annotated[...]]`, which buries the `Field` metadata in a nested
-    union branch of the JSON schema. Hints are resolved here without that
-    wrapping, so every supported Python version yields the same schema.
-    """
-    if sys.version_info >= (3, 11) or getattr(fn, "__annotations__", None) is None:
-        return get_type_hints(fn, include_extras=True)
-
-    # get_type_hints only adds the Optional wrapper for defaults it reads from
-    # `__code__`, so resolve the annotations through a proxy that has none.
-    namespace_fn = inspect.unwrap(fn)
-    proxy = SimpleNamespace(
-        __annotations__=fn.__annotations__,
-        __globals__=getattr(namespace_fn, "__globals__", {}),
-    )
-    return get_type_hints(proxy, include_extras=True)
+    """Resolve a function's type hints, keeping `Annotated` metadata."""
+    return get_type_hints(fn, include_extras=True)
 
 
 @lru_cache(maxsize=5000)
@@ -114,12 +100,12 @@ def get_cached_typeadapter(cls: T) -> TypeAdapter[T]:
                 # Handle both functions and methods
                 if inspect.ismethod(cls):
                     actual_func = cls.__func__
-                    code = actual_func.__code__  # ty: ignore[unresolved-attribute]
-                    globals_dict = actual_func.__globals__  # ty: ignore[unresolved-attribute]
-                    name = actual_func.__name__  # ty: ignore[unresolved-attribute]
-                    defaults = actual_func.__defaults__  # ty: ignore[unresolved-attribute]
-                    kwdefaults = actual_func.__kwdefaults__  # ty: ignore[unresolved-attribute]
-                    closure = actual_func.__closure__  # ty: ignore[unresolved-attribute]
+                    code = actual_func.__code__  # ty: ignore[missing-attribute]
+                    globals_dict = actual_func.__globals__  # ty: ignore[missing-attribute]
+                    name = actual_func.__name__  # ty: ignore[missing-attribute]
+                    defaults = actual_func.__defaults__  # ty: ignore[missing-attribute]
+                    kwdefaults = actual_func.__kwdefaults__  # ty: ignore[missing-attribute]
+                    closure = actual_func.__closure__  # ty: ignore[missing-attribute]
                 else:
                     code = cls.__code__
                     globals_dict = cls.__globals__
@@ -148,6 +134,115 @@ def get_cached_typeadapter(cls: T) -> TypeAdapter[T]:
                     return TypeAdapter(new_func)  # ty:ignore[invalid-type-form]
 
     return TypeAdapter(cls)
+
+
+class ParameterJsonSchema(GenerateJsonSchema):
+    """JSON schema generator for the parameters of tools, prompts and templates.
+
+    A parameter can default to `None` without accepting `None`, as in
+    `Annotated[int, Field(default=None)]`: callers may omit it, but may not send
+    null. Pydantic still writes `"default": null` next to `"type": "integer"`,
+    advertising a default the schema itself rejects. This generator leaves
+    `"default": null` out whenever the value's own schema rejects `None`, so the
+    parameter reads as optional and non-nullable. Defaults of types that do
+    accept `None` (`int | None`, `Any`) are kept.
+    """
+
+    _definitions: list[CoreSchema]
+
+    def generate(
+        self, schema: CoreSchema, mode: JsonSchemaMode = "validation"
+    ) -> JsonSchemaValue:
+        self._definitions = (
+            list(schema["definitions"]) if schema["type"] == "definitions" else []
+        )
+        return super().generate(schema, mode=mode)
+
+    def default_schema(self, schema: core_schema.WithDefaultSchema) -> JsonSchemaValue:
+        json_schema = super().default_schema(schema)
+        if json_schema.get("default", ...) is None and not self._accepts_none(
+            schema["schema"]
+        ):
+            json_schema.pop("default")
+        return json_schema
+
+    def _accepts_none(
+        self, core: CoreSchema, seen: frozenset[str] = frozenset()
+    ) -> bool:
+        """Whether `core` accepts `None`, read from its structure.
+
+        Validators are never run here: they are application code and may fail
+        or have side effects on a value nobody sent. Any schema whose answer
+        depends on a validator (or that isn't recognized) counts as accepting
+        `None`, so its default is kept.
+        """
+        # Read as a plain mapping: the keys checked depend on the schema type.
+        schema = cast(dict[str, Any], core)
+        kind = schema["type"]
+        if kind in _REJECTS_NONE:
+            return False
+        if kind == "literal":
+            return None in schema["expected"]
+        if kind == "union":
+            return any(
+                self._accepts_none(
+                    choice[0] if isinstance(choice, tuple) else choice, seen
+                )
+                for choice in schema["choices"]
+            )
+        if kind in ("default", "function-after", "definitions"):
+            return self._accepts_none(schema["schema"], seen)
+        if kind == "model":
+            if schema.get("root_model"):
+                return self._accepts_none(schema["schema"], seen)
+            return False
+        if kind == "lax-or-strict":
+            return self._accepts_none(schema["lax_schema"], seen)
+        if kind == "json-or-python":
+            return self._accepts_none(schema["python_schema"], seen)
+        if kind == "definition-ref":
+            ref = schema["schema_ref"]
+            if ref in seen:
+                return True
+            for definition in self._definitions:
+                if definition.get("ref") == ref:
+                    return self._accepts_none(definition, seen | {ref})
+            return True
+        return True
+
+
+# Core schema types that never accept `None` on their own.
+_REJECTS_NONE = frozenset(
+    {
+        "int",
+        "float",
+        "decimal",
+        "str",
+        "bytes",
+        "bool",
+        "complex",
+        "date",
+        "time",
+        "datetime",
+        "timedelta",
+        "list",
+        "tuple",
+        "set",
+        "frozenset",
+        "dict",
+        "typed-dict",
+        "dataclass",
+        "dataclass-args",
+        "model-fields",
+        "tagged-union",
+        "url",
+        "multi-host-url",
+        "uuid",
+        "enum",
+        "is-instance",
+        "is-subclass",
+    }
+)
 
 
 def issubclass_safe(cls: type, base: type) -> bool:
@@ -221,17 +316,17 @@ def create_function_without_params(
 
     if inspect.ismethod(fn):
         actual_func = fn.__func__
-        code = actual_func.__code__  # ty: ignore[unresolved-attribute]
-        globals_dict = actual_func.__globals__  # ty: ignore[unresolved-attribute]
-        name = actual_func.__name__  # ty: ignore[unresolved-attribute]
-        defaults = actual_func.__defaults__  # ty: ignore[unresolved-attribute]
-        closure = actual_func.__closure__  # ty: ignore[unresolved-attribute]
+        code = actual_func.__code__  # ty: ignore[missing-attribute]
+        globals_dict = actual_func.__globals__  # ty: ignore[missing-attribute]
+        name = actual_func.__name__  # ty: ignore[missing-attribute]
+        defaults = actual_func.__defaults__  # ty: ignore[missing-attribute]
+        closure = actual_func.__closure__  # ty: ignore[missing-attribute]
     else:
-        code = fn.__code__  # ty: ignore[unresolved-attribute]
-        globals_dict = fn.__globals__  # ty: ignore[unresolved-attribute]
-        name = fn.__name__  # ty: ignore[unresolved-attribute]
-        defaults = fn.__defaults__  # ty: ignore[unresolved-attribute]
-        closure = fn.__closure__  # ty: ignore[unresolved-attribute]
+        code = fn.__code__  # ty: ignore[missing-attribute]
+        globals_dict = fn.__globals__  # ty: ignore[missing-attribute]
+        name = fn.__name__  # ty: ignore[missing-attribute]
+        defaults = fn.__defaults__  # ty: ignore[missing-attribute]
+        closure = fn.__closure__  # ty: ignore[missing-attribute]
 
     # Create a copy of annotations without the excluded parameters
     original_annotations = getattr(fn, "__annotations__", {})
@@ -255,9 +350,9 @@ def create_function_without_params(
     )
     new_func.__dict__.update(fn.__dict__)
     new_func.__module__ = fn.__module__
-    new_func.__qualname__ = getattr(fn, "__qualname__", fn.__name__)  # ty: ignore[unresolved-attribute]
+    new_func.__qualname__ = getattr(fn, "__qualname__", fn.__name__)  # ty: ignore[missing-attribute]
     new_func.__annotations__ = new_annotations
-    new_func.__signature__ = new_sig  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    new_func.__signature__ = new_sig  # type: ignore[attr-defined]  # ty:ignore[missing-attribute]
 
     if inspect.ismethod(fn):
         return types.MethodType(new_func, fn.__self__)

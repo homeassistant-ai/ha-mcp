@@ -25,7 +25,7 @@ import subprocess
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 import pytest
 
@@ -76,6 +76,17 @@ def _node_available() -> bool:
 
 def _jsdom_installed() -> bool:
     return (JS_DEPS_DIR / "node_modules" / "jsdom" / "package.json").is_file()
+
+
+def missing_dep(message: str) -> NoReturn:
+    """Skip the calling test, or fail it in CI.
+
+    GitHub Actions sets ``CI=true``. A workflow that lost its install step
+    then turns red instead of quietly dropping the coverage.
+    """
+    if os.environ.get("CI", "").lower() in ("1", "true", "yes"):
+        pytest.fail(f"CI: {message}")
+    pytest.skip(message)
 
 
 def skip_if_unsupported() -> None:
@@ -132,6 +143,24 @@ class HarnessResult:
         return out
 
 
+def _assert_clean_init(result: HarnessResult) -> None:
+    """Fail loud on a script-init, transpile, invoke or jsdom error.
+
+    A JS behaviour test asserts on side effects (fetches, broadcasts,
+    reloads, alerts). When the script throws at init time the side
+    effects come back empty, the side-effect assertion fires with a
+    misleading message ("expected 1 POST, got 0"), and the actual root
+    cause sits in ``result.errors``. Calling this at the top of every
+    test surfaces the real error first.
+    """
+    init_errors = [
+        e
+        for e in result.errors
+        if e.startswith(("script init:", "transpile failure", "invoke:", "jsdom error"))
+    ]
+    assert not init_errors, f"script failed to initialise: {init_errors}"
+
+
 def run_script(
     script: str,
     *,
@@ -150,8 +179,8 @@ def run_script(
     Parameters mirror the JSON contract in ``tests/js/harness.mjs``.
 
     ``fetch_map`` keys are URL substrings; values are
-    ``{"status": int, "body"?: str, "json"?: any, "throw"?: str,
-    "responses"?: [...], "byMethod"?: {...}}``. ``responses`` sequences
+    ``{"status": int, "body"?: str, "json"?: any, "headers"?: {...},
+    "throw"?: str, "responses"?: [...], "byMethod"?: {...}}``. ``responses`` sequences
     per-call overrides; the last entry sticks after exhaustion. Missing
     routes default to 404.
 
@@ -355,14 +384,19 @@ def start_worker() -> None:
         _harness_worker()
 
 
-def _stop_worker() -> None:
+def current_worker() -> _HarnessWorker | None:
+    """The process's harness worker, if one is running."""
+    return _worker
+
+
+def stop_worker() -> None:
     global _worker
     if _worker is not None:
         _worker.close()
         _worker = None
 
 
-atexit.register(_stop_worker)
+atexit.register(stop_worker)
 
 
 def _run_bundle_script(request: dict[str, Any], label: str) -> str:
@@ -449,7 +483,7 @@ def _strip_astro_frontmatter(source: str, *, source_label: str = "<source>") -> 
 def extract_script_body(source: str, *, source_label: str = "<source>") -> str:
     """Return the first non-external inline ``<script>`` body in ``source``.
 
-    Handles both the bare ``<script>`` form used by ``_SETTINGS_HTML``
+    Handles both the bare ``<script>`` form used by the settings page
     and attributed forms like Astro's ``<script define:vars={...}>``.
     The body is everything between the opening tag's ``>`` and the next
     ``</script>``. External scripts (``<script src=...></script>``) are
@@ -492,7 +526,7 @@ def extract_style_body(source: str, *, source_label: str = "<source>") -> str:
 
     The CSS analogue of :func:`extract_script_body`: the body is everything
     between the bare ``<style>`` opening tag's ``>`` and the next
-    ``</style>``. ``_SETTINGS_HTML`` carries a single inline ``<style>``
+    ``</style>``. The settings page carries a single inline ``<style>``
     block (no ``<link rel="stylesheet">`` external form to skip), so this
     deliberately stays simpler than the script extractor.
 
@@ -573,6 +607,8 @@ def discover_script_surfaces() -> list[ScriptSurface]:
             raise RuntimeError(
                 f"discover_script_surfaces: cannot import {module_name}: {exc}",
             ) from exc
+        assert module.__file__ is not None, module_name
+        source_path = Path(module.__file__)
         html = render()
         # Extract the main script body (data-purpose scripts are skipped
         # by extract_script_body, as documented in that function).
@@ -580,7 +616,7 @@ def discover_script_surfaces() -> list[ScriptSurface]:
         surfaces.append(
             ScriptSurface(
                 surface_id=surface_id,
-                source_path=Path(module.__file__),
+                source_path=source_path,
                 script=body,
                 language="js",
             ),
@@ -597,7 +633,7 @@ def discover_script_surfaces() -> list[ScriptSurface]:
             surfaces.append(
                 ScriptSurface(
                     surface_id=f"{surface_id}_data-purpose-{purpose}",
-                    source_path=Path(module.__file__),
+                    source_path=source_path,
                     script=script_body,
                     language="js",
                 ),
@@ -655,9 +691,9 @@ def discover_script_surfaces() -> list[ScriptSurface]:
 # function invoked with placeholder args). Add a new entry to register
 # a new Python-rendered UI for parse coverage.
 def _render_settings_html() -> str:
-    from ha_mcp.settings_ui import _SETTINGS_HTML
+    from ha_mcp.settings_ui import render_settings_html
 
-    return _SETTINGS_HTML
+    return render_settings_html()
 
 
 def _render_consent_html() -> str:

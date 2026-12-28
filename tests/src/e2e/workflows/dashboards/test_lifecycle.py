@@ -19,11 +19,13 @@ import ast
 import json
 import logging
 from typing import Any
+from uuid import uuid4
 
 import pytest
 
 # Import test utilities
 from ...utilities.assertions import MCPAssertions, extract_error_message, safe_call_tool
+from ...utilities.cleanup import CleanupSteps
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -50,7 +52,7 @@ def parse_mcp_result(result) -> dict[str, Any]:
                         .replace("null", "None")
                     )
                     return ast.literal_eval(fixed_text)
-                except (SyntaxError, ValueError):
+                except SyntaxError, ValueError:
                     return {"raw_response": response_text, "parse_error": True}
 
         return {
@@ -122,26 +124,53 @@ class TestDashboardLifecycle:
         assert "config" in get_data
         assert "views" in get_data["config"]
 
-        # 4. Update config (add another card)
+        # 4. Replacing a saved config needs its hash: refused without one,
+        # leaving the config unchanged
         logger.info("Updating dashboard config...")
+        replacement = {
+            "views": [
+                {
+                    "title": "Updated View",
+                    "cards": [
+                        {"type": "markdown", "content": "Updated content"},
+                        {"type": "markdown", "content": "Second card"},
+                    ],
+                }
+            ]
+        }
+        await mcp.call_tool_failure(
+            "ha_config_set_dashboard",
+            {
+                "url_path": "test-e2e-dashboard",
+                "title": "Must not apply",
+                "config": replacement,
+            },
+            expected_error="requires its current config_hash",
+        )
+        unchanged = await mcp.call_tool_success(
+            "ha_config_get_dashboard", {"url_path": "test-e2e-dashboard"}
+        )
+        assert unchanged["config_hash"] == get_data["config_hash"]
         update_data = await mcp.call_tool_success(
             "ha_config_set_dashboard",
             {
                 "url_path": "test-e2e-dashboard",
-                "config": {
-                    "views": [
-                        {
-                            "title": "Updated View",
-                            "cards": [
-                                {"type": "markdown", "content": "Updated content"},
-                                {"type": "markdown", "content": "Second card"},
-                            ],
-                        }
-                    ]
-                },
+                "config": replacement,
+                "config_hash": get_data["config_hash"],
             },
         )
         assert update_data["success"] is True
+
+        # force_replace overwrites deliberately without a hash
+        forced = await mcp.call_tool_success(
+            "ha_config_set_dashboard",
+            {
+                "url_path": "test-e2e-dashboard",
+                "config": {"views": [{"title": "Forced", "cards": []}]},
+                "force_replace": True,
+            },
+        )
+        assert forced["config_updated"] is True
 
         # 5. Update metadata (change title) via ha_config_set_dashboard
         logger.info("Updating dashboard metadata...")
@@ -169,6 +198,87 @@ class TestDashboardLifecycle:
         )
 
         logger.info("Basic dashboard lifecycle test completed successfully")
+
+    async def test_settings_home_assistant_keeps_beside_a_dashboard(self, mcp_client):
+        """A path without a hyphen, the default dashboard and the built-in
+        Overview's preferences are written and read back."""
+        path = f"e2e{uuid4().hex[:8]}"
+        favorites = {"favorite_entities": ["sun.sun"]}
+        restore: dict[str, Any] = {}
+        async with MCPAssertions(mcp_client) as mcp:
+            try:
+                created = await mcp.call_tool_success(
+                    "ha_config_set_dashboard",
+                    {
+                        "url_path": path,
+                        "title": "E2E Default",
+                        "allow_single_word": True,
+                        "set_default": True,
+                    },
+                )
+                assert created["default_panel"] == path
+                saved = await mcp.call_tool_success(
+                    "ha_config_set_dashboard",
+                    {"url_path": "home", "overview_preferences": favorites},
+                )
+                restore = saved["previous"]["overview_preferences"] or {}
+                read = await mcp.call_tool_success(
+                    "ha_config_get_dashboard", {"url_path": "home"}
+                )
+                assert read["overview_preferences"] == favorites
+            finally:
+                with CleanupSteps() as cleanup:
+                    with cleanup.step():
+                        await mcp.call_tool_success(
+                            "ha_config_set_dashboard",
+                            {
+                                "url_path": "home",
+                                "overview_preferences": restore,
+                                "set_default": True,
+                            },
+                        )
+                    with cleanup.step():
+                        await safe_call_tool(
+                            mcp_client, "ha_config_delete_dashboard", {"url_path": path}
+                        )
+
+    @pytest.mark.requires_component_surface
+    async def test_taking_control_of_a_strategy_dashboard(self, mcp_client):
+        """The first call returns the frontend's notice, the second replaces
+        the strategy."""
+        path = f"e2e-strategy-{uuid4().hex[:8]}"
+        own = {"views": [{"title": "Mine", "cards": []}]}
+        async with MCPAssertions(mcp_client) as mcp:
+            try:
+                await mcp.call_tool_success(
+                    "ha_config_set_dashboard",
+                    {
+                        "url_path": path,
+                        "title": "E2E Strategy",
+                        "config": {"strategy": {"type": "home"}},
+                    },
+                )
+                read = await mcp.call_tool_success(
+                    "ha_config_get_dashboard", {"url_path": path}
+                )
+                edit = {
+                    "url_path": path,
+                    "config": own,
+                    "config_hash": read["config_hash"],
+                }
+                notice = await mcp.call_tool_failure("ha_config_set_dashboard", edit)
+                assert "take_control" in notice["error"]["suggestion"]
+                await mcp.call_tool_success(
+                    "ha_config_set_dashboard", {**edit, "take_control": True}
+                )
+                after = await mcp.call_tool_success(
+                    "ha_config_get_dashboard", {"url_path": path}
+                )
+                assert after["config"] == own
+            finally:
+                await safe_call_tool(
+                    mcp_client, "ha_config_delete_dashboard", {"url_path": path}
+                )
 
     async def test_strategy_based_dashboard(self, mcp_client):
         """Test creating strategy-based dashboard (auto-generated)."""
@@ -527,6 +637,7 @@ class TestDashboardIdentifierResolution:
                     "config": {
                         "views": [{"cards": [{"type": "markdown", "content": "v2"}]}]
                     },
+                    "config_hash": create_data["config_hash"],
                 },
             )
             assert update_data["success"] is True

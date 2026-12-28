@@ -41,7 +41,7 @@ _GUIDE_ARGS = {"file": "references/automation-actions.md"}
             {"name": "ha_get_skill_guide", "arguments": _GUIDE_ARGS},
         ),
         make_context("ha_search_tools", {"tools": ["ha_call_service"]}),
-        make_context("ha_dev_manage_server", {"action": "info"}),
+        make_context("ha_dev_manage_mcp_server", {"action": "info"}),
     ],
     ids=["skill_guide", "proxied_skill_guide", "search_tools", "dev_prefix"],
 )

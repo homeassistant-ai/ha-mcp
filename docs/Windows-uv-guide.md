@@ -2,57 +2,25 @@
 
 Control Home Assistant with Claude Desktop in about 10 minutes.
 
-**Works with free Claude account** - no subscription needed.
+**Works with a free Claude account.** No subscription needed.
 
 ## Step 1: Create a Claude Account
 
 Go to [claude.ai](https://claude.ai) and create a free account.
 
-## Step 2: Run the Installer
+## Step 2: Connect to your Home Assistant
 
-Open **Windows PowerShell** (from Start menu) and paste:
+Open the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/), choose **uvx (Python)** or **Docker**, and select Claude Desktop. Use your Home Assistant URL and a long-lived access token from your Home Assistant profile. Start the HTTP server and copy the generated client configuration into Claude Desktop.
 
-```powershell
-irm https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/scripts/install-windows.ps1 | iex
-```
-
-This installs the required tools and configures Claude Desktop for the demo environment.
-
-<details>
-<summary><strong>Manual Installation</strong> (if the installer doesn't work)</summary>
-
-### Install uv
-
-Open **PowerShell** or **cmd**:
+Claude Desktop reads `%APPDATA%\Claude\claude_desktop_config.json`. If you installed it from the **Microsoft Store**, run this in PowerShell to find your config path (current Store builds use `%LOCALAPPDATA%\Claude-Data`, older ones the package's `LocalCache`):
 
 ```powershell
-winget install astral-sh.uv -e
+$pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue | Select-Object -First 1
+$dirs = @("$env:APPDATA\Claude")
+if ($pkg) { $dirs = @("$env:LOCALAPPDATA\Claude-Data\$($pkg.PackageFamilyName)", "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\Claude") }
+$dir = @($dirs | Where-Object { Test-Path $_ })[0]; if (-not $dir) { $dir = $dirs[0] }
+"$dir\claude_desktop_config.json"
 ```
-
-### Configure Claude Desktop
-
-1. Open Claude Desktop
-2. **Settings** → **Developer** → **Edit Config**
-3. Paste:
-
-```json
-{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "https://ha-mcp-demo-server.qc-h.net",
-        "HOMEASSISTANT_TOKEN": "demo"
-      }
-    }
-  }
-}
-```
-
-4. Save and restart Claude: **File → Exit**, then reopen.
-
-</details>
 
 ## Step 3: Install or Restart Claude Desktop
 
@@ -65,71 +33,17 @@ Already have it? Restart it: **File → Exit**, then reopen.
 Open Claude Desktop and ask:
 
 ```
-Can you see my Home Assistant?
+List my Home Assistant entities without making any changes.
 ```
 
-Claude should respond with a list of entities from the demo environment (lights, sensors, switches, etc.).
+Claude should list entities from your Home Assistant instance.
 
-## Step 5: Explore the Demo
+## Step 5: Share Your Feedback
 
-The demo environment is a real Home Assistant you can experiment with:
+Tell us how you use ha-mcp:
 
-- **Web UI:** https://ha-mcp-demo-server.qc-h.net
-- **Login:** `mcp` / `mcp`
-- **Note:** Resets weekly - your changes won't persist
-
-Try asking Claude:
-- "Turn on the kitchen lights"
-- "What's the temperature in the living room?"
-- "Create an automation that turns off all lights at midnight"
-
-## Step 6: Connect Your Home Assistant
-
-Ready to use your own Home Assistant? Edit the config file.
-
-If you installed Claude Desktop from the **Microsoft Store**, run this in PowerShell to find your config path:
-
-```powershell
-$pkg = Get-AppxPackage -Name Claude -ErrorAction SilentlyContinue | Select-Object -First 1; if ($pkg) { "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\Claude\claude_desktop_config.json" } else { "$env:APPDATA\Claude\claude_desktop_config.json" }
-```
-
-Or open it directly (works for the **traditional installer**):
-
-```powershell
-notepad "$env:APPDATA\Claude\claude_desktop_config.json"
-```
-
-Replace the demo values:
-
-```json
-{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "http://homeassistant.local:8123",
-        "HOMEASSISTANT_TOKEN": "your_long_lived_token"
-      }
-    }
-  }
-}
-```
-
-**To get your token:**
-1. Open Home Assistant in your browser
-2. Click your username (bottom left)
-3. **Security** tab → **Long-lived access tokens**
-4. Create token → Copy immediately (shown only once)
-
-Then restart Claude: **File → Exit**, then reopen.
-
-## Step 7: Share Your Feedback
-
-We'd love to hear how you're using ha-mcp!
-
-- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)** — Share your automations, ask questions
-- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)** — Report bugs or request features
+- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)**: share your automations and ask questions
+- **[GitHub Issues](https://github.com/homeassistant-ai/ha-mcp/issues)**: report bugs or request features
 
 ---
 

@@ -15,14 +15,20 @@ These tools are critical for configuration safety and disaster recovery.
 """
 
 import asyncio
+import json
 import logging
 import os
 import time
 
 import pytest
-from haos_runtime import HA_MCP_DEV_ADDON_SLUG, is_haos_backend_selected
+from haos_runtime import (
+    HA_MCP_DEV_ADDON_SLUG,
+    is_haos_backend_selected,
+    is_haos_inaddon_mode,
+)
 
 from ...utilities.assertions import MCPAssertions, safe_call_tool
+from ...utilities.cleanup import CleanupSteps
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +36,40 @@ logger = logging.getLogger(__name__)
 def _error_message(data: dict) -> str:
     error = data.get("error", {})
     return error.get("message", str(error)) if isinstance(error, dict) else str(error)
+
+
+async def _create_snapshot(mcp_client, arguments: dict) -> dict:
+    """Create a snapshot backup, again once if a file vanished mid-archive.
+
+    Core archives /config while files in it keep changing: its stores save
+    through a temporary file in .storage that is then renamed into place (a
+    registry saves up to 10 s after a change, so earlier tests leave saves
+    pending). A file that disappears mid-archive fails the whole backup, and
+    Core logs "Error adding <file> to tarfile: [Errno 2] No such file or
+    directory". That write has landed by the time the job fails, so a second
+    backup archives settled files. Only an error logged during this attempt
+    counts (the log keeps earlier ones); any other failure is returned as it
+    came.
+    """
+    before = await _vanished_mid_archive(mcp_client)
+    data = await safe_call_tool(mcp_client, "ha_manage_backup", arguments)
+    if data.get("success") or not await _vanished_mid_archive(mcp_client) - before:
+        return data
+    logger.warning("A file vanished while Core archived it; creating the backup again")
+    return await safe_call_tool(mcp_client, "ha_manage_backup", arguments)
+
+
+async def _vanished_mid_archive(mcp_client) -> set[str]:
+    """Core's logged "file vanished while archiving" errors, one key each."""
+    async with MCPAssertions(mcp_client) as mcp:
+        logs = await mcp.call_tool_success(
+            "ha_get_logs", {"source": "system", "search": "to tarfile"}
+        )
+    return {
+        f"{entry.get('timestamp')} {json.dumps(entry.get('message'))}"
+        for entry in (logs.get("data") or logs).get("entries", [])
+        if "No such file or directory" in json.dumps(entry.get("message"))
+    }
 
 
 @pytest.mark.convenience
@@ -49,10 +89,8 @@ class TestBackupTools:
         try:
             # Create backup without name (auto-generated)
             logger.info("📦 Creating backup (auto-named)...")
-            data = await safe_call_tool(
-                mcp_client,
-                "ha_manage_backup",
-                {"scope": "snapshot", "action": "create"},
+            data = await _create_snapshot(
+                mcp_client, {"scope": "snapshot", "action": "create"}
             )
 
             logger.info(f"📦 Backup creation result: {data}")
@@ -120,9 +158,8 @@ class TestBackupTools:
             custom_name = f"E2E_Test_Backup_{int(time.time())}"
             logger.info(f"📦 Creating backup: {custom_name}...")
 
-            data = await safe_call_tool(
+            data = await _create_snapshot(
                 mcp_client,
-                "ha_manage_backup",
                 {"scope": "snapshot", "action": "create", "name": custom_name},
             )
 
@@ -173,8 +210,6 @@ class TestBackupTools:
         This test validates that restore properly checks for backup existence
         and provides helpful error messages, WITHOUT actually performing a restore.
 
-        Marked as slow because we test the safety backup creation flow.
-
         TODO: Actual restore testing would be valuable but tricky to implement.
         Would need to verify system state before/after restore, handle HA restart,
         and ensure test environment can recover. See GitHub wiki tech debt section.
@@ -223,26 +258,25 @@ class TestBackupTools:
             logger.error(f"❌ Backup restore validation test failed: {e}")
             raise
 
-    async def test_backup_of_an_app_that_is_not_installed_is_refused(self, mcp_client):
-        """Supervisor leaves a slug it does not have out of a backup without an
-        error, so the request is refused before a backup starts; a Core install
-        refuses any app. The installed dev app must not be named: an app list
-        read as empty would name it too."""
-        expected = (
-            "apps not installed: e2e_not_installed"
-            if is_haos_backend_selected()
-            else "need a Supervisor install"
-        )
+    async def test_backup_naming_an_app_that_is_not_installed(self, mcp_client):
+        """Supervisor makes the backup without an app it does not have, and the
+        result lists the apps the backup holds; on a Core install Home
+        Assistant's backup manager refuses any app itself."""
+        params = {
+            "scope": "snapshot",
+            "action": "create",
+            "include_addons": [HA_MCP_DEV_ADDON_SLUG, "e2e_not_installed"],
+        }
         async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
-                "ha_manage_backup",
-                {
-                    "scope": "snapshot",
-                    "action": "create",
-                    "include_addons": [HA_MCP_DEV_ADDON_SLUG, "e2e_not_installed"],
-                },
-                expected_error=expected,
-            )
+            if not is_haos_backend_selected():
+                await mcp.call_tool_failure(
+                    "ha_manage_backup",
+                    params,
+                    expected_error="Addons and folders are not supported by core backup",
+                )
+                return
+            data = await mcp.call_tool_success("ha_manage_backup", params)
+        assert [app["slug"] for app in data["addons"]] == [HA_MCP_DEV_ADDON_SLUG]
 
     async def test_snapshot_list(self, mcp_client):
         """
@@ -271,8 +305,67 @@ class TestBackupTools:
         for entry in data["backups"]:
             assert "backup_id" in entry
             assert "date" in entry
+        # Only a Supervisor install has Home Assistant's backup-before-update
+        # settings, and Supervisor refuses them to the app, which says so.
+        settings_warnings = [
+            w for w in data.get("warnings", []) if "before-update" in w
+        ]
+        if is_haos_inaddon_mode():
+            assert "update_backup_settings" not in data, data
+            assert settings_warnings, data
+        elif is_haos_backend_selected():
+            assert isinstance(data["update_backup_settings"], dict), data
+            assert not settings_warnings, data
+        else:
+            assert "update_backup_settings" not in data, data
+            assert not settings_warnings, data
+
+        # What create and configure take. Supervisor's local storage and Core's
+        # are each named by their own agent.
+        assert data["backup_settings"]["create_backup"], data
+        local = "hassio.local" if is_haos_backend_selected() else "backup.local"
+        assert local in [where["agent_id"] for where in data["locations"]], data
+        assert ("default_backup_mount" in data) is is_haos_backend_selected(), data
 
         logger.info(f"✅ Snapshot list returned {data['count']} backup(s)")
+
+    async def test_automatic_backup_settings_are_changed(self, mcp_client):
+        """Each backend's route to Core's settings, and with a Supervisor to its
+        default backup location, accepts the change, not only the read."""
+        call = {"scope": "snapshot", "action": "configure"}
+        async with MCPAssertions(mcp_client) as mcp:
+            listing = await mcp.call_tool_success(
+                "ha_manage_backup", {"scope": "snapshot", "action": "list"}
+            )
+            before = listing["backup_settings"]["create_backup"]["include_database"]
+            try:
+                changed = await mcp.call_tool_success(
+                    "ha_manage_backup",
+                    {
+                        **call,
+                        "backup_settings": {
+                            "create_backup": {"include_database": not before}
+                        },
+                    },
+                )
+                create = changed["backup_settings"]["create_backup"]
+                assert create["include_database"] is not before
+            finally:
+                with CleanupSteps() as cleanup, cleanup.step():
+                    await mcp.call_tool_success(
+                        "ha_manage_backup",
+                        {
+                            **call,
+                            "backup_settings": {
+                                "create_backup": {"include_database": before}
+                            },
+                        },
+                    )
+            if is_haos_backend_selected():
+                local = await mcp.call_tool_success(
+                    "ha_manage_backup", {**call, "default_backup_mount": ""}
+                )
+                assert local["default_backup_mount"] is None
 
     async def test_backup_config_password_retrieval(self, mcp_client):
         """
@@ -287,10 +380,8 @@ class TestBackupTools:
         try:
             # Create a backup (which internally retrieves config/password)
             logger.info("📦 Creating backup to test config retrieval...")
-            data = await safe_call_tool(
-                mcp_client,
-                "ha_manage_backup",
-                {"scope": "snapshot", "action": "create"},
+            data = await _create_snapshot(
+                mcp_client, {"scope": "snapshot", "action": "create"}
             )
 
             logger.info(f"📦 Backup result: {data}")
@@ -402,9 +493,8 @@ class TestSnapshotDelete:
         """
         logger.info("🗑️ Testing snapshot delete refuses a too-young backup...")
 
-        created = await safe_call_tool(
+        created = await _create_snapshot(
             mcp_client,
-            "ha_manage_backup",
             {
                 "scope": "snapshot",
                 "action": "create",
@@ -419,9 +509,8 @@ class TestSnapshotDelete:
 
         await asyncio.sleep(1.1)
 
-        newer = await safe_call_tool(
+        newer = await _create_snapshot(
             mcp_client,
-            "ha_manage_backup",
             {
                 "scope": "snapshot",
                 "action": "create",
@@ -463,15 +552,14 @@ class TestSnapshotDelete:
         """
         logger.info("🗑️ Testing snapshot delete success path...")
 
-        from ha_mcp.config import _reset_global_settings
+        from ha_mcp.config import reset_global_settings
 
         monkeypatch.setenv("SNAPSHOT_DELETE_MIN_AGE_DAYS", "0")
-        _reset_global_settings()
+        reset_global_settings()
 
         # Two backups so the target is never the single newest snapshot.
-        target = await safe_call_tool(
+        target = await _create_snapshot(
             mcp_client,
-            "ha_manage_backup",
             {
                 "scope": "snapshot",
                 "action": "create",
@@ -489,9 +577,8 @@ class TestSnapshotDelete:
         # precision, making `target` spuriously look like the newest.
         await asyncio.sleep(1.1)
 
-        newer = await safe_call_tool(
+        newer = await _create_snapshot(
             mcp_client,
-            "ha_manage_backup",
             {
                 "scope": "snapshot",
                 "action": "create",

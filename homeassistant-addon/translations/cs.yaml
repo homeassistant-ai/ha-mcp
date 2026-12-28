@@ -51,13 +51,12 @@ configuration:
       Vyžaduje restart. Rozsah 2–10.
   enable_tool_security_policies:
     name: Povolit zásady zabezpečení nástrojů (pokročilé)
-    description: Podmiňuje vysoce rizikové volání nástrojů (ovládání zámků/alarmů,
-      zápisy automatizací atd.) schválením uživatelem. Když je volán chráněný nástroj,
-      agent řekne uživateli, aby otevřel záložku Zásady zabezpečení nástrojů ve webovém
-      rozhraní a klikl na Schválit, než volání pokračuje. Pravidla pro jednotlivé
-      nástroje s volitelnými podmínkami argumentů se konfigurují na záložce Zásady
-      zabezpečení nástrojů. Ve výchozím nastavení vypnuto. Vyžaduje restart, aby se
-      projevilo.
+    description: Zabezpečte kritická volání nástrojů (ovládání zámků/alarmů, zápis
+      automatizací atd.) vyžadováním schválení uživatelem. Když je volán zabezpečený
+      nástroj, agent vyzve uživatele, aby otevřel kartu Zásady zabezpečení nástrojů
+      ve webovém rozhraní a kliknul na Schválit, než volání pokračuje. Pravidla pro
+      jednotlivé nástroje s volitelnými podmínkami argumentů se konfigurují na kartě
+      Zásady zabezpečení nástrojů. Ve výchozím nastavení vypnuto.
   enable_security_policy_tool:
     name: Povolit agentům AI upravovat bezpečnostní zásady nástrojů
     description: 'Registruje nástroj ha_manage_security_policy, který umožňuje připojeným
@@ -66,34 +65,62 @@ configuration:
       zabezpečení nástrojů“ výše: toto řídí, kdo může pravidla upravovat, nikoli zda
       jsou vynucována. Nástroj nemůže vidět ani rozhodovat o čekajících schváleních.
       Chcete-li zachovat lidskou kontrolu, zablokujte nástroj před jeho povolením:
-      zapněte „security gated“ pro „Manage Security Policy“ na kartě Nástroje ve webovém
-      uživatelském rozhraní. Vyžaduje restart, aby se projevilo.'
+      zapněte „zabezpečeno“ pro „Spravovat bezpečnostní politiku“ na kartě Nástroje
+      ve webovém uživatelském rozhraní. Vyžaduje restart, aby se projevilo.'
   read_only_mode:
     name: Režim pouze pro čtení
-    description: Vypne všechny nástroje pro zápis a odstraní schopnost nástrojů provádět
-      jakékoli zápisy nebo destruktivní volání. Smíšené nástroje pro čtení/zápis –
-      zálohy, aplikace (doplňky), preference energie, hlasové pipelines a režim kódu,
-      pokud je povolen – zůstávají k dispozici se zablokovanými operacemi zápisu.
-      Stejný přepínač jako na kartě Tools ve webovém rozhraní. Ve výchozím nastavení
-      vypnuto. K projevům změn je vyžadován restart.
+    description: Přepne všechny nástroje pro zápis do vypnutého stavu a odebere nástrojům
+      možnost provádět jakákoliv zápisová nebo destruktivní volání. Nástroj, který
+      zároveň čte i zapisuje a jehož čtení žádný jiný nástroj nenabízí, zůstane k
+      dispozici, ale jeho operace zápisu budou zablokovány. Stejný přepínač jako karta
+      Nástroje ve webovém rozhraní. Ve výchozím stavu vypnuto. Pro projevení změn
+      je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: Odstraní citlivé údaje z odpovědí nástrojů před jejich odesláním
-      AI asistentovi. Možnosti aplikace (doplňku) a pole integrací označená jako hesla
-      jsou nahrazena značkou pro nastaveno/prázdno (aby bylo možné odpovědět na otázku
-      „je toto pověření nakonfigurováno?“), a z ostatních odpovědí nástrojů jsou odstraněny
-      tajné hodnoty, které server již zaznamenal (hodnoty kratší než 6 znaků se přeskočí,
-      protože nahrazování drobných fragmentů by poškodilo nesouvisející výstup). Ostatní
-      pole se nerozpoznávají, s výjimkou privátních klíčů v možnostech aplikací a
-      níže uvedených názvů možností aplikací. Ve výchozím nastavení vypnuto.
+    description: 'Skrývá tajné údaje z odpovědí nástrojů předtím, než dorazí k AI
+      asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže na otázku
+      „je toto pověření nakonfigurováno?“ lze odpovědět): možnosti doplňků (add-on)
+      a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, níže
+      uvedené názvy, ID webhooků, šifrovací klíč zálohy Home Assistant a výchozí kód
+      zámku nebo alarmu. Když Supervisor odmítne možnosti doplňku, jeho zpráva cituje
+      všechny z nich; jsou nahrazeny jako celek, včetně necitlivých možností. Žádné
+      jiné tajné údaje nejsou detekovány. Tyto údaje jsou skryty vždy, když je toto
+      nastavení zapnuté; níže uvedený seznam je pouze doplňuje. Možnosti integrace,
+      které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud
+      nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč
+      skrytý tímto způsobem (nikoliv však ID webhooku nebo kód) je rovněž odstraněn
+      z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se přeskočí,
+      protože nahrazování malých fragmentů by poškodilo nesouvisející výstup. Nástroje
+      pro přímý přístup k souborům nemusí důsledně dodržovat „Redigovat tajemství“
+      nebo viditelnost entit, protože jsou považovány za nástroje záchranného typu.
+      Čtení souboru vrátí text souboru v uloženém stavu, včetně ID webhooků, mínus
+      hesla a klíče, které server již skryl. Ve výchozím nastavení vypnuto.'
   redact_app_option_keys:
-    name: Další klíče možností aplikace k utajení
-    description: Názvy možností aplikace (doplňku), které se mají utajit podobně jako
-      pole pro hesla, pro aplikace, jejichž schéma ukládá tajný údaj jako prostý text
-      (například backup_password). Názvy oddělte čárkami nebo novými řádky. Název
-      platí pro každou aplikaci; zápisem app_slug:name jej omezíte na jednu aplikaci.
-      Pojmenování skupiny možností zahrnuje každou možnost v ní. Používá se pouze
-      tehdy, když je zapnuto Skrýt tajné údaje. Ve výchozím nastavení prázdné.
+    name: Další názvy k utajení
+    description: 'Názvy k utajení oddělené čárkami nebo novými řádky. Název je možnost
+      doplňku (add-on), která se má skrýt jako pole hesla, pro doplňky, jejichž schéma
+      ukládá tajný údaj jako prostý text (například backup_password), a také pole
+      jakékoli odpovědi nástroje (například access_token). Napište app:name pouze
+      pro možnosti doplňků, app_slug:name pro jeden doplněk nebo entity_id:name (například
+      camera.front_door:access_token) pro jednu entitu: to platí tam, kde odpověď
+      obsahuje pole uvnitř záznamu dané entitě, přičemž odpověď, která jej obsahuje
+      v jiném tvaru, jej zachová. Nahrazuje se pouze uvedené pole: stejná hodnota
+      v jiném poli, jako je token v entity_picture kamery, zůstává čitelná, pokud
+      toto pole není také uvedeno. Pole uvnitř textu, jako je obsah souboru YAML,
+      se neshoduje. Dokud seznam uvádí pole, zápis, který odešle zpět značku utajení,
+      je odmítnut, takže utajená hodnota se nikdy neuloží přes skutečnou; chcete-li
+      pole napsat, odeberte jej ze seznamu a přečtěte jej znovu. Pojmenování skupiny
+      možností pokrývá každou možnost v ní. Tento seznam pouze doplňuje vestavěná
+      utajení, která zde nelze vypnout. Skrývá pouze tehdy, když je zapnuto Redigovat
+      tajemství; odmítnutí takového zápisu platí vždy, když je pole uvedeno. Ve výchozím
+      nastavení prázdné.'
+  legacy_component_fallback:
+    name: Záložní řešení pro starší komponentu
+    description: Použít omezené funkce dostupné bez ha_mcp_tools, pokud komponenta
+      neodpovídá verzi serveru nebo selže příkaz. Povolte toto pro zachování předchozího
+      chování nebo pokud nemůžete provést aktualizaci. Během spouštění vás nástroje
+      stále vyzývají k opakování. Ve výchozím nastavení vypnuto. Vztahuje se pouze
+      na externí servery.
   ipv6_allowed_networks:
     name: Další povolené sítě IPv6
     description: 'Klienti IPv6 přistupují k vlastnímu portu tohoto serveru pouze z
@@ -118,15 +145,24 @@ configuration:
       snížit přesnost zápisu. Vyžaduje restart, aby se projevilo.'
   enable_strict_mandatory_bps:
     name: Přísný režim osvědčených postupů
-    description: 'Přísný režim: zabraňuje klientovi používat nástroj, dokud neprokáže,
-      že si přečetl osvědčené postupy. Pokud je zapnuto, šest nástrojů pro zápis osvědčených
-      postupů (automatizace, skripty, scény, pomocníci, řídicí panely, čistý YAML)
-      je blokováno a vrátí chybu, která klientovi nařídí přečíst si dovednost osvědčených
-      postupů pomocí ha_get_skill_guide a vrátit potvrzovací klíč, který tam získá.
-      Pokud je zapnuto, nástroj ha_get_skill_guide je uzamčen jako povolený — je jediným
-      vydavatelem potvrzovacího klíče. Je podřízeno výše uvedené možnosti „Připojit
-      dovednosti osvědčených postupů při zápisu“ a je neaktivní, pokud je tato nadřazená
-      možnost vypnuta. Vyžaduje restart, aby se projevilo.'
+    description: 'Strict mód: zabrání klientovi používat nástroj, dokud neprokáže,
+      že si přečetl osvědčené postupy. Když je zapnutý, nástroje, které pokrývá (automatizace,
+      skripty, scény, pomocníci, nástěnky, surové YAML, volání služeb a správa Assist,
+      kromě těch vyjmenovaných níže), jsou zablokovány a vrací chybu instruující klienta,
+      aby si přečetl návod na osvědčené postupy pomocí ha_get_skill_guide a předal
+      zpět potvrzovací klíč, který tam získá. Během zapnutí je nástroj ha_get_skill_guide
+      uzamčen jako povolený – je jediným poskytovatelem potvrzovacího klíče. Podřízená
+      položka volby "Připojit dovednosti osvědčených postupů při zápisu" výše a neaktivní,
+      pokud je nadřazená položka vypnutá. Aby se projevila, vyžaduje restart.'
+  strict_bps_ungated_tools:
+    name: Klíč osvědčených postupů podle nástroje
+    description: Které z nástrojů pokrytých přísným módem vyžadují potvrzovací klíč.
+      Na stránce nastavení zrušte zaškrtnutí nástroje, abyste klientům umožnili jej
+      volat bez klíče. Možnost aplikace (doplňku) obsahuje pouze vyjmuté nástroje
+      jako názvy oddělené čárkami (např. ha_call_service); prázdná hodnota znamená
+      klíč vyžaduje každý pokrytý nástroj. ha_call_service a ha_manage_pipeline mohou
+      spouštět a měnit automatizace, takže jejich vyjmutí dává klientům způsob, jak
+      obejít klíč u ostatních nástrojů.
   enable_auto_backup:
     name: Automatické zálohování úprav
     description: Uložit snímek entity před každým voláním nástroje pro zápis nebo
@@ -148,22 +184,36 @@ configuration:
       ha_manage_backup a odpovídajících zálohovacích služeb a příkazů v ha_call_service.
       Vypnutím této možnosti zablokujete všechny akce se zálohami, včetně výpisu.
       Smazání zálohy je k dispozici pouze prostřednictvím ha_manage_backup a vyžaduje
-      také povolení smazání zálohy. Úpravy záloh a akce se zálohami, které uživatel
+      také „Povolit smazání snímků“. Úpravy záloh a akce se zálohami, které uživatel
       provádí v uživatelském rozhraní nastavení webu, zůstávají k dispozici.
   backup_read_only:
     name: Nastavit správu záloh jako jen pro čtení
-    description: Umožnit asistentům AI vypisovat, zobrazovat a porovnávat zálohy úprav
-      a vypisovat úplné zálohy HA, když jsou povoleny akce se zálohami. Blokuje ruční
-      vytváření záloh, obnovení (včetně obnovení úprav) a mazání, včetně odpovídajících
-      zálohovacích služeb a příkazů v ha_call_service. Automatické zálohy před úpravami
-      pokračují. Akce se zálohami, které uživatel provádí v uživatelském rozhraní
-      nastavení webu, zůstávají k dispozici.
+    description: Umožnit AI asistentům zobrazovat seznam, prohlížet a provádět diff
+      úprav záloh a zobrazovat seznam úplných snapshotů HA, když jsou povoleny akce
+      snapshotů. Blokovat ruční vytváření, obnovení (včetně obnovení úprav), mazání
+      záloh a změny nastavení záloh v Home Assistant, včetně odpovídajících služeb
+      zálohování a příkazů v ha_call_service. Automatické zálohy před úpravami pokračují.
+      Akce zálohování, které uživatel provádí v uživatelském rozhraní nastavení webu,
+      zůstávají k dispozici.
+  enable_settings_transfer_actions:
+    name: Povolit ha_manage_backup exportovat a importovat nastavení
+    description: Umožnit AI asistentům stáhnout soubor nastavení tohoto serveru a
+      importovat jej prostřednictvím ha_manage_backup, stejně jako to dělá tlačítko
+      Export a Import na kartě Nastavení serveru. Import zachovává nastavení pouze
+      pro lidi a změna bezpečnostní politiky, viditelnosti entit nebo oprávnění pro
+      File & YAML Tools také vyžaduje přístup k bezpečnostní politice Vývojářských
+      nástrojů. Import může také zapnout vývojářský režim, nástroje a funkce a vypnout
+      ochrany, jako je redakce tajných údajů, ověřování SSL a seznam povolených IPv6,
+      jak uvádí soubor, takže po importu provedeném AI asistentem zkontrolujte své
+      nastavení.
   enable_snapshot_delete:
     name: Povolit smazání snímků
-    description: Umožnit ha_manage_backup mazat úplné zálohy Home Assistant. Záloha
-      může být poslední záchranou po chybné změně, proto ji musí uživatel zapnout.
-      Plánované zálohy, nejnovější záloha a zálohy mladší než minimální stáří zůstávají
-      chráněny.
+    description: Umožnit nástroji ha_manage_backup mazat úplné snapshoty Home Assistant.
+      Snapshot může být poslední záchranou po chybné změně, proto to musí uživatel
+      povolit. Plánované zálohy, nejnovější snapshot a snapshoty mladší než minimální
+      věk zůstávají chráněny. To také umožňuje změnit, kolik záloh Home Assistant
+      uchovává nebo po jakou dobu; Home Assistant smaže ty, které se již neuchovávají,
+      včetně plánovaných záloh.
   snapshot_delete_min_age_days:
     name: Minimální stáří snímku pro smazání (dny)
     description: Jak stará musí být záloha ve dnech, než ji bude možné smazat. Hodnota
@@ -184,6 +234,24 @@ configuration:
       horní části karty Nástroje a nelze je odepnout z webového uživatelského rozhraní
       Nastavení, aniž byste nejprve zrušili toto nastavení. Užitečné v kombinaci s
       vyhledáváním nástrojů. Názvy nástrojů oddělené čárkami.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Pro Cloudflare Tunnel směřující na port této aplikace (doplňku) za
+      aplikací Cloudflare Access, jako je například ta s Managed OAuth. Jakmile jsou
+      vyplněna obě pole, požadavek přicházející přes Cloudflare vyžaduje platný přístupový
+      token pro tuto aplikaci, jinak obdrží chybu 403. Klienti v rámci vaší místní
+      sítě a Home Assistant Ingress jej nepotřebují. Volání aplikace Webhook Proxy,
+      která se do Home Assistant dostávají přes Cloudflare, jsou odmítnuta. Vyžaduje
+      restart.
+    fields:
+      team_domain:
+        name: Doména týmu
+        description: Název nebo doména vašeho týmu v Cloudflare Zero Trust, například
+          myteam nebo myteam.cloudflareaccess.com.
+      audience:
+        name: Značka publika aplikace (AUD)
+        description: Značka publika aplikace (AUD) pro aplikaci Access, kterou najdete
+          v jejích Dalších nastaveních v Cloudflare Zero Trust.
   secret_path:
     name: Přepsání tajné cesty
     description: 'Volitelná vlastní HTTP cesta pro server MCP. Ponechte prázdné pro

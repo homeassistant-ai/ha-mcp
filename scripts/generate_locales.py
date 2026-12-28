@@ -25,12 +25,8 @@ key and field the text is resolved in override order:
 A locale that lacks a key falls back to English, mirroring the settings UI's
 own per-key fallback, so every generated catalog is structurally complete.
 An option whose schema type carries a range (``int(0,32)``) gets
-``common.range`` appended to its description.
-
-Best-effort locales are still generated when their canonical catalog is valid.
-If one is invalid, generation uses an empty override map (therefore English
-fallback), and ``--check`` reports any best-effort output drift as a warning
-instead of returning failure.
+``common.range`` appended to its description. A nested group's options are
+keyed ``<group>.<option>`` and written under the group's ``fields``.
 
 ``FEATURE_META`` (the settings UI's English fallback for feature rows, and
 the row order) is generated from ``en.json``'s ``features.*`` keys between
@@ -50,14 +46,15 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
-from ha_mcp.settings_ui._i18n import _validate_string_map
-from ha_mcp.settings_ui._locale_policy import is_best_effort_locale
+from ha_mcp.settings_ui.i18n import _validate_string_map, resolve_references
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 LOCALES_DIR = REPO_ROOT / "src" / "ha_mcp" / "settings_ui" / "locales"
+COMPONENT_DIR = REPO_ROOT / "custom_components" / "ha_mcp_tools" / "translations"
 SETTINGS_JS = (
     REPO_ROOT / "src" / "ha_mcp" / "settings_ui" / "settings_js" / "05_feature_flags.js"
 )
@@ -73,78 +70,46 @@ _FEATURE_KEY_RE = re.compile(r"^features\.([a-z0-9_]+)\.label$")
 _SCHEMA_RANGE_RE = re.compile(r"^(?:int|float)\(([^,]+),([^)]+)\)\??$")
 
 
-def _validate_best_effort_messages(
-    value: object, *, context: str, path: Path
-) -> dict[str, str]:
-    """Drop invalid entries while retaining valid best-effort translations."""
-    if not isinstance(value, dict):
-        return _validate_string_map(value, context=context)
-
-    result: dict[str, str] = {}
-    for key, text in value.items():
-        try:
-            result.update(_validate_string_map({key: text}, context=context))
-        except ValueError as exc:
-            entry = (
-                f"{context}.{key}" if isinstance(key, str) else f"{context}[{key!r}]"
-            )
-            print(
-                f"::warning file={path}::Ignoring invalid best-effort locale "
-                f"entry {entry}: {exc}",
-                file=sys.stderr,
-            )
-    return result
-
-
 def load_catalogs() -> dict[str, dict[str, str]]:
-    """Every canonical catalog's ``messages`` section, keyed by locale code.
+    """The ``messages`` of every locale the app pages ship, over English.
 
-    Validated with the runtime loader's own ``_validate_string_map`` so a
-    malformed catalog fails here with the file named, not as a raw exception
-    from deep inside the YAML emitter.
+    Home Assistant only offers its own languages, so an app catalog exists for
+    exactly the codes the component is translated into; a settings-page-only
+    locale has none. Validated with the runtime loader's own
+    ``_validate_string_map`` so a malformed catalog fails here with the file
+    named, not as a raw exception from deep inside the YAML emitter.
     """
     catalogs: dict[str, dict[str, str]] = {}
     for path in sorted(LOCALES_DIR.glob("*.json")):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            if not isinstance(data, dict):
-                raise ValueError(f"{path.name} must contain a JSON object")
-            context = f"{path.name}.messages"
-            messages = data.get("messages")
-            if is_best_effort_locale(path.stem):
-                catalogs[path.stem] = _validate_best_effort_messages(
-                    messages, context=context, path=path
-                )
-            else:
-                catalogs[path.stem] = _validate_string_map(messages, context=context)
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
-            if not is_best_effort_locale(path.stem):
-                raise
-            print(
-                f"::warning file={path}::Using English fallback for best-effort "
-                f"locale {path.stem} because its catalog is invalid: {exc}",
-                file=sys.stderr,
-            )
-            catalogs[path.stem] = {}
+        if not (COMPONENT_DIR / path.name).exists():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"{path.name} must contain a JSON object")
+        catalogs[path.stem] = _validate_string_map(
+            data.get("messages"), context=f"{path.name}.messages"
+        )
     if "en" not in catalogs:
-        raise SystemExit(f"no en.json in {LOCALES_DIR}")
-    return catalogs
+        raise SystemExit(f"no en.json in both {LOCALES_DIR} and {COMPONENT_DIR}")
+    return {
+        code: resolve_references(catalogs["en"], messages)
+        for code, messages in catalogs.items()
+    }
 
 
-def schema(addon_dir: Path) -> dict[str, str]:
-    """One flavor's ``config.yaml`` ``schema:``, in schema order."""
+def schema(addon_dir: Path) -> dict[str, Any]:
+    """One flavor's ``config.yaml`` ``schema:``, in schema order.
+
+    A value is a type string, or a mapping of them for a nested group.
+    """
     config = yaml.safe_load((addon_dir / "config.yaml").read_text(encoding="utf-8"))
-    return {key: str(value) for key, value in config["schema"].items()}
+    return {
+        key: value if isinstance(value, dict) else str(value)
+        for key, value in config["schema"].items()
+    }
 
 
-def schema_keys(addon_dir: Path) -> list[str]:
-    """The option keys of one flavor's ``config.yaml``, in schema order."""
-    return list(schema(addon_dir))
-
-
-def range_sentence(
-    messages: dict[str, str], english: dict[str, str], schema_type: str
-) -> str:
+def range_sentence(messages: dict[str, str], schema_type: str) -> str:
     """``common.range`` filled from an ``int(min,max)`` schema type, or "".
 
     The catalog sentences leave ranges out; the settings UI renders them
@@ -153,8 +118,11 @@ def range_sentence(
     match = _SCHEMA_RANGE_RE.match(schema_type)
     if match is None:
         return ""
-    template = messages.get("common.range", english["common.range"])
-    return template.replace("{min}", match.group(1)).replace("{max}", match.group(2))
+    return (
+        messages["common.range"]
+        .replace("{min}", match.group(1))
+        .replace("{max}", match.group(2))
+    )
 
 
 def feature_keys_in_order(english: dict[str, str]) -> list[str]:
@@ -166,14 +134,8 @@ def feature_keys_in_order(english: dict[str, str]) -> list[str]:
     ]
 
 
-def resolve_text(
-    messages: dict[str, str],
-    english: dict[str, str],
-    flavor: str,
-    key: str,
-    field: str,
-) -> str:
-    """One (key, field) string for one locale, English as the final fallback."""
+def resolve_text(messages: dict[str, str], flavor: str, key: str, field: str) -> str:
+    """One (key, field) string from one locale's messages over English."""
     ui_field = "label" if field == "name" else "help"
     candidates = (
         f"addon_{flavor}.{key}.{field}",
@@ -182,16 +144,12 @@ def resolve_text(
         f"advanced.{key}.{ui_field}",
         f"backup.fields.{key}.{ui_field}",
     )
-    # Locale-then-English per candidate, not all-locale-then-all-English: a
-    # flavor override that the locale has not translated yet must fall back
-    # to the override's ENGLISH — content-correct wording beats a localized
-    # generic that lacks the flavor-specific instructions. The pipeline
-    # fills the override's translation on its next run.
+    # An override the locale has not translated yet is found in English here:
+    # content-correct wording beats a localized generic text that lacks the
+    # flavor-specific instructions.
     for candidate in candidates:
         if candidate in messages:
             return messages[candidate]
-        if candidate in english:
-            return english[candidate]
     raise SystemExit(
         f"no canonical string for add-on option {key!r} field {field!r} — add "
         f"addon.{key}.{field} (or features.{key}.{ui_field}, "
@@ -199,26 +157,43 @@ def resolve_text(
     )
 
 
+def _option_text(
+    flavor: str,
+    key: str,
+    schema_type: str | dict[str, Any],
+    messages: dict[str, str],
+) -> dict[str, Any]:
+    """One option's name and description; a group's also carries its ``fields``."""
+    text: dict[str, Any] = {
+        "name": resolve_text(messages, flavor, key, "name"),
+        "description": resolve_text(messages, flavor, key, "description"),
+    }
+    if isinstance(schema_type, dict):
+        text["fields"] = {
+            child: _option_text(flavor, f"{key}.{child}", kind, messages)
+            for child, kind in schema_type.items()
+        }
+        return text
+    text["description"] = " ".join(
+        part
+        for part in (
+            text["description"],
+            range_sentence(messages, schema_type),
+        )
+        if part
+    )
+    return text
+
+
 def addon_yaml(
     flavor: str,
-    option_schema: dict[str, str],
+    option_schema: dict[str, Any],
     messages: dict[str, str],
-    english: dict[str, str],
     code: str,
 ) -> str:
     """The full text of one flavor's ``translations/<code>.yaml``."""
     configuration = {
-        key: {
-            "name": resolve_text(messages, english, flavor, key, "name"),
-            "description": " ".join(
-                part
-                for part in (
-                    resolve_text(messages, english, flavor, key, "description"),
-                    range_sentence(messages, english, schema_type),
-                )
-                if part
-            ),
-        }
+        key: _option_text(flavor, key, schema_type, messages)
         for key, schema_type in option_schema.items()
     }
     body: str = yaml.safe_dump(
@@ -251,8 +226,8 @@ def feature_meta_block(english: dict[str, str]) -> str:
         "// locales/en.json — edit that file, then run",
         "// scripts/generate_locales.py.",
         "// The master/sub-flag gating these rows describe is enforced by",
-        "// config.py:_apply_feature_flag_overrides; the UI dims sub-rows and",
-        "// re-renders live when the master toggle flips.",
+        "// config.py:_apply_feature_flag_overrides; the UI dims sub-rows",
+        "// live when the master toggle flips.",
         "const FEATURE_META = {",
     ]
     for key in feature_keys_in_order(english):
@@ -290,47 +265,24 @@ def generated_files() -> dict[Path, str]:
         option_schema = schema(addon_dir)
         for code, messages in catalogs.items():
             outputs[addon_dir / "translations" / f"{code}.yaml"] = addon_yaml(
-                flavor, option_schema, messages, english, code
+                flavor, option_schema, messages, code
             )
     outputs[SETTINGS_JS] = settings_js_with_block(feature_meta_block(english))
     return outputs
 
 
 def _committed_text(path: Path) -> str:
-    """Read generated output, tolerating corrupt best-effort locale bytes."""
-    if not path.exists():
-        return ""
-    try:
-        return path.read_text(encoding="utf-8")
-    except UnicodeError as exc:
-        if not is_best_effort_locale(path.stem):
-            raise
-        relative = path.relative_to(REPO_ROOT)
-        print(
-            f"::warning file={relative}::best-effort locale output is not "
-            f"valid UTF-8 and will be treated as stale: {exc}",
-            file=sys.stderr,
-        )
-        return ""
+    """The generated file as it stands on disk, "" when there is none."""
+    return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
 def check() -> int:
     """Exit 1 naming every derived file that no longer matches the canon."""
     stale: list[str] = []
-    best_effort_stale: list[str] = []
     for path, content in generated_files().items():
         committed = _committed_text(path)
         if committed != content:
-            relative = str(path.relative_to(REPO_ROOT))
-            if is_best_effort_locale(path.stem):
-                print(
-                    f"::warning file={relative}::best-effort locale output is "
-                    "out of sync; run python scripts/generate_locales.py to refresh it",
-                    file=sys.stderr,
-                )
-                best_effort_stale.append(relative)
-            else:
-                stale.append(relative)
+            stale.append(str(path.relative_to(REPO_ROOT)))
             diff = difflib.unified_diff(
                 committed.splitlines()[:20],
                 content.splitlines()[:20],
@@ -345,12 +297,6 @@ def check() -> int:
             file=sys.stderr,
         )
         return 1
-    if best_effort_stale:
-        print(
-            "strict derived locale catalogs are in sync; best-effort locale "
-            f"drift was reported above for: {best_effort_stale}"
-        )
-        return 0
     print("derived locale catalogs are in sync")
     return 0
 

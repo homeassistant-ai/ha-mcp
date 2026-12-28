@@ -9,9 +9,10 @@ startup, never silently installed):
 1. **Explicit** — ``HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL`` is set. Used
    verbatim. This is the Docker / Container path (a docker-compose
    sidecar), and also lets HA OS users override auto-discovery.
-2. **HA OS / Supervised** — ``SUPERVISOR_TOKEN`` is present. A supported app
-   (slug ``*_puppet`` or ``*_wpe_screenshot_engine``) is verified through the
-   Supervisor REST API and reached on the internal network by its hostname.
+2. **HA OS / Supervised** — ``SUPERVISOR_TOKEN`` is present (set in the app,
+   and in Core's environment, which the embedded server shares). A supported
+   app (slug ``*_puppet`` or ``*_wpe_screenshot_engine``) is verified through the Supervisor API and
+   reached on the internal network by its hostname.
    The user must install and start the app themselves — we never auto-install.
 3. **Neither** (stdio / standalone) — a clear :class:`ToolError` explaining
    how to enable it.
@@ -21,16 +22,17 @@ from __future__ import annotations
 
 import logging
 import os
-from dataclasses import dataclass
-from typing import Any, Literal
-
-import httpx
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Literal
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..errors import ErrorCode, create_error_response
 from ..tools.helpers import raise_tool_error
 from .theme_guard import EngineCredential, addon_credential_from_options
+
+if TYPE_CHECKING:
+    from ..client.rest_client import HomeAssistantClient
 
 logger = logging.getLogger(__name__)
 
@@ -108,9 +110,8 @@ _INSTALL_HELP = (
     "Dashboard screenshot mode is enabled, but no supported screenshot "
     "engine app is installed. On HA OS / Supervised, add either balloob's "
     f"repository ({_PUPPET_REPO_URL}) or WPE Screenshot Engine's repository "
-    f"({_WPE_REPO_URL}) under Settings > Apps > Install app > ⋮ > Repositories "
-    "(Settings > Add-ons > Add-on store before Home Assistant 2026.2), then "
-    "install and start Puppet or WPE Screenshot Engine. "
+    f"({_WPE_REPO_URL}) under Settings > Apps > Install app > ⋮ > Repositories, "
+    "then install and start Puppet or WPE Screenshot Engine. "
     f"{TOKEN_HINT}. On Docker / Container, run "
     "one of these engines as a sidecar and set "
     "HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL to its reachable URL."
@@ -118,8 +119,7 @@ _INSTALL_HELP = (
 
 _NOT_STARTED_HELP = (
     "The supported screenshot engine app is installed but not started. Open "
-    "Settings > Apps > the selected engine (Settings > Add-ons before Home "
-    f"Assistant 2026.2), {TOKEN_HINT}. "
+    f"Settings > Apps > the selected engine, {TOKEN_HINT}. "
     "Enable 'Start on boot' to keep it available."
 )
 
@@ -169,8 +169,10 @@ def _select_started_verified_engine(
                 "engine's expected identity and schema.",
                 context={"matched_slugs": [slug for slug, _ in addon_infos]},
                 suggestions=[
-                    "Verify the app is Puppet or WPE Screenshot Engine and "
-                    "matches its repository configuration"
+                    (
+                        "Verify the app is Puppet or WPE Screenshot Engine and "
+                        "matches its repository configuration"
+                    )
                 ],
             )
         )
@@ -197,27 +199,7 @@ def _select_started_verified_engine(
     return started[0]
 
 
-def _supervisor_response_data(payload: Any, endpoint: str) -> dict[str, Any]:
-    """Return a Supervisor response's object-shaped data payload."""
-    if not isinstance(payload, dict):
-        raise ValueError(f"Supervisor {endpoint} returned a non-object payload")
-    data = payload.get("data")
-    if not isinstance(data, dict):
-        raise ValueError(f"Supervisor {endpoint} returned invalid data")
-    return data
-
-
-def _supervisor_addon_listing(payload: Any) -> list[dict[str, Any]]:
-    """Return the validated add-on objects from a Supervisor list response."""
-    addons = _supervisor_response_data(payload, "/addons").get("addons")
-    if not isinstance(addons, list) or not all(
-        isinstance(addon, dict) for addon in addons
-    ):
-        raise ValueError("Supervisor /addons returned an invalid addons list")
-    return addons
-
-
-async def resolve_engine() -> EngineTarget:
+async def resolve_engine(client: HomeAssistantClient) -> EngineTarget:
     """Resolve the screenshot engine endpoint, or raise ToolError.
 
     See module docstring for the three-mode resolution order.
@@ -228,11 +210,11 @@ async def resolve_engine() -> EngineTarget:
     if explicit:
         return EngineTarget(
             url=explicit.rstrip("/"),
-            addon_credential=await _addon_credential_best_effort(),
+            addon_credential=await _addon_credential_best_effort(client),
         )
 
     if os.environ.get("SUPERVISOR_TOKEN"):
-        return await _discover_engine_via_supervisor()
+        return await _discover_engine_via_supervisor(client)
 
     raise_tool_error(
         create_error_response(
@@ -252,7 +234,9 @@ async def resolve_engine() -> EngineTarget:
     raise AssertionError("unreachable: raise_tool_error always raises")
 
 
-async def _addon_credential_best_effort() -> EngineCredential | None:
+async def _addon_credential_best_effort(
+    client: HomeAssistantClient,
+) -> EngineCredential | None:
     """Best-effort theme-guard credential for an explicitly configured URL.
 
     HA OS / Supervised users may set ``HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL``
@@ -272,9 +256,10 @@ async def _addon_credential_best_effort() -> EngineCredential | None:
         # The theme guard is specific to Puppet, whose current renderer writes
         # theme changes to the Home Assistant user profile. WPE applies these
         # options temporarily and suppresses the corresponding user-data write.
-        return (
-            await _discover_engine_via_supervisor(preferred_engine="Puppet")
+        found = (
+            await _discover_engine_via_supervisor(client, preferred_engine="Puppet")
         ).addon_credential
+        return replace(found, proven=False) if found else None
     except Exception:
         logger.debug(
             "No Supervisor-discoverable engine credential for the explicit "
@@ -285,94 +270,92 @@ async def _addon_credential_best_effort() -> EngineCredential | None:
 
 
 async def _discover_engine_via_supervisor(
-    *, preferred_engine: str | None = None
+    client: HomeAssistantClient, *, preferred_engine: str | None = None
 ) -> EngineTarget:
     """Find one supported app through the Supervisor and return its endpoint.
 
-    Requires the ha-mcp add-on's ``manager`` role (already declared) for the
-    read-only ``/addons`` + ``/addons/<slug>/info`` endpoints. Raises a
-    ToolError with actionable guidance when no matching engine is available.
-    ``preferred_engine`` is used only for the best-effort Puppet theme guard
-    when the operator configured an explicit URL.
+    Reads the read-only ``/addons`` + ``/addons/<slug>/info`` endpoints through
+    the transport ``ha_manage_app`` uses: the app asks Supervisor with its own
+    ``manager`` role, and the embedded server asks Core's ``supervisor/api``,
+    so Core's ``hassio`` integration reaches Supervisor as Core does (#3221).
+    Raises a ToolError with actionable guidance when no matching engine is
+    available. ``preferred_engine`` is used only for the best-effort Puppet
+    theme guard when the operator configured an explicit URL.
     """
-    from ..client.supervisor_client import make_supervisor_httpx_client
+    from ..tools.app_supervisor_calls import _supervisor_api_call
 
     try:
-        async with make_supervisor_httpx_client(timeout=15.0, verify=True) as sup:
-            listing = await sup.get("/addons")
-            listing.raise_for_status()
-            addons = _supervisor_addon_listing(listing.json())
+        listing = await _supervisor_api_call(client, "/addons")
+        addons: list[dict[str, Any]] = listing["result"]["addons"]
 
-            profiles = tuple(
-                profile
-                for profile in _SUPPORTED_ENGINES
-                if preferred_engine is None or profile.name == preferred_engine
+        profiles = tuple(
+            profile
+            for profile in _SUPPORTED_ENGINES
+            if preferred_engine is None or profile.name == preferred_engine
+        )
+        matches = [
+            a
+            for a in addons
+            if str(a.get("slug", "")).endswith(
+                tuple(profile.slug_suffix for profile in profiles)
             )
-            matches = [
-                a
-                for a in addons
-                if str(a.get("slug", "")).endswith(
-                    tuple(profile.slug_suffix for profile in profiles)
+        ]
+        if not matches:
+            engine_names = (
+                [preferred_engine]
+                if preferred_engine
+                else [profile.name for profile in _SUPPORTED_ENGINES]
+            )
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.RESOURCE_NOT_FOUND,
+                    "A supported screenshot engine app is not installed.",
+                    context={"supported_engines": engine_names},
+                    details=_INSTALL_HELP,
                 )
-            ]
-            if not matches:
-                engine_names = (
-                    [preferred_engine]
-                    if preferred_engine
-                    else [profile.name for profile in _SUPPORTED_ENGINES]
-                )
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.RESOURCE_NOT_FOUND,
-                        "A supported screenshot engine app is not installed.",
-                        context={"supported_engines": engine_names},
-                        details=_INSTALL_HELP,
-                    )
-                )
+            )
 
-            # The /addons list is only reliable for slug discovery (the
-            # repo-hash prefix is not known ahead of time). Per-addon details
-            # are authoritative on /addons/<slug>/info — the same source
-            # ha_manage_app trusts.
-            addon_infos: list[tuple[str, dict[str, Any]]] = []
-            for match in matches:
-                slug = str(match["slug"])
-                info = await sup.get(f"/addons/{slug}/info")
-                info.raise_for_status()
-                data = _supervisor_response_data(info.json(), f"/addons/{slug}/info")
-                addon_infos.append((slug, data))
-            slug, data, profile = _select_started_verified_engine(addon_infos, profiles)
-            hostname = data.get("hostname") or data.get("ip_address")
-            if not hostname:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        f"Screenshot engine app '{slug}' is started but "
-                        "the Supervisor returned no hostname/ip_address.",
-                        context={"slug": slug},
-                    )
+        # The /addons list is only reliable for slug discovery (the
+        # repo-hash prefix is not known ahead of time). Per-addon details
+        # are authoritative on /addons/<slug>/info — the same source
+        # ha_manage_app trusts.
+        addon_infos: list[tuple[str, dict[str, Any]]] = []
+        for match in matches:
+            slug = str(match["slug"])
+            info = await _supervisor_api_call(client, f"/addons/{slug}/info")
+            addon_infos.append((slug, info["result"]))
+        slug, data, profile = _select_started_verified_engine(addon_infos, profiles)
+        hostname = data.get("hostname") or data.get("ip_address")
+        if not hostname:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    f"Screenshot engine app '{slug}' is started but "
+                    "the Supervisor returned no hostname/ip_address.",
+                    context={"slug": slug},
                 )
-            options = data.get("options")
-            app_version = data.get("version")
-            return EngineTarget(
-                url=f"http://{hostname}:{profile.port}",
-                engine_kind=profile.kind,
-                engine_version=(
-                    app_version.strip()
-                    if isinstance(app_version, str) and app_version.strip()
-                    else None
-                ),
-                addon_credential=(
-                    addon_credential_from_options(
-                        options if isinstance(options, dict) else None
-                    )
-                    if profile.has_persistent_theme_override
-                    else None
-                ),
             )
+        options = data.get("options")
+        app_version = data.get("version")
+        return EngineTarget(
+            url=f"http://{hostname}:{profile.port}",
+            engine_kind=profile.kind,
+            engine_version=(
+                app_version.strip()
+                if isinstance(app_version, str) and app_version.strip()
+                else None
+            ),
+            addon_credential=(
+                addon_credential_from_options(
+                    options if isinstance(options, dict) else None
+                )
+                if profile.has_persistent_theme_override
+                else None
+            ),
+        )
     except ToolError:
         raise
-    except (httpx.HTTPError, KeyError, ValueError) as e:
+    except (KeyError, TypeError) as e:
         logger.warning("Screenshot engine discovery via Supervisor failed: %s", e)
         raise_tool_error(
             create_error_response(

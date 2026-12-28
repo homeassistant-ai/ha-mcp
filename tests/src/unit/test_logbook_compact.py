@@ -1,136 +1,66 @@
-"""Unit tests for compact logbook entry filtering (issue #683)."""
+"""The default logbook view preserves native diagnostic fields."""
 
-from ha_mcp.tools.log_common import COMPACT_LOGBOOK_FIELDS, _compact_logbook_entries
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.components.recorder import Recorder
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.components.recorder.common import async_wait_recording_done
+
+from ha_mcp._vendor.fastmcp import Client, FastMCP
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.tools_logs import register_logs_tools
 
 
-class TestCompactLogbookEntries:
-    """Test _compact_logbook_entries function."""
+async def _logbook(client: HomeAssistantClient, *, compact: bool) -> dict[str, Any]:
+    mcp = FastMCP("logbook-compact")
+    register_logs_tools(mcp, client)
+    async with Client(mcp) as mcp_client:
+        result = await mcp_client.call_tool(
+            "ha_get_logs", {"source": "logbook", "compact": compact}
+        )
+    assert isinstance(result.structured_content, dict)
+    data: dict[str, Any] = result.structured_content["data"]
+    return data
 
-    def test_strips_attribute_dictionaries(self):
-        """Full attribute dicts should be removed in compact mode."""
-        entries = [
-            {
-                "when": "2026-02-28T12:00:00Z",
-                "entity_id": "light.living_room",
-                "state": "on",
-                "name": "Living Room Light",
-                "message": "turned on",
-                "domain": "light",
-                "context_id": "abc123",
-                # These bulky fields should be stripped:
-                "attributes": {
-                    "brightness": 255,
-                    "color_temp": 400,
-                    "supported_features": 63,
-                },
-                "icon": "mdi:lightbulb",
-                "source": "automation.motion",
-            },
-        ]
 
-        result = _compact_logbook_entries(entries)
+@pytest.mark.parametrize("component_enabled", [False, True])
+async def test_compact_logbook_rows_preserve_core_fields(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    component_enabled: bool,
+) -> None:
+    if component_enabled:
+        from custom_components.ha_mcp_tools.websocket_api import async_register_commands
 
-        assert len(result) == 1
-        entry = result[0]
-        # Essential fields preserved
-        assert entry["when"] == "2026-02-28T12:00:00Z"
-        assert entry["entity_id"] == "light.living_room"
-        assert entry["state"] == "on"
-        assert entry["name"] == "Living Room Light"
-        assert entry["message"] == "turned on"
-        assert entry["domain"] == "light"
-        assert entry["context_id"] == "abc123"
-        # Bulky fields stripped
-        assert "attributes" not in entry
-        assert "icon" not in entry
-        # source preserved (causality info for debugging)
-        assert entry["source"] == "automation.motion"
+        async_register_commands(hass)
+    assert await async_setup_component(hass, "logbook", {})
+    attributes = {"friendly_name": "Living Room Light", "icon": "mdi:lightbulb"}
+    hass.states.async_set("light.living_room", "off", attributes)
+    await hass.async_block_till_done()
+    hass.states.async_set("light.living_room", "on", attributes)
+    await async_wait_recording_done(hass)
 
-    def test_preserves_all_fields_when_only_essential(self):
-        """Entries with only essential fields should be unchanged."""
-        entries = [
-            {
-                "when": "2026-02-28T12:00:00Z",
-                "entity_id": "sensor.temp",
-                "state": "22.5",
-                "name": "Temperature",
-            },
-        ]
+    full = (await _logbook(core_client, compact=False))["entries"]
+    compact = (await _logbook(core_client, compact=True))["entries"]
 
-        result = _compact_logbook_entries(entries)
+    assert full, "Core recorded no logbook rows"
+    assert compact == full
+    turned_on = [row for row in compact if row.get("entity_id") == "light.living_room"]
+    assert turned_on
+    assert turned_on[-1]["state"] == "on"
+    assert turned_on[-1]["icon"] == "mdi:lightbulb"
+    assert turned_on[-1]["when"]
 
-        assert len(result) == 1
-        assert result[0] == entries[0]
 
-    def test_handles_empty_list(self):
-        """Empty list should return empty list."""
-        assert _compact_logbook_entries([]) == []
+async def test_an_empty_logbook_compacts_to_no_entries(
+    recorder_mock: Recorder, hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    assert await async_setup_component(hass, "logbook", {})
+    await async_wait_recording_done(hass)
 
-    def test_filters_non_dict_entries(self):
-        """Non-dict entries should be filtered out."""
-        entries = [
-            {"when": "2026-02-28T12:00:00Z", "entity_id": "light.test", "state": "on"},
-            "not a dict",
-            42,
-            None,
-            {"when": "2026-02-28T12:01:00Z", "entity_id": "light.test", "state": "off"},
-        ]
-
-        result = _compact_logbook_entries(entries)
-
-        assert len(result) == 2
-        assert result[0]["state"] == "on"
-        assert result[1]["state"] == "off"
-
-    def test_multiple_entries_all_stripped(self):
-        """Multiple entries should all be stripped consistently."""
-        entries = [
-            {
-                "when": f"2026-02-28T12:00:0{i}Z",
-                "entity_id": "binary_sensor.motion",
-                "state": "on" if i % 2 == 0 else "off",
-                "name": "Motion Sensor",
-                "attributes": {
-                    "device_class": "motion",
-                    "friendly_name": "Motion Sensor",
-                },
-                "old_state": {"state": "off"},
-                "new_state": {"state": "on"},
-            }
-            for i in range(10)
-        ]
-
-        result = _compact_logbook_entries(entries)
-
-        assert len(result) == 10
-        for entry in result:
-            assert "attributes" not in entry
-            assert "old_state" not in entry
-            assert "new_state" not in entry
-            assert "when" in entry
-            assert "entity_id" in entry
-
-    def test_compact_fields_constant_contains_expected_fields(self):
-        """Verify the constant has the expected essential fields."""
-        expected = {
-            "when",
-            "entity_id",
-            "state",
-            "name",
-            "message",
-            "domain",
-            "context_id",
-            "source",
-        }
-        assert expected == COMPACT_LOGBOOK_FIELDS
-
-    def test_missing_essential_fields_not_fabricated(self):
-        """Entries missing some essential fields should not have them added."""
-        entries = [
-            {"when": "2026-02-28T12:00:00Z", "extra_field": "should_be_stripped"},
-        ]
-
-        result = _compact_logbook_entries(entries)
-
-        assert len(result) == 1
-        assert result[0] == {"when": "2026-02-28T12:00:00Z"}
+    assert (await _logbook(core_client, compact=True))["entries"] == []

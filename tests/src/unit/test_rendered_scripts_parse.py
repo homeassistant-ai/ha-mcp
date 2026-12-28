@@ -21,7 +21,6 @@ that catches it before users do.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 
@@ -32,6 +31,7 @@ from ._js_harness import (
     _esbuild_binary,
     _node_binary,
     discover_script_surfaces,
+    missing_dep,
 )
 
 # Discover once at module import so each surface lands as its own
@@ -39,22 +39,10 @@ from ._js_harness import (
 # ``[astro_pages_setup]``).
 _SURFACES: list[ScriptSurface] = discover_script_surfaces()
 
-# CI sets ``CI=true`` (GitHub Actions does this by default). When set,
-# any missing-dependency skip path in this file flips to fail so a
-# workflow drift that drops the install step doesn't quietly lose
-# parse coverage. Locally the skips stay informative.
-_IN_CI = os.environ.get("CI", "").lower() in ("1", "true", "yes")
-
-
-def _missing_dep(message: str) -> None:
-    if _IN_CI:
-        pytest.fail(f"CI: {message}")
-    pytest.skip(message)
-
 
 def _check_node_available() -> None:
     if shutil.which(_node_binary()) is None:
-        _missing_dep("node not installed — install Node.js to run parse guard")
+        missing_dep("node not installed — install Node.js to run parse guard")
 
 
 @pytest.mark.parametrize(
@@ -80,7 +68,7 @@ def test_rendered_script_parses(surface: ScriptSurface, tmp_path) -> None:
         # overrides for environments that supply it elsewhere.
         esbuild = _esbuild_binary()
         if not esbuild.is_file():
-            _missing_dep(
+            missing_dep(
                 "esbuild not installed — run `npm install` in tests/js/ "
                 "to enable TypeScript parse coverage",
             )

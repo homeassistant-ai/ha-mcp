@@ -1,0 +1,10 @@
+{
+  "reason": "The #3291 fix adds two haos_only tests to tests/src/e2e/haos_only/test_manage_addon_modes.py: test_proxy_websocket_runs_a_terminal_command (requires_component_surface) and test_registry_login_roundtrip. Both skip at collection on the container lanes; the first also skips on the whole-run in-app lane without the component, where the server has no ingress route.",
+  "deltas": {
+    "container": 2,
+    "embedded": 2,
+    "container_no_tools": 2,
+    "embedded_no_tools": 2,
+    "haos_inaddon_no_tools": 1
+  }
+}

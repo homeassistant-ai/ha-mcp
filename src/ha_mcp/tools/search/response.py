@@ -6,7 +6,7 @@ the component and legacy search routes.
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ...errors import create_validation_error
@@ -16,8 +16,10 @@ from ..helpers import (
 )
 from ..response_helpers import (
     build_pagination_metadata,
+    project_fields,
     project_records,
     result_fields_warning,
+    warn_ignored,
 )
 
 logger = logging.getLogger(__name__)
@@ -26,13 +28,14 @@ logger = logging.getLogger(__name__)
 # Configuration-body buckets the merged ``ha_search`` orchestrator collects
 # from ``_ha_deep_search``. ``dashboards`` is opt-in (excluded from the default
 # response shape) — the orchestrator's pre-populated defaults intentionally
-# omit it; this tuple is the canonical "all five" list used by the bucket-copy
-# and metadata-shadow logic.
+# omit it; this tuple is the canonical list of every bucket, used by the
+# bucket-copy and metadata-shadow logic.
 _CONFIG_BUCKETS: tuple[str, ...] = (
     "automations",
     "scripts",
     "scenes",
     "helpers",
+    "config_entries",
     "dashboards",
 )
 
@@ -53,8 +56,9 @@ _CONFIG_BUCKETS: tuple[str, ...] = (
 # pins their presence (search_type at 17+ sites, domain_filter at 6,
 # area_filter at 1, message at 2), so callers verifiably depend on them.
 # All are documented as top-level keys + retained in
-# ``_ALWAYS_KEEP_PROJECTION``.
-_ENTITIES_BRANCH_SKIP_KEYS: tuple[str, ...] = (
+# ``_ALWAYS_KEEP_PROJECTION``. Public so the fields-docstring drift test can
+# require every emitted entities-branch key to be stripped or documented.
+ENTITIES_BRANCH_SKIP_KEYS: tuple[str, ...] = (
     "results",
     "total_matches",
     "has_more",
@@ -66,10 +70,13 @@ _ENTITIES_BRANCH_SKIP_KEYS: tuple[str, ...] = (
 
 
 # Derived from ``_CONFIG_BUCKETS``: every bucket entry is the plural
-# response-key (``automations`` etc.); the ``search_types`` token is the
-# singular (drop the trailing ``s``). Deriving keeps the two lists in
-# lockstep — adding a new bucket auto-extends the allowed set.
-_VALID_SEARCH_TYPES: frozenset[str] = frozenset(b[:-1] for b in _CONFIG_BUCKETS)
+# response-key (``automations`` etc.); the ``search_types`` token is its
+# singular. Deriving keeps the two lists in lockstep; a bucket whose singular
+# is not the plural minus its ``s`` is named here.
+_VALID_SEARCH_TYPES: frozenset[str] = frozenset(
+    "config_entry" if bucket == "config_entries" else bucket[:-1]
+    for bucket in _CONFIG_BUCKETS
+)
 
 
 def _validate_search_types(parsed: list[str] | None) -> None:
@@ -139,14 +146,13 @@ _ALWAYS_KEEP_PROJECTION: frozenset[str] = frozenset(
         # Retained so a caller projecting ``fields=["results", ...]``
         # still gets the explanation.
         "state_filter_note",
-        # Resolved area names matching the ``area_filter`` input (which
-        # may be fuzzy, e.g. ``area_filter="kitchen"`` → matches
-        # ``["Kitchen", "Kitchen Pantry"]``). Surfaces which areas the
-        # search actually scanned — caller value beyond the input echo.
+        # Names of the areas ``area_filter`` matched: those of a floor, or
+        # without the component every close spelling.
         "area_names",
-        # Entity-branch internal mode label ("exact_match", "fuzzy_search",
+        # Entity-branch internal mode label ("name_search" with the
+        # component, "exact_match" or "fuzzy_search" without it,
         # "area_only", "area_filtered_query", "domain_listing",
-        # "state_listing"). E2E tests
+        # "state_listing", "filter_listing" for the other filters). E2E tests
         # pin its presence at 17+ assertion sites — callers verifiably
         # rely on it to disambiguate which entity-search path produced
         # the result, so retained at the envelope top instead of stripped.
@@ -204,42 +210,17 @@ def _project_response_fields(
     response: dict[str, Any], parsed_fields: list[str] | None
 ) -> dict[str, Any]:
     """Project the orchestrator response to the caller-requested top-level
-    keys, retaining the diagnostic / pagination contract via
-    ``_ALWAYS_KEEP_PROJECTION``.
-
-    Inlined rather than delegated to ``response_helpers.project_fields`` so the
-    pre-parsed list passes through end-to-end — the orchestrator already
-    parsed ``fields=`` once via ``parse_string_list_param``, and
-    ``project_fields`` would re-parse the same list (idempotent but
-    redundant work on every call). Restores the top-level ``fields=``
-    capability that ``ha_search_entities`` carried pre-rename, applied to
-    the new flat envelope. The always-keep set means
-    ``fields=["entities"]`` still leaves ``partial`` / ``errors[]`` /
-    ``warnings[]`` / ``*_total_matches`` / pagination keys accessible —
-    projection narrows the response but never hides incompleteness.
-    """
-    if parsed_fields is None:
-        return response
-    always_keep: set[str] = {"success", "warnings"} | set(_ALWAYS_KEEP_PROJECTION)
-    requested = set(parsed_fields)
-    keep = requested | always_keep
-    result = {k: v for k, v in response.items() if k in keep}
-    # Typo guard — flag any requested keys absent from the response so
-    # ``fields=["frobnicate"]`` surfaces a diagnostic rather than a
-    # mysteriously empty payload. Excludes the always-keep sentinels so
-    # ``fields=["success"]`` never warns.
-    unknown = sorted(requested - set(response.keys()) - always_keep)
-    if unknown:
-        available = sorted(k for k in response.keys() if k not in always_keep)
-        result.setdefault("warnings", []).append(
-            f"fields {unknown!r} not found in response — available keys: {available!r}"
-        )
-    return result
+    keys. ``_ALWAYS_KEEP_PROJECTION`` keeps ``partial`` / ``errors[]`` /
+    ``*_total_matches`` / the pagination keys, so a projection narrows the
+    response but never hides incompleteness."""
+    return project_fields(
+        response, parsed_fields, extra_always_keep=_ALWAYS_KEEP_PROJECTION
+    )
 
 
 _INTENT_SKIP_WARNING: str = (
     "config-body search skipped: domain_filter / area_filter / "
-    "state_filter signals entity-only intent. To search config bodies, "
+    "state_filter / disabled_by or another entity filter signals entity-only intent. To search config bodies, "
     "use the corresponding get/list tool or repeat the query without "
     "entity filters."
 )
@@ -286,11 +267,9 @@ def _finalize_partial_state(
 ) -> None:
     """Apply the orchestrator-local partial state to the response.
 
-    Sets ``partial: True`` when a branch raised, AND extends ``errors[]``
-    with the orchestrator-tagged surface errors — extending, not clobbering,
-    so any payload-side errors already accumulated by
-    ``_merge_payload_metadata`` survive. Extracted from the orchestrator
-    so the no-clobber contract is unit-testable.
+    Sets ``partial: True`` when a branch raised, adds the orchestrator-tagged
+    surface errors to ``errors[]``, and appends their reason after any reason
+    a surface already gave, rather than writing over it.
     """
     if partial_local:
         response["partial"] = True
@@ -310,20 +289,22 @@ def _compute_eligibility(
     area_filter_text: str,
     state_filter_text: str,
     explicit_config_only: bool,
+    entity_filters: bool = False,
 ) -> tuple[bool, bool, bool]:
     """Decide which sub-search branches the orchestrator should fan out to.
 
     Returns ``(registry_eligible, body_eligible, body_skipped_by_intent_gate)``:
 
     - ``registry_eligible``: the entity-registry branch runs whenever any of
-      ``query`` / ``domain_filter`` / ``area_filter`` / ``state_filter`` is set,
+      ``query`` / ``domain_filter`` / ``area_filter`` / ``state_filter`` /
+      ``entity_filters`` (``disabled_by``, ``status_filter``, …) is set,
       except when the caller pinned config-only via an explicit ``search_types``.
       ``state_filter`` alone is sufficient — it enumerates every entity in that
       state (issue #2002), mirroring the ``domain_filter``-only listing mode.
     - ``body_eligible``: the config-body branch runs only when a ``query``
       term is set AND the caller's inputs do not signal entity-only intent.
       "Entity-only intent" = any of ``domain_filter`` / ``area_filter`` /
-      ``state_filter`` is set; the caller is scoping to entities, so the
+      ``state_filter`` / ``entity_filters`` is set; the caller is scoping to entities, so the
       heavy config-body search would be wasted work (BAT-verified pattern).
       The gate is overridden by an explicit ``search_types`` pin.
     - ``body_skipped_by_intent_gate``: True when ``body_eligible`` was
@@ -332,11 +313,15 @@ def _compute_eligibility(
       surfaces a warning in this case so callers can opt back in.
     """
     any_registry_input = bool(
-        query_text or domain_filter_text or area_filter_text or state_filter_text
+        query_text
+        or domain_filter_text
+        or area_filter_text
+        or state_filter_text
+        or entity_filters
     )
     registry_eligible = any_registry_input and not explicit_config_only
     entity_intent_signal = bool(
-        domain_filter_text or area_filter_text or state_filter_text
+        domain_filter_text or area_filter_text or state_filter_text or entity_filters
     )
     body_eligible_unguarded = bool(query_text)
     body_eligible = body_eligible_unguarded and (
@@ -348,7 +333,7 @@ def _compute_eligibility(
     return registry_eligible, body_eligible, body_skipped_by_intent_gate
 
 
-async def _prefetch_shared_search_snapshots(
+async def prefetch_shared_search_snapshots(
     client: Any,
     *,
     registry_eligible: bool,
@@ -367,7 +352,7 @@ async def _prefetch_shared_search_snapshots(
         return None, None
     prefetch = await asyncio.gather(
         client.get_states(),
-        client.send_websocket_message({"type": "config/entity_registry/list"}),
+        client.run_ws_command({"type": "config/entity_registry/list"}),
         return_exceptions=True,
     )
     for snap in prefetch:
@@ -389,32 +374,26 @@ def _merge_payload_metadata(
     """Shallow-merge non-conflicting metadata from a sub-helper payload into the
     orchestrator response.
 
-    Accumulating keys — extend / OR-merge across branches so neither side's
-    diagnostic data is silently dropped: ``warnings`` (list[str], extend),
-    ``errors`` (list[dict], extend), ``partial`` (bool, OR),
-    ``partial_reason`` (str, separator-concat with de-dup).
+    Accumulating keys, so neither surface's diagnostics are dropped:
+    ``warnings`` extends the response's list, ``partial`` (only ever sent as
+    True) marks it, and ``partial_reason`` is appended.
 
     Other keys use first-wins shadow-protect so orchestrator-owned fields
-    (``success``, ``query``, ``search_types``, ...) survive payload echoes.
+    (``success``, ``query``, ``search_types``, ``errors``, ...) survive payload
+    echoes. A surface that fails raises; ``_finalize_partial_state`` records
+    that in ``errors``.
     """
     for key, value in payload.items():
         if key in skip_keys:
             continue
-        if key == "warnings" and isinstance(value, list):
-            _merge_list_key(response, key, value)
-            continue
-        if key == "errors" and isinstance(value, list):
-            _merge_list_key(response, key, value)
-            continue
-        if key == "partial" and isinstance(value, bool):
-            response["partial"] = bool(response.get("partial")) or value
-            continue
-        if key == "partial_reason" and isinstance(value, str) and value:
+        if key == "warnings":
+            response["warnings"].extend(value)
+        elif key == "partial":
+            response["partial"] = True
+        elif key == "partial_reason":
             _merge_partial_reason(response, value)
-            continue
-        if key in response:
-            continue
-        response[key] = value
+        elif key not in response:
+            response[key] = value
 
 
 def _build_pagination_metadata(
@@ -441,28 +420,10 @@ _project_records = project_records
 _result_fields_warning = result_fields_warning
 
 
-def _merge_list_key(response: dict[str, Any], key: str, value: list[Any]) -> None:
-    """Extend an existing list key or replace a non-list value with a new list.
-
-    The non-list branch handles a broken upstream state where ``key`` is already
-    present but not a list — that violates the ``list[str]`` contract.  Replace
-    with the payload's well-typed list rather than crash on ``.extend``.
-    """
-    current = response.get(key)
-    if isinstance(current, list):
-        current.extend(value)
-    else:
-        response[key] = list(value)
-
-
 def _merge_partial_reason(response: dict[str, Any], value: str) -> None:
-    """Concatenate a new partial_reason string with de-duplication."""
+    """Append a partial_reason fragment after any reason already set."""
     current = response.get("partial_reason")
-    if isinstance(current, str) and current:
-        if value not in current:
-            response["partial_reason"] = f"{current} ; {value}"
-    else:
-        response["partial_reason"] = value
+    response["partial_reason"] = f"{current} ; {value}" if current else value
 
 
 def _format_search_diagnostics(diagnostics: dict[str, Any]) -> str | None:
@@ -487,10 +448,11 @@ def _format_search_diagnostics(diagnostics: dict[str, Any]) -> str | None:
 
 
 def _build_hidden_ids(registry_result: Any) -> set[str]:
-    """Build a set of hidden entity IDs from a registry/list WS response."""
+    """Build a set of hidden entity IDs from the registry's rows, or from the
+    error its read raised."""
     hidden_ids: set[str] = set()
-    if isinstance(registry_result, dict) and registry_result.get("success"):
-        for entry in registry_result.get("result", []):
+    if isinstance(registry_result, list):
+        for entry in registry_result:
             if entry.get("hidden_by") is not None:
                 eid = entry.get("entity_id")
                 if eid:
@@ -522,7 +484,7 @@ def _apply_search_outcome(
         _merge_payload_metadata(
             response,
             payload,
-            skip_keys=_ENTITIES_BRANCH_SKIP_KEYS,
+            skip_keys=ENTITIES_BRANCH_SKIP_KEYS,
         )
     elif label == "configs":
         for bucket in _CONFIG_BUCKETS:
@@ -600,42 +562,6 @@ def _apply_result_fields_to_response(
         data.setdefault("warnings", []).append(_warn)
 
 
-def _new_search_response(
-    query: str | None, parsed_search_types: list[str] | None
-) -> dict[str, Any]:
-    """Build the base ha_search response envelope shared by both serving paths.
-
-    The component-served and legacy-served paths start from this identical
-    skeleton, so the two responses are shape-parity by construction: every
-    accumulating diagnostic / pagination key gets a typed default here, then is
-    filled by ``_apply_search_outcome`` regardless of which path produced the
-    data.
-    """
-    return {
-        "success": True,
-        "query": query,
-        "entities": [],
-        "entity_total_matches": 0,
-        "automations": [],
-        "scripts": [],
-        "scenes": [],
-        "helpers": [],
-        "search_types": parsed_search_types
-        or ["automation", "script", "scene", "helper"],
-        "config_total_matches": 0,
-        "partial": False,
-        "errors": [],
-        "warnings": (
-            [
-                "entity search skipped: explicit search_types selects "
-                "configuration-only search; omit search_types to search entities."
-            ]
-            if parsed_search_types is not None
-            else []
-        ),
-    }
-
-
 @dataclass(frozen=True)
 class _ResolvedSearch:
     """Parsed + validated ha_search inputs shared by the component and legacy paths.
@@ -667,6 +593,51 @@ class _ResolvedSearch:
     registry_eligible: bool
     body_eligible: bool
     body_skipped_by_intent_gate: bool
+    # Seconds for the frontend's part of a component search, and for its answer.
+    search_timeout: int
+    reply_timeout: float
+    entry_references: bool = False
+    include_disabled: bool = False
+    entity_filters: dict[str, str | list[str]] = field(default_factory=dict)
+
+
+def _new_search_response(req: _ResolvedSearch) -> dict[str, Any]:
+    """Build the base ha_search response envelope shared by both serving paths.
+
+    The component-served and legacy-served paths start from this identical
+    skeleton, so the two responses are shape-parity by construction: every
+    accumulating diagnostic / pagination key gets a typed default here, then is
+    filled by ``_apply_search_outcome`` regardless of which path produced the
+    data.
+    """
+    response: dict[str, Any] = {
+        "success": True,
+        "query": req.query,
+        "entities": [],
+        "entity_total_matches": 0,
+        "automations": [],
+        "scripts": [],
+        "scenes": [],
+        "helpers": [],
+        "search_types": req.parsed_search_types
+        or ["automation", "script", "scene", "helper"],
+        "config_total_matches": 0,
+        "partial": False,
+        "errors": [],
+        "warnings": [],
+    }
+    if req.parsed_search_types is not None:
+        filters = {
+            "domain_filter": req.domain_filter,
+            "area_filter": req.area_filter,
+            "state_filter": req.state_filter,
+        }
+        warn_ignored(
+            response,
+            [name for name, value in filters.items() if value],
+            "search_types selects a search of configurations, not of entities",
+        )
+    return response
 
 
 def _parse_component_result_fields(result_fields: Any) -> list[str] | None:

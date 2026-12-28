@@ -14,11 +14,18 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
-from .card_definitions import async_card_warnings
+from homeassistant.exceptions import HomeAssistantError
+
+from .card_definitions import async_card_warnings, async_frontend_build
 from .dashboard_patch import apply_dashboard_patch
+from .frontend_build import unreadable
+from .frontend_text import frontend_strings
+from .page_host import HostedPage, nothing_asked
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+
+    from .frontend_build import FrontendBuild
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -116,12 +123,52 @@ def _prepare_edit(
         fallback = _normalize(candidate)
     except (TypeError, ValueError, OverflowError) as err:
         raise _EditError("validation_failed", str(err)) from err
-    if "strategy" in current_plain and "strategy" not in candidate:
-        raise _EditError(
-            "strategy_conversion",
-            "Strategy dashboards cannot be converted to custom dashboards via this tool",
-        )
+    taking_control = "strategy" in current_plain and "strategy" not in candidate
+    if taking_control and msg.get("take_control") is not True:
+        # Answered with the frontend's own notice, read in async_edit_dashboard.
+        raise _EditError("strategy_conversion", "")
     return candidate, fallback, current_hash, previous_config_size
+
+
+_TAKE_CONTROL_DIALOG = "src/panels/lovelace/editor/hui-dialog-save-config.ts"
+
+
+def _take_control_notice(build: FrontendBuild, shown: dict[str, Any]) -> str:
+    """What the frontend's "Take control" dialog tells the user before a dashboard
+    Home Assistant maintains is replaced by a config of theirs."""
+    # The build's static files sit beside its modules, as card_page reads them.
+    strings = frontend_strings(build.root, shown["language"], "lovelace")
+    page = HostedPage(build, _TAKE_CONTROL_DIALOG)
+    try:
+        page.show("hui-dialog-save-config", shown, nothing_asked, strings)
+        page.call("__showAsDialog", {"mode": "storage", "lovelace": {"config": {}}})
+        page.settle()
+        texts = page.call("__dialogTexts")
+    finally:
+        page.close()
+    if not texts or not texts["text"]:
+        raise unreadable(_TAKE_CONTROL_DIALOG)
+    notice: str = texts["text"]
+    return notice
+
+
+async def _refusal(hass: HomeAssistant, err: _EditError) -> dict[str, Any]:
+    """The failure for an edit refused before any write."""
+    if err.code != "strategy_conversion":
+        return _failure(err.code, str(err))
+    shown = {"config": hass.config.as_dict(), "language": hass.config.language}
+    try:
+        try:
+            build = await async_frontend_build(hass)
+        except TimeoutError:
+            return _failure(
+                "frontend_indexing", "The installed frontend is still being indexed"
+            )
+        notice = await hass.async_add_executor_job(_take_control_notice, build, shown)
+    except (HomeAssistantError, ValueError, TimeoutError) as error:
+        # Still the refusal it is, without the dialog's words for it.
+        notice = str(error) or type(error).__name__
+    return _failure("strategy_conversion", notice)
 
 
 async def async_edit_dashboard(
@@ -182,7 +229,7 @@ async def async_edit_dashboard(
                 unknown=True,
             )
         if isinstance(err, _EditError):
-            return _failure(err.code, str(err))
+            return await _refusal(hass, err)
         _LOGGER.warning("Unable to prepare the dashboard edit", exc_info=True)
         return _failure("load_failed", "Unable to prepare the dashboard edit")
 
@@ -196,7 +243,7 @@ async def async_edit_dashboard(
         if _resolve_dashboard(hass, url_path) is not dashboard:
             raise _EditError("conflict", "Dashboard changed during verification")
         config_hash = _config_hash(config)
-    except (Exception, asyncio.CancelledError):
+    except Exception, asyncio.CancelledError:
         _LOGGER.warning("Unable to verify the saved dashboard config", exc_info=True)
         return {
             "success": True,
@@ -206,8 +253,10 @@ async def async_edit_dashboard(
             "write_committed": True,
             "post_write_verified": False,
             "warnings": [
-                "Dashboard save completed, but its current config could not be verified. "
-                "Read the dashboard before editing it again.",
+                (
+                    "Dashboard save completed, but its current config could not be verified. "
+                    "Read the dashboard before editing it again."
+                ),
                 *await async_card_warnings(hass, fallback),
             ],
         }

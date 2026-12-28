@@ -39,7 +39,7 @@ class FastMCPProviderTool(Tool):
     """Tool that delegates execution to a wrapped server's middleware.
 
     When `run()` is called, this tool invokes the wrapped server's
-    `_call_tool_middleware()` method, ensuring the server's middleware
+    `call_tool()` method, ensuring the server's middleware
     chain is executed.
     """
 
@@ -328,6 +328,7 @@ class FastMCPProviderResourceTemplate(ResourceTemplate):
             original_uri=original_uri,
             uri=AnyUrl(uri),
             name=self.name,
+            version=self.version,
             description=self.description,
             mime_type=self.mime_type,
             tags=self.tags,
@@ -419,6 +420,9 @@ class FastMCPProvider(Provider):
         """Expose the mounted server's bundled and auto-registerable extensions."""
         return self.server.required_extensions()
 
+    def _served_servers(self) -> Sequence[FastMCP]:
+        return (self.server,)
+
     @contextmanager
     def _extension_runtime(
         self, available: frozenset[str], *, root: FastMCP | None
@@ -488,7 +492,7 @@ class FastMCPProvider(Provider):
         if raw_tool is None:
             return None
         wrapped = FastMCPProviderTool.wrap(self.server, raw_tool)
-        wrapped._original_name = f"{tool_hash}_{tool_name}"
+        wrapped._original_name = f"__{tool_hash}_{tool_name}"
         return wrapped
 
     # -------------------------------------------------------------------------

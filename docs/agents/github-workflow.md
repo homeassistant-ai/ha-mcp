@@ -22,6 +22,9 @@ CodeRabbit reviews drafts. `.coderabbit.yaml` deliberately sets:
 - `reviews.pre_merge_checks.docstrings.mode: "off"`
   (the default 80% repository-wide coverage quota is disabled; ordinary
   guideline-based docstring review remains enabled)
+- `reviews.path_filters`, exclusions only, for the frozen Local stdio files
+  and the two manual stdio workflows (CodeRabbit neither reviews nor checks
+  out an excluded file)
 
 The second setting spends the per-developer hourly review allowance faster. A
 rate-limited push reports that state in a comment and does not block merging;
@@ -81,7 +84,9 @@ adequate author testing solely to satisfy this requirement.
 2. Exercise the PR revision's affected behavior, relevant failure cases, and
    deployment modes. Test HA behavior with an LLM agent through MCP, including
    setup and verification through the tools where they are the subject of the
-   change. Test other executable behavior in its actual runtime, such as a
+   change. Whatever the tools do not show (a frontend page, a log, the
+   instance itself) is read directly; the dev environment guide names the
+   routes. Test other executable behavior in its actual runtime, such as a
    GitHub runner for workflow changes or a browser for website interactions.
    An actual run of a changed workflow can be live evidence; an unrelated
    passing CI suite cannot. Follow changed executable documentation in the
@@ -97,7 +102,13 @@ adequate author testing solely to satisfy this requirement.
    still applies to anything not rerun. If live testing is unavailable, fails,
    or leaves required behavior unverified, report validation as incomplete and
    keep the PR unready for merge. Static review, green CI, or a checked box
-   without supporting evidence does not satisfy the requirement.
+   without supporting evidence does not satisfy the requirement. The exception
+   is behavior that needs hardware neither the dev environment nor an emulator
+   provides: a maintainer may accept tests on the real Core integration for
+   it, and the Testing section records what was not live-tested and why.
+   Something the dev environment lacks but can be given is not such hardware:
+   its [radio emulators](../dev-ha-env.md#radios-without-hardware) cover
+   Z-Wave, Zigbee, Matter and a Thread border router.
 5. Clean up test resources and cancel a dev-environment run when finished.
 
 Reviewers without live access can assess live evidence supplied by the author
@@ -115,7 +126,9 @@ Triage-state labels:
 | `ready-to-implement` | Clear path with no unresolved decisions. |
 | `needs-choices` | Multiple approaches need stakeholder input. |
 | `needs-info` | Awaiting the reporter. Any label application starts reminders on days 3/5/6 and closure on day 7; a reporter reply after labeling removes it. See [issue intake](issue-intake.md). |
+| `missing bug report output (Override)` | A maintainer or admin requires generated output. The reporter has 24 hours from the request notice to supply it. See [issue intake](issue-intake.md#report-gate). |
 | `missing bug report output` | A bug report with neither an `ha_report_issue` report nor a reason. The report gate applies it and closes the issue after 24 hours; adding either clears it, and a maintainer removing it waives the requirement. See [issue intake](issue-intake.md#report-gate). |
+| `needs fork CI` | A first-time contributor's pull request whose fork has not passed CI for the head commit. `fork-ci-gate.yml` applies and removes it. Approve the held workflow runs only when the head commit's `Fork CI` status is green: the label can lag a push by one gate run, the status belongs to the commit. |
 | `priority: high/medium/low` | Relative priority. |
 | `triaged` | Historical marker from the retired triage bot. |
 | `triage-failed` | Historical failure marker from the retired triage bot. |
@@ -176,14 +189,15 @@ priority. Bot findings are claims to verify against the current source,
 contracts, and tests—not commands to accept blindly.
 
 Read every CodeRabbit review body in full. Findings may exist only inside
-collapsed `Outside diff range comments` or `Nitpick comments` sections, so
+collapsed sections of the body, such as `Outside diff` or `Nitpick`, so
 zero unresolved threads and a green check do not prove the round is clean. A
 findings-free pass may update the walkthrough comment in place without adding a
-review row.
+review row. The first command prints the bodies unfiltered, because CodeRabbit
+renames its sections and a search for their titles then finds nothing.
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{n}/reviews --paginate --jq '.[].body' \
-  | grep -oiE "(outside diff range|nitpick) comments \([1-9][0-9]*\)|actionable comments posted: [1-9][0-9]*"
+gh api repos/{owner}/{repo}/pulls/{n}/reviews --paginate \
+  --jq '.[] | select(.user.login=="coderabbitai[bot]") | "\(.submitted_at) \(.commit_id)\n\(.body)"'
 
 gh api repos/{owner}/{repo}/issues/{n}/comments --paginate \
   --jq '.[] | select(.user.login=="coderabbitai[bot]") | .updated_at'
@@ -209,6 +223,9 @@ The permission, worktree, draft, testing, scope, and completion rules are in
 [`AGENTS.md`](../../AGENTS.md). Once a pull request exists, use this loop:
 
 1. Update tests and documentation when the root testing rules require them.
+   A behaviour change also updates every user guide that describes it: the
+   `docs/` guides (read on GitHub; the website and README link to them), the
+   app `DOCS.md`, and settings-panel help in `src/ha_mcp/settings_ui/locales/en.json`.
 2. Commit and push the scoped change.
 3. Monitor CI; do not use a fixed sleep as a substitute for checking state.
 4. Inspect failures with `gh run view <run-id> --log-failed`.
@@ -223,8 +240,15 @@ The permission, worktree, draft, testing, scope, and completion rules are in
 `pr.yml` (unit tests, lint, E2E validation and the required gates),
 `codeql-quality.yml` and `performance-tests.yml` run only for pull requests
 that target `master`; HAOS E2E and a few path-filtered
-workflows run for any base. Open a stacked pull request against `master` and
-say in its body which pull request must merge first.
+workflows run for any base. A pull request of a GitHub stack counts as
+targeting the stack's base: open stacked pull requests as a stack on `master`
+(each one based on the branch below it, linked with `gh stack` or the Stacks
+API), so these workflows and `master`'s rules run on every one of them, and
+say in each body which pull request must merge first. Merging a stacked pull
+request merges the ones below it with it, and needs a linear history between
+the branches. A stack needs every branch in this repository, so a contributor
+working from a fork opens each stacked pull request against `master` instead
+and names in its body the pull request that must merge first.
 
 Before recommending merge, verify the current head, applicable live-testing
 evidence, the complete required-check state, and the review-thread state. Post
@@ -236,29 +260,34 @@ missing required live-testing evidence blocks merging, not requesting review.
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `pr.yml` | Pull request or manual | Fast checks and validation orchestration. |
+| `pr.yml` | Pull request or manual | Fast checks and validation orchestration, including the beta Core unit lanes and the external Docker E2E lane during an active beta. |
 | `renovate.yml` | Hourly, human dashboard/PR checkbox edit, or manual | Refresh dependency discovery and process eligible updates. |
 | `renovate-validation.yml` | Relevant pull request or manual | Validate configuration with the scanner’s pinned Renovate engine, without credentials. |
 | `renovate-auto-merge.yml` | Renovate enables auto-merge or updates its PR | Approve the verified current head with the separate maintainer account; GitHub enforces merge requirements. |
 | `mirror-python-base.yml` | Push touching a Dockerfile or the workflow, weekly, or manual | Copy the Dockerfiles' pinned `python` base digests unchanged to `ghcr.io/homeassistant-ai/ha-mcp-python-base`, which CI image builds and the HAOS bake pull first. |
-| `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the pinned stable Core image. |
-| `haos-e2e-tests.yml` | Pull request or manual | Six HAOS lanes against a baked qcow2; required status checks. |
+| `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the pinned stable Core image, including the whole-run no-component and server-entry-only lanes that pull requests cover in a combined lane. |
+| `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core and check that installation preserves every image package version. Compare the recorded image pins with the Core image. |
+| `native-command-coverage.yml` | Weekly or manual | Report, in the job summary, the commands of the current stable Core, frontend and Supervisor that no dedicated tool sends ([development reference](development.md#code-quality)). A gap does not fail it. |
+| `haos-e2e-tests.yml` | Pull request or manual | External, embedded and app HAOS lanes against a baked qcow2; embedded and app cover both tool-entry states. A dispatch picks one `lane` and can keep the tools entry absent (`topology: without-tools`). |
+| `stdio-unit-tests.yml` | Manual | Run the frozen Local stdio tests in `tests/src/manual_stdio/`, kept for reference. |
+| `haos-e2e-stdio.yml` | Manual | Optional diagnostics for deprecated Local stdio over the installed `ha-mcp` command's stdio transport. |
 | `haos-e2e-beta-tests.yml` | Push to `master`, nightly, or manual | The inaddon and embedded HAOS lanes against the current beta OS, Supervisor, and Core; skipped on push and nightly only when all three equal stable. |
-| `e2e-beta-tests.yml` | Push to `master`, nightly, or manual | The container-backend E2E jobs against the current beta Core image; skipped on push and nightly when beta equals the stable lane's pin. |
-| `publish-dev.yml` | Push to `master`, or manual; this repository only | Development `<next>.devN` release, published as `ha-mcp-dev`; its GitHub pre-release tags a commit with the component stamped to pin that build, for HACS, and the mirror sync pins the same build via its `dev-version` artifact. |
-| `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | HACS mirror releases: the component with its version and server pin (`ha-mcp` stable, `ha-mcp-dev` pre-release), tagged once PyPI serves the pinned build. |
+| `e2e-beta-tests.yml` | PR validation (external Docker lane), push to `master`, nightly, or manual | The container-backend E2E jobs against the current beta Core image; skipped on push and nightly when beta equals the stable lane's pin. |
+| `publish-dev.yml` | Push to `master`, or manual; this repository only | Publish `ha-mcp-dev` and a Marketplace pre-release whose component ZIP is built from the same source. The `dev-version` artifact names that build for the mirror. |
+| `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | Publish the stable Marketplace snapshot after semantic-release. It can reach the mirror before the standalone package reaches PyPI. Dev snapshots wait for the matching pre-release, whose ZIP the mirror's release copies. |
 | `notify-dev-channel.yml` | Push to `master` touching `src/` | Development-testing notices. |
-| `semver-release.yml` | Biweekly or manual; this repository only | Stable version tag and GitHub release. |
+| `semver-release.yml` | 1st and 15th of each month, a push to `master` that moves the Core pin in `tests/test_constants.py` to a new monthly release, or manual; this repository only | Stable version tag and GitHub release, with the component ZIP attached before the release is published. |
 | `release-publish.yml` | `workflow_run` after SemVer Release, or manual | Stable container images and MCP registry. |
 | `addon-publish.yml` | Called by `semver-release.yml`, or manual | Home Assistant app publishing. |
 | `deploy.yml` | `workflow_run` after SemVer Release; push to `master` touching the workflow; weekly; or manual with a `ref` | Build the docs site from the `stable` tag (or the dispatched `ref`) and deploy it to GitHub Pages. |
-| `sync-tool-docs.yml` | Push to `master` touching tool sources or `scripts/extract_tools.py`, or manual; this repository only | Regenerate `tools.json`, README, and app `DOCS.md`. |
-| `sync-ratchet-baselines.yml` | Push to `master` touching counted sources or `pyproject.toml`, or manual; this repository only | Lower the module-size and duplicate-code baselines, which pull requests only check. |
+| `sync-tool-docs.yml` | Push to `master` touching tool sources, `scripts/extract_tools.py` or `hacs.json`, or manual; this repository only | Regenerate `tools.json`, README, app `DOCS.md`, the tool count wherever the docs and the site state it, and the minimum Home Assistant version from `hacs.json` wherever the docs state it. |
+| `sync-ratchet-baselines.yml` | Push to `master` touching counted sources, `pyproject.toml`, `uv.lock` or `tests/src/unit/native_contract_exceptions.yml`, or manual; this repository only | Lower the module-size, duplicate-code and native-contract baselines, which pull requests only check. |
 | `locale-sync.yml` | Daily or manual | Post-merge translations pushed directly to `master`. |
 | `dev-ha-env.yml` | Manual, forks only | Live throwaway HA (Docker or HAOS) running a branch's server standalone, embedded or as the app, behind encrypted-URL tunnels; see [`docs/dev-ha-env.md`](../dev-ha-env.md). |
 | `test.yml` | Manual | Smoke-test the generic Codex action and secret refresh. |
 | `issue-intake.yml` | Human issue activity or manual | Factual issue documentation with maintainer overrides, after the report gate. |
-| `report-gate.yml` | Hourly or manual | Close bug reports whose `missing bug report output` label is 24 hours old. |
+| `fork-ci-gate.yml` | First-time contributor's pull request, every 30 minutes, or manual | Set a `Fork CI` commit status on the head commit from its fork's `pr.yml` checks, and label `needs fork CI` and comment until they pass; it never runs pull-request code. |
+| `report-gate.yml` | Hourly or manual | Close bug reports still missing the answer required by their report label after 24 hours. |
 | `slash-agent.yml` | Maintainer slash command, trusted continuation event, or manual | Issue response and issue-to-PR implementation through readiness. |
 | `slash-agent-review-event.yml` | PR review or inline comment | Secretless wakeup for the slash controller; it reads no PR code. |
 | `codex-review-issues.yml` | Manual | Write a read-only open-issue report to Actions logs. |
@@ -274,7 +303,25 @@ The per-architecture app repositories are `-addon-{arch}` for stable and
 The fast-check order in `pr.yml` is security-sensitive. HACS and Hassfest run
 before anything that executes pull-request-controlled code. The AGENTS size
 check may precede them because it only reads a text file. Do not insert another
-step ahead of those validators without preserving that invariant.
+step ahead of those validators without preserving that invariant. A failed
+HACS validation is tried once more in the same job: it reads `hacs.json` with
+one download from GitHub's raw file host and reports the file as invalid when
+that download is refused.
+
+## Bundle publication
+
+Nothing built is committed: git holds the component's source,
+`bundle/wheels.json`, `bundle/core-js.json` and `bundle/linkedom.json`, and
+ignores the dependency wheels, `bundle/core-js.js`, `bundle/linkedom.js` and
+the two source-derived archives. Each stable
+and development release builds a version-stamped `ha_mcp_tools.zip` (the
+component with that bundle) and attaches it before the release is published,
+because a published release is immutable. `hacs.json` names the ZIP
+(`zip_release`, `filename`) and hides the default branch, so the Marketplace
+installs a release's ZIP. The mirror's release job copies the ZIP from this
+repository's release of the same build. No workflow publishes a pull request's
+build. The [dev environment guide](../dev-ha-env.md) covers the switch ref
+for embedded builds and snapshot branches for Marketplace testing.
 
 ## Dependency scans and release policy
 
@@ -310,12 +357,23 @@ The action must discover `renovate.json` as repository configuration only.
 Passing the same file as action-global `configurationFile` as well duplicates
 custom managers and dependency-dashboard entries.
 
-The private websockets and FastMCP pins each have a narrowly scoped
-post-upgrade task. Renovate installs Python 3.13, runs
-`python3 -I scripts/vendor_websockets.py` or `python3 -I scripts/vendor_fastmcp.py`,
-and includes only that generator's `src/ha_mcp/_vendor/<package>/**` trees as
-generated artifacts alongside the pin. The scanner allows only those exact
-commands, with shell execution disabled. These dependencies retain the ordinary
+Renovate regenerates the websockets tree with `scripts/vendor_websockets.py`.
+The **vendored fastmcp** update runs `scripts/vendor_fastmcp.py`, updates the
+FastMCP and MCP SDK trees, raises the standalone package's dependency floors
+and runs `uv lock`. Both updates then run `scripts/bundle_component.py` and
+commit the resulting Marketplace files. The native wheel versions come from
+HA-MCP's lock. Core and QuickJS lock updates also regenerate the bundle.
+
+The FastMCP generator checks each dependency floor against the vendored
+code's requirements on supported Python versions and platforms. It prints every floor it raises and every
+entry it leaves alone. An entry without a single `>=` floor, or whose other
+specifiers exclude the need (a ceiling, an exact pin), and a new requirement
+still fail `test_vendored_fastmcp.py` for a person to resolve. Fast Checks runs
+the Core constraint check against current Core and the `hacs.json` minimum, so
+a raised floor that excludes a version Core pins exactly fails there; for a
+package Core constrains loosely, the embedded no-stomp E2E guard is the
+backstop. The scanner allows only those exact commands, with shell execution
+disabled. These dependencies retain the ordinary
 schedule and release-age policy. Source, license, manifest, drift, and API
 checks still gate the update; a failed generator is an artifact error, not an
 accepted pin-only update. The credential-free vendoring fixture exercises the
@@ -324,13 +382,41 @@ pinned Renovate executor for both generators.
 The dev group pins `homeassistant` and `pytest-homeassistant` to the e2e
 image's Core version (`tests/test_constants.py`). Both carry the image's
 `# renovate:` annotation, so the Core image update changes all three in one
-pull request. Its post-upgrade tasks run `uv lock`, which takes the new Core's
-requirement pins, then `scripts/check_ha_constraint_alignment.py --sync-lock`,
-which moves the runtime packages Core pins only in `package_constraints.txt`
-(pydantic, httpx). Fast Checks compare the lock with that file on every pull
-request (they warn instead when the file is unreachable). Dependabot ignores
-the runtime dependencies Core pins exactly, since a bump of one would only
-fail that check.
+pull request. Its post-upgrade tasks run
+`scripts/sync_dev_integration_pins.py`, which rewrites the dev group's Core
+integration pins and their Dependabot ignore entries from the new Core's
+manifests, then `uv lock`, which takes the new Core's requirement pins, then
+`scripts/check_ha_constraint_alignment.py --sync-lock`, which moves the
+runtime packages Core pins only in `package_constraints.txt` (pydantic,
+httpx). Fast Checks compare the lock with that file on every pull request
+(they warn instead when the file is unreachable). Dependabot leaves Core's
+exact runtime and integration pins to the Core update. Renovate also owns
+the bundled dependencies so that each lock update ships its regenerated wheels.
+HA-MCP pins `pydantic-monty` for the API used by `ha_manage_custom_tool`. Renovate
+and Dependabot skip this package. Changing the pin requires updating the tool
+for the target API and regenerating the bundle.
+
+The dev webhook proxy's Python base digest update runs
+`python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh`,
+which raises the dev app's version, as its version guard requires, and adds the
+release-notes entry; it commits only the dev `config.yaml`, `manifest.json`
+and `CHANGELOG.md`. The stable proxy's base moves only through promotion.
+
+Renovate moves the dev group's Core pins only to stable releases. `pr.yml`'s
+`Unit Tests (beta Core, ...)` job covers the beta: it reads the current beta
+Core from `beta.json`, installs that `homeassistant` and `pytest-homeassistant`
+with the integration requirements of its manifests over the locked
+environment, and runs the unit suite on two runners, split the way the stable
+unit job is, and the app suite on the first. It is not a required check, so a
+beta Core change reports without blocking a merge, and it skips while beta
+equals the dev group's pin.
+
+For code changes, `pr.yml`'s `Beta Docker` job also calls
+`e2e-beta-tests.yml` with `pr_lane: true`, which runs only its external Docker
+`E2E Tests` job, and only while `beta.json` names a beta (`b` or `.dev`) that
+differs from the E2E image pin. It is not required either and is not part of
+the `E2E Validation Gate`. The other beta E2E lanes run after merge, nightly,
+or on manual dispatch.
 
 Renovate enables GitHub-native squash auto-merge for minor, patch, and digest
 updates, and for its ungrouped vulnerability-alert fixes. Ordinary major
@@ -375,7 +461,9 @@ scope when a change to shipped files should still stay out of user release
 notes, for example:
 `feat(internal): Log package version on startup`.
 Every `master` commit updates the development channel; stable releases are
-normally cut biweekly on Wednesday at 10:00 UTC.
+normally cut on the 1st and 15th of each month at 10:00 UTC, and when the
+Core pin in `tests/test_constants.py` moves to a new monthly Home Assistant
+release.
 
 For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use

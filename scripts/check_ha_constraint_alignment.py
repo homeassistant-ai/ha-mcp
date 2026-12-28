@@ -1,27 +1,25 @@
 """Check ha-mcp's dependencies and locked runtime closure against HA core's pins.
 
-Why (issues #2135/#2146): the in-process embedded install pip-installs ha-mcp
-into Home Assistant's own site-packages. A dependency spec that forces pip to
-replace a package HA already ships opens a torn-install window — pip's
-uninstall-then-extract is not atomic, and an interruption leaves files from
-two releases in one tree (for ``websockets`` that killed every WS connect
-with ImportError). The cure is alignment: where HA speaks, we must agree.
+The embedded server shares its unbundled dependencies with Home Assistant.
+The standalone and app installs should work with those same versions.
 
 Two rules, applied to every ``[project.dependencies]`` entry whose canonical
 name appears in ``homeassistant/package_constraints.txt`` of the HA version
 under test (the same version the e2e lanes run against — renovate keeps it
 current, so drift on either side fails the very PR that introduces it):
 
-1. HA pins the package exactly (``==V``): our specifier must admit ``V``.
-   The embedded install then reuses HA's copy — or fails loudly at resolve
-   time, never silently. Rules out an ha-mcp exact pin drifting from HA's.
+1. HA pins the package exactly (``==V``): our specifier must admit ``V``
+   and be a floor only. The embedded server uses HA's copy and ``uv.lock``
+   follows HA's pin (rule 3), so a ceiling, pin or exclusion of our own only blocks
+   the Core update that moves ``V`` past it (#3418). A clause a vendored
+   wheel declares (``_vendor/*/REQUIRES.txt``) is that wheel's limit and stays.
 2. HA constrains it loosely (floor/range): our specifier must NOT be a lone
-   exact pin — an exact pin above whatever the image shipped is precisely
-   the forced in-place replacement that tears packages (websockets, #2146).
+   exact pin, which would demand a version the image may not ship
+   (websockets, #2146).
    This rule is SHAPE-only by necessity: constraints files don't say which
    version an image actually ships, so a range that still excludes the
    shipped version passes here. The value-level backstop is the embedded
-   e2e no-stomp guard, which diffs the real install against the real image.
+   e2e no-stomp guard, which diffs the image's packages before and after.
 
 With ``--lock uv.lock`` a third rule applies, for the Core version the dev
 group and the e2e image share:
@@ -35,16 +33,13 @@ group and the e2e image share:
    only in ``package_constraints.txt`` (pydantic, httpx) is moved by
    ``--sync-lock``, which Renovate runs after it bumps the dev group's Core.
 
-Dependencies HA does not constrain at all are not managed here — renovate
-keeps them current, and the embedded-lane no-stomp guard
-(tests/src/e2e/workflows/embedded/test_embedded_no_stomp.py) still catches a
-collision with an image-shipped transitive package empirically.
+The embedded E2E lanes also check that installing the component preserves every
+package the official image shipped.
 
 Scope limit worth knowing: rules 1-2 read ``[project.dependencies]`` only;
 rule 3 covers the transitive packages HA pins exactly, for the image's Core
-only. A transitive package HA pins loosely, and every package at the HACS
-floor, is the no-stomp guard's job, which diffs the real install against the
-real image.
+only. Transitive packages at the hacs.json minimum are unchecked; rules 1-2
+cover its direct dependencies.
 
 Usage:
     python scripts/check_ha_constraint_alignment.py --ha-version 2026.7.4
@@ -64,19 +59,21 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from packaging.markers import Marker
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import NormalizedName, canonicalize_name
 from packaging.version import Version
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_CONSTRAINTS_URL = (
-    "https://raw.githubusercontent.com/home-assistant/core/"
-    "{version}/homeassistant/package_constraints.txt"
+_CORE_FILE_URL = (
+    "https://raw.githubusercontent.com/home-assistant/core/{version}/{path}"
 )
-# Worst-case fetch cost is bounded well inside the CI job's own timeout, so
-# a slow-but-not-dead network still reaches the distinct unreachable exit
-# instead of being killed by the runner (which would read as an infra flake).
+_CONSTRAINTS_PATH = "homeassistant/package_constraints.txt"
+# Worst-case cost of one fetch (about 40 s) is bounded well inside the CI
+# job's own timeout, so a slow-but-not-dead network still reaches the distinct
+# unreachable exit instead of being killed by the runner (which would read as
+# an infra flake). A caller that fetches several files multiplies it.
 _FETCH_ATTEMPTS = 3
 _FETCH_TIMEOUT_SECONDS = 10
 _FETCH_BACKOFF_SECONDS = 3
@@ -147,10 +144,37 @@ def _lone_exact_pin(specifier_set: SpecifierSet) -> str | None:
     return None
 
 
+def _beyond_a_floor(specifier_set: SpecifierSet) -> list[str]:
+    """Return the clauses that cap, pin or exclude a version instead of flooring it."""
+    return sorted(
+        str(specifier)
+        for specifier in specifier_set
+        if specifier.operator not in (">=", ">")
+    )
+
+
+def vendored_clauses(vendor_root: Path) -> dict[str, set[str]]:
+    """Return the version clauses the vendored wheels' REQUIRES.txt declare."""
+    clauses: dict[str, set[str]] = {}
+    for path in sorted(vendor_root.glob("*/REQUIRES.txt")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                requirement = Requirement(line)
+            except InvalidRequirement:
+                continue
+            clauses.setdefault(canonicalize_name(requirement.name), set()).update(
+                str(specifier) for specifier in requirement.specifier
+            )
+    return clauses
+
+
 def check_alignment(
-    dependencies: list[Requirement], ha_constraints: dict[str, SpecifierSet]
+    dependencies: list[Requirement],
+    ha_constraints: dict[str, SpecifierSet],
+    vendored: dict[str, set[str]] | None = None,
 ) -> list[str]:
-    """Return one violation message per dependency breaking the two rules."""
+    """Return one violation message per dependency breaking rules 1-2."""
+    vendored = vendored or {}
     violations: list[str] = []
     for dependency in dependencies:
         name = canonicalize_name(dependency.name)
@@ -163,8 +187,19 @@ def check_alignment(
                 violations.append(
                     f"{name}: HA pins {name}=={ha_pin} but ha-mcp requires "
                     f"'{dependency.specifier}', which excludes it. The "
-                    "embedded install cannot resolve under HA's constraints "
-                    "— realign the ha-mcp spec to admit HA's pin."
+                    "embedded server runs on HA's copy — realign the ha-mcp "
+                    "spec to admit HA's pin."
+                )
+            elif capped := [
+                clause
+                for clause in _beyond_a_floor(dependency.specifier)
+                if clause not in vendored.get(name, ())
+            ]:
+                violations.append(
+                    f"{name}: HA pins {name}=={ha_pin} and uv.lock follows "
+                    f"that pin, so {', '.join(capped)} in ha-mcp's "
+                    f"'{dependency.specifier}' only blocks the Core update "
+                    "that moves it. Keep the floor and drop the rest."
                 )
         elif _lone_exact_pin(dependency.specifier) is not None:
             violations.append(
@@ -177,11 +212,19 @@ def check_alignment(
     return violations
 
 
-def locked_runtime_versions(lock_text: str, root: str = "ha-mcp") -> dict[str, str]:
+def locked_runtime_versions(
+    lock_text: str,
+    root: str = "ha-mcp",
+    *,
+    environment: dict[str, str] | None = None,
+    exclude_root_extras: dict[str, frozenset[str]] | None = None,
+    exclude_root_packages: frozenset[str] = frozenset(),
+) -> dict[str, str]:
     """Return ``{canonical_name: version}`` for ``root``'s runtime closure in a uv.lock.
 
     Follows ``dependencies`` and the optional-dependency groups named by a
-    dependency's ``extra``; the dev group is not part of the closure.
+    dependency's ``extra``. The embedded profile can omit extras on the root's
+    direct edges. Other dependents can still activate those same extras.
     """
     packages = {
         canonicalize_name(package["name"]): package
@@ -199,7 +242,16 @@ def locked_runtime_versions(lock_text: str, root: str = "ha-mcp") -> dict[str, s
         for extra in extras:
             edges += package.get("optional-dependencies", {}).get(extra, [])
         for edge in edges:
-            node = (canonicalize_name(edge["name"]), tuple(edge.get("extra", ())))
+            if environment is not None and (marker := edge.get("marker")):
+                if not Marker(marker).evaluate(environment):
+                    continue
+            child = canonicalize_name(edge["name"])
+            if name == root and child in exclude_root_packages:
+                continue
+            active = tuple(edge.get("extra", ()))
+            if name == root and exclude_root_extras and child in exclude_root_extras:
+                active = tuple(e for e in active if e not in exclude_root_extras[child])
+            node = (child, active)
             if node in seen:
                 continue
             seen.add(node)
@@ -272,19 +324,19 @@ def dev_group_core_version(pyproject_text: str) -> str:
     raise SystemExit("ERROR: the dev group does not pin homeassistant==<version>")
 
 
-def _fetch_constraints(ha_version: str) -> str | None:
-    """Fetch HA's constraints file, retrying transient failures.
+def fetch_core_file(ha_version: str, path: str = _CONSTRAINTS_PATH) -> str | None:
+    """Fetch ``path`` from HA core at the ``ha_version`` tag, retrying transient failures.
 
-    Returns None after three failed attempts; the caller then exits
+    Returns None after three failed attempts; the constraints check then exits
     :data:`EXIT_CONSTRAINTS_UNREACHABLE`, the one code CI fails open on —
     distinct from a real violation (1) and from every other exit 2 in this
     script, so a network blip is never mistaken for drift and a permanent
-    error is never mistaken for a blip.
+    error is never mistaken for a blip. The integration pin sync returns 1.
 
-    A 4xx is permanent, not transient: it means the constraints file moved
-    or the version ref does not exist. Those exit 1 immediately.
+    A 4xx is permanent, not transient: it means the file moved or the
+    version ref does not exist. Those exit 1 immediately.
     """
-    url = _CONSTRAINTS_URL.format(version=ha_version)
+    url = _CORE_FILE_URL.format(version=ha_version, path=path)
     last_error: Exception | None = None
     for attempt in range(_FETCH_ATTEMPTS):
         try:
@@ -294,10 +346,10 @@ def _fetch_constraints(ha_version: str) -> str | None:
                 payload: bytes = response.read()
             return payload.decode("utf-8")
         except urllib.error.HTTPError as err:
-            # Most 4xx are PERMANENT — a moved/renamed constraints file or a
-            # ref that does not exist. Retrying cannot fix those, and
-            # returning the network sentinel would let CI's fail-open branch
-            # swallow them forever. Fall through to the caller's hard failure.
+            # Most 4xx are PERMANENT — a moved/renamed file or a ref that
+            # does not exist. Retrying cannot fix those, and returning the
+            # network sentinel would let CI's fail-open branch swallow them
+            # forever, so exit 1 here.
             #
             # 408/429 are the exceptions: raw.githubusercontent rate-limits
             # shared CI runners, and treating that as permanent would fail
@@ -305,9 +357,8 @@ def _fetch_constraints(ha_version: str) -> str | None:
             # exists to avoid. They stay on the retry-then-sentinel path.
             if 400 <= err.code < 500 and err.code not in _TRANSIENT_HTTP_CODES:
                 print(
-                    f"ERROR: {url} returned HTTP {err.code} — the constraints "
-                    "file moved or the version ref does not exist; this check "
-                    "cannot fail open on it",
+                    f"ERROR: {url} returned HTTP {err.code} — the file moved "
+                    "or the version ref does not exist",
                     file=sys.stderr,
                 )
                 raise SystemExit(1) from err
@@ -353,7 +404,7 @@ def _parser() -> argparse.ArgumentParser:
 
 def _run_sync_lock() -> int:
     pyproject = (_REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    constraints_text = _fetch_constraints(dev_group_core_version(pyproject))
+    constraints_text = fetch_core_file(dev_group_core_version(pyproject))
     if constraints_text is None:
         return EXIT_CONSTRAINTS_UNREACHABLE
     return sync_lock(_REPO_ROOT / "uv.lock", parse_requirement_lines(constraints_text))
@@ -397,7 +448,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         origin = str(args.constraints_file)
     else:
-        constraints_text = _fetch_constraints(args.ha_version)
+        constraints_text = fetch_core_file(args.ha_version)
         origin = f"HA core {args.ha_version}"
         if constraints_text is None:
             return EXIT_CONSTRAINTS_UNREACHABLE
@@ -421,7 +472,11 @@ def main(argv: list[str] | None = None) -> int:
         name = canonicalize_name(dep.name)
         print(f"  {name}: ha-mcp '{dep.specifier}' vs HA '{ha_constraints[name]}'")
 
-    violations = check_alignment(dependencies, ha_constraints)
+    violations = check_alignment(
+        dependencies,
+        ha_constraints,
+        vendored_clauses(_REPO_ROOT / "src/ha_mcp/_vendor"),
+    )
     if args.lock is not None:
         lock_violations = _lock_violations(args.lock, ha_constraints, origin)
         if lock_violations is None:

@@ -1,16 +1,13 @@
 """Zone and helper icons on a real ``hass``, through the server's own client.
 
 The shared ``core_client`` fixture connects the server's client to the test
-``hass``, so every reply, error and registry entry below is Core's own. The component
-path registers the ``ha_mcp_tools/*`` commands; the core path leaves them
-out, as an install without the component has none.
+``hass``, so every reply, error and registry entry below is Core's own.
 """
 
 from __future__ import annotations
 
 import uuid
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.components.device_tracker import ATTR_IN_ZONES
@@ -19,33 +16,23 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools.websocket_api import async_register_commands
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import (
-    HomeAssistantClient,
-    HomeAssistantConnectionError,
-)
-from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
-from ha_mcp.tools.config_helpers.create import _execute_create_simple_helper
-from ha_mcp.tools.config_helpers.update import _execute_update_simple_helper
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_zones import ZoneTools
 
-_PATHS = ["component", "core"]
+from ._tool_errors import error_of
 
 
-@pytest.fixture(params=_PATHS)
+@pytest.fixture
 async def core_client(
-    request: pytest.FixtureRequest,
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> HomeAssistantClient:
     """The shared ``core_client`` on a ``hass`` with zones and input_boolean."""
     # ``config`` serves the registry commands.
     for domain in ("config", "zone", "input_boolean"):
         assert await async_setup_component(hass, domain, {})
-    if request.param == "component":
-        from custom_components.ha_mcp_tools import websocket_api
-
-        websocket_api.async_register_commands(hass)
     return core_client
 
 
@@ -104,19 +91,36 @@ async def test_an_icon_added_by_update_is_stored(
     assert _override(hass, created["entity_id"]) is None
 
 
-async def test_a_stored_icon_core_keeps_is_reported(
+async def test_an_empty_icon_is_refused_by_core(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Core's zone update keeps a stored icon, as the zone dialog's does: the
-    reply says it stayed instead of a silent success."""
+    """Core's zone schema takes no empty icon, so a stored one cannot be
+    cleared; nothing else in the call is written either."""
     tools = ZoneTools(core_client)
     created = await _create(tools, icon="mdi:school")
+    before = _stored_zone(hass, created["entity_id"])
 
-    result = await tools.ha_set_zone(zone_id=created["zone_id"], icon="", wait=False)
+    with pytest.raises(ToolError) as exc_info:
+        await tools.ha_set_zone(zone_id=created["zone_id"], icon="", radius=50)
 
-    assert _stored_zone(hass, created["entity_id"])["icon"] == "mdi:school"
-    assert result["zone_data"]["icon"] == "mdi:school"
-    assert any("mdi:school" in w for w in result["warnings"])
+    assert error_of(exc_info)["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert _stored_zone(hass, created["entity_id"]) == before
+
+
+async def test_an_override_does_not_read_as_a_stored_icon(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """The zone's state shows the override as its icon; the Zones editor, and
+    so ``icon``, has none for a zone stored without one."""
+    tools = ZoneTools(core_client)
+    created = await _create(tools)
+    er.async_get(hass).async_update_entity(created["entity_id"], icon="mdi:map")
+    await hass.async_block_till_done()
+
+    zone = (await tools.ha_get_zone(zone_id=created["zone_id"]))["zone"]
+
+    assert "icon" not in zone
+    assert zone["entity_icon"] == "mdi:map"
 
 
 async def test_an_override_is_named_apart_from_the_stored_icon(
@@ -136,21 +140,6 @@ async def test_an_override_is_named_apart_from_the_stored_icon(
     assert any("mdi:map" in w and "ha_set_entity" in w for w in result["warnings"])
     zone = (await tools.ha_get_zone(zone_id=created["zone_id"]))["zone"]
     assert (zone["icon"], zone["entity_icon"]) == ("mdi:school", "mdi:map")
-
-
-async def test_a_cleared_icon_names_the_override_that_still_shows(
-    hass: HomeAssistant, core_client: HomeAssistantClient
-) -> None:
-    """A zone older versions gave a registry-only icon keeps showing it after
-    the icon is cleared: the reply names the override instead of a silent
-    success."""
-    tools = ZoneTools(core_client)
-    created = await _create(tools)
-    er.async_get(hass).async_update_entity(created["entity_id"], icon="mdi:map")
-
-    result = await tools.ha_set_zone(zone_id=created["zone_id"], icon="", wait=False)
-
-    assert any("mdi:map" in w and "ha_set_entity" in w for w in result["warnings"])
 
 
 async def test_a_recreated_zone_names_its_restored_override(
@@ -189,6 +178,27 @@ async def test_every_zone_row_has_the_same_shape(
     assert set(stored) == set(home)
 
 
+async def test_a_zone_row_carries_the_zone_state_core_serves(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Who is in a zone and how many are there is the zone entity's state:
+    every attribute Core puts on it reaches the caller."""
+    tools = ZoneTools(core_client)
+    created = await _create(tools)
+    hass.states.async_set(
+        "person.pat", "Office", {ATTR_IN_ZONES: [created["entity_id"]]}
+    )
+    await hass.async_block_till_done()
+    state = hass.states.get(created["entity_id"])
+    assert state is not None
+
+    rows = {z["entity_id"]: z for z in (await tools.ha_get_zone())["zones"]}
+
+    row = rows[created["entity_id"]]
+    assert row["state"] == state.state
+    assert set(state.attributes) <= set(row)
+
+
 async def test_core_names_a_missing_coordinate(
     core_client: HomeAssistantClient,
 ) -> None:
@@ -202,65 +212,24 @@ async def test_core_names_a_missing_coordinate(
     assert "latitude" in str(exc_info.value)
 
 
-@pytest.mark.parametrize("core_client", ["component"], indirect=True)
-async def test_the_component_reads_only_the_zones_states(
-    core_client: HomeAssistantClient,
-) -> None:
-    """Reading every state of a large instance per zone lookup is the cost the
-    component's targeted read exists to avoid."""
-    tools = ZoneTools(core_client)
-    await _create(tools)
-    core_client.get_states = AsyncMock(  # type: ignore[method-assign]
-        side_effect=HomeAssistantConnectionError("all states read")
-    )
-
-    result = await tools.ha_get_zone()
-
-    assert "warnings" not in result
-    assert all("persons" in z for z in result["zones"])
-
-
-@pytest.mark.parametrize("core_client", ["component"], indirect=True)
-async def test_a_dropped_state_read_still_lists_who_is_in_each_zone(
-    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A socket reset during the component's state read falls back to reading
-    every state instead of failing a listing that was already complete."""
-    tools = ZoneTools(core_client)
-    await _create(tools)
-    send = HomeAssistantWebSocketClient.send_command
-
-    async def reset_on_states(
-        self: HomeAssistantWebSocketClient, command_type: str, **params: Any
-    ) -> dict[str, Any]:
-        if command_type == "ha_mcp_tools/states":
-            raise ConnectionResetError("connection reset by peer")
-        return await send(self, command_type, **params)
-
-    monkeypatch.setattr(HomeAssistantWebSocketClient, "send_command", reset_on_states)
-
-    result = await tools.ha_get_zone()
-
-    assert all("persons" in z for z in result["zones"])
-
-
-@pytest.mark.parametrize("core_client", ["component"], indirect=True)
 async def test_a_helper_icon_update_sets_no_registry_override(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """The helper settings tab writes the icon to the stored item only; an
     override would hide every later change made there."""
-    name = f"Lamp {uuid.uuid4().hex[:8]}"
-    created = await _execute_create_simple_helper(
-        core_client, "input_boolean", name, "mdi:lamp", None, None, None,
-        False, False, {},
-    )  # fmt: skip
+    async_register_commands(hass)  # the component, which reads Core's schemas
+    tools = HelperConfigTools(core_client)
+    created = await tools.ha_config_set_helper(
+        helper_type="input_boolean",
+        name=f"Lamp {uuid.uuid4().hex[:8]}",
+        icon="mdi:lamp",
+        wait=False,
+    )
     entity_id = created["entity_id"]
 
-    await _execute_update_simple_helper(
-        core_client, "input_boolean", entity_id, entity_id, None, "mdi:star",
-        None, None, None, False, False, {},
-    )  # fmt: skip
+    await tools.ha_config_set_helper(
+        helper_type="input_boolean", helper_id=entity_id, icon="mdi:star", wait=False
+    )
 
     assert _override(hass, entity_id) is None
     state = hass.states.get(entity_id)

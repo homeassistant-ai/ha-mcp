@@ -137,10 +137,6 @@ _RE_ANY_TEMPLATE = re.compile(r"\{\{|\{%")
 # `this.X` self-reference (e.g. `{{ this.entity_id }}`)
 _RE_THIS_REFERENCE = re.compile(r"\bthis\s*\.\s*\w+")
 
-# Target sub-fields scanned for templates. These are the only keys allowed
-# under ``target:`` in HA's modern action schema.
-_TARGET_FIELDS = ("entity_id", "device_id", "area_id", "floor_id", "label_id")
-
 # Keys that hold the service/action name in an action step. HA accepts both
 # ``service:`` (legacy) and ``action:`` (modern, 2024+) for the same field.
 _SERVICE_KEYS = ("service", "action")
@@ -616,7 +612,7 @@ def _check_service_template(
 def _check_target_dict(
     target: dict[str, Any], warnings: BestPracticeCheckResult, skill_prefix: str | None
 ) -> None:
-    """Flag any Jinja in target.entity_id/device_id/area_id/floor_id/label_id.
+    """Flag any Jinja in a value under ``target``, whichever key holds it.
 
     Templates in target fields bypass HA's entity-existence validation at
     config load and fail silently if they resolve to a non-existent entity.
@@ -624,8 +620,7 @@ def _check_target_dict(
     the calling automation/script already knows its own entity_id, so
     hardcoding the literal is both simpler and safer.
     """
-    for field in _TARGET_FIELDS:
-        value = target.get(field)
+    for field, value in target.items():
         for item in _as_list(value):
             if not isinstance(item, str) or not _RE_ANY_TEMPLATE.search(item):
                 continue

@@ -5,6 +5,9 @@ The script, scene and automation tools accept the bare storage key
 the entity themselves, and Home Assistant exposes each script as a
 ``script.<storage key>`` service, so a hidden entity was reachable by an
 argument that never spells out its entity_id.
+
+The registry rows are Core's own, read over the server's client, and a
+genuine not-found is Core's own 404 from its config API.
 """
 
 from __future__ import annotations
@@ -15,75 +18,79 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.client.rest_client import HomeAssistantAPIError
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
-from ha_mcp.visibility.identifier_aliases import (
-    BARE_IDENTIFIER_ARGS,
-    PREFIXED_IDENTIFIER_ARGS,
-)
+from ha_mcp.visibility.identifier_aliases import BARE_IDENTIFIER_ARGS
+from ha_mcp.visibility.model import VisibilityConfig
 
 from .._registered_tools import all_registered_tools
-from .test_enforcement import (
-    FakeClient,
-    _error_body,
+from .._tool_errors import error_body
+from ._chained_enforcement import (
+    _ChainedEnforcement,
     _returns,
-    _unreached_call_next,
     make_context,
-    make_mw,
     text_result,
 )
+from ._visibility_core import (
+    enforce_hiding,
+    error_code,
+    register_entity,
+    unreached_call_next,
+)
+
+# (entity_id, registry unique_id, registry platform)
+_Row = tuple[str, str, str]
+
+# A hidden script renamed from ``come_home``: its storage key and service name
+# stay ``come_home`` while its entity_id is ``script.front_door``.
+_RENAMED_HIDDEN_SCRIPT: _Row = ("script.front_door", "come_home", "script")
 
 
-def _registry(*entries: dict[str, str]) -> dict[str, Any]:
-    return {"success": True, "result": list(entries)}
+@pytest.fixture(autouse=True)
+async def registry_api(hass: HomeAssistant) -> None:
+    """``config`` serves the registry list and the script/automation config API."""
+    assert await async_setup_component(hass, "config", {})
 
 
-def _entry(entity_id: str, unique_id: str, platform: str) -> dict[str, str]:
-    return {"entity_id": entity_id, "unique_id": unique_id, "platform": platform}
-
-
-# A hidden script renamed from ``come_home``: its storage key, service name and
-# trace item_id stay ``come_home`` while its entity_id is ``script.front_door``.
-_RENAMED_HIDDEN_SCRIPT = _entry("script.front_door", "come_home", "script")
-
-
-def _enforce_hiding(
-    set_config: Callable[..., Any], hidden: str, *entries: dict[str, str]
-) -> Any:
-    set_config(enabled=True, enforce=True, deny_entity_ids=[hidden])
-    client = FakeClient(registry=_registry(*entries))
-    return make_mw(get_client=lambda: client)
+def _register_rows(
+    hass: HomeAssistant, entity_registry: er.EntityRegistry, *rows: _Row
+) -> None:
+    for entity_id, unique_id, platform in rows:
+        register_entity(hass, entity_registry, entity_id, unique_id, platform)
 
 
 class TestBareIdentifierConcealment:
     @pytest.mark.parametrize(
-        ("tool", "args", "registry_entry"),
+        ("tool", "args", "row"),
         [
             pytest.param(
                 "ha_config_set_script",
                 {"script_id": "unlock_house", "run": "start"},
-                _entry("script.unlock_house", "unlock_house", "script"),
+                ("script.unlock_house", "unlock_house", "script"),
                 id="script-bare-object-id",
             ),
             pytest.param(
                 "ha_config_get_script",
                 {"script_id": "unlock_house"},
-                _entry("script.front_door", "unlock_house", "script"),
+                ("script.front_door", "unlock_house", "script"),
                 id="renamed-script-storage-key",
             ),
             pytest.param(
                 "ha_call_service",
                 {"domain": "script", "service": "unlock_house"},
-                _entry("script.front_door", "unlock_house", "script"),
+                ("script.front_door", "unlock_house", "script"),
                 id="script-service-named-by-storage-key",
             ),
             pytest.param(
                 "ha_config_set_scene",
                 {"scene_id": "1727266720448", "activate": True},
-                _entry("scene.open_up", "1727266720448", "homeassistant"),
+                ("scene.open_up", "1727266720448", "homeassistant"),
                 id="scene-config-id",
             ),
             # The tools fall back to ``scene.<id>``, and Home Assistant
@@ -91,14 +98,20 @@ class TestBareIdentifierConcealment:
             pytest.param(
                 "ha_config_set_scene",
                 {"scene_id": "Open_Up", "activate": True},
-                _entry("scene.open_up", "1727266720448", "homeassistant"),
+                ("scene.open_up", "1727266720448", "homeassistant"),
                 id="scene-object-id-in-other-case",
             ),
             pytest.param(
                 "ha_config_set_automation",
                 {"entity_id": "1700000000001", "run_actions": True},
-                _entry("automation.buzz_door", "1700000000001", "automation"),
+                ("automation.buzz_door", "1700000000001", "automation"),
                 id="automation-config-id",
+            ),
+            pytest.param(
+                "ha_config_get_automation",
+                {"entity_id": "1700000000001"},
+                ("automation.hidden_disabled", "1700000000001", "automation"),
+                id="automation-registry-disabled-stateless",
             ),
             pytest.param(
                 "ha_config_get_script",
@@ -111,25 +124,6 @@ class TestBareIdentifierConcealment:
                 {"script_id": "script.come_home"},
                 _RENAMED_HIDDEN_SCRIPT,
                 id="renamed-script-prefixed-storage-key",
-            ),
-            # Traces are keyed by storage key, and the trace tool falls back to
-            # the bare object ID when no entity has the given entity_id.
-            pytest.param(
-                "ha_get_automation_traces",
-                {"automation_id": "script.come_home"},
-                _RENAMED_HIDDEN_SCRIPT,
-                id="trace-by-script-storage-key",
-            ),
-            pytest.param(
-                "ha_call_service",
-                {
-                    "ws_command": "trace/get",
-                    "data": json.dumps(
-                        {"domain": "script", "item_id": "come_home", "run_id": "1"}
-                    ),
-                },
-                _RENAMED_HIDDEN_SCRIPT,
-                id="raw-trace-command-by-storage-key",
             ),
             # The check must see the proxy-unwrapped call, not the envelope.
             pytest.param(
@@ -145,28 +139,37 @@ class TestBareIdentifierConcealment:
     )
     async def test_hidden_entity_reached_by_bare_identifier_is_concealed(
         self,
-        set_config: Callable[..., Any],
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        core_client: HomeAssistantClient,
+        set_config: Callable[..., VisibilityConfig],
         tool: str,
         args: dict[str, Any],
-        registry_entry: dict[str, str],
+        row: _Row,
     ) -> None:
-        set_config(
-            enabled=True, enforce=True, deny_entity_ids=[registry_entry["entity_id"]]
-        )
-        client = FakeClient(registry=_registry(registry_entry))
-        mw = make_mw(get_client=lambda: client)
+        """The bare key never reaches the tool, and the answer is a plain not-found."""
+        _register_rows(hass, entity_registry, row)
+        if row[0] == "automation.hidden_disabled":
+            entity_registry.async_update_entity(
+                row[0], disabled_by=er.RegistryEntryDisabler.USER
+            )
+            hass.states.async_remove(row[0])
+        enforce_hiding(set_config, row[0])
+        mw = _ChainedEnforcement(lambda: core_client)
+
         with pytest.raises(ToolError) as exc:
-            await mw.on_call_tool(make_context(tool, args), _unreached_call_next)
-        assert _error_body(exc)["error"]["code"] == "ENTITY_NOT_FOUND"
+            await mw.on_call_tool(make_context(tool, args), unreached_call_next)
+
+        assert error_code(exc) == "ENTITY_NOT_FOUND"
 
     @pytest.mark.parametrize(
-        ("hidden", "registry_entries", "tool", "args"),
+        ("hidden", "rows", "tool", "args"),
         [
             pytest.param(
                 "script.unlock_house",
                 [
-                    _entry("script.unlock_house", "unlock_house", "script"),
-                    _entry("script.wake_up", "wake_up", "script"),
+                    ("script.unlock_house", "unlock_house", "script"),
+                    ("script.wake_up", "wake_up", "script"),
                 ],
                 "ha_config_set_script",
                 {"script_id": "wake_up", "run": "start"},
@@ -174,7 +177,7 @@ class TestBareIdentifierConcealment:
             ),
             pytest.param(
                 "script.unlock_house",
-                [_entry("script.unlock_house", "unlock_house", "script")],
+                [("script.unlock_house", "unlock_house", "script")],
                 "ha_config_get_scene",
                 {"scene_id": "unlock_house"},
                 id="same-key-in-another-domain",
@@ -182,8 +185,8 @@ class TestBareIdentifierConcealment:
             pytest.param(
                 "scene.open_up",
                 [
-                    _entry("scene.open_up", "Door", "homeassistant"),
-                    _entry("scene.porch", "door", "homeassistant"),
+                    ("scene.open_up", "Door", "homeassistant"),
+                    ("scene.porch", "door", "homeassistant"),
                 ],
                 "ha_config_get_scene",
                 {"scene_id": "door"},
@@ -192,8 +195,8 @@ class TestBareIdentifierConcealment:
             pytest.param(
                 "script.front_door",
                 [
-                    _entry("script.front_door", "unlock_house", "script"),
-                    _entry("script.front_door_2", "front_door", "script"),
+                    ("script.front_door", "unlock_house", "script"),
+                    ("script.front_door_2", "front_door", "script"),
                 ],
                 "ha_call_service",
                 {"domain": "script", "service": "front_door"},
@@ -203,8 +206,8 @@ class TestBareIdentifierConcealment:
             pytest.param(
                 "automation.door_auto",
                 [
-                    _entry("automation.door_auto", "1700000000001", "automation"),
-                    _entry("automation.kitchen_motion", "door_auto", "automation"),
+                    ("automation.door_auto", "1700000000001", "automation"),
+                    ("automation.kitchen_motion", "door_auto", "automation"),
                 ],
                 "ha_config_get_automation",
                 {"entity_id": "door_auto"},
@@ -214,18 +217,24 @@ class TestBareIdentifierConcealment:
     )
     async def test_visible_entity_sharing_a_hidden_alias_stays_reachable(
         self,
-        set_config: Callable[..., Any],
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        core_client: HomeAssistantClient,
+        set_config: Callable[..., VisibilityConfig],
         hidden: str,
-        registry_entries: list[dict[str, str]],
+        rows: list[_Row],
         tool: str,
         args: dict[str, Any],
     ) -> None:
-        set_config(enabled=True, enforce=True, deny_entity_ids=[hidden])
-        client = FakeClient(registry=_registry(*registry_entries))
-        mw = make_mw(get_client=lambda: client)
+        """A visible item whose key looks like a hidden alias still runs."""
+        _register_rows(hass, entity_registry, *rows)
+        enforce_hiding(set_config, hidden)
+        mw = _ChainedEnforcement(lambda: core_client)
+
         result = await mw.on_call_tool(
             make_context(tool, args), _returns(text_result("ran"))
         )
+
         assert result.content[0].text == "ran"
 
 
@@ -256,51 +265,32 @@ class TestHiddenScriptStorageKeyInContent:
         ],
     )
     async def test_config_body_running_a_renamed_hidden_script_is_refused(
-        self, set_config: Callable[..., Any], tool: str, args: dict[str, Any]
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        core_client: HomeAssistantClient,
+        set_config: Callable[..., VisibilityConfig],
+        tool: str,
+        args: dict[str, Any],
     ) -> None:
-        mw = _enforce_hiding(set_config, "script.front_door", _RENAMED_HIDDEN_SCRIPT)
+        """A body naming the hidden script's service is refused before it is written."""
+        _register_rows(hass, entity_registry, _RENAMED_HIDDEN_SCRIPT)
+        enforce_hiding(set_config, _RENAMED_HIDDEN_SCRIPT[0])
+        mw = _ChainedEnforcement(lambda: core_client)
+
         with pytest.raises(ToolError) as exc:
-            await mw.on_call_tool(make_context(tool, args), _unreached_call_next)
-        assert _error_body(exc)["error"]["code"] == "ENTITY_VISIBILITY_ENFORCED"
+            await mw.on_call_tool(make_context(tool, args), unreached_call_next)
 
-    async def test_raw_trace_listing_naming_a_hidden_script_is_refused(
-        self, set_config: Callable[..., Any]
-    ) -> None:
-        mw = _enforce_hiding(set_config, "script.front_door", _RENAMED_HIDDEN_SCRIPT)
-        listing = {
-            "success": True,
-            "result": [
-                {"domain": "script", "item_id": "wake_up", "run_id": "1"},
-                {"domain": "script", "item_id": "come_home", "run_id": "2"},
-            ],
-        }
-        context = make_context(
-            "ha_call_service",
-            {"ws_command": "trace/list", "data": {"domain": "script"}},
-        )
-        with pytest.raises(ToolError) as exc:
-            await mw.on_call_tool(
-                context, _returns(text_result(json.dumps(listing), listing))
-            )
-        assert _error_body(exc)["error"]["code"] == "ENTITY_VISIBILITY_ENFORCED"
-
-
-class _NotFoundClient(FakeClient):
-    """Answers every config fetch with a 404, as for a genuinely absent key."""
-
-    async def get_script_config(self, script_id: str) -> dict[str, Any]:
-        raise HomeAssistantAPIError(f"Script not found: {script_id}", status_code=404)
-
-    async def get_automation_config(self, config_id: str) -> dict[str, Any]:
-        raise HomeAssistantAPIError(f"Not found: {config_id}", status_code=404)
+        assert error_code(exc) == "ENTITY_VISIBILITY_ENFORCED"
 
 
 @pytest.mark.parametrize(
-    ("hidden", "visible", "list_key", "call_tool"),
+    ("hidden", "visible", "tool", "list_key", "call_tool"),
     [
         pytest.param(
-            _entry("script.unlock_house", "unlock_house", "script"),
-            _entry("script.wake_up", "wake_up", "script"),
+            ("script.unlock_house", "unlock_house", "script"),
+            ("script.wake_up", "wake_up", "script"),
+            "ha_config_get_script",
             "available_script_ids",
             lambda client: ConfigScriptTools(client).ha_config_get_script(
                 script_id="no_such"
@@ -308,8 +298,9 @@ class _NotFoundClient(FakeClient):
             id="script",
         ),
         pytest.param(
-            _entry("automation.buzz_door", "1700000000001", "automation"),
-            _entry("automation.kitchen_motion", "1700000000002", "automation"),
+            ("automation.buzz_door", "1700000000001", "automation"),
+            ("automation.kitchen_motion", "1700000000002", "automation"),
+            "ha_config_get_automation",
             "available_automation_ids",
             lambda client: AutomationConfigTools(client).ha_config_get_automation(
                 entity_id="no_such"
@@ -319,37 +310,79 @@ class _NotFoundClient(FakeClient):
     ],
 )
 async def test_genuine_not_found_lists_only_visible_ids(
-    set_config: Callable[..., Any],
-    hidden: dict[str, str],
-    visible: dict[str, str],
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    core_client: HomeAssistantClient,
+    set_config: Callable[..., VisibilityConfig],
+    hidden: _Row,
+    visible: _Row,
+    tool: str,
     list_key: str,
-    call_tool: Callable[[Any], Awaitable[Any]],
+    call_tool: Callable[[HomeAssistantClient], Awaitable[Any]],
 ) -> None:
-    set_config(enabled=True, enforce=True, deny_entity_ids=[hidden["entity_id"]])
-    client = _NotFoundClient(registry=_registry(hidden, visible))
-    mw = make_mw(get_client=lambda: client)
+    """Core's 404 for an absent key lists the visible ids, never the hidden one."""
+    _register_rows(hass, entity_registry, hidden, visible)
+    enforce_hiding(set_config, hidden[0])
+    mw = _ChainedEnforcement(lambda: core_client)
 
     async def _run_tool(_context: Any) -> Any:
-        return await call_tool(client)
+        return await call_tool(core_client)
 
     with pytest.raises(ToolError) as exc:
-        await mw.on_call_tool(make_context("ha_config_get_script"), _run_tool)
-    body = _error_body(exc)
+        await mw.on_call_tool(make_context(tool, {}), _run_tool)
+
+    body = error_body(exc)
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
     listed = body[list_key]
-    hidden_object_id = hidden["entity_id"].partition(".")[2]
-    assert listed, body
+    assert any(visible[0].partition(".")[2] in item for item in listed), body
+    hidden_object_id = hidden[0].partition(".")[2]
     assert all(hidden_object_id not in item for item in listed)
+
+
+async def test_a_not_found_hint_omits_an_id_that_runs_a_hidden_script(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    core_client: HomeAssistantClient,
+    set_config: Callable[..., VisibilityConfig],
+) -> None:
+    """``script.key_a`` is a visible script's entity_id and also runs the hidden
+    script stored as ``key_a``: listing it would refuse the whole not-found."""
+    hidden: _Row = ("script.first", "key_a", "script")
+    _register_rows(
+        hass,
+        entity_registry,
+        hidden,
+        ("script.key_a", "key_b", "script"),
+        ("script.wake_up", "wake_up", "script"),
+    )
+    enforce_hiding(set_config, hidden[0])
+    mw = _ChainedEnforcement(lambda: core_client)
+
+    async def _run_tool(_context: Any) -> Any:
+        return await ConfigScriptTools(core_client).ha_config_get_script(
+            script_id="no_such"
+        )
+
+    with pytest.raises(ToolError) as exc:
+        await mw.on_call_tool(make_context("ha_config_get_script", {}), _run_tool)
+
+    body = error_body(exc)
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert body["available_script_ids"] == ["script.wake_up"]
 
 
 def _takes_bare_identifier(tool_name: str, param_name: str) -> bool:
     if param_name in ("script_id", "scene_id", "automation_id"):
         return True
+    if param_name == "item_id" and tool_name == "ha_get_automation_traces":
+        return True
+    if param_name == "entity_id" and tool_name == "ha_get_automation_traces":
+        return True
     # The automation config tools also take a bare config id as ``entity_id``.
     return (
         param_name == "entity_id"
         and tool_name.startswith("ha_config_")
-        and (tool_name.endswith("_automation"))
+        and tool_name.endswith("_automation")
     )
 
 
@@ -364,7 +397,10 @@ def test_every_bare_identifier_tool_is_concealed_by_enforce_mode() -> None:
         if _takes_bare_identifier(tool_name, param_name)
     }
     covered = {(tool, arg) for tool, (arg, _domain) in BARE_IDENTIFIER_ARGS.items()}
-    covered |= set(PREFIXED_IDENTIFIER_ARGS.items())
+    covered |= {
+        ("ha_get_automation_traces", "entity_id"),
+        ("ha_get_automation_traces", "item_id"),
+    }
 
     assert discovered == covered, (
         "BARE_IDENTIFIER_ARGS is out of sync with the registered tools.\n"

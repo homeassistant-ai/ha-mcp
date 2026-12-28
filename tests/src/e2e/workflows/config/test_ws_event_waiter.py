@@ -9,12 +9,13 @@ warning in the tool response:
     "Helper created but input_number.foo not yet queryable. It may take a
     moment to become available."
 
+A write whose entity has no state after the wait now lists it under
+``no_state_yet`` in the response (``ws_waiters.verify_entity_registered``).
+
 The fix routes ``ws_waiters.wait_for_entity_registered`` (and siblings)
 through a WebSocket ``state_changed`` / ``entity_registry_updated``
 subscription, then re-samples REST after the event arrives. This file
-exercises the happy path against the real test HA so a regression in
-either the WS subscription path or the REST fallback surfaces as a test
-failure.
+exercises the happy path against the real test HA.
 
 The tests are tagged ``config`` so the existing ``config`` lane in CI picks
 them up alongside the other helper CRUD tests.
@@ -48,10 +49,9 @@ class TestWsEventWaiter:
     async def test_helper_create_emits_no_soft_failure_warning(
         self, mcp_client, cleanup_tracker
     ):
-        """A successful create on the test HA must not surface the
-        "not yet queryable" warning. That warning was the failure mode
-        that motivated #1152 — its presence here would mean the WS waiter
-        timed out and we fell back to a stale REST sample."""
+        """A successful create on the test HA must not list its entity under
+        ``no_state_yet``. That was the failure mode that motivated #1152: its
+        presence here would mean the WS waiter timed out."""
         create_result = await mcp_client.call_tool(
             "ha_config_set_helper",
             {
@@ -66,15 +66,12 @@ class TestWsEventWaiter:
         assert entity_id, f"Missing entity_id in create response: {data}"
         cleanup_tracker.track("input_number", entity_id)
 
-        warnings = data.get("warnings") or []
-        # "not yet queryable" is the exact substring the helper tools
-        # (config_helpers/create.py, config_helpers/update.py) emit when the inline wait_for_entity_registered call timed out
-        # (search the source for "not yet queryable" to find the emit sites).
-        # Its presence here means the WS waiter timed out.
-        offending = [w for w in warnings if "not yet queryable" in str(w)]
+        # ws_waiters.verify_entity_registered lists an entity whose state the
+        # wait did not see; its presence here means the WS waiter timed out.
+        offending = data.get("no_state_yet")
         assert not offending, (
-            f"WS-event waiter regression: helper create surfaced "
-            f"soft-failure warnings: {offending} (full response: {data})"
+            f"WS-event waiter regression: helper create left "
+            f"its entity without a state: {offending} (full response: {data})"
         )
 
     async def test_multiple_rapid_creates_succeed_under_sequential_load(
@@ -105,10 +102,9 @@ class TestWsEventWaiter:
             assert entity_id, f"Missing entity_id in response: {data}"
             cleanup_tracker.track("input_boolean", entity_id)
             created.append(entity_id)
-            warnings = data.get("warnings") or []
-            offending = [w for w in warnings if "not yet queryable" in str(w)]
+            offending = data.get("no_state_yet")
             assert not offending, (
-                f"Soft-failure warning on iteration {i} for {entity_id}: {offending}"
+                f"No state after the wait on iteration {i} for {entity_id}: {data}"
             )
 
         # Sanity probe: all five should be queryable now via the public

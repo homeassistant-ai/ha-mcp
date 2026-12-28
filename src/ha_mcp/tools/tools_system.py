@@ -11,144 +11,129 @@ import asyncio
 import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandTimeout
+from ..client.rest_client import (
+    HomeAssistantAPIError,
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+    HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
+    HomeAssistantError,
+)
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
 )
-from .diagnostics_helpers import fetch_integration_diagnostics, parse_diagnostics_fields
+from .core_refusals import failure_text, raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     get_connected_ws_client,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .system_health_entries import add_config_entry_health, add_config_flows
+from .system_health_sections import (
+    ZHA_FULL_LIMIT,
+    ZHA_SUMMARY_LIMIT,
+    add_database_usage,
+    add_health_labels,
+    add_repair_data,
+    add_version_notices,
+    read_integration_startup,
+    read_matter_health,
+    read_supervisor,
+    read_system_health,
+    read_zha_health,
+    read_zwave_health,
+    reraise_if_fatal,
+    stub_ws_unavailable,
+)
 from .system_restart import restart_home_assistant
 from .tool_hints import read_only_hints, write_hints
-from .util_helpers import filter_active_repairs, summarize_theme_listing
+from .util_helpers import core_repairs, frozen_repairs, router_without_credentials
 
 logger = logging.getLogger(__name__)
 
+# Sections served without the system_health WebSocket.
+_BASELINE_FREE = {
+    "config_check",
+    "supervisor",
+    "dead_entities",
+    "config_flows",
+    "config_entry_health",
+}
+
 # The ha_mcp_tools/system_snapshot WS command: one consistent in-process read of
-# config_entries/issues/entities/states, collapsing what used to be up to 3x
-# ``config_entries/get`` fetches (a TOCTOU across sections) into one snapshot.
+# the config entries, entities and states that dead_entities compares.
 WS_SYSTEM_SNAPSHOT = "ha_mcp_tools/system_snapshot"
 
 
 @dataclass(frozen=True)
 class _SystemSnapshotSlices:
-    """The component's ``system_snapshot`` slices, re-wrapped for the section
-    helpers that already unwrap the legacy ``{success, result}`` WS envelope
-    (mirrors ``ha_get_overview``'s ``_OverviewSlices`` in ``search/overview.py``).
+    """The rows of the component's ``system_snapshot``, as ``_fetch_dead_entities``
+    reads them from Core without it."""
 
-    ``config_entries`` / ``repairs`` / ``registry`` are wrapped in the
-    ``{success, result}`` envelope ``_fetch_zwave_network`` /
-    ``_fetch_matter_network`` / ``_fetch_repairs`` / ``_fetch_dead_entities``
-    (via ``_ws_result_list``) already unwrap; ``states`` stays the bare list
-    matching ``get_states()``, which ``_fetch_dead_entities`` reads directly.
-    """
-
-    config_entries: dict[str, Any]
-    repairs: dict[str, Any]
+    config_entries: list[dict[str, Any]]
     states: list[dict[str, Any]]
-    registry: dict[str, Any]
+    registry: list[dict[str, Any]]
 
 
 def _build_system_snapshot_slices(
     result: dict[str, Any],
 ) -> _SystemSnapshotSlices | None:
-    """Adapt the component's bare ``system_snapshot`` slices into the envelope
-    shape the section helpers unwrap. Returns ``None`` (⇒ every consuming
-    section falls back to its legacy fetch) when the payload isn't
-    trustworthy: not a dict, or any of the four expected keys
-    (``config_entries`` / ``issues`` / ``entities`` / ``states``) missing or
-    not a list. All four are always present per the component's contract
-    (a disabled section is an empty list, never a missing key), so a missing
-    key here means the response is malformed, not merely disabled.
+    """The component's ``system_snapshot`` slices. Returns ``None`` (the component's
+    failure) when the payload isn't trustworthy: not a dict, or any of the three
+    slices read here (``config_entries`` / ``entities`` / ``states``) missing or
+    not a list.
+    They are always present per the component's contract (a disabled section
+    is an empty list, never a missing key), so a missing key here means the
+    response is malformed, not merely disabled.
     """
     if not isinstance(result, dict):
         return None
-    for key in ("config_entries", "issues", "entities", "states"):
+    for key in ("config_entries", "entities", "states"):
         if not isinstance(result.get(key), list):
             return None
     return _SystemSnapshotSlices(
-        config_entries={"success": True, "result": result["config_entries"]},
-        repairs={"success": True, "result": {"issues": result["issues"]}},
+        config_entries=result["config_entries"],
         states=result["states"],
-        registry={"success": True, "result": result["entities"]},
+        registry=result["entities"],
     )
 
 
-def _reraise_if_fatal(exc: BaseException) -> None:
-    """Re-raise exceptions that must unwind rather than be demoted to an
-    embedded section error:
-
-    - ``CancelledError`` / ``KeyboardInterrupt`` / ``SystemExit`` (all
-      ``BaseException`` but not ``Exception``) — task cancellation and
-      interpreter exit.
-    - ``ToolError`` — carries the MCP ``isError`` contract.
-    - ``HomeAssistantConnectionError`` — once the HA transport is dead the
-      remaining section fetches will fail anyway, so propagate the root
-      cause as ``isError=true`` rather than embed N per-section connection
-      errors. The codebase's ``rest_client._request`` already wraps
-      ``OSError`` / timeout / transport failures into this class, so it is
-      the single fatal class to gate on.
-
-    This implements the cross-section policy proposed in #1624: a dead
-    connection fails loud rather than degrade per-section. Every section
-    helper in ``ha_get_system_health`` routes its ``except Exception`` block
-    through this gate as its first line, so the policy is consistent across
-    the ws ``sections`` gather pre-pass and every inline section. Recoverable
-    ``Exception``-level failures still fall through to the caller's
-    embed-as-error handling.
-    """
-    # Local import: ``rest_client`` imports from tool helpers transitively,
-    # so a module-level import here would risk a circular import in the
-    # tools package.
-    from ..client.rest_client import HomeAssistantConnectionError
-
-    if (
-        isinstance(exc, ToolError)
-        or not isinstance(exc, Exception)
-        or isinstance(exc, HomeAssistantConnectionError)
-    ):
-        raise exc
-
-
-# Mapping of reload targets to their service domains and services
-RELOAD_TARGETS = {
-    "all": None,  # Special case - reload all
-    "automations": ("automation", "reload"),
-    "scripts": ("script", "reload"),
-    "scenes": ("scene", "reload"),
-    "groups": ("group", "reload"),
-    "input_booleans": ("input_boolean", "reload"),
-    "input_numbers": ("input_number", "reload"),
-    "input_texts": ("input_text", "reload"),
-    "input_selects": ("input_select", "reload"),
-    "input_datetimes": ("input_datetime", "reload"),
-    "input_buttons": ("input_button", "reload"),
-    "timers": ("timer", "reload"),
-    "templates": ("template", "reload"),
-    "persons": ("person", "reload"),
-    "zones": ("zone", "reload"),
+# Core's reloads that are not named ``<domain>.reload``. ``all`` is Core's own
+# sweep: every ``<domain>.reload`` but notify's, the core config, themes and
+# custom templates, refused while the configuration does not check out.
+NAMED_RELOADS = {
+    "all": ("homeassistant", "reload_all"),
     "core": ("homeassistant", "reload_core_config"),
     "themes": ("frontend", "reload_themes"),
+    "custom_templates": ("homeassistant", "reload_custom_templates"),
 }
+# Core's reload-all runs the configuration check and then every reload inside
+# one call, so it gets longer than the client's default wait for one command.
+RELOAD_WAIT_SECONDS = 120.0
+RELOAD_ALL_FAILED_HINT = (
+    "If the configuration check failed, nothing was reloaded. Otherwise one "
+    "integration's reload may have failed while the others finished, are "
+    "still running or failed too: check Home Assistant's log before "
+    "reloading again"
+)
 
 
 class SystemTools:
@@ -186,9 +171,9 @@ class SystemTools:
         """Execute a Home Assistant restart.
 
         WARNING: restarts the entire Home Assistant instance; all automations
-        are unavailable during the restart, which typically takes 1-5 minutes.
+        are unavailable until Home Assistant is back.
         Config is validated automatically before the restart proceeds (to
-        pre-check, call ha_get_system_health(include="config_check")). For
+        pre-check, call ha_get_system_health(include=["config_check"])). For
         configuration changes, consider ha_reload_core() instead, which reloads
         specific components without a full restart. When this server runs
         inside Home Assistant (embedded), it replies before the restart starts
@@ -219,11 +204,17 @@ class SystemTools:
             str,
             Field(
                 description=(
-                    "What to reload: 'all', 'automations', 'scripts', 'scenes', "
-                    "'groups', 'input_booleans', 'input_numbers', 'input_texts', "
-                    "'input_selects', 'input_datetimes', 'input_buttons', "
-                    "'timers', 'templates', 'persons', 'zones', 'core' "
-                    "(customize, packages) or 'themes'."
+                    "What to reload: 'all' (Home Assistant's own reload-all: "
+                    "every integration that can reload its YAML but notify, the "
+                    "core config, themes and custom templates), 'core' (customize, "
+                    "packages), 'themes', 'custom_templates', or the domain of "
+                    "an integration that has a reload service, such as "
+                    "'automation', 'script', 'scene', 'template', 'group', "
+                    "'input_boolean' or 'mqtt'. Home Assistant refuses any "
+                    "other target, an integration that is not loaded yet "
+                    "included; the error's suggestion lists the domains that "
+                    "have a reload service when Home Assistant's services can "
+                    "be read."
                 )
             ),
         ] = "all",
@@ -242,13 +233,19 @@ class SystemTools:
     ) -> dict[str, Any]:
         """Execute a Home Assistant configuration reload without a full restart.
 
-        Reloads specific configuration components so changes take effect without
-        restarting Home Assistant — much faster than a full restart. Use it after
-        editing automation/script YAML, adding YAML helpers, or changing
-        customize.yaml or themes.
+        WHEN NOT TO USE: an integration that is not loaded yet has nothing to
+        reload; a YAML block added for one needs ha_restart.
+
+        Use it after editing automation/script YAML, adding YAML helpers, or
+        changing customize.yaml or themes.
+
+        Reload-all checks the configuration first and refuses, with the
+        reason, when the check fails. A single integration's reload does not
+        check first: some (template is one) log a configuration they reject
+        and keep running, so read the result back.
 
         EXAMPLES:
-        - ha_reload_core(target="automations")
+        - ha_reload_core(target="automation")
         - ha_reload_core(entry_id="abc123")
         """
         target = target.lower().strip()
@@ -283,132 +280,106 @@ class SystemTools:
                 )
             return await self._reload_config_entry(entry_id)
 
-        if target not in RELOAD_TARGETS:
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    f"Invalid reload target: {target}",
-                    context={
-                        "target": target,
-                        "valid_targets": list(RELOAD_TARGETS.keys()),
-                    },
-                    suggestions=[f"Use one of: {', '.join(RELOAD_TARGETS.keys())}"],
-                )
-            )
-
         try:
-            if target == "all":
-                return await self._reload_all_targets()
-
-            else:
-                # Reload specific component
-                service_info = RELOAD_TARGETS[target]
-                if service_info is None:
-                    # This shouldn't happen as we check for "all" above
-                    raise_tool_error(
-                        create_error_response(
-                            ErrorCode.INTERNAL_ERROR,
-                            f"Invalid target configuration for: {target}",
-                            context={"target": target},
-                        )
-                    )
-                domain, service = service_info
-                await self._client.call_service(domain, service, {})
-
-                return {
-                    "success": True,
-                    "message": f"Successfully reloaded {target}",
-                    "target": target,
-                    "service": f"{domain}.{service}",
-                }
-
+            domain, service = NAMED_RELOADS.get(target) or (target, "reload")
+            await self._call_reload(target, domain, service)
         except ToolError:
             raise
         except Exception as e:  # noqa: BLE001
             exception_to_structured_error(
                 e,
                 context={"target": target},
-                suggestions=[
-                    f"Ensure the {target} integration is loaded",
-                    "Check Home Assistant logs for details",
-                ],
+                suggestions=["Check Home Assistant logs for details"],
             )
-            return None  # unreachable: exception_to_structured_error always raises
+        return {
+            "success": True,
+            "message": f"Home Assistant ran {domain}.{service}",
+            "target": target,
+            "service": f"{domain}.{service}",
+        }
 
-    async def _reload_all_targets(self) -> dict[str, Any]:
-        """Reload every reloadable subsystem concurrently, capped by a semaphore.
-
-        Extracted verbatim from ``ha_reload_core``'s ``target == "all"`` branch.
-        """
-        # Reload all reloadable components. Fire the calls concurrently
-        # but cap the in-flight count with a semaphore so a large
-        # install doesn't hit HA with ~16 simultaneous service calls.
-        # A single failing target must not cancel its siblings, so the
-        # calls are gathered with ``return_exceptions=True`` and
-        # attributed per target below (preserving RELOAD_TARGETS order).
-        reloadable = [
-            (name, info) for name, info in RELOAD_TARGETS.items() if info is not None
-        ]
-        semaphore = asyncio.Semaphore(4)
-
-        async def _reload_one(domain: str, service: str) -> None:
-            async with semaphore:
-                await self._client.call_service(domain, service, {})
-
-        outcomes = await asyncio.gather(
-            *(_reload_one(domain, service) for _, (domain, service) in reloadable),
-            return_exceptions=True,
+    async def _not_found_hints(
+        self, target: str, context: dict[str, Any], suggestions: list[str]
+    ) -> None:
+        """Add the domains Core has a ``reload`` service for to a refusal of
+        ``<target>.reload``: Core registers it while the integration is loaded.
+        Core's refusal stands alone when its services cannot be read."""
+        try:
+            services = await self._client.get_services()
+        except HomeAssistantError:
+            logger.debug("Services unreadable for the reload hints", exc_info=True)
+            return
+        reloadable = sorted(
+            entry["domain"] for entry in services if "reload" in entry["services"]
+        )
+        context["valid_targets"] = [*NAMED_RELOADS, *reloadable]
+        suggestions[:] = [f"Use one of: {', '.join(context['valid_targets'])}"]
+        if (domain := target.removesuffix("s")) in reloadable:
+            suggestions.append(f"Did you mean '{domain}'?")
+        suggestions.append(
+            "If the integration is not loaded it has no reload service; a YAML "
+            "block added for it may need ha_restart"
         )
 
-        results = []
-        errors = []
-        for (reload_target, _), outcome in zip(reloadable, outcomes, strict=True):
-            if isinstance(outcome, BaseException):
-                # A non-Exception BaseException (CancelledError,
-                # KeyboardInterrupt, SystemExit) must still unwind the
-                # request, exactly as the prior sequential
-                # ``except Exception`` let it propagate — never demote
-                # it to a per-target warning.
-                if not isinstance(outcome, Exception):
-                    raise outcome
-                # Some services might not be available in all installations
-                error_msg = str(outcome)
-                if "not found" not in error_msg.lower():
-                    errors.append(f"{reload_target}: {error_msg}")
-            else:
-                results.append(reload_target)
-
-        response: dict[str, Any] = {
-            "success": True,
-            "message": f"Reloaded {len(results)} components",
-            "reloaded": results,
-        }
-        if errors:
-            response["warnings"] = errors
-        return response
+    async def _call_reload(self, target: str, domain: str, service: str) -> None:
+        """Call the reload over WebSocket, where Core's refusal keeps its error
+        code as well as its text; REST drops the code."""
+        wait = max(float(self._client.timeout), RELOAD_WAIT_SECONDS)
+        try:
+            await self._client.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": domain,
+                    "service": service,
+                    "_wait_timeout": wait,
+                }
+            )
+        except HomeAssistantCommandNotSent:
+            raise
+        except HomeAssistantCommandError as refusal:
+            context: dict[str, Any] = {"target": target}
+            suggestions = [
+                "Fix what Home Assistant reported, then reload again",
+                "Check Home Assistant logs for details",
+            ]
+            if target == "all":
+                suggestions.append(RELOAD_ALL_FAILED_HINT)
+            elif refusal.code == "not_found" and target not in NAMED_RELOADS:
+                await self._not_found_hints(target, context, suggestions)
+            raise_core_refusal(
+                f"{domain}.{service} failed", refusal, context, suggestions
+            )
+        except HomeAssistantConnectionError as e:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    f"{domain}.{service} got no answer, so whether Home Assistant "
+                    f"reloaded is unknown: {e}",
+                    context={"target": target, "write_outcome_unknown": True},
+                    suggestions=[
+                        "Home Assistant may still be reloading: check its log "
+                        "before reloading again"
+                    ],
+                )
+            )
 
     async def _reload_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Reload a single config entry via the REST config-entries endpoint.
 
-        POSTs to ``/config/config_entries/entry/{entry_id}/reload`` through the
-        REST client's generic request method — the ``/entry/`` path segment the
-        hand-rolled workaround in issue #1813 was easy to get wrong. A 404
-        surfaces as a not-found error naming the ``entry_id``; other failures
-        route through the shared exception classifier. Returns the tool's
-        standard envelope plus ``reloaded``/``entry_id``.
+        POSTs to ``/config/config_entries/entry/{entry_id}/reload``, with the id
+        kept to one path segment so it reaches no other endpoint. A 404 is a
+        not-found error naming ``entry_id``, a 403 carries Core's reason, and
+        other failures go to the shared exception classifier. Returns Core's
+        ``require_restart`` with ``reloaded`` and ``entry_id``.
         """
         try:
             resp = await self._client._request(
-                "POST", f"/config/config_entries/entry/{entry_id}/reload"
+                "POST",
+                f"/config/config_entries/entry/{self._client.path_segment(entry_id)}/reload",
             )
         except ToolError:
             raise
         except Exception as e:  # noqa: BLE001
-            # Local import mirrors ``_reraise_if_fatal``: rest_client imports
-            # from the tool helpers transitively, so a module-level import
-            # would risk a circular import in the tools package.
-            from ..client.rest_client import HomeAssistantAPIError
-
             if isinstance(e, HomeAssistantAPIError) and e.status_code == 404:
                 raise_tool_error(
                     create_error_response(
@@ -421,18 +392,16 @@ class SystemTools:
                     )
                 )
             if isinstance(e, HomeAssistantAPIError) and e.status_code == 403:
-                # Core returns 403 "Entry cannot be reloaded" for
-                # OperationNotAllowed — an entry whose integration does not
-                # support reload — not an auth problem.
+                # Core's OperationNotAllowed (the entry's state), not an auth
+                # problem.
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.SERVICE_CALL_FAILED,
-                        f"Config entry {entry_id} cannot be reloaded "
-                        "(the integration does not support reload)",
+                        str(e),
                         context={"entry_id": entry_id},
                         suggestions=[
-                            "Restart Home Assistant (ha_restart) to apply "
-                            "changes to this integration",
+                            "If the entry stays in this state, a restart "
+                            "(ha_restart) may load it",
                         ],
                     )
                 )
@@ -445,27 +414,11 @@ class SystemTools:
                 ],
             )
 
-        # Core reports require_restart=True when the entry could not be
-        # hot-reloaded (its state is not recoverable) — a success response
-        # that still needs a restart to take effect.
         require_restart = isinstance(resp, dict) and bool(resp.get("require_restart"))
-        if require_restart:
-            return {
-                "success": True,
-                "message": (
-                    f"Config entry {entry_id} cannot be hot-reloaded; "
-                    "a Home Assistant restart is required for changes to "
-                    "take effect"
-                ),
-                "reloaded": False,
-                "require_restart": True,
-                "entry_id": entry_id,
-            }
         return {
             "success": True,
-            "message": f"Reloaded config entry {entry_id}",
-            "reloaded": True,
-            "require_restart": False,
+            "reloaded": not require_restart,
+            "require_restart": require_restart,
             "entry_id": entry_id,
         }
 
@@ -473,7 +426,7 @@ class SystemTools:
         name="ha_get_system_health",
         tags={"System", "Zigbee", "Z-Wave", "Thread", "Matter", "Integrations"},
         annotations=read_only_hints(
-            "Get System Health (incl. ZHA/Z-Wave/integration diagnostics)",
+            "Get System Health (incl. ZHA/Z-Wave/Thread/Matter networks)",
             open_world=True,
         ),
     )
@@ -481,33 +434,69 @@ class SystemTools:
     async def ha_get_system_health(
         self,
         include: Annotated[
-            str | None,
+            list[
+                Literal[
+                    "repairs",
+                    "zha_network",
+                    "zha_network_full",
+                    "zwave_network",
+                    "thread_network",
+                    "matter_network",
+                    "integration_startup",
+                    "database_usage",
+                    "supervisor",
+                    "config_check",
+                    "dead_entities",
+                    "config_flows",
+                    "config_entry_health",
+                ]
+            ]
+            | None,
+            JSON_STRING_COERCION,
             Field(
                 description=(
-                    "Comma-separated extra sections: 'repairs' (Repair items, "
-                    "active only unless include_dismissed_repairs=True); "
-                    "'zha_network' (ZHA devices with radio signal summary: name, "
-                    "LQI, RSSI); 'zha_network_full' (all ZHA device details; large "
-                    "on 100+ device networks); 'zwave_network' (Z-Wave JS status "
-                    "and node summary: status, security, routing); "
-                    "'thread_network' (per border-router channel, extended_pan_id "
-                    "and border_agent_id; not per-node Thread health); "
-                    "'matter_network' (Matter integration presence: "
-                    "config_entry_id, state, title; per-node health is in Matter "
-                    "node diagnostics); 'themes' (installed theme names, count, "
-                    "default_theme, default_dark_theme); 'diagnostics' "
-                    "(per-integration diagnostics dump, integration-defined JSON; "
-                    "REQUIRES config_entry_id; payloads can be large — pair with "
-                    "diagnostics_fields or diagnostics_truncate_at_bytes); "
+                    "Extra sections: 'repairs' (Repair items with "
+                    "the data the Repairs page reads and, with the HA-MCP component, "
+                    "Core's title and description, and a statistics repair's "
+                    "statistics_issue: its dialog's text "
+                    "and fixes; active only unless include_dismissed_repairs=True); "
+                    f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
+                    f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
+                    "complete device records); "
+                    "'zwave_network' (Z-Wave JS driver "
+                    "connection, controller and node status); "
+                    "'thread_network' (the Thread datasets Home Assistant knows, "
+                    "and its OTBR border routers; no network keys); "
+                    "'matter_network' (what the Matter panel reads: Core's Matter "
+                    "config entry and network topology, nodes and connections "
+                    "capped at 50 each). With ha_mcp_tools, the ZHA, Z-Wave and "
+                    "Matter sections show Core's first enabled, non-ignored "
+                    "config entry and read the radio only while it is loaded; "
+                    "'supervisor' (Supervisor installs: resolution info with the "
+                    "unhealthy and unsupported reasons, and the Core and "
+                    "Supervisor container stats); 'integration_startup' (each "
+                    "integration's setup time in seconds, slowest first); "
+                    "'database_usage' (the recorder "
+                    "database size per table, entity and statistic, as the "
+                    "Storage card shows it, the 50 largest entities and "
+                    "statistics); "
                     "'config_check' (validate the HA configuration, the "
                     "pre-restart check ha_restart runs automatically; returns "
-                    "{result: valid|invalid, is_valid, errors}); 'dead_entities' "
+                    "Core's {result: valid|invalid, errors, warnings}, the "
+                    "messages as one string or null; warnings alone stay "
+                    "valid); 'dead_entities' "
                     "(orphaned/stale entity-registry entries: config_entry_orphans "
                     "whose owning integration instance is gone, and stale_restored "
                     "entries HA restored on startup that the loaded integration no "
                     "longer provides, each with entity_id + platform for cleanup "
                     "via ha_remove_entity; unknown-state entities and "
-                    "merely-offline devices are excluded)."
+                    "merely-offline devices are excluded); 'config_flows' (the "
+                    "config flows no user started: discovered devices and "
+                    "re-authentication requests); 'config_entry_health' (with "
+                    "the HA-MCP component: each entry "
+                    "the integration health dialog rates other than ok, with "
+                    "its rating: state, unavailable entities, Repairs issues, "
+                    "log errors and warnings, flows needing attention)."
                 )
             ),
         ] = None,
@@ -521,81 +510,45 @@ class SystemTools:
                 )
             ),
         ] = False,
-        config_entry_id: Annotated[
-            str | None,
+        refresh_database_usage: Annotated[
+            bool | None,
             Field(
-                description="Config entry ID of the integration (find via ha_get_integration). Required when include contains 'diagnostics'."
+                description=(
+                    "Analyze the recorder database now instead of returning the "
+                    "report Home Assistant cached (null when it has none). Only "
+                    "meaningful when 'database_usage' is in include; a large "
+                    "database takes a while to analyze: repeat the call if it "
+                    "times out."
+                )
             ),
-        ] = None,
-        device_id: Annotated[
-            str | None,
-            Field(
-                description="With include='diagnostics', return the device-scoped dump for this device instead of the full integration dump. Some integrations only expose config-entry-level dumps."
-            ),
-        ] = None,
-        diagnostics_fields: Annotated[
-            list[str] | str | None,
-            JSON_STRING_COERCION,
-            Field(
-                description="Top-level keys to keep from the diagnostics data payload (e.g. ['home_assistant', 'issues']). Accepts a JSON list or comma-separated string. Only applies with include='diagnostics'."
-            ),
-        ] = None,
-        diagnostics_truncate_at_bytes: Annotated[
-            int | None,
-            Field(
-                ge=1,
-                description="Byte cap on the serialized diagnostics payload (post-projection / post-data_path). On hit, drops data and emits truncated=true, bytes_total, byte_cap, plus available_fields (when the capped value is a dict). Recommended starting point: 20000. Only applies with include='diagnostics'.",
-            ),
-        ] = None,
-        diagnostics_data_path: Annotated[
-            str | None,
-            Field(
-                description="Dotted path into the diagnostics data sub-tree (e.g. 'data.devices' for ZHA per-device records). Walks into the post-fields payload. Resolution failures replace data with null and surface data_path_error. Only applies with include='diagnostics'."
-            ),
-        ] = None,
-        diagnostics_data_offset: Annotated[
-            int | None,
-            Field(
-                ge=0,
-                description="Pagination start index for list-valued diagnostics_data_path results. Only applies with include='diagnostics'.",
-            ),
-        ] = 0,
-        diagnostics_data_limit: Annotated[
-            int | None,
-            Field(
-                ge=1,
-                description="Pagination window for list-valued diagnostics_data_path results; data becomes {path, items, offset, limit, total, has_more}. Only applies with include='diagnostics'.",
-            ),
-        ] = None,
+        ] = False,
     ) -> dict[str, Any]:
-        """Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, and per-integration diagnostics dumps.
+        """Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, Thread and Matter networks.
 
         Returns health check results from integrations, system resources, and
         connectivity; available information varies by installation type and
-        loaded integrations. Optional sections are selected with `include`.
+        loaded integrations. Each domain carries the ``name`` and key ``labels``
+        the System information dialog shows. Checks that Home Assistant runs in
+        the background are awaited up to a deadline; one still running shows as
+        pending, with a warning. Optional sections are selected with `include`.
+
+        Not for one integration's diagnostics: use
+        ha_get_integration(entry_id=..., include_diagnostics=True). Not for themes: use
+        ha_manage_theme(action='list'). Not for a single device's radio state:
+        use ha_get_device. Use this tool for the state of the whole
+        installation: health checks, repairs, radio networks, Supervisor,
+        startup times and the configuration check.
 
         The result may include ``ha_mcp_update`` ``{current, latest,
         update_available}``. When update_available is true, tell the user a newer
         ha-mcp release is available (with ``python_required``, give ``upgrade_command``).
 
         EXAMPLES:
-        - ha_get_system_health(include="repairs,zha_network,zwave_network,config_check")
-        - Page a list-valued diagnostics sub-tree: ha_get_system_health(include="diagnostics", config_entry_id="abc", diagnostics_data_path="<list-valued path>", diagnostics_data_limit=10), then repeat with diagnostics_data_offset=10 while has_more is true.
+        - ha_get_system_health(include=["repairs", "zha_network", "zwave_network", "config_check"])
+        - ha_get_system_health(include=["supervisor", "integration_startup"])
         """
-        includes = self._parse_includes(include)
+        includes: set[str] = set(include or [])
         include_dismissed_repairs_bool = bool(include_dismissed_repairs)
-
-        # Sections that require the system_health WebSocket connection; the
-        # REST-based sections (config_check, diagnostics) do not.
-        ws_backed = {
-            "repairs",
-            "zha_network",
-            "zha_network_full",
-            "zwave_network",
-            "thread_network",
-            "matter_network",
-            "themes",
-        }
 
         ws_client = None
 
@@ -603,26 +556,11 @@ class SystemTools:
             try:
                 ws_client, result = await self._fetch_health_info()
             except ToolError as health_err:
-                # The system_health/info baseline (WebSocket) is unavailable.
-                # Only ``await self._fetch_health_info()`` runs in this inner
-                # try, and it raises ToolError solely for baseline-unavailable
-                # conditions (connect failure / timeout / WS error), so this
-                # catch cannot swallow an unrelated ToolError.
-                #
-                # Degrade gracefully ONLY when the caller asked for a REST-based
-                # section (config_check / diagnostics / dead_entities) that can
-                # still be served without the WebSocket. config_check is the
-                # pure-REST replacement for the removed ha_check_config tool, so
-                # it must not depend on the health WebSocket (the
-                # system_health/info command carries its own 10s timeout and can
-                # hang/be absent on some installs). dead_entities uses the REST
-                # client's own per-client WebSocket bridge for the registry +
-                # config-entries (not this health ws_client), so it is likewise
-                # independent of the baseline. If the caller asked for nothing
-                # (the health baseline itself) or only WS-backed sections, the
-                # baseline WAS the deliverable: re-raise so the failure surfaces
-                # as isError=true, exactly as before this change.
-                if not (includes & {"config_check", "diagnostics", "dead_entities"}):
+                # The system_health/info baseline is unavailable. Degrade only
+                # when a requested section is served without the health
+                # WebSocket (REST or the client's own WebSocket bridge);
+                # otherwise the baseline was the deliverable, so re-raise.
+                if not (includes & _BASELINE_FREE):
                     raise
                 logger.warning("system_health baseline unavailable: %s", health_err)
                 ws_client = None
@@ -631,25 +569,11 @@ class SystemTools:
                     "baseline_available": False,
                     "health_info": {},
                     "component_count": 0,
-                    "message": "System health baseline unavailable.",
-                    "warnings": [
-                        "system_health baseline unavailable; "
-                        "returning REST-based sections only."
-                    ],
+                    "warnings": [extract_tool_error_message(health_err)],
                 }
 
-            # Warn about unrecognized include values
-            self._warn_unknown_includes(result, includes)
+            await add_health_labels(self._client, result)
 
-            # Fetch optional sections concurrently. The ws_client serialises
-            # outgoing writes via its internal `_send_lock`, but per-message
-            # futures keyed by message_id let response waits overlap — so this
-            # gives request pipelining instead of head-of-line blocking.
-            #
-            # Each ``_fetch_*`` helper already returns an embeddable sub-dict
-            # with an ``error`` field on backend failure (it never raises);
-            # ``return_exceptions=True`` is belt-and-suspenders against a future
-            # helper edit that lets an exception escape.
             zha_full = "zha_network_full" in includes
             zha_summary = "zha_network" in includes
             want_repairs = "repairs" in includes
@@ -657,56 +581,36 @@ class SystemTools:
             want_zwave = "zwave_network" in includes
             want_thread = "thread_network" in includes
             want_matter = "matter_network" in includes
-            want_themes = "themes" in includes
+            want_startup = "integration_startup" in includes
 
             if ws_client is None:
                 # Health WebSocket unavailable: WS-backed sections can't run.
                 # Give each requested WS-backed section a machine-readable error
                 # sub-dict under its own key (same shape the section carries when
-                # the baseline is up but the fetch fails), plus a summary
-                # warning, then skip them so the REST sections below still run.
-                self._stub_ws_unavailable(
+                # the baseline is up but the fetch fails), then skip them so the
+                # other sections below still run.
+                stub_ws_unavailable(
                     result,
-                    includes,
-                    ws_backed,
                     want_repairs=want_repairs,
                     want_zha=want_zha,
                     want_zwave=want_zwave,
                     want_thread=want_thread,
                     want_matter=want_matter,
-                    want_themes=want_themes,
+                    want_startup=want_startup,
+                    want_database_usage="database_usage" in includes,
                 )
                 want_repairs = want_zha = want_zwave = want_thread = want_matter = (
-                    want_themes
+                    want_startup
                 ) = False
 
-            want_dead_entities = "dead_entities" in includes
-
-            # One ``ha_mcp_tools/system_snapshot`` read up front, threaded into
-            # every consuming section below, when the component supports it and
-            # at least one consuming section was actually requested — never
-            # fetched (and never counted against the component) for a call that
-            # only wants zha_network/thread_network/themes/diagnostics/
-            # config_check. ``None`` (capability miss, command error/timeout, or
-            # a malformed slice) means every consuming section below falls back
-            # to its own legacy fetch — all-or-nothing per call, never a partial
-            # hybrid. Only the slices a requested section actually needs are
-            # asked for, so e.g. a repairs-only call doesn't pay for a full
-            # states/entities dump.
+            # One system_snapshot read for dead_entities; None means it reads
+            # Core itself.
             snapshot: _SystemSnapshotSlices | None = None
-            if want_repairs or want_zwave or want_matter or want_dead_entities:
-                snapshot = await self._fetch_system_snapshot(
-                    include_issues=want_repairs,
-                    include_config_entries=(
-                        want_zwave or want_matter or want_dead_entities
-                    ),
-                    include_entities=want_dead_entities,
-                    include_states=want_dead_entities,
-                )
+            if "dead_entities" in includes:
+                snapshot = await self._fetch_system_snapshot()
 
             sections = self._build_ws_sections(
                 ws_client,
-                snapshot,
                 include_dismissed_repairs_bool,
                 zha_full,
                 want_repairs=want_repairs,
@@ -714,42 +618,25 @@ class SystemTools:
                 want_zwave=want_zwave,
                 want_thread=want_thread,
                 want_matter=want_matter,
-                want_themes=want_themes,
+                want_startup=want_startup,
             )
             await self._gather_and_attribute(sections, result)
-
-            await self._run_diagnostics_section(
-                result,
-                includes,
-                config_entry_id,
-                device_id,
-                diagnostics_fields,
-                diagnostics_truncate_at_bytes,
-                diagnostics_data_path,
-                diagnostics_data_offset,
-                diagnostics_data_limit,
+            await add_database_usage(
+                ws_client, result, includes, refresh=bool(refresh_database_usage)
             )
+
+            if "supervisor" in includes:
+                result["supervisor"] = await read_supervisor(self._client)
 
             if "config_check" in includes:
                 # REST call on self._client (POST /config/core/check_config),
-                # not a ws_client command — so it runs inline like diagnostics
-                # rather than in the ws ``sections`` gather above. Standalone
-                # ``if`` (not chained to diagnostics) so both can be requested
-                # in one call.
+                # not a ws_client command — so it runs inline rather than in
+                # the ws ``sections`` gather above.
                 result["config_check"] = await self._fetch_config_check()
 
-            await self._run_dead_entities_section(result, snapshot, want_dead_entities)
+            await self._run_registry_sections(result, snapshot, includes)
 
-            # Surface the MCP server's own update status so the model can relay
-            # it in chat. ``get_update_field`` is best-effort, thread-offloaded,
-            # and never raises (omits the field on any hiccup); see
-            # ha_mcp.update_check for gating/throttle details.
-            from ..update_check import get_update_field
-
-            mcp_update = await get_update_field()
-            if mcp_update is not None:
-                result["ha_mcp_update"] = mcp_update
-
+            await add_version_notices(self._client, result)
             return result
 
         except ToolError:
@@ -759,79 +646,16 @@ class SystemTools:
                 e,
                 suggestions=[
                     "System health may not be available in all HA installations",
-                    "Try ha_get_overview() for basic system information",
+                    "ha_get_overview() may still give basic system information",
                 ],
             )
             return None  # unreachable: exception_to_structured_error always raises
         finally:
             await self._safe_disconnect(ws_client)
 
-    @staticmethod
-    def _warn_unknown_includes(result: dict[str, Any], includes: set[str]) -> None:
-        """Append a warning to ``result`` for any unrecognized include sections.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        VALID_INCLUDES = {
-            "repairs",
-            "zha_network",
-            "zha_network_full",
-            "zwave_network",
-            "thread_network",
-            "matter_network",
-            "diagnostics",
-            "config_check",
-            "themes",
-            "dead_entities",
-        }
-        unknown = includes - VALID_INCLUDES
-        if unknown:
-            result.setdefault("warnings", []).append(
-                f"Unknown include sections ignored: {', '.join(sorted(unknown))}"
-            )
-
-    @staticmethod
-    def _stub_ws_unavailable(
-        result: dict[str, Any],
-        includes: set[str],
-        ws_backed: set[str],
-        *,
-        want_repairs: bool,
-        want_zha: bool,
-        want_zwave: bool,
-        want_thread: bool,
-        want_matter: bool,
-        want_themes: bool,
-    ) -> None:
-        """Stub each requested WS-backed section as an error and add a summary
-        warning when the health WebSocket is unavailable.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        ws_error = "requires the system_health WebSocket, which is unavailable"
-        if want_repairs:
-            result["repairs"] = {"error": ws_error}
-        if want_zha:
-            result["zha_network"] = {"error": ws_error}
-        if want_zwave:
-            result["zwave_network"] = {"error": ws_error}
-        if want_thread:
-            result["thread_network"] = {"error": ws_error}
-        if want_matter:
-            result["matter_network"] = {"error": ws_error}
-        if want_themes:
-            result["themes"] = {"error": ws_error}
-        unavailable = sorted(includes & ws_backed)
-        if unavailable:
-            result.setdefault("warnings", []).append(
-                "These sections require the system_health WebSocket, "
-                f"which is unavailable: {', '.join(unavailable)}"
-            )
-
     def _build_ws_sections(
         self,
         ws_client: Any,
-        snapshot: _SystemSnapshotSlices | None,
         include_dismissed_repairs_bool: bool,
         zha_full: bool,
         *,
@@ -840,56 +664,40 @@ class SystemTools:
         want_zwave: bool,
         want_thread: bool,
         want_matter: bool,
-        want_themes: bool,
+        want_startup: bool,
     ) -> list[tuple[str, Coroutine[Any, Any, dict[str, Any]]]]:
-        """Build the list of ``(name, coroutine)`` WS-backed sections to gather.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
+        """Build the list of ``(name, coroutine)`` WS-backed sections to gather."""
         sections: list[tuple[str, Coroutine[Any, Any, dict[str, Any]]]] = []
         if want_repairs:
             sections.append(
                 (
                     "repairs",
                     self._fetch_repairs(
-                        ws_client,
-                        include_dismissed=include_dismissed_repairs_bool,
-                        prefetched_repairs=(snapshot.repairs if snapshot else None),
+                        ws_client, include_dismissed=include_dismissed_repairs_bool
                     ),
                 )
             )
         if want_zha:
             sections.append(
-                ("zha_network", self._fetch_zha_network(ws_client, full=zha_full))
+                ("zha_network", read_zha_health(self._client, ws_client, full=zha_full))
             )
         if want_zwave:
             sections.append(
-                (
-                    "zwave_network",
-                    self._fetch_zwave_network(
-                        ws_client,
-                        prefetched_entries=(
-                            snapshot.config_entries if snapshot else None
-                        ),
-                    ),
-                )
+                ("zwave_network", read_zwave_health(self._client, ws_client))
             )
         if want_thread:
             sections.append(("thread_network", self._fetch_thread_network(ws_client)))
         if want_matter:
             sections.append(
+                ("matter_network", read_matter_health(self._client, ws_client))
+            )
+        if want_startup:
+            sections.append(
                 (
-                    "matter_network",
-                    self._fetch_matter_network(
-                        ws_client,
-                        prefetched_entries=(
-                            snapshot.config_entries if snapshot else None
-                        ),
-                    ),
+                    "integration_startup",
+                    read_integration_startup(ws_client, self._client),
                 )
             )
-        if want_themes:
-            sections.append(("themes", self._fetch_themes(ws_client)))
         return sections
 
     @staticmethod
@@ -899,29 +707,19 @@ class SystemTools:
     ) -> None:
         """Gather the WS-backed section coroutines and attribute each outcome to
         ``result[<section>]``, re-raising fatal exceptions.
-
-        Extracted verbatim from ``ha_get_system_health``.
         """
         if not sections:
             return
+        # The WebSocket serializes sends but can wait for each section's
+        # reply concurrently by message ID.
         gathered = await asyncio.gather(
             *[coro for _, coro in sections], return_exceptions=True
         )
-        # Pre-pass: re-raise anything that must unwind the request
-        # rather than land as an embedded section error. ``gather``
-        # with ``return_exceptions=True`` returns ``CancelledError``
-        # (and any other ``BaseException``) as a result element
-        # instead of propagating, and a ``ToolError`` raised from
-        # inside a helper would otherwise be silently demoted to
-        # ``{"error": "ToolError: …"}`` and break the MCP
-        # ``isError=true`` contract for the whole tool.
-        # ``_reraise_if_fatal`` encapsulates the policy (cancellation,
-        # interpreter-exit, ``ToolError``, and the codebase's transport
-        # ``HomeAssistantConnectionError``) — the single source of
-        # truth shared with each section helper's ``except`` chain.
+        # gather returns cancellations and ToolError as values. Propagate
+        # fatal errors before attributing recoverable failures to sections.
         for section_result in gathered:
             if isinstance(section_result, BaseException):
-                _reraise_if_fatal(section_result)
+                reraise_if_fatal(section_result)
         for (section_name, _), section_result in zip(sections, gathered, strict=True):
             if isinstance(section_result, Exception):
                 # Last-resort fallback: emit a minimal ``{error: ...}``
@@ -942,99 +740,24 @@ class SystemTools:
                     "error": (f"{type(section_result).__name__}: {section_result}")
                 }
             else:
+                if isinstance(section_result, dict) and (
+                    bubbled := section_result.pop("_warnings", None)
+                ):
+                    result.setdefault("warnings", []).extend(bubbled)
                 result[section_name] = section_result
 
-    async def _run_diagnostics_section(
-        self,
-        result: dict[str, Any],
-        includes: set[str],
-        config_entry_id: str | None,
-        device_id: str | None,
-        diagnostics_fields: list[str] | str | None,
-        diagnostics_truncate_at_bytes: int | None,
-        diagnostics_data_path: str | None,
-        diagnostics_data_offset: int | None,
-        diagnostics_data_limit: int | None,
-    ) -> None:
-        """Coerce diagnostics args and run the diagnostics section, or warn when
-        diagnostics-only args were passed without ``include=diagnostics``.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        # Diagnostics-related coercions live outside the includes branch
-        # so the orphan-args warning at the ``elif`` after the
-        # ``if "diagnostics" in includes`` block (see below) can see
-        # canonicalised values — passing ``diagnostics_data_offset=20``
-        # without ``include=diagnostics`` would otherwise slip past the gate.
-        fields_list = parse_diagnostics_fields(diagnostics_fields)
-        truncate_bytes = diagnostics_truncate_at_bytes
-        data_offset_int = (
-            diagnostics_data_offset if diagnostics_data_offset is not None else 0
-        )
-        data_limit_int = diagnostics_data_limit
-        # Type-guard ``diagnostics_data_path`` here so a bad caller (dict /
-        # list) surfaces as ``VALIDATION_INVALID_PARAMETER`` instead of
-        # leaking as ``INTERNAL_ERROR`` from the resolver's ``.strip()``
-        # downstream.
-        if diagnostics_data_path is not None and not isinstance(
-            diagnostics_data_path, str
-        ):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "diagnostics_data_path must be a string, got "
-                    f"{type(diagnostics_data_path).__name__}",
-                    context={"parameter": "diagnostics_data_path"},
-                )
-            )
-
-        if "diagnostics" in includes:
-            # ``fetch_integration_diagnostics`` carries the empty-id guard
-            # (returns {"config_entry_id": ..., "error": ...}); calling it
-            # unconditionally keeps the missing-id error shape consistent
-            # with the populated path instead of returning a bare
-            # ``{"error": ...}`` sub-dict on the inline branch. Forward
-            # ``config_entry_id`` as-is (None / "") so the helper's echo
-            # field reflects what the caller actually passed.
-            result["diagnostics"] = await fetch_integration_diagnostics(
-                self._client,
-                config_entry_id,
-                device_id,
-                fields=fields_list,
-                truncate_at_bytes=truncate_bytes,
-                data_path=diagnostics_data_path,
-                data_offset=data_offset_int,
-                data_limit=data_limit_int,
-            )
-        elif (
-            config_entry_id
-            or device_id
-            or diagnostics_fields is not None
-            or diagnostics_truncate_at_bytes is not None
-            or diagnostics_data_path is not None
-            or diagnostics_data_limit is not None
-            or data_offset_int > 0
-        ):
-            result.setdefault("warnings", []).append(
-                "config_entry_id, device_id, diagnostics_fields, "
-                "diagnostics_truncate_at_bytes, diagnostics_data_path, "
-                "diagnostics_data_offset, and/or diagnostics_data_limit "
-                "were provided but ignored because 'diagnostics' is not "
-                "in include"
-            )
-
-    async def _run_dead_entities_section(
+    async def _run_registry_sections(
         self,
         result: dict[str, Any],
         snapshot: _SystemSnapshotSlices | None,
-        want_dead_entities: bool,
+        includes: set[str],
     ) -> None:
-        """Run the dead-entities section and bubble its warnings to
-        ``result["warnings"]`` when requested.
-
-        Extracted verbatim from ``ha_get_system_health``.
-        """
-        if not want_dead_entities:
+        """The dead-entities, config flow and config entry health sections."""
+        if "config_flows" in includes:
+            await add_config_flows(self._client, result)
+        if "config_entry_health" in includes:
+            await add_config_entry_health(self._client, result)
+        if "dead_entities" not in includes:
             return
         # REST + the REST client's own per-client WebSocket bridge
         # (states via /api/states, registry + config-entries via the
@@ -1056,13 +779,6 @@ class SystemTools:
         if section_warnings:
             result.setdefault("warnings", []).extend(section_warnings)
         result["dead_entities"] = dead_section
-
-    @staticmethod
-    def _parse_includes(include: str | None) -> set[str]:
-        """Parse the comma-separated include parameter into a set of section names."""
-        if not include:
-            return set()
-        return {s.strip().lower() for s in include.split(",") if s.strip()}
 
     @staticmethod
     async def _safe_disconnect(ws_client: Any) -> None:
@@ -1098,9 +814,7 @@ class SystemTools:
             )
 
         try:
-            _, event_response = await ws_client.send_command_with_event(
-                "system_health/info", wait_timeout=10.0
-            )
+            result = await read_system_health(ws_client)
         except TimeoutError:
             # The connection opened but the command stalled — disconnect it
             # before raising so we don't leak the socket.
@@ -1119,62 +833,30 @@ class SystemTools:
                     str(e),
                 )
             )
-
-        health_info = event_response.get("event", {})
-        component_count = len(health_info) if isinstance(health_info, dict) else 0
-
-        result: dict[str, Any] = {
-            "success": True,
-            "health_info": health_info,
-            "component_count": component_count,
-            "message": f"Retrieved health info for {component_count} components",
-        }
+        except asyncio.CancelledError:
+            await self._safe_disconnect(ws_client)
+            raise
 
         return ws_client, result
 
-    async def _fetch_system_snapshot(
-        self,
-        *,
-        include_issues: bool,
-        include_config_entries: bool,
-        include_entities: bool,
-        include_states: bool,
-    ) -> _SystemSnapshotSlices | None:
-        """One ``ha_mcp_tools/system_snapshot`` read; ``None`` ⇒ every consuming
-        section runs its own legacy fetch.
+    async def _fetch_system_snapshot(self) -> _SystemSnapshotSlices | None:
+        """One ``ha_mcp_tools/system_snapshot`` read for ``_fetch_dead_entities``;
+        ``None`` ⇒ it runs its own legacy fetch.
 
-        Threads into ``_fetch_repairs`` (issues), ``_fetch_zwave_network`` +
-        ``_fetch_matter_network`` (config_entries — the zwave_js/matter status
-        calls themselves are unchanged), and ``_fetch_dead_entities``
-        (entities + states + config_entries), collapsing what was up to 3x
-        ``config_entries/get`` round-trips (a TOCTOU across sections) into one
-        consistent in-process read.
+        The entities, states and config entries come from one consistent
+        in-process read instead of separate ``config_entries/get`` and registry
+        round-trips at different instants. ``_fetch_repairs`` reads the repairs.
 
-        All-or-nothing per call, mirroring ``_fetch_exposure_via_component`` /
-        ``_overview_via_component``: a capability miss, command error/timeout,
-        or malformed slice falls back to the legacy per-section fetches for
-        EVERY consuming section in this call — never a partial hybrid where
-        one section reads the snapshot and a sibling reads legacy data from a
-        different instant. ``unknown_command`` invalidates the cached caps
-        (component downgraded mid-session); any other command error/timeout
-        just logs and falls back, leaving caps cached. A
-        ``HomeAssistantConnectionError`` - a pooled-WS drop, or a failed
-        (re)connect - is caught here and mapped to ``None``: the consuming
-        sections' legacy fetches run on a DEDICATED health WS client
-        (repairs/zwave/matter) plus REST ``get_states()`` and the
-        ``send_websocket_message`` bridge (dead_entities), so a component-side
-        fault degrades per-section rather than failing the WHOLE
-        ``ha_get_system_health``. A genuinely dead transport is a different
-        case and deliberately does NOT degrade: the bridge raises (#1947) and
-        the dead-entities detector fails loud rather than answer while blind.
-
-        Only the ``include_*`` flags the caller actually needs are requested
-        (mirroring which of ``want_repairs`` / ``want_zwave`` / ``want_matter``
-        / ``want_dead_entities`` are true), so a call asking only for
-        ``repairs`` doesn't pay for a full states/entities dump.
+        No component, a command error/timeout, or a malformed slice falls back
+        to the legacy fetch. ``unknown_command`` invalidates the cached caps. A
+        connection error falls back too: the legacy fetch uses a dedicated
+        health WS client, REST and the bridge, which fails loud on a dead
+        transport (#1947). Each fallback runs when no component answers or with
+        ``legacy_component_fallback`` on; by default an outdated or failing
+        component is the tool's error (``component_failed``).
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, "system_snapshot"):
+        if not component_supports(caps):
             return None
         try:
             ws = await get_websocket_client(
@@ -1184,418 +866,122 @@ class SystemTools:
             )
             raw = await ws.send_command(
                 WS_SYSTEM_SNAPSHOT,
-                include_issues=include_issues,
-                include_config_entries=include_config_entries,
-                include_entities=include_entities,
-                include_states=include_states,
+                include_config_entries=True,
+                include_entities=True,
+                include_states=True,
             )
         except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
             if is_unknown_command(exc):
                 invalidate_caps(self._client)
-            else:
-                logger.warning(
-                    "%s failed; fell back to legacy: %r", WS_SYSTEM_SNAPSHOT, exc
-                )
+            component_failed(WS_SYSTEM_SNAPSHOT, f"refused: {exc!r}", exc)
             return None
         except Exception as exc:  # noqa: BLE001
-            # HomeAssistantConnectionError: a pooled-WS drop or a failed
-            # (re)connect. The legacy sections degrade individually (dedicated
-            # health WS + REST + the bridge), so fall back rather than fail the
-            # whole tool on a component-side fault. A genuinely dead transport
-            # still fails loud from the bridge itself (#1947).
-            logger.warning(
-                "%s connection error; falling back to legacy: %r",
-                WS_SYSTEM_SNAPSHOT,
-                exc,
-            )
+            component_failed(WS_SYSTEM_SNAPSHOT, f"not answered: {exc!r}", exc)
             return None
-        return _build_system_snapshot_slices(raw.get("result") or {})
+        slices = _build_system_snapshot_slices(raw.get("result") or {})
+        if slices is None:
+            component_failed(WS_SYSTEM_SNAPSHOT, "malformed slices")
+        return slices
 
-    @staticmethod
     async def _fetch_repairs(
-        ws_client: Any,
-        *,
-        include_dismissed: bool = False,
-        prefetched_repairs: dict[str, Any] | None = None,
+        self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
-        """Fetch repair issues from Home Assistant.
-
-        ``prefetched_repairs`` (the component's ``system_snapshot`` ``issues``
-        slice, re-wrapped in the ``{success, result: {issues: [...]}}``
-        envelope this helper already unwraps) skips the
-        ``repairs/list_issues`` WS call when given.
-
-        Filters out user-dismissed ("ignored") repairs by default to match the
-        HA Repairs UI. Pass ``include_dismissed=True`` to return all issues
-        and report the dismissed count alongside the active count.
+        """Fetch Home Assistant's repair issues with the ``data`` the Repairs
+        page reads: with the component ``core_repairs`` (Core's texts, a
+        statistics repair's ``statistics_issue``); without it ``frozen_repairs``,
+        ``dismissed_count`` counting the dismissed. Both omit dismissed ones
+        unless ``include_dismissed``. Core's raise is the section's ``error``,
+        a failed component command the tool's.
         """
         repairs: dict[str, Any] = {"issues": [], "count": 0}
         try:
-            repairs_result = (
-                prefetched_repairs
-                if prefetched_repairs is not None
-                else await ws_client.send_command("repairs/list_issues")
-            )
-            if repairs_result.get("success"):
-                raw_issues = repairs_result.get("result", {}).get("issues", [])
-                # Core's ``repairs/list_issues`` filters ``if issue.active``; the
-                # component's ``system_snapshot`` issues slice does NOT (it emits
-                # every registry issue, carrying ``active`` additively). After an
-                # HA restart the registry restores previously-reported issues as
-                # ``active=False`` placeholders (severity/translation_key null),
-                # which the legacy path and the Repairs UI never show. Drop them
-                # here so the component path matches. Legacy rows omit ``active``
-                # entirely (None), so this is a no-op for them.
-                all_issues = [i for i in raw_issues if i.get("active") is not False]
-                visible_issues = filter_active_repairs(
-                    all_issues, include_dismissed=include_dismissed
+            reply = await core_repairs(self._client, include_ignored=include_dismissed)
+            if reply is None:
+                repairs_result = await ws_client.send_command("repairs/list_issues")
+                issues, dismissed_count, issue_warnings = await frozen_repairs(
+                    self._client,
+                    (repairs_result.get("result") or {}).get("issues", []),
+                    include_dismissed=include_dismissed,
                 )
-                repairs = {
-                    "issues": visible_issues,
-                    "count": len(visible_issues),
-                }
-                if not include_dismissed:
-                    # Baseline excludes inactive registry stubs so they are
-                    # not miscounted as dismissed.
-                    dismissed_count = len(
-                        filter_active_repairs(all_issues, include_dismissed=True)
-                    ) - len(visible_issues)
-                    if dismissed_count:
-                        repairs["dismissed_count"] = dismissed_count
+            elif "error" in reply:
+                raise HomeAssistantError(reply["error"])
             else:
-                err = repairs_result.get("error") or {}
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else str(err)
-                ) or "unknown error"
-                logger.warning(
-                    "repairs/list_issues returned success=false: %s", err_msg
-                )
-                repairs["error"] = f"Repairs data not available: {err_msg}"
+                issues, issue_warnings = reply["issues"], reply["warnings"]
+                dismissed_count = 0
+            repairs = {"issues": issues, "count": len(issues)}
+            if dismissed_count:
+                repairs["dismissed_count"] = dismissed_count
+            issue_warnings += await add_repair_data(ws_client, issues)
+            if issue_warnings:
+                repairs["_warnings"] = issue_warnings
         except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
+            reraise_if_fatal(e)
             logger.warning("Failed to fetch repairs: %s", e)
             repairs["error"] = f"Repairs data not available: {e}"
         return repairs
 
     @staticmethod
-    async def _fetch_zha_network(ws_client: Any, *, full: bool) -> dict[str, Any]:
-        """Fetch ZHA Zigbee network device data."""
-        ZHA_SUMMARY_LIMIT = 50
-        ZHA_FULL_LIMIT = 25
-        zha_network: dict[str, Any] = {"devices": [], "count": 0, "total_count": 0}
-        try:
-            zha_result = await ws_client.send_command("zha/devices")
-            if zha_result.get("success"):
-                raw_devices = zha_result.get("result", [])
-                total = len(raw_devices)
-                device_limit = ZHA_FULL_LIMIT if full else ZHA_SUMMARY_LIMIT
-                truncated = total > device_limit
-                capped_devices = raw_devices[:device_limit]
-                if full:
-                    zha_devices = capped_devices
-                else:
-                    zha_devices = [
-                        {
-                            "ieee": d.get("ieee"),
-                            "name": d.get("user_given_name") or d.get("name"),
-                            "manufacturer": d.get("manufacturer"),
-                            "model": d.get("model"),
-                            "lqi": d.get("lqi"),
-                            "rssi": d.get("rssi"),
-                            "available": d.get("available"),
-                        }
-                        for d in capped_devices
-                    ]
-                zha_network = {
-                    "devices": zha_devices,
-                    "count": len(zha_devices),
-                    "total_count": total,
-                }
-                if truncated:
-                    zha_network["truncated"] = True
-                    zha_network["hint"] = (
-                        f"Showing {device_limit} of {total} devices. "
-                        "Use ha_get_device(integration='zha') for full device list."
-                    )
-        except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
-            logger.warning("Failed to fetch ZHA network data: %s", e)
-            zha_network["error"] = f"ZHA integration not available or error: {e}"
-        return zha_network
-
-    @staticmethod
-    async def _fetch_zwave_network(
-        ws_client: Any,
-        *,
-        prefetched_entries: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Fetch Z-Wave JS network status and node summary.
-
-        ``prefetched_entries`` (the component's ``system_snapshot``
-        ``config_entries`` slice, re-wrapped in the ``{success, result:
-        [...]}`` envelope) skips the ``config_entries/get`` WS call when
-        given; the ``zwave_js/network_status`` call itself always runs
-        (system_snapshot doesn't reach into the radio integration).
-        """
-        ZWAVE_NODE_LIMIT = 50
-        zwave_network: dict[str, Any] = {
-            "controller": {},
-            "nodes": [],
-            "count": 0,
-            "total_count": 0,
-        }
-        try:
-            # Get all zwave_js config entries to find entry_id. The HA command
-            # is ``config_entries/get`` (underscore); the slash form is rejected
-            # as "Unknown command", which the outer except would mask as
-            # "Z-Wave JS integration not available".
-            entries_result = (
-                prefetched_entries
-                if prefetched_entries is not None
-                else await ws_client.send_command("config_entries/get")
-            )
-            zwave_entry_id = None
-            if entries_result.get("success"):
-                for entry in entries_result.get("result", []):
-                    if entry.get("domain") == "zwave_js":
-                        zwave_entry_id = entry.get("entry_id")
-                        break
-
-            if not zwave_entry_id:
-                zwave_network["error"] = "Z-Wave JS integration not found"
-                return zwave_network
-
-            # Get network status (controller info)
-            network_result = await ws_client.send_command(
-                "zwave_js/network_status",
-                entry_id=zwave_entry_id,
-            )
-            if network_result.get("success"):
-                net_data = network_result.get("result", {})
-                zwave_network["controller"] = net_data.get("controller", {})
-                nodes = net_data.get("controller", {}).get("nodes", [])
-                total_nodes = len(nodes)
-                capped_nodes = nodes[:ZWAVE_NODE_LIMIT]
-                node_summaries = [
-                    {
-                        "node_id": n.get("node_id"),
-                        "status": n.get("status"),
-                        "is_routing": n.get("is_routing"),
-                        "is_secure": n.get("is_secure"),
-                        "zwave_plus_version": n.get("zwave_plus_version"),
-                        "is_controller_node": n.get("is_controller_node"),
-                    }
-                    for n in capped_nodes
-                ]
-                zwave_network["nodes"] = node_summaries
-                zwave_network["count"] = len(node_summaries)
-                zwave_network["total_count"] = total_nodes
-                if total_nodes > ZWAVE_NODE_LIMIT:
-                    zwave_network["truncated"] = True
-                    zwave_network["hint"] = (
-                        f"Showing {ZWAVE_NODE_LIMIT} of {total_nodes} nodes. "
-                        "Use ha_get_device(integration='zwave_js') for full device list."
-                    )
-        except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
-            logger.warning("Failed to fetch Z-Wave network data: %s", e)
-            zwave_network["error"] = (
-                f"Z-Wave JS integration not available or error: {e}"
-            )
-        return zwave_network
-
-    @staticmethod
     async def _fetch_thread_network(ws_client: Any) -> dict[str, Any]:
-        """Fetch a Thread/OpenThread Border Router (OTBR) summary.
+        """Fetch Home Assistant's Thread datasets and its OTBR border routers.
 
-        Calls the ``otbr/info`` WebSocket command (HA's Thread/OTBR
-        integration) and returns a lightweight list of per-border-router
-        summaries — each with its ``extended_address``, ``channel``,
-        ``extended_pan_id`` and ``border_agent_id``. Per-node Thread health is
-        not exposed by
-        this command, so this section is an integration-presence + radio-network
-        view rather than a per-device dump. ``otbr/info`` responds
-        ``success=false`` (code ``not_loaded``) when no OTBR is configured;
-        that surfaces as an ``error`` sub-dict like the other sections.
+        ``thread/list_datasets`` gives every Thread network Home Assistant
+        knows, with ``preferred`` and ``source``; a refused read lands in
+        ``datasets_error``. ``otbr/info`` gives one row per OpenThread Border
+        Router, forwarded without its ``active_dataset_tlvs``, which holds the
+        network key. Core refuses ``otbr/info`` when no OTBR is loaded, and the
+        refusal lands in ``border_routers_error``. ``error`` means the whole
+        section failed.
         """
-        thread_network: dict[str, Any] = {"border_routers": [], "count": 0}
+        thread_network: dict[str, Any] = {"datasets": [], "border_routers": []}
         try:
-            info_result = await ws_client.send_command("otbr/info")
-            if info_result.get("success"):
-                # ``otbr/info`` returns a dict keyed by each border router's
-                # extended address; the value carries the per-OTBR fields.
-                routers_raw = info_result.get("result") or {}
-                border_routers = [
-                    {
-                        "extended_address": ext_addr,
-                        "channel": (info or {}).get("channel"),
-                        "extended_pan_id": (info or {}).get("extended_pan_id"),
-                        "border_agent_id": (info or {}).get("border_agent_id"),
-                    }
-                    for ext_addr, info in routers_raw.items()
+            try:
+                datasets_result = await ws_client.send_command("thread/list_datasets")
+                thread_network["datasets"] = (datasets_result.get("result") or {}).get(
+                    "datasets", []
+                )
+            except HomeAssistantCommandError as e:
+                thread_network["datasets_error"] = f"Thread datasets not available: {e}"
+            try:
+                info_result = await ws_client.send_command("otbr/info")
+                thread_network["border_routers"] = [
+                    router_without_credentials(info)
+                    for info in (info_result.get("result") or {}).values()
                 ]
-                thread_network = {
-                    "border_routers": border_routers,
-                    "count": len(border_routers),
-                }
-            else:
-                err = info_result.get("error") or {}
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else str(err)
-                ) or "unknown error"
-                thread_network["error"] = (
-                    f"Thread/OTBR integration not available: {err_msg}"
+            except HomeAssistantCommandError as e:
+                thread_network["border_routers_error"] = (
+                    f"OTBR border routers not available: {e}"
                 )
         except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
+            reraise_if_fatal(e)
             logger.warning("Failed to fetch Thread network data: %s", e)
             thread_network["error"] = (
                 f"Thread/OTBR integration not available or error: {e}"
             )
+        thread_network["dataset_count"] = len(thread_network["datasets"])
+        thread_network["border_router_count"] = len(thread_network["border_routers"])
         return thread_network
-
-    @staticmethod
-    async def _fetch_matter_network(
-        ws_client: Any,
-        *,
-        prefetched_entries: dict[str, Any] | None = None,
-    ) -> dict[str, Any]:
-        """Fetch a lightweight Matter integration-presence summary.
-
-        Resolves the Matter config entry via ``config_entries/get`` (filtering
-        ``domain == "matter"``) and returns its ``config_entry_id``, ``state``
-        and ``title``. Matter exposes health *per node* via the
-        ``matter/node_diagnostics`` command, so this section is deliberately an
-        integration presence/state summary, not a per-device dump. Returns
-        ``{"error": "Matter integration not found"}`` when no Matter entry
-        exists.
-
-        ``prefetched_entries`` (the component's ``system_snapshot``
-        ``config_entries`` slice, re-wrapped in the ``{success, result:
-        [...]}`` envelope) skips the ``config_entries/get`` WS call when
-        given — mirrors ``_fetch_zwave_network``.
-        """
-        matter_network: dict[str, Any] = {}
-        try:
-            # ``config_entries/get`` (underscore) is the canonical command —
-            # the slash form is rejected as "Unknown command" (same caveat the
-            # zwave helper documents above).
-            entries_result = (
-                prefetched_entries
-                if prefetched_entries is not None
-                else await ws_client.send_command("config_entries/get")
-            )
-            matter_entry = None
-            if entries_result.get("success"):
-                for entry in entries_result.get("result", []):
-                    if entry.get("domain") == "matter":
-                        matter_entry = entry
-                        break
-
-            if matter_entry is None:
-                matter_network["error"] = "Matter integration not found"
-                return matter_network
-
-            matter_network = {
-                "config_entry_id": matter_entry.get("entry_id"),
-                "state": matter_entry.get("state"),
-                "title": matter_entry.get("title"),
-            }
-        except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
-            logger.warning("Failed to fetch Matter network data: %s", e)
-            matter_network["error"] = f"Matter integration not available or error: {e}"
-        return matter_network
-
-    @staticmethod
-    async def _fetch_themes(ws_client: Any) -> dict[str, Any]:
-        """Fetch installed theme names and defaults from Home Assistant.
-
-        Returns theme NAMES plus defaults, not the full per-theme CSS variable
-        dicts (installed community themes can carry hundreds of variables; this
-        section is a listing/verify surface, not a content dump).
-        """
-        themes_data: dict[str, Any] = {
-            "themes": [],
-            "count": 0,
-            "default_theme": None,
-            "default_dark_theme": None,
-        }
-        try:
-            themes_result = await ws_client.send_command("frontend/get_themes")
-            if themes_result.get("success"):
-                themes_data = summarize_theme_listing(themes_result.get("result") or {})
-            else:
-                err = themes_result.get("error") or {}
-                err_msg = (
-                    err.get("message") if isinstance(err, dict) else str(err)
-                ) or "unknown error"
-                logger.warning(
-                    "frontend/get_themes returned success=false: %s", err_msg
-                )
-                themes_data["error"] = f"Themes data not available: {err_msg}"
-        except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
-            logger.warning("Failed to fetch themes: %s", e)
-            themes_data["error"] = f"Themes data not available: {e}"
-        return themes_data
 
     @staticmethod
     def _ws_result_list(
         resp: Any,
     ) -> tuple[list[dict[str, Any]] | None, str | None]:
-        """Unwrap a ``send_websocket_message`` response into ``(list, None)``
-        on success or ``(None, error_str)`` on failure.
-
-        ``send_websocket_message`` returns the HA WebSocket envelope
-        (``{"success": bool, "result": [...]}``) on success and
-        ``{"success": False, "error": ...}`` on failure; ``return_exceptions``
-        in the caller's ``gather`` can also hand back a raw exception.
-        Preserves the underlying cause string (envelope error message,
-        exception type, or wrong-shape description) so the caller can
-        attribute the failure rather than substitute a fixed "unavailable"
-        message that hides the root cause (auth vs command error vs
-        malformed envelope). Fatal exceptions (per ``_reraise_if_fatal``)
-        unwind instead of being returned as an error string.
-
-        A dead transport never reaches this helper as an envelope:
-        ``send_websocket_message`` raises ``HomeAssistantConnectionError``
-        when no answer came back (#1947), so it arrives either as the raw
-        exception from ``gather(return_exceptions=True)`` below or by
-        propagating out of the await — and dead entities, being a detector
-        whose short list would read as "nothing is dead", fails loud on it
-        via the ordinary ``_reraise_if_fatal`` path.
+        """A gathered list read as ``(rows, None)``, or ``(None, why)`` when it
+        raised: Core's refusal with its code. A dead transport and other fatal
+        errors (per ``reraise_if_fatal``) unwind, since a short list from this
+        detector would read as "nothing is dead".
         """
+        if isinstance(resp, HomeAssistantCommandError):
+            return None, failure_text(resp)
         if isinstance(resp, BaseException):
-            # gather(return_exceptions=True) hands back the raw exception; let
-            # truly-fatal ones unwind instead of masking them as "unavailable".
-            _reraise_if_fatal(resp)
+            reraise_if_fatal(resp)
             return None, f"{type(resp).__name__}: {resp}"
-        if not isinstance(resp, dict):
-            return None, f"unexpected response type: {type(resp).__name__}"
-        # Require success truthy before trusting ``result`` — matches the
-        # ``if result.get("success")`` convention used by the other WS handlers
-        # in this file (and treats a malformed envelope missing the key as a
-        # failure rather than reading a half-built result).
-        if not resp.get("success"):
-            err = resp.get("error")
-            if isinstance(err, dict):
-                err_msg = err.get("message") or err.get("code") or str(err)
-            elif err:
-                err_msg = str(err)
-            else:
-                err_msg = "unknown error"
-            return None, str(err_msg)
-        result = resp.get("result")
-        if isinstance(result, list):
-            return result, None
-        return None, f"unexpected result shape: {type(result).__name__}"
+        return resp, None
 
     async def _acquire_dead_entity_sources(
         self,
         prefetched_states: list[dict[str, Any]] | None,
-        prefetched_registry: dict[str, Any] | None,
-        prefetched_entries: dict[str, Any] | None,
+        prefetched_registry: list[dict[str, Any]] | None,
+        prefetched_entries: list[dict[str, Any]] | None,
         dead: dict[str, Any],
         bubble_warnings: list[str],
     ) -> tuple[dict[str, Any], list[dict[str, Any]], set[str] | None] | None:
@@ -1627,10 +1013,8 @@ class SystemTools:
             # overload; mirrors smart_search/_entities.py::_fetch_search_entities.
             results = await asyncio.gather(
                 self._client.get_states(),
-                self._client.send_websocket_message(
-                    {"type": "config/entity_registry/list"}
-                ),
-                self._client.send_websocket_message({"type": "config_entries/get"}),
+                self._client.run_ws_command({"type": "config/entity_registry/list"}),
+                self._client.run_ws_command({"type": "config_entries/get"}),
                 return_exceptions=True,
             )
             states = results[0]
@@ -1640,7 +1024,7 @@ class SystemTools:
         if isinstance(states, BaseException):
             # Truly-fatal errors must propagate, not demote to a section
             # error string (mirrors the ws sections gather pre-pass).
-            _reraise_if_fatal(states)
+            reraise_if_fatal(states)
             dead["error"] = f"Could not fetch entity states: {states}"
             return None
         if not isinstance(states, list):
@@ -1651,10 +1035,7 @@ class SystemTools:
             return None
         registry, registry_err = self._ws_result_list(registry_raw)
         if registry is None:
-            # Preserve the underlying cause (envelope error message,
-            # exception type, or wrong-shape description) so the client
-            # can distinguish auth vs command vs malformed envelope
-            # rather than see a fixed "unavailable" substitute.
+            # Core's message or the exception, not a fixed "unavailable".
             dead["error"] = (
                 f"Could not fetch entity registry "
                 f"(config/entity_registry/list: {registry_err})"
@@ -1739,10 +1120,8 @@ class SystemTools:
                 )
                 continue
 
-            # Tier 2 — stale restored. Skip intentionally-disabled entries
-            # (they normally have no state object anyway).
-            if disabled_by is not None:
-                continue
+            # Tier 2 — stale restored. Core removes the restored state of an
+            # entry it disables and writes none for a disabled one.
             state_obj = state_by_id.get(eid)
             if state_obj is None:
                 continue
@@ -1765,8 +1144,8 @@ class SystemTools:
         self,
         *,
         prefetched_states: list[dict[str, Any]] | None = None,
-        prefetched_registry: dict[str, Any] | None = None,
-        prefetched_entries: dict[str, Any] | None = None,
+        prefetched_registry: list[dict[str, Any]] | None = None,
+        prefetched_entries: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Surface orphaned/stale entity-registry entries.
 
@@ -1794,9 +1173,6 @@ class SystemTools:
         HA Core's state-restoration behaviour; re-verify if classification drifts
         after an HA upgrade.)
 
-        Entities can appear under ``stale_restored`` transiently right after a
-        restart, before integrations finish loading; ``note`` flags this.
-
         Instance method (not @staticmethod): uses the REST client
         (``self._client``) for states plus its per-client WebSocket bridge for
         the registry + config entries, so it needs no system_health ws_client
@@ -1804,11 +1180,8 @@ class SystemTools:
 
         ``prefetched_states`` / ``prefetched_registry`` / ``prefetched_entries``
         (the component's ``system_snapshot`` ``states`` / ``entities`` /
-        ``config_entries`` slices — ``registry`` / ``entries`` re-wrapped in
-        the ``{success, result: [...]}`` envelope ``_ws_result_list`` already
-        unwraps, ``states`` as the bare list ``get_states()`` returns) are
-        supplied together by the caller as one unit; when given, all three
-        fetches below are skipped.
+        ``config_entries`` slices) are supplied together by the caller as one
+        unit; when given, all three fetches below are skipped.
         """
         DEAD_ENTITIES_LIMIT = 50
         dead: dict[str, Any] = {
@@ -1852,7 +1225,7 @@ class SystemTools:
                     bucket["truncated"] = True
                     bucket["hint"] = (
                         f"Showing {DEAD_ENTITIES_LIMIT} of {total}; "
-                        "remove cleanup candidates in batches and re-run."
+                        "review and remove them with ha_remove_entity, then re-run."
                     )
                 return bucket
 
@@ -1863,24 +1236,14 @@ class SystemTools:
                 "candidate_total": candidate_total,
                 "registry_total": len(registry),
             }
-            # Only attach the guidance note when there is something to act on —
-            # no point spending tokens on cleanup advice for an empty result.
-            if candidate_total:
-                dead["note"] = (
-                    "Excludes 'unknown'-state entities and merely-offline "
-                    "devices (bare 'unavailable' without 'restored'). Entries "
-                    "can appear under stale_restored transiently right after a "
-                    "restart; re-run if HA restarted recently. Remove a "
-                    "confirmed-dead entity with ha_remove_entity(entity_id)."
-                )
         except ToolError:
-            # A ToolError (incl. one re-raised by _reraise_if_fatal) carries the
+            # A ToolError (incl. one re-raised by reraise_if_fatal) carries the
             # MCP isError contract — let it reach ha_get_system_health's own
             # ``except ToolError: raise`` instead of being demoted to a section
             # error string here (.gemini/styleguide.md structured-error guard pattern).
             raise
         except Exception as e:
-            _reraise_if_fatal(e)
+            reraise_if_fatal(e)
             # ``logger.exception`` so an unexpected diff bug gets a full
             # traceback rather than a one-line warning that hides the
             # site of the regression.
@@ -1897,35 +1260,18 @@ class SystemTools:
     async def _fetch_config_check(self) -> dict[str, Any]:
         """Validate HA configuration via POST /config/core/check_config.
 
-        Returns an embeddable sub-dict (matching the ``_fetch_repairs`` /
-        ``_fetch_zha_network`` convention): baseline keys always present, with
-        an ``error`` field on backend failure. Never raises, so a config-check
-        failure surfaces as ``result["config_check"]["error"]`` without sinking
-        the rest of ha_get_system_health. Instance method (not @staticmethod)
-        because it calls the REST client (``self._client``), like the
-        diagnostics path.
+        Returns Core's reply as Core sends it: ``result`` (``valid`` or
+        ``invalid``) plus ``errors`` and ``warnings``, each one string or null;
+        only errors make the result ``invalid``. A backend failure surfaces as
+        ``{"error": ...}`` without sinking the rest of ha_get_system_health.
         """
-        config_check: dict[str, Any] = {
-            "result": "unknown",
-            "is_valid": False,
-            "errors": [],
-        }
         try:
-            config_result = await self._client.check_config()
-            # The API returns {"result": "valid"} or
-            # {"result": "invalid", "errors": [...]}.
-            is_valid = config_result.get("result") == "valid"
-            errors = config_result.get("errors") or []  # Handle None case
-            config_check = {
-                "result": "valid" if is_valid else "invalid",
-                "is_valid": is_valid,
-                "errors": errors,
-            }
+            config_result: dict[str, Any] = await self._client.check_config()
         except Exception as e:  # noqa: BLE001
-            _reraise_if_fatal(e)
+            reraise_if_fatal(e)
             logger.warning("Failed to check config: %s", e)
-            config_check["error"] = f"Config check not available: {e}"
-        return config_check
+            return {"error": f"Config check not available: {e}"}
+        return config_result
 
 
 def register_system_tools(mcp: Any, client: Any, **kwargs: Any) -> None:

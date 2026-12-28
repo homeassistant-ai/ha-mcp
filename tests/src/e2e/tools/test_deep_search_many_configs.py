@@ -415,7 +415,7 @@ async def test_bulk_fetch_completes_within_timeout(
 async def test_bulk_fetch_result_structure_integrity(mcp_client, bulk_automations):
     """
     Verify that results from bulk-fetched configs have the correct structure:
-    entity_id, friendly_name, score, match flags, and config with expected keys.
+    entity_id, friendly_name, match flags, and config with expected keys.
     """
     result = await mcp_client.call_tool(
         "ha_search",
@@ -439,7 +439,6 @@ async def test_bulk_fetch_result_structure_integrity(mcp_client, bulk_automation
         assert "entity_id" in auto, "Missing entity_id"
         assert auto["entity_id"].startswith("automation."), "Bad entity_id format"
         assert "friendly_name" in auto, "Missing friendly_name"
-        assert isinstance(auto.get("score"), (int, float)), "Score should be numeric"
         assert isinstance(auto.get("match_in_name"), bool), (
             "match_in_name should be bool"
         )

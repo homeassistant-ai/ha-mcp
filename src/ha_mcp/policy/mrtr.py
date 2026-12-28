@@ -67,13 +67,16 @@ def supports_mrtr(context: MiddlewareContext) -> bool:
     params = getattr(getattr(request, "_srctx", None), "params", None)
     if not isinstance(params, Mapping):
         return False
-    name = current_tool_name(params.get("name", ""))
+    from ..instance_identifier import canonical_tool_name
+
+    name = current_tool_name(canonical_tool_name(str(params.get("name", ""))))
     if name in CALL_PROXY_META_TOOLS:
         args = params.get("arguments") or {}
-        name = current_tool_name(args.get("name", ""))
+        if isinstance(args, dict):
+            name = current_tool_name(canonical_tool_name(str(args.get("name", ""))))
     # Nested code-mode calls keep blocking approval: replaying their outer
     # script could repeat effects that ran before it reached the gated tool.
-    return name == current_tool_name(context.message.name)
+    return name == current_tool_name(canonical_tool_name(context.message.name))
 
 
 def approval_answer(context: MiddlewareContext) -> ApprovalAnswer | None:
@@ -135,7 +138,10 @@ def _cannot_resume() -> NoReturn:
             "by this retry. Check the original call's outcome before issuing a "
             "fresh call; it may already have used the approval.",
             suggestions=[
-                "Check the Tool Security Policies tab and the target's current state.",
+                (
+                    "Check the target's current state; the user can check the "
+                    "Tool Security Policies tab."
+                ),
                 "A fresh call may require a new approval.",
             ],
         )
@@ -151,7 +157,7 @@ def _window_ended() -> NoReturn:
             "check its outcome before calling the tool again.",
             suggestions=[
                 "Check the target's current state before re-calling.",
-                "A fresh call needs a new approval in the Tool Security Policies tab.",
+                "A fresh call may need a new approval on the Tool Security Policies tab.",
             ],
         )
     )
@@ -209,6 +215,29 @@ class ApprovalContinuation(BaseModel):
         return continuation, pending
 
     @classmethod
+    def open_entry(
+        cls, context: MiddlewareContext, queue: ApprovalQueue, name: str
+    ) -> PendingApproval | None:
+        """The entry this retry of ``name`` resumes, None when it resumes none.
+
+        Refuses a retry whose entry is gone: it may have been denied, or its
+        approval used.
+        """
+        state = getattr(context.fastmcp_context, "request_state", None)
+        if state is None:
+            return None
+        try:
+            continuation = cls.model_validate_json(state)
+        except ValidationError:
+            return None
+        if continuation.tool_name != name:
+            return None
+        pending = queue.get(continuation.token)
+        if pending is None:
+            _cannot_resume()
+        return pending
+
+    @classmethod
     def start(
         cls,
         pending: PendingApproval,
@@ -220,7 +249,7 @@ class ApprovalContinuation(BaseModel):
         deadline = min(time() + wait_seconds, pending.expires_at.timestamp())
         if dynamic_targets:
             # A client that never resumes must not leave an approvable dynamic
-            # selector behind after its original invocation's wait window.
+            # entry behind after its original invocation's wait window.
             pending.expires_at = datetime.fromtimestamp(deadline, UTC)
         return cls(
             token=pending.token,

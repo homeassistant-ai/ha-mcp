@@ -13,8 +13,8 @@ saved custom tool. ``api_get``/``api_post`` reject absolute URLs so the HA
 bearer token cannot be redirected off-instance.
 
 Saved tools persist to disk when ``CODE_MODE_SAVED_TOOLS_PATH`` is set (the
-addon sets this by default), letting users build their own "MCP within an
-MCP" — a personal library of one-off tools that survives restarts.
+app and the in-process server set it by default): a personal library of
+one-off tools, an "MCP within an MCP", that survives restarts.
 
 **Requires** ``ENABLE_CODE_MODE=true`` (disabled by default).
 
@@ -41,13 +41,14 @@ from ..client.rest_client import (
 )
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
+from ..instance_identifier import canonical_tool_name
 from .backup_access import snapshot_route_refusal
-from .helpers import log_tool_usage, raise_tool_error
+from .helpers import log_tool_usage, raise_tool_error, redacting_replies
+from .sandbox_ws import sandbox_ws_reply
 from .tool_hints import write_hints
-from .util_helpers import raw_ws_refusal
+from .util_helpers import component_service_refusal, normalized_path, raw_ws_refusal
 
 logger = logging.getLogger(__name__)
-
 # In-memory cache for saved custom tools, optionally persisted to disk.
 #
 # Lives at module level deliberately: ``ha_manage_custom_tool`` is a
@@ -132,8 +133,8 @@ _API_POST_BLOCKED_PREFIXES: tuple[tuple[str, str, str], ...] = (
     (
         "config/scene/config/",
         "Direct writes to /api/config/scene/config/*",
-        "use call_tool('ha_config_set_scene', ...) so the entities-must-be-dict "
-        "shape check, reference validation, and hash-locking run",
+        "use call_tool('ha_config_set_scene', ...) so the id guard, "
+        "reference validation, and hash-locking run",
     ),
 )
 
@@ -181,10 +182,9 @@ _BLOCKED_HA_INTERNAL_EVENTS: frozenset[str] = frozenset(
 def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
     """Map a sandbox exception to ``(code, message, suggestions)``.
 
-    Monty wraps inner exceptions in ``MontyRuntimeError`` with the inner
-    type name embedded in the string representation, so we inspect both
-    ``type(exc).__name__`` and ``str(exc)`` and pick the most specific
-    bucket. Three categories:
+    Monty wraps the Python exception in a ``MontyError`` and hands it back
+    from ``exception()``; its type picks the bucket, so a message that only
+    names another category stays a runtime error. Three categories:
 
     * ``SANDBOX_LIMIT_EXCEEDED`` — memory / time / recursion / invocation
       limits the sandbox runtime enforces.
@@ -198,14 +198,13 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
     errors" (which was the prior behaviour and actively misled callers
     when the real cause was a memory cap or a missing module import).
     """
-    exc_text = str(exc)
     exc_type = type(exc).__name__
-    short = exc_text[:200]
+    short = str(exc)[:200]
 
-    def _matches(*needles: str) -> bool:
-        return any(needle in exc_type or needle in exc_text for needle in needles)
+    unwrap = getattr(exc, "exception", None)
+    native = unwrap() if callable(unwrap) else exc
 
-    if _matches("MemoryError"):
+    if isinstance(native, MemoryError):
         return (
             ErrorCode.SANDBOX_LIMIT_EXCEEDED,
             f"Sandbox memory limit exceeded: {short}",
@@ -217,7 +216,7 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
                 "Operator can raise CODE_MODE_MAX_MEMORY (max 256 MB).",
             ],
         )
-    if _matches("RecursionError"):
+    if isinstance(native, RecursionError):
         return (
             ErrorCode.SANDBOX_LIMIT_EXCEEDED,
             f"Sandbox recursion limit exceeded: {short}",
@@ -227,7 +226,7 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
                 "Operator can raise CODE_MODE_MAX_RECURSION (max 10000).",
             ],
         )
-    if _matches("TimeoutError", "timed out", "wall-clock", "max_duration"):
+    if isinstance(native, TimeoutError):
         return (
             ErrorCode.SANDBOX_LIMIT_EXCEEDED,
             f"Sandbox time limit exceeded: {short}",
@@ -238,7 +237,7 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
             ],
         )
 
-    if _matches("ModuleNotFoundError", "No module named"):
+    if isinstance(native, ImportError):
         return (
             ErrorCode.SANDBOX_SYNTAX_UNSUPPORTED,
             f"Imports are not allowed in the sandbox: {short}",
@@ -248,7 +247,7 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
                 + "ws_send, call_tool, delete_saved_tool.",
             ],
         )
-    if _matches("NotImplementedError", "does not yet support", "context manager"):
+    if isinstance(native, NotImplementedError):
         return (
             ErrorCode.SANDBOX_SYNTAX_UNSUPPORTED,
             f"Sandbox does not support this Python feature: {short}",
@@ -259,7 +258,7 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
                 "Rewrite using basic statements and the injected helpers.",
             ],
         )
-    if _matches("SyntaxError"):
+    if isinstance(native, SyntaxError):
         return (
             ErrorCode.SANDBOX_SYNTAX_UNSUPPORTED,
             f"Code did not parse: {short}",
@@ -284,18 +283,17 @@ def _classify_sandbox_error(exc: Exception) -> tuple[ErrorCode, str, list[str]]:
 
 
 def _check_api_post_blocked(normalized: str) -> str | None:
-    """Return a rejection message if ``normalized`` matches the api_post
-    blocklist or a backup control, or ``None`` if the call should proceed.
+    """Why api_post refuses ``normalized``, or ``None`` to send it.
 
-    ``normalized`` is the path after ``_normalize_endpoint`` stripped any
-    leading ``/`` and ``api/`` prefix, so for example
-    ``"/api/states/sun.sun"`` arrives here as ``"states/sun.sun"``.
+    ``normalized`` is relative to ``/api/`` (``"states/sun.sun"``). The blocklists
+    match it decoded, as Core's router reads it, so ``%73tates/...`` is caught too.
     """
+    path = normalized_path(normalized).lstrip("/")
     for prefix, what, alternative in _API_POST_BLOCKED_PREFIXES:
-        if normalized.startswith(prefix) or normalized == prefix.rstrip("/"):
+        if path.startswith(prefix) or path == prefix.rstrip("/"):
             return f"{what} are blocked from the sandbox; {alternative}."
-    if normalized.startswith("events/"):
-        event_name = normalized[len("events/") :]
+    if path.startswith("events/"):
+        event_name = path[len("events/") :]
         if event_name in _BLOCKED_HA_INTERNAL_EVENTS:
             return (
                 f"Firing HA-internal event {event_name!r} from the sandbox "
@@ -303,7 +301,8 @@ def _check_api_post_blocked(normalized: str) -> str | None:
                 "trigger user automations without the underlying real "
                 "event ever happening. Custom event types are allowed."
             )
-    return snapshot_route_refusal(rest_path=normalized)
+    refusal = component_service_refusal(normalized)
+    return refusal or snapshot_route_refusal(rest_path=normalized)
 
 
 # Cap on the number of saved tools to prevent runaway growth. A buggy
@@ -585,7 +584,7 @@ def _decode_tool_result_texts(texts: list[str], is_error: bool) -> Any:
     combined = "\n".join(texts)
     try:
         payload: Any = json.loads(combined)
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         payload = combined
     if is_error:
         message = payload if isinstance(payload, str) else json.dumps(payload)
@@ -702,15 +701,15 @@ def _normalize_endpoint(endpoint: Any) -> str:
     ep = endpoint.lstrip("/")
     if ep.startswith("api/"):
         ep = ep[4:]
-    # ``..`` segments would let the sandbox escape the ``/api/`` prefix
-    # via httpx URL resolution. Check after stripping so the comparison
+    # httpx resolves ``.`` and ``..`` segments: ``..`` would escape ``/api/``
+    # and ``.`` would slip past the blocklists. Check after stripping so the comparison
     # is against actual path segments, and percent-decode each segment
     # so encoded forms (``%2e%2e`` and similar) don't slip past on
     # reverse-proxy setups that decode-then-resolve.
-    for segment in ep.split("/"):
-        if urllib.parse.unquote(segment) == "..":
+    for segment in ep.split("?", 1)[0].split("/"):
+        if urllib.parse.unquote(segment) in (".", ".."):
             raise ValueError(
-                "endpoint must not contain '..' path segments "
+                "endpoint must not contain '.' or '..' path segments "
                 "(including percent-encoded forms like %2e%2e); "
                 "the sandbox is restricted to /api/ routes"
             )
@@ -831,14 +830,13 @@ class _SandboxBridge:
         ``message`` must be a dict with at least a ``type`` field, e.g.
         ``{"type": "config/area_registry/list"}``.  The MCP server's shared
         WebSocket client adds the message ``id`` and handles auth, so the
-        sandbox should not include either. Typed as ``Any`` because sandbox
-        code is dynamic and may pass non-dict values; the runtime guard
-        below converts that into an error dict.
+        sandbox should not include either. Sandbox code may pass a non-dict
+        value, which the guard below answers with an error dict.
 
-        Commands that ``raw_ws_refusal`` refuses are rejected: writes with no
-        sandbox use case or that skip their wrapping tool's validation, and
-        credential, user and host SSH-key management. Full-snapshot backup
-        commands follow the backup controls.
+        Commands that ``raw_ws_refusal`` refuses are rejected: writes that skip their
+        wrapping tool or have no sandbox use case, the ha_mcp_tools server-install,
+        OAuth-callback and service-call frames, and credential, user and SSH-key
+        management. Full-snapshot backup commands follow the backup controls.
         """
         if self._over_invocation_limit():
             return {
@@ -850,13 +848,13 @@ class _SandboxBridge:
         if not isinstance(msg_type, str):
             return {"error": "ws_send(message) requires a 'type' field"}
         if ws_refusal := raw_ws_refusal(msg_type, message, sandbox=True):
-            logger.info("sandbox.ws_send.blocked type=%r", msg_type)
+            logger.info("sandbox.ws_send.blocked %s", ws_refusal.message)
             return {"error": ws_refusal.as_text()}
         if refusal := snapshot_route_refusal(ws_command=msg_type, ws_params=message):
             return {"error": refusal}
         logger.debug("sandbox.ws_send type=%r", msg_type)
         try:
-            return await self.client.send_websocket_message(message)
+            return await sandbox_ws_reply(self.client, message)
         except Exception as exc:
             logger.warning("ws_send(type=%r) failed", msg_type, exc_info=True)
             return {"error": str(exc)[:200]}
@@ -873,7 +871,7 @@ class _SandboxBridge:
                 f"calls per execution)",
             )
 
-        if tool_name in _BLOCKED_TOOLS:
+        if (tool_name := canonical_tool_name(tool_name)) in _BLOCKED_TOOLS:
             return _sandbox_error(
                 ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
                 f"Tool '{tool_name}' cannot be called from sandbox code",
@@ -884,7 +882,7 @@ class _SandboxBridge:
         except ToolError as te:
             try:
                 return json.loads(str(te))
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 return _sandbox_error(ErrorCode.INTERNAL_ERROR, str(te))
         except Exception as exc:
             logger.warning("call_tool(%r) failed", tool_name, exc_info=True)
@@ -962,9 +960,9 @@ async def _run_sandboxed_code(
     m = Monty(code, script_name="ha_manage_custom_tool.py")
     run_kwargs: dict[str, Any] = {
         "external_functions": {
-            "api_get": bridge.api_get,
-            "api_post": bridge.api_post,
-            "ws_send": bridge.ws_send,
+            "api_get": redacting_replies(bridge.api_get, client),
+            "api_post": redacting_replies(bridge.api_post, client),
+            "ws_send": redacting_replies(bridge.ws_send, client),
             "call_tool": bridge.call_tool,
             "delete_saved_tool": bridge.delete_saved_tool,
         },
@@ -1220,7 +1218,7 @@ def _apply_custom_tool_save_as(
                 "saving a new one.",
                 suggestions=[
                     "Use list_saved=True to see existing saved tools",
-                    "Use code='delete_saved_tool(\"<name>\")' to remove one",
+                    "Remove with code='delete_saved_tool(\"<name>\")' + justification",
                 ],
             )
         )
@@ -1354,8 +1352,8 @@ def register_code_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
           Returns ``{"deleted": True, "name": name}`` or ``{"error": ...}``.
 
         Saved tools persist across server restarts when
-        ``CODE_MODE_SAVED_TOOLS_PATH`` is set (the app sets this by default to
-        ``/data/saved_tools.json``).
+        ``CODE_MODE_SAVED_TOOLS_PATH`` is set. The app and the in-process
+        server of the integration set it by default.
 
         Example — list areas via WebSocket:
         ```python
@@ -1366,10 +1364,10 @@ def register_code_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
         Example — chain existing tools:
         ```python
         result = await call_tool("ha_search", {"query": "light", "limit": 5})
-        lights = result.get("entities", [])
-        for e in lights:
-            await call_tool("ha_call_service", {"domain": "light", "service": "turn_off", "entity_id": e["entity_id"]})
-        {"turned_off": len(lights)}
+        ids = [e["entity_id"] for e in result.get("entities", [])]
+        # A refused or failed call returns {"error": ...} instead of raising.
+        states = await call_tool("ha_get_state", {"entity_id": ids})
+        states.get("error") or states["data"]["states"]
         ```
         """
         _validate_custom_tool_modes(code, run_saved, list_saved)

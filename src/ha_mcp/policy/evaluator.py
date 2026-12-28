@@ -1,13 +1,27 @@
 """Evaluate a tool call against a Policy. Pure functions — no I/O, no state."""
 
 import logging
+import math
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from ..tools.coercion import loads_if_json_container_str
+from .assist_calls import (
+    ASSIST_TOOL,
+    VIEWED_ARGUMENT,
+    as_sent,
+    assist_call_view,
+    reaches_unseen,
+)
 from .model import Policy, Predicate, Rule
+from .service_calls import (
+    SERVICE_TOOL,
+    hides_what_it_holds,
+    holds_unseen,
+    service_call_view,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,20 +37,16 @@ def normalize_stringified_containers(value: Any) -> Any:
     Some MCP client stacks (Claude Desktop stdio among them — see
     ``tools/coercion.py``'s ``JSON_STRING_COERCION``) pass model-emitted
     stringified objects through unrepaired, e.g. sending
-    ``{"selector": "{\\"domain\\": \\"light\\"}"}`` instead of a nested
+    ``{"target": "{\\"area_id\\": \\"kitchen\\"}"}`` instead of a nested
     object. Pydantic's ``JSON_STRING_COERCION`` ``BeforeValidator`` repairs
     this, but only when the tool's own parameter validation runs — INSIDE
     ``call_next``, after policy evaluation. ``iter_path_values`` only
     descends into ``dict``/``list``, so a still-stringified value makes a
-    predicate targeting a nested field (``args.selector.domain``,
-    ``args.operations.*.entity_id``) silently yield nothing: no rule
-    matches, and — for ``ha_bulk_control`` — ``args.get("selector")`` still
-    sees a truthy string, so the selector fail-safe's own dynamic-call
-    detection still fires, but nothing inside it can be inspected either.
-    Applying the same repair here, once, before evaluation and hashing,
-    closes that gap for both plain predicate rules and the fail-safe, and
-    makes ``compute_args_hash`` key on the same logical value regardless of
-    which wire shape the client sent.
+    predicate targeting a nested field (``args.target.area_id``,
+    ``args.config.entities.*``) silently yield nothing, so no rule
+    matches. Applying the same repair here, once, before evaluation and
+    hashing, closes that gap and makes ``compute_args_hash`` key on the same
+    logical value regardless of which wire shape the client sent.
 
     Malformed JSON that merely looks like a container is left as the raw
     string (not raised): policy evaluation is not the place to surface a
@@ -52,7 +62,7 @@ def normalize_stringified_containers(value: Any) -> Any:
     malformed-JSON case, this is deliberately NOT swallowed: silently
     returning the unrepaired value would let this security gate evaluate
     (and hash) unnormalized args and, for a rule scoped to a nested
-    selector-inspectable field, silently ALLOW a call that should have
+    field, silently ALLOW a call that should have
     required approval -- the identical "fail open on a degraded gate"
     mistake ``PolicyMiddleware.on_call_tool`` already refuses to make for
     a corrupt policy file. The caller (``on_call_tool``) is responsible
@@ -81,16 +91,45 @@ def _normalize_stringified_containers(value: Any) -> Any:
     return value
 
 
-def has_dynamic_selector_targets(name: str, args: dict[str, Any]) -> bool:
-    """Return whether identical arguments can resolve to different targets later.
+def has_unseen_targets(name: str, args: dict[str, Any]) -> bool:
+    """Whether identical arguments can reach other entities or values later.
 
-    Single source of truth for the ``ha_bulk_control`` selector-mode predicate:
-    both ``PolicyMiddleware`` (approval-sharing/remembering gates) and
-    ``evaluate()`` below (the operations fail-safe) must agree on exactly
-    which calls are "dynamic", or a future rename/extension of this check in
-    one place silently stops applying to the other.
+    Such a call never shares or remembers an approval; which parts of it a
+    rule cannot judge is ``service_calls``'s and ``assist_calls``'s to say.
     """
-    return name == "ha_bulk_control" and args.get("selector") is not None
+    if name == ASSIST_TOOL:
+        return reaches_unseen(args)
+    return name == SERVICE_TOOL and holds_unseen([service_call_view(args)])
+
+
+def has_unresolved_scene_members(name: str, args: dict[str, Any]) -> bool:
+    """Whether a scene write adds device entities the gate cannot see.
+
+    ``capture_devices`` members are read from the device registry inside the
+    tool, after this module has judged the call, and can change between calls.
+    """
+    return name == "ha_config_set_scene" and bool(args.get("capture_devices"))
+
+
+def _with_captured_entities(tool_name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """``args`` with each ``capture_entities`` id also a key of ``config.entities``.
+
+    The tool adds the captured states there, keyed by Core's lowercase
+    entity_id, so a rule on those keys judges them like ones the caller wrote.
+    Shapes the tool or Core refuses are returned unchanged.
+    """
+    captured = args.get("capture_entities")
+    config = args.get("config")
+    if tool_name != "ha_config_set_scene" or not isinstance(captured, list):
+        return args
+    if not isinstance(config, dict):
+        return args
+    entities = config.get("entities", {})
+    if not isinstance(entities, dict):
+        return args
+    added: dict[str, Any] = {e.lower(): {} for e in captured if isinstance(e, str)}
+    # A captured state replaces the caller's value for that entity.
+    return {**args, "config": {**config, "entities": {**entities, **added}}}
 
 
 KEYS_SEGMENT = "*~"
@@ -98,6 +137,12 @@ KEYS_SEGMENT = "*~"
 
 MISSING = object()
 """What ``iter_path_values(..., report_missing=True)`` yields for a dead end."""
+
+
+def _arg_segments(path: str) -> list[str]:
+    """``path``'s segments below ``args``; the leading ``args`` is optional."""
+    parts = path.split(".")
+    return parts[1:] if parts[0] == "args" else parts
 
 
 def iter_path_values(
@@ -123,9 +168,7 @@ def iter_path_values(
     Allow mode needs that: an operation without the constrained field is a
     value the predicate never saw.
     """
-    parts = path.split(".")
-    if parts[0] == "args":
-        parts = parts[1:]
+    parts = _arg_segments(path)
 
     def walk(cur: Any, rest: list[str]) -> Iterator[Any]:
         if not rest:
@@ -166,7 +209,8 @@ def _children(node: Any, *, keys: bool = False) -> Iterable[Any] | None:
 
 def _ci(x: Any, strict: bool = False) -> Any:
     """Lower-case strings for case-insensitive comparison; pass other
-    types through unchanged so type semantics (int != "1") survive.
+    types through unchanged. A text that reads as a number is compared as one
+    beside this, where the rule holds a number (``_readings``).
     Used on both sides of the equality and membership ops — security gates
     should fire whether the caller wrote 'Lock' or 'LOCK' or 'lock'.
 
@@ -188,13 +232,18 @@ def _contains_matches(val: Any, pv: Any, strict: bool) -> bool:
     )
 
 
-def _numeric_matches(val: Any, op: str, pv: Any) -> bool:
+def _numeric_matches(val: Any, op: str, pv: Any, strict: bool) -> bool:
+    if isinstance(val, float) and math.isnan(val):
+        # Neither above nor below any limit, and Home Assistant takes it as a
+        # setpoint: held, and never approved.
+        return not strict
     try:
         return bool(val > pv) if op == "gt" else bool(val < pv)
     except TypeError:
-        # Numeric rule against a non-numeric arg value — log so
-        # users can tell their "temperature > 30" rule isn't
-        # silently never firing because the arg is a string.
+        if isinstance(val, str) and _as_number(val) is not None:
+            return False  # judged as that number beside this (``_readings``)
+        # Log a value that is no number, so users can tell why their
+        # "temperature > 30" rule never fires.
         logger.debug(
             "policy: %s type-mismatch (val=%r pv=%r) — predicate skipped",
             op,
@@ -233,7 +282,7 @@ def _op_matches(val: Any, op: str, pv: Any, strict: bool = False) -> bool:
         case "contains":
             return _contains_matches(val, pv, strict)
         case "gt" | "lt":
-            return _numeric_matches(val, op, pv)
+            return _numeric_matches(val, op, pv, strict)
     return False
 
 
@@ -245,7 +294,8 @@ def match_predicate(
     Outside allow mode the predicate matches when ANY value at the path
     satisfies the op: each value at a wildcard, and for a list or a
     comma-separated or whitespace-padded string also each item Home
-    Assistant reads out of it (``_with_parts``).
+    Assistant reads out of it (``_with_parts``), and for a text that reads as
+    a number also that number, where the rule holds one (``_readings``).
 
     ``strict`` is allow mode, where a match APPROVES the call, so every
     ambiguity must resolve towards "no match":
@@ -266,6 +316,8 @@ def match_predicate(
     - A dict value (an object argument) can only be matched exactly, by
       ``eq`` or ``in``; ``neq "lock.x"`` says nothing about what the object
       holds, so it must not approve it.
+    - A text that reads as a number must hold as both (``_readings``), so
+      ``neq 55`` does not approve ``"55"``.
     - The op must hold both case-sensitively and case-insensitively. A
       positive op (``eq``, ``in``) then needs the exact case, so
       ``home/bridge`` does not approve the different MQTT topic
@@ -280,7 +332,9 @@ def match_predicate(
         return True
     if not strict:
         return any(
-            _op_matches(v, predicate.op, predicate.value) for v in _with_parts(values)
+            _op_matches(reading, predicate.op, predicate.value)
+            for v in _with_parts(values)
+            for reading in _readings(v, predicate.value)
         )
     values = list(_flatten_lists(values))
     if not values:
@@ -288,10 +342,31 @@ def match_predicate(
     return all(
         not _splits_into_other_values(v)
         and (not isinstance(v, dict) or predicate.op in ("eq", "in"))
-        and _op_matches(v, predicate.op, predicate.value, strict=True)
-        and _op_matches(v, predicate.op, predicate.value)
+        and _op_matches(reading, predicate.op, predicate.value, strict=True)
+        and _op_matches(reading, predicate.op, predicate.value)
         for v in values
+        for reading in _readings(v, predicate.value)
     )
+
+
+def _readings(value: Any, compared: Any) -> Iterator[Any]:
+    """``value``, and the number Home Assistant reads out of a text where the
+    rule compares with numbers: ``"55"`` sets the same humidity as ``55``."""
+    yield value
+    numbers = compared if isinstance(compared, list) else [compared]
+    if (
+        isinstance(value, str)
+        and any(type(n) in (int, float) for n in numbers)
+        and (number := _as_number(value)) is not None
+    ):
+        yield number
+
+
+def _as_number(text: str) -> float | None:
+    try:
+        return float(text)
+    except ValueError:
+        return None
 
 
 def _with_parts(values: Iterable[Any]) -> Iterator[Any]:
@@ -330,71 +405,177 @@ def match_rule(
 ) -> bool:
     if rule.tool_name not in ("*", tool_name):
         return False
-    return all(match_predicate(p, args, strict=strict) for p in rule.when)
+    if tool_name == SERVICE_TOOL:
+        return _match_viewed_rule(rule, args, service_call_view(args), strict=strict)
+    if tool_name == ASSIST_TOOL:
+        return _match_viewed_rule(
+            rule,
+            as_sent(args),
+            assist_call_view(args),
+            strict=strict,
+            whole=([], ["data"]),
+        )
+    captured = _with_captured_entities(tool_name, args)
+    if captured is args:
+        return all(match_predicate(p, args, strict=strict) for p in rule.when)
+    if strict:
+        # Under an allow list a condition must hold for the entities the scene
+        # will store; only the whole argument object lists capture_entities itself.
+        return all(
+            match_predicate(p, args if p.path == "args" else captured, strict=True)
+            for p in rule.when
+        )
+    # In a require-approval list the captured ids may only add matches.
+    return all(
+        match_predicate(p, args) or match_predicate(p, captured) for p in rule.when
+    )
+
+
+def _match_viewed_rule(
+    rule: Rule,
+    args: dict[str, Any],
+    view: dict[str, Any],
+    *,
+    strict: bool,
+    whole: tuple[list[str], ...] = ([],),
+) -> bool:
+    """``match_rule`` for a call that acts on more than ``args`` name, judged by
+    its ``view``: a value the gate cannot see gates the call, and never approves
+    it (``strict``). The objects at the paths in ``whole`` are compared as the
+    caller sent them, without what the view adds."""
+
+    def holds(predicate: Predicate) -> bool:
+        steps = _arg_segments(predicate.path)
+        judged = view if steps else args
+        compared = args if steps in whole else view
+        # What stands on the way to the path can hide all it would read.
+        unseen = holds_unseen(iter_path_values(judged, predicate.path)) or any(
+            hides_what_it_holds(value)
+            for end in range(1, len(steps))
+            for value in iter_path_values(judged, ".".join(steps[:end]))
+        )
+        if strict:
+            return not unseen and match_predicate(predicate, compared, strict=True)
+        return unseen or match_predicate(predicate, compared)
+
+    return all(map(holds, rule.when))
+
+
+class RetiredArgumentRule(Rule):
+    """A rule that gates a call only because it reads ``retired_argument``,
+    which its tool no longer takes (``_retired_argument``)."""
+
+    retired_argument: str
+
+
+def matched_rule_payload(
+    rule: Rule, *, mode: Literal["python", "json"] = "python"
+) -> dict[str, Any]:
+    """The ``matched_rule`` an approval names, with the reason a stale rule
+    gated the call; ``mode`` is each predicate's ``model_dump`` mode."""
+    payload: dict[str, Any] = {
+        "tool_name": rule.tool_name,
+        "when": [p.model_dump(mode=mode) for p in rule.when],
+    }
+    if isinstance(rule, RetiredArgumentRule):
+        payload["reason"] = (
+            f"{rule.tool_name} no longer takes the argument "
+            f"'{rule.retired_argument}' this rule reads, so the rule can never "
+            "match and holds every call of the tool instead; rewrite or remove it"
+        )
+    return payload
 
 
 def find_matching_rule(
-    tool_name: str, args: dict[str, Any], policy: Policy
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
 ) -> Rule | None:
-    """First rule gating this call under a require-approval list, else None."""
+    """First rule gating this call under a require-approval list, else None.
+
+    ``declared`` are the tool's parameter names; with them a rule on an
+    argument the tool no longer takes gates every call no rule matches
+    (``_retired_argument``), as a ``RetiredArgumentRule`` with no remember
+    window: that window was set for the calls it used to match, not for every
+    call.
+    """
     if policy.rule_effect != "require_approval":
         return None
     for rule in policy.rules:
         if match_rule(rule, tool_name, args):
             return rule
+    if declared is not None:
+        for rule in policy.rules:
+            if argument := _retired_argument(rule, tool_name, declared):
+                return RetiredArgumentRule(
+                    tool_name=rule.tool_name,
+                    when=rule.when,
+                    retired_argument=argument,
+                )
     return None
 
 
-def _predicate_reaches_operations(path: str) -> bool:
-    """Whether ``path`` can walk into ``args.operations`` under ``iter_path_values``.
+def _retired_argument(
+    rule: Rule, tool_name: str, declared: Collection[str]
+) -> str | None:
+    """The argument a rule scoped to ``tool_name`` reads but the tool does not declare.
 
-    ``operations`` sits directly under ``args``, so only the first two
-    segments after stripping the implicit ``args`` prefix matter. A literal
-    ``operations`` first segment obviously reaches it. A leading ``*`` reaches
-    it too — a wildcard segment fans out over EVERY value at that level (see
-    ``iter_path_values``), landing on the `operations` list value exactly as
-    readily as any other top-level key — but ``operations`` is a *list*, so a
-    literal segment right after that wildcard (e.g. ``domain`` in
-    ``args.*.domain``) can only ever match a *dict* value at that level (like
-    ``selector``) — ``walk()`` requires ``isinstance(cur, dict)`` for a
-    literal head, so it yields no value against a list (only ``MISSING`` under
-    ``report_missing``) and can never reach an operation row. Only a SECOND wildcard (``args.*.*...``, as in
-    ``args.*.*.entity_id``) or no further segment at all (bare ``args.*``,
-    which yields the raw ``operations`` list value itself) can actually reach
-    into the list. Any other concrete first segment (e.g. ``selector``) can
-    only ever address selector-inspectable fields and is precisely excluded.
+    Such a rule was written for a parameter the tool has since dropped or
+    renamed, and can never match again. Under a require-approval list it gates
+    every call instead (fail closed), and when no other rule matches the
+    approval names it, so the operator learns the rule needs rewriting. A ``*`` rule and a path starting
+    at a wildcard or at ``args`` itself name no argument of one tool.
     """
-    parts = path.split(".")
-    if parts and parts[0] == "args":
-        parts = parts[1:]
-    if not parts:
+    if rule.tool_name != tool_name:
+        return None
+    if tool_name == ASSIST_TOOL:
+        declared = {*declared, VIEWED_ARGUMENT}
+    for predicate in rule.when:
+        parts = _arg_segments(predicate.path)
+        if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):
+            return parts[0]
+    return None
+
+
+def _rule_reads_scene_capture(rule: Rule, tool_name: str, args: dict[str, Any]) -> bool:
+    """Whether ``rule`` can reach what a scene capture writes after the gate:
+    the states it stores in ``args.config.entities``, the ``metadata`` it
+    marks, and the keys of ``config``, which gains both. With
+    ``capture_entities`` alone the entity keys are the call's own, which
+    ``_with_captured_entities`` adds, so a path ending at them is judged as
+    usual. Each of the path's first two segments is the literal or ``*``; a
+    path that stops above the field reaches it too, except bare ``args``,
+    which compares the whole call."""
+    devices = has_unresolved_scene_members(tool_name, args)
+    entities = tool_name == "ha_config_set_scene" and args.get("capture_entities")
+    if not (devices or entities):
         return False
-    if parts[0] == "operations":
-        return True
-    return parts[0] == "*" and (len(parts) == 1 or parts[1] == "*")
+    for p in rule.when:
+        parts = _arg_segments(p.path)
+        if not devices and parts[1:] == ["entities", KEYS_SEGMENT]:
+            continue
+        if parts[1:] == [KEYS_SEGMENT] and parts[0] in ("config", "*"):
+            return True
+        for field in ("entities", "metadata"):
+            pairs = zip(parts, ("config", field), strict=False)
+            if parts and all(seg in (want, "*") for seg, want in pairs):
+                return True
+    return False
 
 
-def _rule_needs_resolved_operations(rule: Rule) -> bool:
-    """Whether ``rule`` inspects fields only known after selector resolution.
+def evaluate(
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
+) -> Verdict:
+    """Decide whether one tool call requires approval under ``policy``.
 
-    A selector-mode ``ha_bulk_control`` call carries ``args.selector``, not
-    ``args.operations`` — the leaf targets don't exist yet, they're resolved
-    inside the tool after this middleware runs. A rule predicate that can
-    reach ``args.operations`` (exact, prefixed, or via a leading wildcard —
-    see ``_predicate_reaches_operations``) can therefore never get a fair
-    match attempt against a selector call and needs the fail-safe below. A
-    rule whose predicates only ever address selector-inspectable fields
-    (e.g. ``args.selector.domain``) already got a fair, precise match
-    attempt in ``find_matching_rule`` and must not be broadened into an
-    unconditional gate.
+    ``declared``: the tool's parameter names, see ``find_matching_rule``.
     """
-    return any(_predicate_reaches_operations(p.path) for p in rule.when)
-
-
-def evaluate(tool_name: str, args: dict[str, Any], policy: Policy) -> Verdict:
-    """Decide whether one tool call requires approval under ``policy``."""
     if policy.rule_effect == "require_approval":
-        return _evaluate_require_approval_list(tool_name, args, policy)
+        return _evaluate_require_approval_list(tool_name, args, policy, declared)
     return _evaluate_allow_list(tool_name, args, policy)
 
 
@@ -406,22 +587,24 @@ def _evaluate_allow_list(
     Unmatched calls, a ``ws_command`` call included, already require
     approval here (a bare ``ha_call_service`` or ``*`` rule does approve
     one), so the require-approval list's first fail-safe has
-    no counterpart. The selector one does: a rule that inspects
-    ``args.operations`` cannot see the targets a selector call resolves to
-    later, so it must not be what approves that call.
+    no counterpart. The second does: a rule that can reach what a scene
+    capture writes after the gate (``_rule_reads_scene_capture``) cannot see
+    it, so it may not approve that call.
     """
-    dynamic = has_dynamic_selector_targets(tool_name, args)
     for rule in policy.rules:
         if not match_rule(rule, tool_name, args, strict=True):
             continue
-        if dynamic and _rule_needs_resolved_operations(rule):
+        if _rule_reads_scene_capture(rule, tool_name, args):
             continue
         return Verdict.ALLOW
     return Verdict.REQUIRE_APPROVAL
 
 
 def _evaluate_require_approval_list(
-    tool_name: str, args: dict[str, Any], policy: Policy
+    tool_name: str,
+    args: dict[str, Any],
+    policy: Policy,
+    declared: Collection[str] | None = None,
 ) -> Verdict:
     """Require-approval mode (the default): gate matching calls.
 
@@ -430,12 +613,13 @@ def _evaluate_require_approval_list(
     when the operator has SOME rule that could plausibly apply: an
     unmatched ``ha_call_service`` ``ws_command`` call (no ``domain``/
     ``service`` args for a domain/service-keyed rule to match), and an
-    ``ha_bulk_control`` selector call whose matching rule needs fields
-    (``args.operations.*``) that don't exist yet at gate time, resolved
-    only later inside the tool. See the fail-safe blocks below for the
+    ``ha_config_set_scene`` call with
+    ``capture_entities`` or ``capture_devices`` when a rule for that tool or
+    ``*`` can reach what the capture writes after the gate
+    (``_rule_reads_scene_capture``). See the fail-safe blocks below for the
     full reasoning behind each.
     """
-    if find_matching_rule(tool_name, args, policy) is not None:
+    if find_matching_rule(tool_name, args, policy, declared) is not None:
         return Verdict.REQUIRE_APPROVAL
     # ha_call_service exposes a raw WebSocket escape hatch (``ws_command``) that
     # carries no ``domain``/``service`` argument, so a rule keyed on
@@ -450,21 +634,15 @@ def _evaluate_require_approval_list(
     # non-exhaustive wrapper-bypass list that leans on this gate.
     # Operators who want finer control can add a rule keyed on ``args.ws_command``.
     if (
-        tool_name == "ha_call_service"
+        tool_name == SERVICE_TOOL
         and args.get("ws_command")
         and any(rule.tool_name in ("ha_call_service", "*") for rule in policy.rules)
     ):
         return Verdict.REQUIRE_APPROVAL
-    # Structural selectors are resolved inside the tool, after this middleware.
-    # A pre-existing rule that inspects args.operations.* therefore cannot inspect
-    # the eventual leaf targets. Fail safe only for rules that actually depend on
-    # that unresolved data — a rule fully expressed over selector-inspectable
-    # fields (e.g. args.selector.domain) already had its precise shot at matching
-    # above, and broadening it here would defeat a deliberately conditional rule
-    # (a rule scoped to selector.domain == "lock" must not gate a "light" call).
-    if has_dynamic_selector_targets(tool_name, args) and any(
-        rule.tool_name in ("ha_bulk_control", "*")
-        and _rule_needs_resolved_operations(rule)
+    # What a scene capture writes inside the tool is not in the arguments.
+    if any(
+        rule.tool_name in ("ha_config_set_scene", "*")
+        and _rule_reads_scene_capture(rule, tool_name, args)
         for rule in policy.rules
     ):
         return Verdict.REQUIRE_APPROVAL

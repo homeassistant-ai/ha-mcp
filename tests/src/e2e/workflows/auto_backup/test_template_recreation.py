@@ -37,7 +37,7 @@ async def _options(mcp_client, entry_id):
         description="Template options are available",
     )
     return next(
-        row["options"] for row in data["helpers"] if row["entry_id"] == entry_id
+        row["options"] for row in data["helpers"] if row.get("entry_id") == entry_id
     )
 
 
@@ -89,14 +89,17 @@ async def _assert_collision_refused(
     helpers_after = await mcp.call_tool_success(
         "ha_config_list_helpers", {"helper_type": "template"}
     )
-    assert {row["entry_id"] for row in helpers_after["helpers"]} == {
-        row["entry_id"] for row in helpers_before["helpers"]
+    # YAML template helpers are listed without an entry.
+    assert {row.get("entry_id") for row in helpers_after["helpers"]} == {
+        row.get("entry_id") for row in helpers_before["helpers"]
     }, "A collision must be refused before creating a replacement"
     await ha_client.delete_config_entry(blocker_id)
     entry_ids.remove(blocker_id)
 
     async def target_is_free():
-        registry = await ha_client.list_entity_registry()
+        registry = await ha_client.run_ws_command(
+            {"type": "config/entity_registry/list"}
+        )
         states = await ha_client.get_states()
         return all(row["entity_id"] != target for row in [*registry, *states])
 
@@ -109,6 +112,7 @@ async def _assert_collision_refused(
 @pytest.mark.helper
 @pytest.mark.cleanup
 class TestTemplateDeletedHelperRecovery:
+    @pytest.mark.component_topology
     @pytest.mark.parametrize("template_type", ["sensor", "binary_sensor"])
     @pytest.mark.parametrize("collision", [False, True], ids=["renamed", "occupied"])
     @pytest.mark.parametrize("delete_route", ["entry", "alias"])

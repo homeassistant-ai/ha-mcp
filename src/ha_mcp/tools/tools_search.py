@@ -15,9 +15,8 @@ from ..errors import create_validation_error
 from ..tool_catalog import tool_search_active
 from ..transforms.categorized_search import DEFAULT_PINNED_TOOLS
 from .coercion import JSON_STRING_COERCION, parse_string_list_param
+from .component_advice import raise_component_unusable
 from .component_api import (
-    DEVICE_REGISTRY_CHILD_SEMANTICS,
-    ENTITY_COMPOSED_NAME,
     component_supports,
     get_component_caps,
 )
@@ -27,21 +26,19 @@ from .helpers import (
     register_tool_methods,
 )
 from .response_helpers import project_fields
-from .search.component import ComponentSearchMixin, _component_serves_search_types
+from .search.arguments import _reply_wait, _search_list
+from .search.component import ComponentSearchMixin
 from .search.entities import (
     _COMPOSED_NAME_FIELD,
-    ComponentNaming,
-    _composed_name_notes,
-    _requested_membership,
     _validate_result_field_names,
 )
+from .search.notes import _add_search_notes
 from .search.overview import (
-    _OVERVIEW_AVAILABLE_FIELDS,
-    _OVERVIEW_ENTITY_FIELDS,
-    _OVERVIEW_INDEPENDENT_FIELDS,
+    OVERVIEW_INDEPENDENT_FIELDS,
     OverviewMixin,
     _OverviewInputs,
 )
+from .search.registry_names import search_registry_names
 from .search.response import (
     _compute_eligibility,
     _omit_empty_warnings,
@@ -50,6 +47,8 @@ from .search.response import (
 )
 from .search.state import StateMixin
 from .tool_hints import read_only_hints
+
+_DEFAULT_LIMIT = 10
 
 
 class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
@@ -76,8 +75,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "config term, entity_id). "
                     "Pass the exact entity_id, not a name fragment, when "
                     "checking what a rename or delete would break: that form "
-                    "reports automations, scripts and scenes referencing it "
-                    "even when their configuration could not be read. "
+                    "reports the automations, scripts, scenes, groups and "
+                    "persons Home Assistant names as referencing it, even when "
+                    "their configuration could not be read, and the "
+                    "integration entries whose stored settings name it. "
                     "Omit `query` to enumerate by `domain_filter`, "
                     "`area_filter`, and/or `state_filter` alone "
                     "(registry-listing mode); configuration-body search is "
@@ -102,9 +103,10 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Narrow entity-registry results to an area (id, name, or alias), "
-                    "an exact floor (id, name, or alias), or an unambiguous "
-                    "close-spelling floor match; a floor match expands to all areas "
-                    "on that floor."
+                    "or a floor (id, name, or alias), with all its areas. "
+                    "Without the ha_mcp_tools component also a "
+                    "close spelling, which can match several areas; area_names "
+                    "lists them."
                 ),
             ),
         ] = None,
@@ -115,20 +117,23 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Configuration types to include in body search: 'automation', 'script',"
-                    " 'scene', 'helper', 'dashboard'. Explicitly providing this selects "
+                    " 'scene', 'helper', 'config_entry', 'dashboard'. Explicitly providing this selects "
                     "configuration-only search and skips entities. Omit it for entity "
-                    "discovery. Default = automation+script+scene+helper."
+                    "discovery. Default = automation+script+scene+helper, plus "
+                    "config_entry when query is a full entity ID. A config_entry "
+                    "result holds the entry's domain, entry ID and title, never its "
+                    "settings."
                 ),
             ),
         ] = None,
         limit: Annotated[
             int,
             Field(
-                default=10,
+                default=_DEFAULT_LIMIT,
                 ge=1,
                 description=("Maximum results per surface (entities, configs)."),
             ),
-        ] = 10,
+        ] = _DEFAULT_LIMIT,
         offset: Annotated[
             int,
             Field(
@@ -143,7 +148,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=True,
                 description=(
                     "Exact substring matching. Set False for fuzzy matching when the query "
-                    "may have typos."
+                    "may have typos. No effect when the ha_mcp_tools component serves "
+                    "the search: Home Assistant's own searches then match, typos included."
                 ),
             ),
         ] = True,
@@ -152,12 +158,65 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             Field(
                 default=True,
                 description=(
-                    "Include hidden entities in registry results (with a "
-                    "score penalty so they sort below visible matches). "
+                    "Include hidden entities in registry results. "
                     "Set False to exclude entirely."
                 ),
             ),
         ] = True,
+        include_disabled: Annotated[
+            bool,
+            Field(
+                description="Include disabled entity registry entries, even when they have no state. Requires the component."
+            ),
+        ] = False,
+        disabled_by: Annotated[
+            str | None,
+            Field(
+                description="Only disabled entities with this reason, the disabled_by of Home Assistant's entity registry; an unknown reason is refused with Home Assistant's list. Includes disabled entities by itself, applies before the count and the page, and skips configuration search. Requires the component."
+            ),
+        ] = None,
+        device_filter: Annotated[
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description="Only entities of these device IDs. This and the filters below are those of Settings > Entities: each takes one value or a list, any of which may match. They work like disabled_by, alone or combined, and require the component."
+            ),
+        ] = None,
+        device_class_filter: Annotated[
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(description="Only these device classes."),
+        ] = None,
+        integration_filter: Annotated[
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(description="Only entities of these integrations, by domain."),
+        ] = None,
+        label_filter: Annotated[
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(description="Only entities with one of these label IDs."),
+        ] = None,
+        voice_assistant_filter: Annotated[
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description="Only entities exposed to one of these assistants, e.g. conversation; an unknown one is refused with the list."
+            ),
+        ] = None,
+        status_filter: Annotated[
+            str | list[str] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description="Only entities with one of these statuses, e.g. unavailable or disabled; an unknown one is refused with the list."
+            ),
+        ] = None,
+        registry_type: Annotated[
+            str | None,
+            Field(
+                description="Search names with Home Assistant's own name search (its search__search tool) instead: 'all', or one of the types it takes as `type`; an unknown type is refused with the list. Its answer comes whole under registry_matches, a few matches per type. Where it says to set type and offset, pass registry_type and offset here. With include_disabled, disabled entities and devices are included."
+            ),
+        ] = None,
         include_config: Annotated[
             bool,
             Field(
@@ -209,19 +268,24 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description=(
                     "Project each entity-registry record to only the specified "
                     'keys (e.g. ["entity_id", "state"]). None = full records. '
-                    "Base keys: entity_id, friendly_name, domain, state, score, "
-                    "match_type, name. name is the name Home Assistant shows, "
+                    "Base keys: entity_id, friendly_name, domain, state, name, disabled_by on a "
+                    "disabled entity, and "
+                    "without the ha_mcp_tools component score and match_type. name is the name Home Assistant shows, "
                     "composed from the parent device, device and entity names "
                     "(served by a current ha_mcp_tools component); friendly_name "
                     "is the legacy state attribute and can differ from it. "
-                    "Opt-in enrichment/membership keys (computed on request): "
-                    "area, floor, labels, aliases, is_group, member_entity_ids. "
-                    "Membership is recognized only when HA explicitly exposes a "
-                    "valid group_entities or legacy entity_id collection; "
-                    "member IDs are sorted, direct (not recursively expanded), "
+                    "Opt-in keys: is_group, member_entity_ids. "
+                    "Members are direct (not recursively expanded), "
                     "and omitted if visibility/include_hidden excludes a member. "
                     "Requesting member_entity_ids also retains is_group. "
-                    "An unknown key is rejected."
+                    "With the component, also any field of Home Assistant's "
+                    "entity registry record except options, such as disabled_by, "
+                    "platform, area_id, labels (IDs) or aliases; name keeps the "
+                    "meaning above, and a "
+                    "field the record lacks is refused by Home Assistant, which "
+                    "lists the record's fields and calls the key registry_fields. "
+                    "Without the component also area, floor, labels (names, its own "
+                    "and its device's) and aliases; an unknown key is rejected."
                 ),
             ),
         ] = None,
@@ -238,7 +302,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "state. Distinct from `result_fields` (which projects "
                     "each entity record's keys). Available keys: success, "
                     "query, entities, automations, scripts, scenes, "
-                    "helpers, dashboards, search_types, search_type, "
+                    "helpers, config_entries, dashboards, search_types, search_type, "
                     "entity_total_matches, config_total_matches, count, "
                     "offset, limit, has_more, next_offset, "
                     "entity_has_more, entity_next_offset, "
@@ -270,17 +334,38 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 ),
             ),
         ] = None,
+        search_timeout: Annotated[
+            int,
+            Field(
+                ge=1,
+                le=300,
+                description="Seconds the component gives Home Assistant's frontend code for matching names and applying filters. A run stopped there answers `partial: True`: a name search keeps what Home Assistant's core found, unapplied filters list no entity.",
+            ),
+        ] = 20,
+        reply_timeout: Annotated[
+            int | None,
+            Field(
+                ge=1,
+                le=600,
+                description="Seconds to wait for the component's whole answer; must exceed search_timeout. Default 30, or search_timeout + 10 when that is longer.",
+            ),
+        ] = None,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
         """Search for entities (lights, sensors, switches, climate, etc.) by name, domain, or area — AND inside automation/script/scene/helper/dashboard configurations — in one call.
 
         Two surfaces run in parallel and return tagged results:
-          - **entities**: entity-registry matches (entity_id, friendly name,
-            area). Filter with `domain_filter`/`area_filter`/`state_filter`.
-          - **automations / scripts / scenes / helpers / dashboards**: matches
-            *inside* config definitions — triggers, actions, sequences, scene
-            entity-sets, helper bodies, dashboard cards. Driven by `query`;
-            narrow with `search_types`.
+          - **entities**: matching entities. Filter with `domain_filter`/`area_filter`/`state_filter` or
+            another entity filter.
+          - **automations / scripts / scenes / helpers / config_entries /
+            dashboards**: matches *inside* config definitions — triggers,
+            actions, sequences, scene entity-sets, helper bodies, dashboard
+            cards — and the integration entries whose stored settings name a
+            queried entity ID. Driven by `query`; narrow with `search_types`.
+
+        `registry_type` switches to a third mode: Home Assistant's own name
+        search, grouped by type. It takes only `query`, `offset`,
+        `include_disabled` and the timeouts.
 
         Use dedicated get/list tools first for a known resource type, including
         ha_config_get_scene for scene listing and content search. Use this for
@@ -299,8 +384,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             matching `ha_config_get_*`.
           - To list installed Apps (add-ons): use `ha_get_app`.
 
-        Config-body search is skipped when `domain_filter`/`area_filter`/
-        `state_filter` signal entity-only intent (keeping name lookups off the
+        Config-body search is skipped when an entity filter signals
+        entity-only intent (keeping name lookups off the
         expensive backend); a `warnings[]` entry names the skip. Repeat without
         entity filters to search configuration contents too.
 
@@ -327,31 +412,68 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
               "member_entity_ids"])
             - Which automations use an entity: ha_search("light.bed_light")
             - All unavailable entities: ha_search(state_filter="unavailable")
+            - Anything named "bedroom": ha_search("bedroom", registry_type="all")
         """
-        try:
-            parsed_search_types = parse_string_list_param(search_types, "search_types")
-        except ValueError as exc:
-            raise_tool_error(
-                create_validation_error(str(exc), parameter="search_types")
+        wait = _reply_wait(search_timeout, reply_timeout)
+        entity_filters: dict[str, str | list[str]] = (
+            {"disabled_by": disabled_by} if disabled_by else {}
+        )
+        entity_filters |= {
+            name: parsed
+            for name, value in {
+                "device_filter": device_filter,
+                "device_class_filter": device_class_filter,
+                "integration_filter": integration_filter,
+                "label_filter": label_filter,
+                "voice_assistant_filter": voice_assistant_filter,
+                "status_filter": status_filter,
+            }.items()
+            if (parsed := _search_list(value, name, is_filter=True))
+        }
+        if registry_type is not None:
+            if not query or not query.strip():
+                raise_tool_error(
+                    create_validation_error(
+                        "Registry name search requires a query.", parameter="query"
+                    )
+                )
+            if (
+                domain_filter
+                or area_filter
+                or state_filter
+                or search_types is not None
+                or fields is not None
+                or result_fields is not None
+                or entity_filters
+                or include_config
+                or group_by_domain
+                or per_domain_limit is not None
+                or not exact_match
+                or not include_hidden
+                or config_time_budget is not None
+                or limit != _DEFAULT_LIMIT
+            ):
+                raise_tool_error(
+                    create_validation_error(
+                        "Registry name search accepts query, offset, include_disabled and the timeouts.",
+                        parameter="registry_type",
+                    )
+                )
+            return await search_registry_names(
+                self._client,
+                query.strip(),
+                registry_type,
+                offset,
+                include_disabled,
+                wait,
             )
+        parsed_search_types = _search_list(search_types, "search_types")
         _validate_search_types(parsed_search_types)
-        try:
-            parsed_fields = parse_string_list_param(fields, "fields", allow_csv=True)
-        except ValueError as exc:
-            raise_tool_error(create_validation_error(str(exc), parameter="fields"))
+        parsed_fields = _search_list(fields, "fields")
 
-        # Validate result_fields once up front so BOTH serving paths reject an
-        # unknown enrichment key identically (the sub-paths re-parse the same raw
-        # value for their own projection).
-        try:
-            parsed_result_fields = parse_string_list_param(
-                result_fields, "result_fields", allow_csv=True
-            )
-        except ValueError as exc:
-            raise_tool_error(
-                create_validation_error(str(exc), parameter="result_fields")
-            )
-        _validate_result_field_names(parsed_result_fields)
+        # Validated once the route is known, below (the sub-paths re-parse the
+        # same raw value for their own projection).
+        parsed_result_fields = _search_list(result_fields, "result_fields")
 
         # Normalise the caller-input strings once; the eligibility helper
         # below is purely a function of normalized inputs so it stays
@@ -368,6 +490,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 area_filter_text=area_filter_text,
                 state_filter_text=state_filter_text,
                 explicit_config_only=explicit_config_only,
+                entity_filters=bool(entity_filters),
             )
         )
 
@@ -375,11 +498,17 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             raise_tool_error(
                 create_validation_error(
                     "ha_search requires a non-empty query, or one of "
-                    "domain_filter / area_filter / state_filter to enumerate.",
+                    "domain_filter / area_filter / state_filter / disabled_by or "
+                    "another entity filter to enumerate.",
                     parameter="query",
                 )
             )
 
+        caps = await get_component_caps(self._client)
+        served = component_supports(caps)
+        # With the component, a name ha_search does not know is a registry
+        # field the component checks against Core's record.
+        _validate_result_field_names(parsed_result_fields, allow_registry_fields=served)
         req = _ResolvedSearch(
             query=query,
             query_text=query_text,
@@ -400,65 +529,48 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             registry_eligible=registry_eligible,
             body_eligible=body_eligible,
             body_skipped_by_intent_gate=body_skipped_by_intent_gate,
+            entry_references=served,
+            include_disabled=include_disabled and served,
+            # Without entities to filter, a filter is neither applied nor refused.
+            entity_filters=entity_filters if registry_eligible else {},
+            search_timeout=search_timeout,
+            reply_timeout=wait,
         )
 
-        # Capability-gated semantics keep old components compatible while newer
-        # components serve queryless listings, locations, and complete windows.
-        # Visibility and membership gates still apply before any entity data is
-        # returned; schema hiding never changes old-client invocation support.
-        if not _component_serves_search_types(req):
-            return _omit_empty_warnings(await self._legacy_ha_search(req, ctx))
-
-        caps = await get_component_caps(self._client)
-        naming: ComponentNaming = "absent"
-        if caps is not None:
-            naming = (
-                "current"
-                if component_supports(caps, ENTITY_COMPOSED_NAME)
-                else "outdated"
-            )
         component_response: dict[str, Any] | None = None
         component_answered = False
-        mode_supported = component_supports(caps, "search_unified") or (
-            bool(req.query_text) and not (req.area_filter or "").strip()
-        )
-        if (
-            mode_supported
-            and component_supports(caps, "search")
-            and component_supports(caps, DEVICE_REGISTRY_CHILD_SEMANTICS)
-            and (
-                not _requested_membership(parsed_result_fields)
-                or component_supports(caps, "search_entity_membership")
-            )
-        ):
+        visibility_warnings: list[str] = []
+        if served:
             (
-                route_component,
                 visibility,
-            ) = await self._resolve_component_search_visibility(caps)
-            if route_component:
-                (
-                    component_response,
-                    component_answered,
-                ) = await self._ha_search_via_component(
-                    req, ctx, visibility=visibility, caps=caps
-                )
+                visibility_warnings,
+            ) = await self._resolve_component_search_visibility()
+            (
+                component_response,
+                component_answered,
+            ) = await self._ha_search_via_component(req, visibility=visibility)
 
+        # Without the entity search there is nothing for these to filter.
+        if req.entity_filters and not component_answered:
+            raise_component_unusable(
+                caps, f"these filters were not applied: {', '.join(req.entity_filters)}"
+            )
         response = (
             component_response
             if component_response is not None
             else await self._legacy_ha_search(req, ctx)
         )
-        notes = _composed_name_notes(
-            name_served=component_answered and naming == "current",
-            component=naming,
+        # A legacy answer loaded the config again and warns for itself.
+        if component_answered:
+            response.setdefault("warnings", []).extend(visibility_warnings)
+        _add_search_notes(
+            response,
+            req,
+            caps,
+            component_answered=component_answered,
             name_requested=_COMPOSED_NAME_FIELD in (parsed_result_fields or ()),
-            nothing_found=bool(req.query_text)
-            and not response.get("count")
-            and not response.get("entity_total_matches")
-            and not response.get("config_total_matches"),
+            disabled_requested=include_disabled,
         )
-        if notes:
-            response.setdefault("warnings", []).extend(notes)
         return _omit_empty_warnings(response)
 
     @tool(
@@ -487,7 +599,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 default=None,
                 description=(
                     "Filter to specific domains (e.g. 'light,sensor' or "
-                    "['light','sensor']). None = all domains."
+                    "['light','sensor']). None = all domains. "
+                    "Does not narrow home_summaries, the system_summary totals "
+                    "or service_availability."
                 ),
             ),
         ] = None,
@@ -514,7 +628,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             int | None,
             Field(
                 default=None,
-                description="Override default entity cap per domain (minimal=10, standard/full=unlimited). 0 = no limit on entities or states.",
+                description="Override default entity cap per domain (minimal=10, standard/full=unlimited). 0 = no limit on entities or states. Also caps each home_summaries entry's entity_ids; its count stays complete.",
             ),
         ] = None,
         include_state: Annotated[
@@ -558,15 +672,20 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     "Return only the specified top-level response keys to reduce response "
                     'size (e.g. ["system_info", "domain_stats"]). None = full response. '
                     "Available keys: success, system_summary, domain_stats, area_analysis, "
-                    "ai_insights, pagination, partial, warnings, device_types, "
+                    "ai_insights, home_summaries, pagination, partial, warnings, device_types, "
                     "service_availability, system_info, notification_count, notifications, "
                     "repair_count, dismissed_repair_count, repairs, repairs_error, "
                     "tool_discovery, settings_url, settings_url_hint, read_only_mode, "
                     "read_only_mode_hint, ha_mcp_update, mcp_client. Note: ``settings_url`` (stdio "
                     "mode), ``settings_url_hint`` (standalone HTTP/Docker mode), the "
                     "``read_only_mode`` / ``read_only_mode_hint`` pair (only while Read "
-                    "Only Mode is on), ``ha_mcp_update`` (when an update check applies)"
+                    "Only Mode is on), ``ha_mcp_update`` (when an update check applies),"
+                    " ``repairs_error`` (when the repairs read failed and a repairs"
+                    " key is asked for)"
                     " and ``mcp_client`` are emitted regardless of ``fields=`` projection."
+                    " ``dismissed_repair_count`` is only returned without the HA-MCP "
+                    "component; with it, dismissed repairs are not counted and are "
+                    "listed only with include_dismissed_repairs=True."
                 ),
             ),
         ] = None,
@@ -576,9 +695,24 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
 
         Returns comprehensive system information at the requested detail level,
         including Home Assistant base_url, version, location, timezone, entity overview,
-        and active persistent notifications (if any).
-        Use 'minimal' (default) for most queries. Domain counts and states_summary
-        are always complete regardless of entity pagination.
+        and active persistent notifications (if any). With the HA-MCP component,
+        system_info also names the internal and external URL Home Assistant uses
+        (internal_url_in_use, external_url_in_use), ai_insights names the domains
+        the frontend can toggle and its sensor domains, home_summaries gives,
+        for each Home dashboard summary that has entity filters, the count and
+        entity_ids of the entities the dashboard selects, whatever their state
+        (the summary card counts only some states), and a statistics repair
+        carries statistics_issue, what the frontend's dialog for it says, and
+        its fixes, each an ha_manage_logs call.
+
+        Do not use this tool to inspect a known entity or a narrow set of entities.
+        Use ha_get_state for one entity, ha_get_entity for registry metadata, or
+        ha_search with a domain or area filter. An unprojected overview collects
+        system-wide state, service, and registry data and can be expensive on large
+        Home Assistant installations.
+
+        Use it for a first picture of the whole home. Domain counts and
+        states_summary do not depend on entity pagination.
 
         Entities are listed by friendly_name, the legacy state attribute. A row
         also carries name where Home Assistant shows a different one, composed
@@ -586,14 +720,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         ha_mcp_tools component).
 
         Requests whose fields= are composed only of system_info, notification,
-        repair, or server metadata fields skip the unrelated state, service, and
-        registry reads.
-
-        Do not use this tool to inspect a known entity or a narrow set of entities.
-        Use ha_get_state for one entity, ha_get_entity for registry metadata, or
-        ha_search with a domain or area filter. An unprojected overview collects
-        system-wide state, service, and registry data and can be expensive on large
-        Home Assistant installations.
+        repair, ai_insights, home_summaries or server metadata fields skip the
+        unrelated state, service, and registry reads.
 
         When the ha-mcp settings-UI sidecar is running (stdio mode, e.g. Claude
         Desktop / Claude Code) the response carries ``settings_url``, the local
@@ -640,14 +768,15 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             raise_tool_error(create_validation_error(str(exc), parameter="domains"))
 
         requested_fields = set(parsed_fields or [])
-        recognized_fields = requested_fields & _OVERVIEW_INDEPENDENT_FIELDS
-        use_independent_collectors = (
-            parsed_fields is not None and not requested_fields & _OVERVIEW_ENTITY_FIELDS
-        )
-        if use_independent_collectors:
+        if (
+            parsed_fields is not None
+            and requested_fields <= OVERVIEW_INDEPENDENT_FIELDS
+        ):
             result = await self._collect_independent_overview(
-                requested_fields=recognized_fields,
+                requested_fields=requested_fields,
                 detail_level=detail_level,
+                max_entities_per_domain=max_entities_per_domain,
+                domains_filter=parsed_domains,
                 include_notifications=include_notifications_bool,
                 include_dismissed_repairs=include_dismissed_repairs_bool,
             )
@@ -663,6 +792,11 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                     offset=offset,
                     include_notifications=include_notifications_bool,
                     include_dismissed_repairs=include_dismissed_repairs_bool,
+                    requested_fields=(
+                        frozenset(requested_fields)
+                        if parsed_fields is not None
+                        else None
+                    ),
                 )
             )
 
@@ -700,7 +834,9 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
         projected = project_fields(
             result,
             parsed_fields,
-            available_fields=_OVERVIEW_AVAILABLE_FIELDS,
+            # A failed repairs read must not pass for "none pending".
+            extra_always_keep=frozenset({"repairs_error"}),
+            available_fields=OVERVIEW_INDEPENDENT_FIELDS | result.keys(),
         )
         sidecar_url = live_sidecar_url()
         if sidecar_url:
@@ -829,24 +965,14 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 create_validation_error(str(e), parameter="attribute_keys")
             )
 
-        # `attribute_keys` only takes effect when `attributes` is in the projected
-        # field set (or `fields=None`). Surface a warning rather than silently
-        # ignoring it.
-        attribute_keys_no_effect = (
-            parsed_attribute_keys is not None
-            and parsed_fields is not None
-            and "attributes" not in parsed_fields
-        )
-
         if isinstance(entity_id, str):
             return await self._get_single_entity_state(
                 entity_id,
                 parsed_fields,
                 parsed_attribute_keys,
-                attribute_keys_no_effect,
             )
         return await self._get_bulk_entity_states(
-            entity_id, parsed_fields, parsed_attribute_keys, attribute_keys_no_effect
+            entity_id, parsed_fields, parsed_attribute_keys
         )
 
 

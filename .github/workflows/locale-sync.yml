@@ -17,10 +17,9 @@ name: Locale Sync
 # when its PR also repinned the baseline (scripts/update_locale_baseline.py,
 # which is what tells the bot the changed English is already covered).
 # Klingon (`tlh`) is an explicit best-effort/manual locale. The planner skips
-# it, so it consumes no Gemini quota and cannot make a run partial; generated
-# projections use its valid hand-authored strings and English fallback for
-# missing ones. `tlh`-specific drift and validation report warnings only. All
-# other locales, English sources, and shared pipeline failures remain strict.
+# it, so it consumes no Gemini quota and cannot make a run partial, and its
+# drift and validation report warnings only. All other locales, English
+# sources, and shared pipeline failures remain strict.
 #
 # Verification is three layers. (1) Every returned string is validated
 # before it is written (placeholder, markup, formatting-tag and panel-link
@@ -128,10 +127,10 @@ jobs:
         persist-credentials: false
 
     - name: Install uv
-      uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         # renovate: datasource=github-releases depName=astral-sh/uv
-        version: "0.13.7"
+        version: "0.13.11"
 
     - name: Install dependencies
       run: uv sync --dev
@@ -194,9 +193,7 @@ jobs:
       # Runs even with no diff: a clean no-op run over a tree a hand edit
       # broke must still go red. Skipped after a partial run — the state is
       # incomplete by construction and the job already fails for it.
-      # --maxfail=0 overrides pyproject.toml's --maxfail=3: a systemic
-      # failure must name every string, not the first three. The junitxml
-      # assertion closes the fail-open hole where a renamed env var or refactored
+      # The junitxml assertion closes the fail-open hole where a renamed env var or refactored
       # marker skips every gated test and pytest exits 0 having verified
       # nothing (test_locale_sync_gate_shape.py pins the wiring pre-merge;
       # this asserts it at run time).
@@ -224,15 +221,15 @@ jobs:
               ;;
           esac
         }
-        uv run pytest tests/src/unit/test_locale_parity.py -q --maxfail=0 \
+        uv run pytest tests/src/unit/ci/test_locale_parity.py -q \
           -k "not test_translations_are_checked_against_current_english" \
           --junitxml="$RUNNER_TEMP/verify-parity.xml"
-        uv run pytest tests/src/unit/test_settings_ui_i18n.py -q --maxfail=0 \
+        uv run pytest tests/src/unit/test_settings_ui_i18n.py -q \
           -k "test_shipped_catalog_translates_the_tools_tab" \
           --junitxml="$RUNNER_TEMP/verify-i18n.xml"
         # The sync's own no-op invariant: a rerun against the tree this run
         # just translated and repinned must plan zero work.
-        uv run pytest tests/src/unit/test_translate_locales.py -q --maxfail=0 \
+        uv run pytest tests/src/unit/ci/test_translate_locales.py -q \
           -k "test_clean_tree_plans_no_work" \
           --junitxml="$RUNNER_TEMP/verify-noop.xml"
         assert_nothing_skipped "$RUNNER_TEMP/verify-parity.xml"
@@ -260,7 +257,7 @@ jobs:
         steps.export.outputs.have_patch == 'true'
       continue-on-error: true
       run: |
-        uv run pytest tests/src/unit/test_locale_parity.py -q --maxfail=0 \
+        uv run pytest tests/src/unit/ci/test_locale_parity.py -q \
           -k "test_translations_keep_english_numbers_and_identifiers" \
           --junitxml="$RUNNER_TEMP/verify-partial.xml"
         attrs=$(grep -o -m1 '<testsuite [^>]*' "$RUNNER_TEMP/verify-partial.xml")
@@ -291,7 +288,7 @@ jobs:
       env:
         LOCALE_COMPLETENESS_CHECKS: "1"
       run: |
-        uv run pytest tests/src/unit/test_locale_parity.py -q --maxfail=0 \
+        uv run pytest tests/src/unit/ci/test_locale_parity.py -q \
           -k "test_translations_are_checked_against_current_english" \
           --junitxml="$RUNNER_TEMP/staleness.xml"
         attrs=$(grep -o -m1 '<testsuite [^>]*' "$RUNNER_TEMP/staleness.xml")
@@ -367,7 +364,7 @@ jobs:
     steps:
     - name: Generate GitHub App token
       id: app-token
-      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
       with:
         app-id: ${{ secrets.RELEASE_APP_ID }}
         private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -436,10 +433,10 @@ jobs:
         git diff --staged --name-only --no-renames > /tmp/staged-files
         while IFS= read -r f; do
           case "$f" in
-            src/ha_mcp/settings_ui/locales/*) ;;
-            custom_components/ha_mcp_tools/translations/*) ;;
-            homeassistant-addon/translations/*) ;;
-            homeassistant-addon-dev/translations/*) ;;
+            src/ha_mcp/settings_ui/locales/*.json) ;;
+            custom_components/ha_mcp_tools/translations/*.json) ;;
+            homeassistant-addon/translations/*.yaml) ;;
+            homeassistant-addon-dev/translations/*.yaml) ;;
             tests/src/unit/locale_source_baseline.json) ;;
             tests/src/unit/locale_sync_progress.json) ;;
             *)
@@ -448,6 +445,7 @@ jobs:
               ;;
           esac
         done < /tmp/staged-files
+        git diff --staged --raw --no-renames | awk '$2 != "100644" && $2 != "000000" {bad=1} END {exit bad}'
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
         git commit -m "chore(internal): machine-translate locale updates"

@@ -28,23 +28,33 @@ configuration:
       tokens），但可能會遺漏相關工具。需要重新啟動。 範圍 2–10。
   enable_tool_security_policies:
     name: 啟用工具安全性策略（進階）
-    description: 將高風險工具呼叫（鎖定／警報控制、自動化寫入等）限制在使用者核准之後。當呼叫受保護的工具時，代理程式會指示使用者在網頁 UI 中開啟「工具安全性策略」分頁並點擊「核准」，然後呼叫才會繼續。具備選用引數條件的個別工具規則可在「工具安全性策略」分頁中進行設定。預設為關閉。需要重新啟動才能生效。
+    description: 將高風險的工具呼叫（鎖定/警報控制、自動化寫入等）置於使用者核准閘道後方。當呼叫受保護的工具時，代理程式會指示使用者開啟網頁 UI
+      中的 工具安全性策略 標籤頁並按一下「核准」，呼叫才會繼續進行。具有選用引數條件的每個工具規則可在 工具安全性策略 標籤頁中進行設定。預設為關閉。
   enable_security_policy_tool:
     name: 允許 AI 代理程式編輯工具安全性策略
     description: 註冊 ha_manage_security_policy 工具，該工具允許連線的 AI 代理程式讀取和重寫工具安全性策略，包括移除批准閘道。預設為關閉。與上方的「工具安全性策略」選項獨立：這控制誰可以編輯規則，而不是是否強制執行它們。該工具無法看到或決定待處理的批准。若要將人類納入控制流程中，請在啟用該工具之前加上閘道：在網頁
-      UI 的「工具」分頁中，將「Manage Security Policy」切換為「security gated」。需要重新啟動才能生效。
+      UI 的「工具」分頁中，將「管理安全性政策」切換為「已受安全性管制」。需要重新啟動才能生效。
   read_only_mode:
     name: 唯讀模式
-    description: 將所有寫入工具關閉，並移除工具進行任何寫入或具破壞性呼叫的能力。混合讀取／寫入工具（備份、應用程式（附加元件）、能源偏好設定、語音管線，以及啟用時的程式碼模式）將保持可用，但其寫入操作會被封鎖。與網頁
-      UI「工具」分頁中的切換開關相同。預設為關閉。需要重新啟動才能生效。
+    description: 關閉所有寫入工具，並移除工具進行任何寫入或破壞性呼叫的能力。兼具讀取與寫入功能、且其讀取功能沒有其他工具可提供的工具仍可使用，但其寫入操作會被封鎖。與網頁
+      UI 的 工具 標籤頁開關相同。預設為關閉。需要重新啟動才能生效。
   redact_secrets:
     name: 遮蔽機密資訊
-    description: 在工具回應傳送至 AI 助理之前，從中修訂（隱藏）密碼等機密資訊。應用程式（附加元件）選項以及標記為密碼的整合欄位會被替換為設定/空白標記（以便回答「此憑證是否已設定？」），並且伺服器已見過的其他工具回應中的機密值也會被清除（小於
-      6 個字元的長度會被跳過，因為替換微小的片段會損壞不相關的輸出）。除了應用程式選項中的私密金鑰以及下方列出的應用程式選項名稱外，不會偵測其他欄位。預設為關閉。
+    description: 在工具回應到達 AI 助理之前，將其中的機密資訊進行遮蔽。這些資訊將被替換為已設定/空白標記（以便「此憑證是否已設定？」保持可回答）：app（附加元件）選項以及標記為密碼的整合欄位、app
+      選項中的私密金鑰、下方列出的名稱、webhook id、Home Assistant 備份加密金鑰以及鎖或警報面板的預設密碼。當 Supervisor
+      拒絕 app 的選項時，其訊息會引用所有這些選項；它們會被整體替換，包含非機密選項。不會偵測其他機密。當此設定開啟時，這些機密一律會被遮蔽；下方的清單僅能加以補充。當無法預先讀取標記密碼欄位的表單時，不屬於機密的整合選項也可能會被替換，並在回應中附帶警告。以這種方式遮蔽的密碼或金鑰（webhook
+      id 或密碼除外）也會從所有後續的工具回應中移除（小於 6 個字元的數值會被略過，因為替換微小的片段會損壞無關的輸出）。直接檔案存取工具可能無法一致地遵守「遮蔽機密資訊」或實體可見性，因為它們被視為緊急出口（escape-hatch）類型的工具。檔案讀取會傳回儲存時的檔案文字，包含
+      webhook id，但不包含伺服器已經遮蔽的密碼與金鑰。預設為關閉。
   redact_app_option_keys:
-    name: 要修訂的額外應用程式選項金鑰
-    description: 針對其結構描述將機密儲存為純文字（例如 backup_password）的應用程式，指定要像密碼欄位一樣進行修訂的應用程式（附加元件）選項名稱。多個名稱請用逗號或新行分隔。名稱適用於所有應用程式；若要限制為單一應用程式，請寫成
-      app_slug:name。命名選項群組會涵蓋其中的所有選項。僅在啟用「修訂機密」時使用。預設為空白。
+    name: 要遮蔽的額外名稱
+    description: 要遮蔽的名稱，以逗號或新行分隔。名稱是類似密碼欄位、需要被遮蔽的 app（附加元件）選項，適用於其結構將機密儲存為純文字的 app（例如
+      backup_password），同時也是任何工具回應的欄位（例如 access_token）。若僅針對 app 選項，請寫成 app:name；若針對某個
+      app，請寫成 app_slug:name；若針對某個實體（例如 camera.front_door:access_token），請寫成 entity_id:name：這適用於回應將欄位包在該實體自身的記錄中之情況，而以其他格式包覆的回應則會保留。僅會替換列出的欄位：其他欄位中的相同值（例如相機
+      entity_picture 中的權杖）將保持可讀，除非該欄位也被列出。文字內部的欄位（例如 YAML 檔案的內容）不會被比對。當清單中列出某個欄位時，傳回遮蔽標記的寫入動作將被拒絕，因此遮蔽的值永遠不會覆寫真實的值；若要寫入該欄位，請將其從清單中移除並重新讀取。命名選項群組會涵蓋其中的所有選項。此清單僅會增加內建的遮蔽項目，此處無法將其關閉。僅在
+      遮蔽機密資訊 開啟時進行遮蔽；只要列出欄位，對此類寫入動作的拒絕就會生效。預設為空白。
+  legacy_component_fallback:
+    name: 舊版元件後備
+    description: 若元件不是伺服器版本或指令失敗，則使用沒有 ha_mcp_tools 時可用的受限制功能。啟用此項以保留先前的行為，或在您無法更新時使用。在啟動期間，工具仍會要求您重試。預設為關閉。僅適用於外部伺服器。
   ipv6_allowed_networks:
     name: 允許的額外 IPv6 網路
     description: IPv6 用戶端僅能從本機網路存取此伺服器本身的連接埠：回送（loopback）、鏈路本機（link-local）、唯一本機（fc00::/7）以及
@@ -58,9 +68,13 @@ configuration:
       skill_content。建議作為首選保持「開啟」；僅對上下文視窗非常小的模型進行停用。關閉此功能可能會降低寫入準確度。需要重新啟動才能生效。'
   enable_strict_mandatory_bps:
     name: 嚴格最佳實踐模式
-    description: 嚴格模式：防止用戶端在證明其已閱讀最佳做法之前使用該工具。啟用後，六個最佳做法寫入工具（automations、scripts、scenes、helpers、dashboards、raw
-      YAML）將被封鎖並傳回錯誤，指示用戶端透過 ha_get_skill_guide 閱讀最佳做法技能並傳回其在該處獲得的確認金鑰。啟用後，ha_get_skill_guide
-      工具將被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「Attach best-practice skills on writes」選項的子選項，當該父選項關閉時處於非作用中狀態。需要重新啟動才能生效。
+    description: 嚴格模式：防止客戶端在使用工具前無法證明已閱讀最佳實務。啟用時，其涵蓋的工具（自動化、腳本、場景、輔助程式、儀表板、原始 YAML、服務呼叫與
+      Assist 管理，下方排除者除外）將被封鎖並傳回錯誤，引導客戶端透過 ha_get_skill_guide 閱讀最佳實務技能並傳回其取得的確認金鑰。啟用時，ha_get_skill_guide
+      工具會被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「寫入時附加最佳實踐技能」選項的子選項，當父選項關閉時無效。需要重新啟動才能生效。
+  strict_bps_ungated_tools:
+    name: 每個工具的最佳實務金鑰
+    description: 嚴格模式涵蓋的哪些工具需要確認金鑰。在設定頁面上，取消勾選某個工具即可讓客戶端在沒有金鑰的情況下呼叫它。應用程式（附加元件）選項僅保留被排除的工具，以逗號分隔名稱（例如
+      ha_call_service）；留空表示每個涵蓋的工具都需要金鑰。ha_call_service 和 ha_manage_pipeline 可以執行並變更自動化，因此將其排除可讓客戶端繞過其他工具的金鑰。
   enable_auto_backup:
     name: 自動備份編輯
     description: 在每次寫入或刪除工具呼叫變更實體之前，儲存實體的快照。當此功能關閉時，檔案與原始 YAML 工具（ha_write_file、ha_delete_file、ha_config_set_yaml）將拒絕寫入。
@@ -76,11 +90,18 @@ configuration:
       Home Assistant 快照。關閉此功能會封鎖所有快照動作，包括列出快照。刪除快照僅能透過 ha_manage_backup 進行，且需要啟用「允許刪除快照」。使用者在網頁設定介面中進行的備份編輯與備份動作仍然可用。
   backup_read_only:
     name: 將備份管理設為唯讀
-    description: 允許 AI 助理列出、檢視及比對（diff）編輯備份，並在啟用快照動作時列出完整的 HA 快照。封鎖手動建立備份、還原（包含編輯還原）與刪除，包含
-      ha_call_service 中的對應備份服務和指令。自動編輯前備份將繼續運作。使用者在網頁設定介面中進行的備份動作仍然可用。
+    description: 允許 AI 助理列出、檢視、差異編輯備份，並在啟用快照動作時列出完整 HA 快照。封鎖手動建立備份、還原（包含編輯還原）、刪除，以及變更
+      Home Assistant 的備份設定（包含 ha_call_service 中的對等備份服務與命令）。編輯前的自動備份將會繼續。使用者在網頁設定 UI
+      中執行的備份動作仍然可用。
+  enable_settings_transfer_actions:
+    name: 允許 ha_manage_backup 匯出與匯入設定
+    description: 允許 AI 助理下載此伺服器的設定檔案，並透過 ha_manage_backup 匯入檔案，就如同「伺服器設定」分頁上的「匯出」與「匯入」按鈕一樣。匯入會保留僅限人類使用的設定，而更改安全性原則、實體能見度或
+      File & YAML Tools 權限也需要「開發人員工具」安全性原則存取權限。根據檔案內容，匯入也可能會開啟開發人員模式、工具與功能，並關閉諸如密碼隱藏、SSL
+      驗證與 IPv6 允許清單等保護措施，因此請在 AI 助理匯入後檢查您的設定。
   enable_snapshot_delete:
     name: 允許刪除快照
-    description: 允許 ha_manage_backup 刪除完整的 Home Assistant 快照。快照可能是發生錯誤變更後的最後復原手段，因此必須由使用者手動開啟此功能。排程備份、最新快照以及小於最低保留期限的快照將受到保護。
+    description: 允許 ha_manage_backup 刪除完整的 Home Assistant 快照。快照可能是錯誤變更後的最後復原手段，因此必須由使用者手動開啟。排程備份、最新的快照以及小於最小保留期限的快照將會受到保護。這也允許變更
+      Home Assistant 保留的備份數量或保留時間；Home Assistant 會刪除不再保留的備份（包含排程備份）。
   snapshot_delete_min_age_days:
     name: 允許刪除的最小快照天數（天）
     description: 快照在可被刪除之前必須保留的天數。0 表示關閉年限限制；最新快照與排程備份將受到保護。 範圍 0–365。
@@ -91,6 +112,20 @@ configuration:
   pinned_tools:
     name: 固定的工具（以逗號分隔）
     description: 此處列出的工具會被鎖定固定 — 牠們會顯示在「工具」分頁的最上方，若不先取消此選項，將無法從網頁設定 UI 取消固定。結合「工具搜尋」使用非常實用。以逗號分隔的工具名稱。
+  cloudflare_access:
+    name: Cloudflare Access
+    description: 用於透過 Cloudflare Tunnel 連線至此應用程式（附加元件）連接埠，並置於 Cloudflare Access 應用程式（例如具備託管
+      OAuth 的應用程式）後方。一旦填寫這兩個欄位，透過 Cloudflare 傳入的請求就需要該應用程式的有效 Access 權杖，否則會收到 403
+      錯誤。您本機網路上的用戶端和 Home Assistant ingress 不需要此權杖。透過 Cloudflare 到達 Home Assistant
+      的 Webhook Proxy 應用程式呼叫將被拒絕。需要重新啟動。
+    fields:
+      team_domain:
+        name: 團隊網域
+        description: 您的 Cloudflare Zero Trust 團隊名稱或網域，例如 myteam 或 myteam.cloudflareaccess.com。
+      audience:
+        name: 應用程式對象 (AUD) 標籤
+        description: Access 應用程式的應用程式對象 (AUD) 標籤，來自 Cloudflare Zero Trust 中的「額外設定」(Additional
+          settings)。
   secret_path:
     name: 密鑰路徑覆寫
     description: 'MCP 伺服器的選用自訂 HTTP 路徑。保持空白以使用自動產生的安全路徑。

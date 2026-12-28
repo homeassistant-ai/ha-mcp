@@ -24,9 +24,11 @@ __all__ = [
     "ADVANCED_SETTINGS_FIELDS",
     "BACKUP_OVERRIDE_FIELDS",
     "BETA_FEATURE_FIELDS",
+    "EXTERNAL_ONLY_FEATURE_FIELDS",
     "FEATURE_FLAG_FIELDS",
+    "LIVE_FEATURE_FIELDS",
     "SETTING_BOUNDS",
-    "_ADVANCED_SETTINGS_BOUNDS",
+    "ADVANCED_SETTINGS_BOUNDS",
     "_ADVANCED_SETTINGS_CHOICES",
     "_ADVANCED_SETTINGS_SENTINELS",
     "_BACKUP_OVERRIDE_FILENAME",
@@ -110,7 +112,7 @@ def _check_setting(name: str, field: FieldInfo, setting: Setting) -> None:
             "an off value without a range",
         ),
         (
-            setting.lenient and setting.range is None and setting.choices is None,
+            setting.lenient and setting.range is None,
             "lenient parsing with nothing to check",
         ),
         (
@@ -181,6 +183,11 @@ FEATURE_FLAG_FIELDS: tuple[FeatureFlagField, ...] = tuple(
     for name, field, _setting in _settings_of("feature")
 )
 
+# Feature flags the embedded server does not offer (``Setting.external_only``).
+EXTERNAL_ONLY_FEATURE_FIELDS: frozenset[str] = frozenset(
+    name for name, _field, setting in _settings_of("feature") if setting.external_only
+)
+
 # Beta sub-flags gated by ``enable_beta_features``. Consumed by the master
 # gate inside ``_apply_feature_flag_overrides``; the per-field UI and save
 # logic iterates ``FEATURE_FLAG_FIELDS`` as for any other flag.
@@ -222,7 +229,7 @@ _FEATURE_FLAG_INT_BOUNDS: dict[str, tuple[float, float]] = {
     for f in FEATURE_FLAG_FIELDS
     if f.field in SETTING_BOUNDS
 }
-_ADVANCED_SETTINGS_BOUNDS: dict[str, tuple[float, float]] = {
+ADVANCED_SETTINGS_BOUNDS: dict[str, tuple[float, float]] = {
     f.field: SETTING_BOUNDS[f.field]
     for f in ADVANCED_SETTINGS_FIELDS
     if f.field in SETTING_BOUNDS
@@ -255,6 +262,11 @@ ADVANCED_RESTART_REQUIRED: frozenset[str] = frozenset(
     name
     for name, _field, setting in _settings_of("advanced")
     if setting.restart_required
+)
+
+# Feature flags that the running server follows without a restart.
+LIVE_FEATURE_FIELDS: frozenset[str] = frozenset(
+    name for name, _field, setting in _settings_of("feature") if setting.applies_live
 )
 
 # Advanced fields that are also app options. In addon mode, start.py writes

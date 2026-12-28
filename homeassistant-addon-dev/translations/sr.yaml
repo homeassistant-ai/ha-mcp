@@ -4,278 +4,372 @@
 # backup.fields.*, addon_dev.*); regenerate with: python scripts/generate_locales.py
 configuration:
   verify_ssl:
-    name: Verify TLS certificates
-    description: 'Verify the Home Assistant server''s TLS certificate. Turn this off
-      only on a trusted network, for a self-signed certificate or a hostname mismatch:
-      it weakens transport security.'
+    name: Верификуј TLS сертификате
+    description: 'Верификуј TLS сертификат Home Assistant сервера. Искључите ово само
+      на поузданој мрежи, за самопотписани сертификат или непоклапање назива домаћина:
+      ово смањује сигурност преноса.'
   ha_tool_concurrency:
-    name: Home Assistant tool concurrency
-    description: Optional limit on outer Home Assistant tool calls across all sessions.
-      Internal REST, WebSocket, and per-tool fan-out concurrency is unchanged. 0 keeps
-      unlimited behavior. A call waiting for capacity fails after 60 seconds. Range
-      0–32.
+    name: Истовременост Home Assistant алата
+    description: Опционални лимит за спољне позиве Home Assistant алата у свим сесијама.
+      Интерна REST, WebSocket и истовременост разгранавања по алатима остају непромењени.
+      0 задржава неограничено понашање. Позив који чека капацитет неуспешно се завршава
+      након 60 секунди. Опсег 0–32.
   custom_instructions:
-    name: Custom server instructions
-    description: Text sent to every AI assistant that connects, as part of the MCP
-      server instructions — for example where household notes are kept and when to
-      read or update them. Also part of the prompt of Home Assistant conversation
-      agents (Assist) that use this toolset. Use it for guidance that should reach
-      all your clients at once; keep it short and free of secrets. Leave empty to
-      add nothing. Requires restart; clients see the change when they reconnect.
+    name: Прилагођена упутства сервера
+    description: Текст послат сваком AI асистенту који се повеже, као део упутстава
+      MCP сервера — на пример где се чувају белешке о домаћинству и када их треба
+      читати или ажурирати. Такође део упутства Home Assistant агента за разговор
+      (Assist) који користе овај скуп алата. Користите га за смернице које треба да
+      стигну до свих ваших клијената одједном; нека буде кратко и без тајни. Оставите
+      празно да ништа не додајете. Захтева поновно покретање; клијенти виде промену
+      када се поново повежу.
   enable_beta_features:
-    name: Enable beta features (master)
-    description: ⚠ DANGER — these tools can PERMANENTLY DAMAGE your Home Assistant
-      installation. They write to your YAML config, your filesystem, install custom
-      components, run arbitrary sandboxed Python, and edit tool docstrings the AI
-      sees. There is no warranty and no support guarantee — you enable them at your
-      OWN RISK. Take a Home Assistant backup before turning this on, and never enable
-      in production without one. Master gate for the experimental sub-flags below;
-      sub-flags are ignored at runtime while this master is off, even when explicitly
-      set to true. The same toggle is also surfaced in the web settings UI under "Beta
-      features (dangerous)" — either surface reflects the other on restart.
+    name: Омогући бета функције (главни)
+    description: ⚠ ОПАСНОСТ — ови алати могу ТРАЈНО ОШТЕТИТИ вашу Home Assistant инсталацију.
+      Они пишу у вашу YAML конфигурацију, систем датотека, инсталирају прилагођене
+      компоненте, покрећу произвољни Python у пешчанику (sandbox) и уређују описне
+      ниске алата које AI види. Нема гаранције нити гаранције подршке — омогућавате
+      их на СОПСТВЕНИ РИЗИК. Направите резервну копију Home Assistant-а пре него што
+      ово укључите, и никада не омогућавајте у продукцији без ње. Главна капија за
+      експерименталне под-заставице испод; под-заставице се игноришу током извршавања
+      док је овај главни прекидач искључен, чак и када су експлицитно подесени на
+      true. Исто дугме се такође приказује у корисничком интерфејсу веб подешавања
+      под „Бета функције (опасно)“ — било који приказ одражава онај други при поновном
+      покретању.
   enable_tool_search:
-    name: Enable tool search
-    description: 'Replace the full tool catalog with search-based discovery. Reduces
-      idle context by roughly 90%, to about 5K tokens. ⚠️ Do NOT enable this in clients
-      with their own built-in tool search / deferred tools (claude.ai, Claude Desktop,
-      Claude Code) — the two search layers conflict, and the client''s built-in tool
-      search is the better choice there; leave this off. Whether tools are deferred
-      depends on your client and model combination: use this when your setup loads
-      the full catalog up front — models without native deferred tools (e.g. Gemini,
-      OpenAI-compatible local models, Claude Haiku), clients that inline all tool
-      schemas regardless of model (e.g. GitHub Copilot CLI), or smaller context windows.
-      Some Codex models and ChatGPT include deferred tools too — check your client/model
-      directly to confirm its features so you don''t leave this enabled unnecessarily.
-      Tools are found via ha_search_tools and executed via categorized proxies (read/write/delete).
-      Requires restart to take effect.'
+    name: Омогући претрагу алата
+    description: 'Замените читав каталог алата откривањем заснованим на претрази.
+      Смањује неактивни контекст за отприлике 90%, на око 5K токена. ⚠️ НОМОГУЋУЈТЕ
+      ово у кліјентима који имају сопствену уграђену претрагу алата / одложене алате
+      (claude.ai, Claude Desktop, Claude Code) — два слоја претраге су у сукобу, а
+      уграђена претрага алата клијента је ту бољи избор; оставите ово искључено. Да
+      ли су алати одложени зависи од ваше комбинације клијента и модела: користите
+      ово када ваше подешавање учитава цео каталог унапред — модела без матерњих одложених
+      алата (нпр. Gemini, локални модели компатибилни са OpenAI-ом, Claude Haiku),
+      клијената који убацују све шеме алата без обзира на модел (нпр. GitHub Copilot
+      CLI), или мањих прозора контекста. Неки Codex модели и ChatGPT такође укључују
+      одложене алате — проверите свој клијент/модел директно да бисте потврдили његове
+      функције како не бисте ово остављали омогућеним без потребе. Алати се проналазе
+      преко ha_search_tools и извршавају се преко категоризованих проксија (читање/писање/брисање).
+      Захтева поновно покретање да би ступило на снагу.'
   tool_search_max_results:
-    name: Tool search max results
-    description: Maximum number of hidden tools returned per ha_search_tools call
-      when tool search is enabled; a pinned tool that ranks inside that top count
-      is added as a short name-only entry on top of it. Lower values (2-3) save context
-      tokens but may miss relevant tools. Requires restart. Range 2–10.
+    name: Максималан број резултата претраге алата
+    description: Максималан број сакривених алата враћених по позиву ha_search_tools
+      када је претрага алата омогућена; закачени алат који се рангира у оквиру тог
+      горњег броја додаје се као кратак унос само са именом на врху. Мање вредности
+      (2-3) штеде токена контекста, али могу пропустити релевантне алате. Захтева
+      поновно покретање. Опсег 2–10.
   enable_tool_security_policies:
-    name: Enable Tool Security Policies (advanced)
-    description: Gate high-stakes tool calls (lock/alarm control, automation writes,
-      etc.) behind user approval. When a guarded tool is called, the agent tells the
-      user to open the Tool Security Policies tab in the web UI and click Approve
-      before the call proceeds. Per-tool rules with optional argument conditions are
-      configured in the Tool Security Policies tab. Off by default. Requires restart
-      to take effect.
+    name: Омогући безбедносне политике алата (напредно)
+    description: Заштитите позиве алатки високих улога (контрола браве/аларма, писање
+      аутоматизација итд.) иза одобрења корисника. Када се позве заштићена алатка,
+      агент говори кориснику да отвори картицу Безбедносне политике алата у веђем
+      корисничком интерфејсу и кликне на Одобри пре него што се позив настави. Правила
+      по алатки са опционалним условима аргумената конфигуришу се на картици Безбедносне
+      политике алата. Искључено по подразумеваној вредности.
   enable_security_policy_tool:
-    name: Let AI agents edit tool security policies
-    description: 'Registers the ha_manage_security_policy tool, which lets connected
-      AI agents read and rewrite the tool security policies — including removing approval
-      gates. Off by default. Independent of the Tool Security Policies option above:
-      this controls who can edit the rules, not whether they are enforced. The tool
-      cannot see or decide pending approvals. To keep a human in the loop, gate the
-      tool before enabling it: switch on "security gated" for Manage Security Policy
-      in the Tools tab of the web UI. Requires restart to take effect.'
+    name: Дозволи AI агентима да уређују безбедносне политике алата
+    description: 'Региструје алат ha_manage_security_policy, који омогућава повезаним
+      AI агентима да читају и мењају безбедносне политике алата — укључујући уклањање
+      капија за одобравање. Искључено по дефиницији. Независно од горенаведене опције
+      Безбедносне политике алата: ово контролише ко може да уређује правила, а не
+      да ли се она примењују. Алат не може да види или одлучује о одобравањима на
+      чекању. Да бисте задржали човека у петљи, закључајте алат пре него што га омогућите:
+      укључите "са безбедносном капијом" за Управљај безбедносном политиком на картици
+      Алати у веб интерфејсу. Захтева поновно покретање да би ступило на снагу.'
   read_only_mode:
-    name: Read Only Mode
-    description: Toggles all write tools off, and removes ability for tools to make
-      any write or destructive calls. Mixed read/write tools — backups, Apps (add-ons),
-      energy preferences, voice pipelines, and code mode when enabled — stay available
-      with their write operations blocked. Same toggle as the web UI Tools tab. Off
-      by default. Requires restart to take effect.
+    name: Режим само за читање
+    description: Укључује или искључује све алатке за уписивање и уклања могућност
+      алаткама да врше било какве уписе или деструктивне позиве. Алатка која и чита
+      и уписује, а чије читање не нуди ниједна друга алатка, остаје доступна са блокираним
+      операцијама уписа. Исти прекидач као и картица Алати у веб корисничком интерфејсу.
+      Искључено подразумевано. Захтева поновно покретање да би ступило на снагу.
   redact_secrets:
-    name: Redact Secrets
-    description: Redacts secrets from tool responses before they reach the AI assistant.
-      App (add-on) options and integration fields marked as passwords are replaced
-      with a set/empty marker (so "is this credential configured?" stays answerable),
-      and other tool responses are scrubbed of secret values the server has already
-      seen (values shorter than 6 characters are skipped, since replacing tiny fragments
-      would corrupt unrelated output). Other fields are not detected, except private
-      keys in app options and the app option names listed below. Off by default.
+    name: Цензуриши тајне податке
+    description: 'Uklanja тајне из одговора алата пре него што стигну до AI асистента.
+      Оне се замењују ознаком за подешено/празно (тако да питање „да ли су ови акредитиви
+      конфигурисани?“ остаје одговорљиво): опције за app (add-on) и поља интеграција
+      означена као лозинке, приватни кључеви у опцијама апликације, имена наведена
+      у наставку, ID-јеви веб-хукова, кључ за шифровање резервне копије Home Assistant-а
+      и подразумевани код браве или алармног панела. Када Supervisor одбије опције
+      апликације, његова порука цитира све њих; оне се замењују у целости, укључујући
+      и опције које нису тајне. Друге тајне се не откривају. Оне се увек уклањају
+      док је ово подешавање укључено; листа испод их само додаје. Опције интеграције
+      које ни такође могу бити замењене, уз упозорење у одговору, када се образац
+      који означава поља за лозинку не може унапред прочитати. Лозинка или кључ уклоњени
+      на овај начин, мада не и ID веб-хука или код, такође се уклањају из сваког каснијег
+      одговора алата (вредности краће од 6 знакова се прескачу, јер би замена ситних
+      фрагмената оштетила неповезани изстем). Алати за директан приступ фајловима
+      можда неће доследно поштовати „Цензуриши тајне податке“ или видљивост ентитета,
+      пошто се сматрају алатима типа излаза у случају нужде. Читање фајлова враћа
+      текст фајлова онако како је сачуван, укључујући ID-јеве веб-хукова, минус лозинке
+      и кључеве које је сервер већ уклонио. Искључено по дефиницији.'
   redact_app_option_keys:
-    name: Extra app option keys to redact
-    description: App (add-on) option names to redact like password fields, for apps
-      whose schema stores a secret as plain text (for example backup_password). Separate
-      names with commas or new lines. A name applies to every app; write app_slug:name
-      to limit it to one app. Naming an option group covers every option in it. Used
-      only while Redact Secrets is on. Empty by default.
+    name: Додатна имена за уклањање
+    description: 'Имена за уклањање, одвојена зарезима или новим редовима. Име је
+      опција за app (add-on) која се уклања као поље лозинке, за апликације чија шема
+      чува тајну као обичан текст (на пример backup_password), а такође и поље било
+      ког одговора алата (на пример access_token). Напишите app:name само за опције
+      апликације, app_slug:name за једну апликацију, или entity_id:name (на пример
+      camera.front_door:access_token) за један ентитет: то важи тамо где одговор садржи
+      поље унутар записа самог тог ентитета, а одговор који га садржи у другом облику
+      га задржава. Мења се само наведено поље: иста вредност у другом пољу, као што
+      је токен у entity_picture камере, остаје читљива осим ако и то поље није наведено.
+      Поље унутар текста, као што је садржај YAML фајла, се не поклапа. Док листа
+      именовано поље, упис који враћа ознаку за уклањање се одбија, тако да се уклоњена
+      вредност никада не сачува преко праве; да бисте уписали поље, уклоните га са
+      листе и прочитајте га поново. Именовање групе опција покрива сваку опцију у
+      њој. Ова листа само додаје уграђена уклањања, која се овде не могу искључити.
+      Уклања се само док је Цензуриши тајне податке укључено; одбијање таквог уписа
+      важи кад год је поље наведено. Празно по дефиницији.'
+  legacy_component_fallback:
+    name: Резервна опција за стари компонент
+    description: Користите ограничене функције доступне без ha_mcp_tools ако компонента
+      није верзија сервера или ако команда не успе. Омогућите ово да задржите претходно
+      понашање или док не можете да ажурирате. Током покретања, алати и даље траже
+      да покушате поново. Искључено подразумевано. Важи само за спољне сервере.
   ipv6_allowed_networks:
-    name: Extra IPv6 networks allowed
-    description: 'IPv6 clients reach this server''s own port only from the local network:
-      loopback, link-local, unique local (fc00::/7) and the networks the Home Assistant
-      host is directly connected to. IPv4 is unaffected. List other IPv6 networks
-      to allow, separated by commas or new lines (for example 2001:db8:5::/48). Adding
-      ::/0 allows every IPv6 client, including from the internet if your router lets
-      inbound IPv6 through.'
+    name: Додатне дозвољене IPv6 мреже
+    description: 'IPv6 клијенти приступају сопственом порту овог сервера само из локалне
+      мреже: loopback, link-local, unique local (fc00::/7) и мреже на које је Home
+      Assistant домаћин директно повезан. IPv4 није погођен. Наведите друге IPv6 мреже
+      које треба дозволити, одвојене зарезима или новим редовима (на пример 2001:db8:5::/48).
+      Додавање ::/0 дозвољава сваког IPv6 клијента, укључујући и оне са интернета
+      ако ваш рутер пропушта долазни IPv6 саобраћај.'
   enable_mandatory_bps:
-    name: Attach best-practice skills on writes
-    description: 'Master switch for the write-tool skill content delivery feature
-      (issue #1182). When enabled (default), the six config write tools (automations,
-      scripts, scenes, helpers, dashboards, raw YAML) attach the canonical Home Assistant
-      best-practice reference files under `skill_content` on every successful write,
-      plus auto-embed any reference sections cited by best-practice warnings. Each
-      tool also exposes a per-call `MandatoryBPS` parameter the agent can set to false
-      on subsequent calls once it has the content. When this master switch is off,
-      NO skill_content goes out regardless of the per-call parameter or BP warnings.
-      Recommended ON as the first choice; disable only for models with very small
-      context windows. Turning this off may degrade write accuracy. Requires restart
-      to take effect.'
+    name: Прикачи вештине добре праксе при упису
+    description: 'Главни прекидач за функцију испоруке садржаја вештина за алат за
+      упис (issue #1182). Када је омогућено (по дефинитивној поставци), шест алата
+      за упис конфигурације (аутоматизације, скрипте, сцене, помоћници, контролне
+      табле, сирови YAML) прикаче канонске референтне датотеке са добром праксом за
+      Home Assistant под `skill_content` при сваком успешном упису, плус аутоматски
+      уграђују било које референтне одељке на које се позивају упозорења добре праксе.
+      Сваки алат такође излаже параметар `MandatoryBPS` по позиву који агент може
+      подесити на false при наредним позивима када једном има садржај. Када је овај
+      главни прекидач искључен, НИКАКАВ skill_content не излази без обзира на параметар
+      по позиву или упозорења о доброј пракси. Препоручује се УКЉУЧЕНО као први избор;
+      искључите само за моделе са веома малим прозорчићима контекста. Искључивање
+      овога може деградирати тачност уписа. Захтева поновно покретање да би ступило
+      на снагу.'
   enable_strict_mandatory_bps:
-    name: Strict best-practices mode
-    description: 'Strict mode: prevents the client from using the tool until it can
-      prove that it read the best practices. While on, the six best-practice write
-      tools (automations, scripts, scenes, helpers, dashboards, raw YAML) are blocked
-      and return an error directing the client to read the best-practices skill via
-      ha_get_skill_guide and pass back the acknowledgment key it obtains there. While
-      on, the ha_get_skill_guide tool is locked enabled — it is the only publisher
-      of the acknowledgment key. Child of the "Attach best-practice skills on writes"
-      option above and inert while that parent is off. Requires restart to take effect.'
+    name: Режим строге добре праксе
+    description: 'Строги режим: спречава клијент да користи алатку док не докаже да
+      је прочитао најбоље праксе. Док је укључен, алатке које обухвата (аутоматизације,
+      скрипте, сцене, помоћнике, контролне табле, сирови YAML, позиве сервиса и управљање
+      за Assist, осим оних издвојених испод) су блокиране и враћају грешку која усмерава
+      клијент да прочита вештину најбољих пракси преко ha_get_skill_guide и проследи
+      кључ за потврду који тамо добије. Док је укључен, алатка ha_get_skill_guide
+      је закључана на укључено — она је једини издавач кључа за потврду. Потчињено
+      опцији „Прикачи вештине добре праксе при упису“ изнад и неактивно док је тај
+      родитељ искључен. Захтева поновно покретање да би ступило на снагу.'
+  strict_bps_ungated_tools:
+    name: Кључ најбољих пракси по алатки
+    description: Које од алатки обухваћених строгим режимом захтевају кључ за потврду.
+      На страници подешавања, одстиктирајте алатку да бисте омогућили клијентима да
+      је позивају без кључа. Опција апликације (додатака) садржи само издвојете алатке,
+      као имена одвојена зарезима (нпр. ha_call_service); празно поље значи да свака
+      обухваћена алатка захтева кључ. ha_call_service и ha_manage_pipeline могу да
+      се извршавају и мењају аутоматизације, тако да њихово издвајање пружа клијентима
+      начин да заобиђу кључ на осталим алаткама.
   enable_yaml_config_editing:
-    name: Enable YAML config editing (beta)
-    description: Beta feature. Allows AI assistants to add, replace, or remove top-level
-      keys in configuration.yaml and packages/*.yaml. Only whitelisted keys are allowed
-      (e.g., template, sensor, command_line, mqtt, knx); core keys like homeassistant,
-      http, and recorder are blocked. Each edit validates YAML syntax, runs a config
-      check, and creates an automatic backup. Changes to most keys require a full
-      HA restart to take effect. See docs/beta.md for known limitations. Dedicated
-      tools (automations, scripts, scenes, helpers, template sensors) should be preferred
-      when available. REQUIRES the master "Enable beta features" toggle above (and
-      in the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless
-      of its value here.
+    name: Омогући уређивање YAML конфигурације (бета)
+    description: Бета функција. Омогућава AI асистентима да додају, замењују или уклањају
+      кључеве највишег нивоа у датотеци configuration.yaml и датотекама пакета. Дозвољени
+      су само кључеви са беле листе (нпр. template, sensor, command_line, mqtt, knx);
+      кључеви језгра као што су homeassistant и http су блокирани. Свака измена валидира
+      YAML синтаксу, покреће проверу конфигурације и креира аутоматску резервну копију.
+      Свако уписивање покреће поновна учитавања која Home Assistant има за тај кључ;
+      кључ без њега захтева повно покретање Home Assistant-а. Погледајте docs/beta.md
+      за позната ограничења. Наменским алатима (ауматизације, скрипте, сцене, помоћници,
+      сензори шаблона) треба дати предност када су доступни. Алати за директан приступ
+      датотекама можда неће доследно поштовати опцију "Цензуриши тајне податке" или
+      видљивост ентитета, пошто се сматрају алатима типа излаза у нужди. ЗАХТЕВА да
+      главни прекидач „Омогући бета функције (главни)“ изнад (и у вејб интерфејсу)
+      буде укључен — у супротном овај под-прекидач се игнорише у време извршавања
+      без обзира на његову вредност овде.
   enable_yaml_edit_confirm:
-    name: Require confirmation for YAML edits (diff preview)
-    description: 'Sub-toggle of YAML config editing, ON by default (recommended).
-      The first ha_config_set_yaml call returns a unified diff of exactly what would
-      change on disk plus a confirm token and writes nothing; the edit only lands
-      when the call is repeated with that token. Exists so unintended changes outside
-      the requested edit are caught before they reach disk (issue #1720). Turn off
-      only to save one round-trip per edit.'
+    name: Захтевај потврду за YAML уређивања (преглед разлике)
+    description: 'Под-прекидач за уређивање YAML конфигурације, УКЉУЧЕНО по дефинитивној
+      поставци (препоручено). Први позив ha_config_set_yaml враћа уједињену разлику
+      тачно онога што би се променило на диску плус токен за потврду и не уписује
+      ништа; уређивање се дешава само када се позив понови са тим токеном. Постоји
+      како би се ненамерне промене ван траженог уређивања ухватиле пре него што стигну
+      до диска (issue #1720). Искључите само да бисте уштедели једно путовање (round-trip)
+      по уређивању.'
   enable_yaml_packages_automation:
-    name: Allow automation in packages/*.yaml
-    description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='automation' inside packages/*.yaml. When off, the call is rejected
-      both client-side and server-side. The storage-mode tool (ha_config_set_automation)
-      is unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+    name: Дозволи аутоматизацију у датотекама пакета
+    description: Под-прекидач уређивања YAML конфигурације. Када је укључен, ha_config_set_yaml
+      прихвата yaml_path='automation' унутар датотека пакета. Када је искључен, позив
+      се одбија. Алат за режим складиштења (ha_config_set_automation) остаје непромењен.
+      Подразумевано ИСКЉУЧЕНО; ступа на снагу само када је и „Омогући уређивање YAML
+      конфигурације (бета)“ изнад такође укључен.
   enable_yaml_packages_script:
-    name: Allow script in packages/*.yaml
-    description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='script' inside packages/*.yaml. When off, the call is rejected both
-      client-side and server-side. The storage-mode tool (ha_config_set_script) is
-      unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+    name: Дозволи скрипту у датотекама пакета
+    description: Под-прекидач уређивања YAML конфигурације. Када је укључен, ha_config_set_yaml
+      прихвата yaml_path='script' унутар датотека пакета. Када је искључен, позив
+      се одбија. Алат за режим складиштења (ha_config_set_script) остаје непромењен.
+      Подразумевано ИСКЉУЧЕНО; ступа на снагу само када је и „Омогући уређивање YAML
+      конфигурације (бета)“ изнад такође укључен.
   enable_yaml_packages_scene:
-    name: Allow scene in packages/*.yaml
-    description: Sub-toggle of YAML config editing. When on, ha_config_set_yaml accepts
-      yaml_path='scene' inside packages/*.yaml. When off, the call is rejected both
-      client-side and server-side. The storage-mode tool (ha_config_set_scene) is
-      unaffected. Default OFF; only takes effect when "Enable YAML config editing"
-      above is also on.
+    name: Дозволи сцену у датотекама пакета
+    description: Под-прекидач уређивања YAML конфигурације. Када је укључен, ha_config_set_yaml
+      прихвата yaml_path='scene' унутар датотека пакета. Када је искључен, позив се
+      одбија. Алат за режим складиштења (ha_config_set_scene) остаје непромењен. Подразумевано
+      ИСКЉУЧЕНО; ступа на снагу само када је и „Омогући уређивање YAML конфигурације
+      (бета)“ изнад такође укључен.
   enable_lite_docstrings:
-    name: Enable lite tool docstrings (beta)
-    description: 'Beta feature. Replaces the docstrings on 15 heavy ha-mcp tools (ha_config_get_automation,
-      ha_config_set_automation, ha_config_get_script, ha_config_set_script, ha_config_get_scene,
-      ha_config_set_scene, ha_config_list_helpers, ha_config_set_helper, ha_config_get_dashboard,
-      ha_config_set_dashboard, ha_call_service, ha_config_set_yaml, ha_search, ha_manage_backup,
-      ha_report_issue) with shorter variants that defer schema and example detail
-      to the ha_get_skill_guide tool (or its skill:// resource). One exception: ha_report_issue
-      defers to the instructions field of its own response instead. WARNING: this
-      reduces idle token usage, but may degrade LLM performance — the trimmed descriptions
-      rely on the LLM actually calling the skill tool or reading the skill resource
-      for detail, which is not guaranteed (some models will skip the extra tool call
-      and end up with less guidance than they had before). Best paired with a client
-      that supports MCP resources or with enable_tool_search. Requires restart to
-      take effect. REQUIRES the master "Enable beta features" toggle above (and in
-      the web UI) to be on — otherwise this sub-flag is ignored at runtime regardless
-      of its value here.'
+    name: Омогући лајт докстринг огласе за алате (бета)
+    description: 'Бета функција. Замењује докстринг огласе на 15 захтевних ha-mcp
+      алата (ha_config_get_automation, ha_config_set_automation, ha_config_get_script,
+      ha_config_set_script, ha_config_get_scene, ha_config_set_scene, ha_config_list_helpers,
+      ha_config_set_helper, ha_config_get_dashboard, ha_config_set_dashboard, ha_call_service,
+      ha_config_set_yaml, ha_search, ha_manage_backup, ha_report_issue) краћим варијантама
+      које препуштају детаље о шеми и примерима ha_get_skill_guide алату (или његовом
+      skill:// ресурсу). Један изузетак: ha_report_issue уместо тога препушта детаље
+      пољу за упутства сопственог одговора. УПОЗОРЕЊЕ: ово смањује потрошњу токена
+      у стању мировања, али може да смањи перформансе језичког модела (LLM) — скраћени
+      описи се ослањају на то да LLM заиста позве алат за вештине или прочита ресурс
+      вештина ради детаља, што није загарантовано (неки модели ће прескочити додатни
+      позив алата и завршити са мање смерница него пре). Најбоље се уклапа са клијентом
+      који подржава MCP ресурсе или са опцијом enable_tool_search. Захтева поновно
+      покретање да би ступило на снагу. ЗАХТЕВА да главни прекидач "Омогући бета функције
+      (главни)" изнад (и у веб корисничком интерфејсу) буде укључен — у супротном
+      се ова подзастава занемарује у току извршавања без обзира на њену вредност овде.'
   enable_filesystem_tools:
-    name: Enable filesystem tools (beta)
-    description: 'Sets HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Enables direct file read/write
-      access to your Home Assistant filesystem. WARNING: This gives the MCP server
-      sensitive direct file access to your system. Only enable if you trust the AI
-      assistant with file operations. Requires restart to take effect. REQUIRES the
-      master "Enable beta features" toggle above (and in the web UI) to be on — otherwise
-      this sub-flag is ignored at runtime regardless of its value here.'
+    name: Омогући алате за систем датотека (бета)
+    description: 'Поставља HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Омогућава директан
+      приступ читању/писању датотека у вашем Home Assistant систему датотека. УПОЗОРЕЊЕ:
+      Ово даје MCP серверу осетљив директан приступ датотекама вашег система. Омогућите
+      само ако верујете AI асистент-у у вези са операцијама над датотекама. Алати
+      за директан приступ датотекама можда неће доследно поштовати опцију "Цензуриши
+      тајне податке" или видљивост ентитета, пошто се сматрају алатима типа излаза
+      у нужди. Захтева поновно покретање да би ступило на снагу. ЗАХТЕВА да главни
+      прекидач „Омогући бета функције (главни)“ изнад (и у веб корисничком интерфејсу)
+      буде укључен — у супротном се ова подзаставица игнорише при извршавању без обзира
+      на њену вредност овде.'
   enable_code_mode:
-    name: Enable custom tool sandbox (beta)
-    description: Beta feature. Enables the ha_manage_custom_tool tool, which lets
-      AI assistants create, run, save, and delete custom Python code in a secure sandbox
-      when no built-in tool can handle the request. Code runs in an isolated interpreter
-      with no filesystem or arbitrary network access. Sandbox code can hit the HA
-      REST API (api_get/api_post), send WebSocket commands (ws_send), call existing
-      MCP tools (call_tool), or remove a saved tool (delete_saved_tool). Saved tools
-      persist to /data/saved_tools.json by default so they survive app (add-on) restarts,
-      and are visible to any client that can connect. See docs/beta.md for known limitations.
-      Requires restart to take effect. REQUIRES the master "Enable beta features"
-      toggle above (and in the web UI) to be on — otherwise this sub-flag is ignored
-      at runtime regardless of its value here.
+    name: Омогући прилагођени пешчаник за алате (бета)
+    description: 'Бета функција: захтева да главни прекидач „Омогући бета функције
+      (главни)“ буде укључен и поновно покретање да би ступила на снагу. Омогућава
+      алат ha_manage_custom_tool, који омогућава AI асистентима да креирају, покрећу,
+      чувају и бришу прилагођене Python алате када ниједан уграђени алат не може да
+      обради захтев. Код се извршава у ограниченом, безбедном сандбок окружењу без
+      сопственог приступа датотечном систему или мрежи. Сами алати имају исти приступ
+      који HA-MCP има према HA REST API-ју (api_get/api_post), WebSocket командама
+      (ws_send) и постојећим MCP алатима (call_tool), и могу да уклоне сачувани алат
+      (delete_saved_tool). Сачувани алати се подразумевано чувају (у /data/saved_tools.json
+      у апликацији и у .ha_mcp/saved_tools.json у директоријуму конфигурације за Home
+      Assistant за сервер у процесу) и видљиви су сваком клијенту који може да се
+      повеже. УПОЗОРЕЊЕ: Овај алат је намерно широк, намењен да ради као излаз за
+      случај нужде. Може да уради скоро све што администратор може да уради у корисничком
+      интерфејсу Home Assistant-а, укључујући промену HA-MCP подешавања. Није намењен
+      за употребу без надзора. Погледајте docs/beta.md за позната ограничења.'
   enable_dashboard_screenshot:
-    name: Enable dashboard screenshot mode (beta)
-    description: 'Beta feature — disabled by default. Adds the ha_get_dashboard_screenshot
-      tool plus include_screenshot / return_screenshot options on the dashboard get/set
-      tools, so AI assistants can inspect responsive Lovelace images. Supports stable
-      named views, mobile/tablet/desktop batches, and PNG/JPEG/WebP/BMP output. Rendering
-      runs in a separate app: balloob''s Puppet or WPE Screenshot Engine. Install
-      and configure one engine with its own Home Assistant long-lived access token.
-      HA OS / Supervised discovers a started engine through Supervisor; Docker/Container
-      deployments run it as a sidecar and set HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL.
-      Nothing heavy is installed unless you enable this and install an engine. Requires
-      restart to take effect. REQUIRES the master "Enable beta features" toggle above
-      (and in the web UI) to be on — otherwise this sub-flag is ignored at runtime
-      regardless of its value here.'
+    name: Омогући режим снимка екрана контролне табле (бета)
+    description: 'Бета функција — подразумевано искључена. Додаје ha_get_dashboard_screenshot
+      алат плус опције include_screenshot / return_screenshot на алатима за преузимање/постављање
+      контролне табле, тако да AI асистенти могу да прегледају адаптивне Lovelace
+      слике. Подржава стабилне именоване приказе, серије за мобилне уређаје/таблете/десктоп
+      рачунаре и PNG/JPEG/WebP/BMP излаз. Рендерује се у засебној апликацији: balloob''s
+      Puppet или WPE Screenshot Engine. Инсталирајте и конфигуришите један погон са
+      сопственим дуготрајним приступним токеном за Home Assistant. HA OS / Supervised
+      открива покренути погон преко Supervisor-а; Docker/Container окружења га покрећу
+      као пратећи процес и подешавају HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL. Ништа
+      захтевно се не инсталира осим ако ово омогућите и инсталирате погон. Захтева
+      поновно покретање да би ступило на снагу. ЗАХТЕВА да главни прекидач "Омогући
+      бета функције (главни)" изнад (и у веб корисничком интерфејсу) буде укључен
+      — у супротном се ова подзастава занемарује у току извршавања без обзира на њену
+      вредност овде.'
   enable_auto_backup:
-    name: Auto-backup edits
-    description: Save a snapshot of an entity before each write or delete tool call
-      changes it. While this is off, the file and raw-YAML tools (ha_write_file, ha_delete_file,
-      ha_config_set_yaml) refuse to write.
+    name: Аутоматско прављење резервних копија измена
+    description: Сачувајте снимак ентитета пре сваког позива алата за писање или брисање
+      који га мења. Док је ово искључено, алати за датотеке и сирови YAML (ha_write_file,
+      ha_delete_file, ha_config_set_yaml) одбијају писање.
   auto_backup_throttle_minutes:
-    name: Auto-backup throttle (minutes)
-    description: How often auto-backup may capture the same entity. 0 captures on
-      every write; N above 0 captures at most one snapshot per N minutes per entity.
-      Range 0–1440.
+    name: Ограничение аутоматских резервних копија (минути)
+    description: Колико често аутоматска резервна копија може да ухвати исти ентитет.
+      0 хвата при сваком писању; N изнад 0 хвата највише један снимак по N минута
+      по ентитету. Опсег 0–1440.
   auto_backup_retain_per_entity:
-    name: Auto-backup retention (per entity)
-    description: The most snapshots kept per entity. Each new capture removes the
-      oldest snapshots above this number. Range 1–10000.
+    name: Задржавање аутоматских резервних копија (по ентитету)
+    description: Највећи број сачуваних снимака по ентитету. Сваки нови снимак уклања
+      најстарије снимке изнад овог броја. Опсег 1–10000.
   enable_snapshot_actions:
-    name: Allow full HA snapshot actions
-    description: Allow AI assistants to manage full Home Assistant snapshots through
-      ha_manage_backup and the equivalent backup services and commands in ha_call_service.
-      Turning this off blocks every snapshot action, including listing. Snapshot deletion
-      is only available through ha_manage_backup and also requires Allow snapshot
-      deletion. Edit backups and the backup actions a person takes in the web settings
-      UI remain available.
+    name: Дозволи акције пуних снимка Home Assistant-а
+    description: Дозволите AI асистентима да управљају пуним снимцима Home Assistant-а
+      преко ha_manage_backup и еквивалентних услуга за резервне копије и команди у
+      ha_call_service. Искључивање овога блокира сваку акцију снимка, укључујући и
+      листу. Брисање снимка је доступно само кроз ha_manage_backup и такође захтева
+      Дозволи брисање снимка. Уређивање резервних копија и акције резервних копија
+      које особа обавља у веб корисничком интерфејсу подешавања остају доступни.
   backup_read_only:
-    name: Make backup management read-only
-    description: Allow AI assistants to list, view, and diff edit backups, and list
-      full HA snapshots when snapshot actions are enabled. Block manual backup create,
-      restore (including edit restores), and delete, including the equivalent backup
-      services and commands in ha_call_service. Automatic pre-edit backups continue.
-      The backup actions a person takes in the web settings UI remain available.
+    name: Учини управљање резервним копијама само за читање
+    description: Дозволите AI асистентима да излистају, прегледају и пореде измене
+      резервних копија, као и да излистају пуне HA снимке када су акције снимака омогућене.
+      Блокирајте ручно креирање резервних копија, враћање (укључујући враћање измена),
+      брисање и промене подешавања резервних копија Home Assistant-а, укључујући еквивалентне
+      услуге резервних копија и команде у ha_call_service. Аутоматске резервне копије
+      пре измена се настављају. Акције резервних копија које особа обавља у веб интерфејсу
+      подешавања остају доступне.
+  enable_settings_transfer_actions:
+    name: Дозволи за ha_manage_backup извоз и увоз подешавања
+    description: Дозволите AI асистентима да преузму датотеку са подешавањима овог
+      сервера и увезу је преко ha_manage_backup, као што то раде дугмад „Преузми JSON
+      подешавања” и „Увези подешавања” на картици Подешавања сервера. Увоз задржава
+      подешавања која су намењена само људима, а промена безбедносне политике, видљивости
+      ентитета или дозвола за File & YAML Tools такође захтева приступ безбедносној
+      политици развојних алатки. Увоз такође може укључити режим за програмере, алате
+      и функције, и искључити заштите попут редиговања тајни, SSL верификације и IPv6
+      дозвољене листе, као што датотека наводи, па проверите подешавања након што
+      AI асистент изврши увоз.
   enable_snapshot_delete:
-    name: Allow snapshot deletion
-    description: Allow ha_manage_backup to delete full Home Assistant snapshots. A
-      snapshot may be the last way back after a mistaken change, so a person must
-      turn this on. Scheduled backups, the newest snapshot and snapshots younger than
-      the minimum age stay protected.
+    name: Дозволи брисање снимка
+    description: Дозволите да ha_manage_backup брише пуне Home Assistant снимке. Снимак
+      може бити последњи начин за поврат након грешке, па особа ово мора укључити.
+      Заказане резервне копије, најновији снимак и снимци млађи од минималне старости
+      остају заштићени. Ово такође омогућава промену броја резервних копија које Home
+      Assistant чува, или на које време; Home Assistant брише оне које се више не
+      чувају, укључујући и заказане резервне копије.
   snapshot_delete_min_age_days:
-    name: Minimum snapshot age to delete (days)
-    description: How old a snapshot must be, in days, before it can be deleted. 0
-      turns off the age limit; the newest snapshot and scheduled backups stay protected.
-      Range 0–365.
+    name: Минимална старост снимка за брисање (дани)
+    description: Колико старог снимак мора бити, у данима, пре него што се може обрисати.
+      0 искључује ограничење старости; најновији снимак и заказане резервне копије
+      остају заштићени. Опсег 0–365.
   disabled_tools:
-    name: Disabled tools (comma-separated)
-    description: Tools listed here are forced off and locked in the web Settings UI
-      (Tools tab) — they cannot be re-enabled there without unsetting this option
-      first. A small set of mandatory tools (ha_search, ha_get_overview, ha_get_state,
-      ha_report_issue, ha_manage_backup) cannot be disabled and keep running even
-      if listed here. ha_get_skill_guide can be disabled only while strict best-practices
-      mode (enable_strict_mandatory_bps) is off. Comma-separated tool names (e.g.
-      ha_call_event,ha_eval_template).
+    name: Искључени алати (раздвојени запетама)
+    description: Алати наведени овде су принудно искључени и закључани у веб интерфејсу
+      Подешавања (картица Алати) — не могу се поново омогућити тамо без претходног
+      поништавања ове опције. Мали скуп обавезних алата (ha_search, ha_get_overview,
+      ha_get_state, ha_report_issue, ha_manage_backup) не може се искључити и наставља
+      да ради чак и ако су наведени овде. ha_get_skill_guide се може искључити само
+      док је режим строгих најбољих пракси (enable_strict_mandatory_bps) искључен.
+      Имена алата раздвојена запетама (нпр. ha_call_event,ha_eval_template).
   pinned_tools:
-    name: Pinned tools (comma-separated)
-    description: Tools listed here are locked pinned — they appear at the top of the
-      Tools tab and cannot be unpinned from the web Settings UI without unsetting
-      this option first. Useful in combination with Tool Search. Comma-separated tool
-      names.
+    name: Закачени алати (раздвојени запетама)
+    description: Алати наведени овде су закључано закачени — појављују се на врху
+      картице Алати и не могу се откачити из веб интерфејса Подешавања без претходног
+      поништавања ове опције. Корисно у комбинацији са Претрагом алата. Имена алата
+      раздвојена запетама.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: За Cloudflare Tunnel до порта ове апликације (ад-она) иза Cloudflare
+      Access апликације, као што је она са Managed OAuth-ом. Када су оба поља подешена,
+      захтев који стигне кроз Cloudflare захтева важећи Access токен за ту апликацију,
+      иначе добија 403. Клијенти на вашој локалној мрежи и Home Assistant ingress-у
+      га не захтевају. Позиви Webhook Proxy апликације који стижу у Home Assistant
+      кроз Cloudflare се одбијају. Захтева поновно покретање.
+    fields:
+      team_domain:
+        name: Тимски домен
+        description: Ваше Cloudflare Zero Trust име тима или домен, на пример myteam
+          или myteam.cloudflareaccess.com.
+      audience:
+        name: Ознака публике апликације (AUD)
+        description: Ознака публике Access апликације (AUD), из њених додатних подешавања
+          у Cloudflare Zero Trust-у.
   secret_path:
-    name: Secret path override
-    description: 'Optional custom HTTP path for the MCP server. Leave empty to use
-      the auto-generated secure path.
+    name: Замена путање за тајне
+    description: 'Опциона прилагођена HTTP путања за MCP сервер. Оставите празно да
+      бисте користили аутоматски генерисану безбедну путању.
 
       '

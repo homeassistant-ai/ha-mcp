@@ -28,18 +28,24 @@
     "tabs.visibility": "Entitetsynlighet",
     "tabs.accessibility": "Tillgänglighet",
     "notice.restart_required": "⚠ Ändringar sparade. Starta om HA-MCP för att de ska träda i kraft. Vid nästa start tar HA-MCP bort inaktiverade verktyg helt från listan över MCP-verktyg. Återanslut eller uppdatera sedan MCP-servern i din AI-klient (t.ex. uppdatera verktygslistan på claude.ai; i ChatGPT öppnar du Inställningar, sedan inställningarna för tillägg, väljer anslutningen och klickar på Uppdatera verktyg; koppla från och återanslut en anpassad anslutning i Claude Desktop; eller avsluta och öppna Claude Desktop igen för en server i claude_desktop_config.json) så att den läser in verktygslistan på nytt, och starta sedan en ny konversation. Att starta om appen (tillägget) eller Home Assistant uppdaterar INTE klientens cachade verktygslista. ChatGPT fortsätter ibland att tillhandahålla sin cachade verktygslista även efter att anslutningen har tagits bort och lagts till igen — om verktyg fortfarande saknas tar du bort anslutningen och skapar en ny med ett annat namn.",
-    "notice.shared_settings": "Serveromfattande funktioner (verktygssökning, redigering av YAML-konfiguration, filsystemsektyg med mera) visas både på fliken <strong>Server Settings</strong> och på appens (tilläggets) konfigurationssida; det är samma inställningar oavsett var. Vardera gränssnitt hålls synkroniserat med det andra efter att appen (tillägget) har startats om. Ändringar kräver att HA-MCP startas om.",
-    "notice.env_pins": "Verktyg som finns med i miljövariablerna <code>DISABLED_TOOLS</code> eller <code>PINNED_TOOLS</code> är låsta som skrivskyddade; ta bort miljövariabeln för att redigera dem här. Växlingar för fästning träder bara i kraft när verktygssökning är aktiverat (på fliken Server Settings eller appens (tilläggets) konfigurationssida).",
+    "notice.shared_settings": "Serveromfattande funktioner (verktygssökning, YAML-konfigurationsredigering, filsystemverktyg med mera) visas både på fliken <strong>[%key:tabs.server%]</strong> och i appens (tilläggets) konfigurationssida; det är samma inställningar oavsett vilket. Båda gränssnitten synkroniseras med varandra efter att appen (tillägget) har startats om. De flesta ändringar kräver att HA-MCP startas om.",
+    "notice.app_options_unread": "De sparade tilläggsalternativen kunde inte läsas. Reglage med ett streck kan vara på eller av, och siffror kan vara de från senaste starten. Ladda om sidan för att försöka igen.",
+    "notice.settings_file_unreadable": "Inställningsfilen feature_flags.json kan inte läsas ({message}). Tills den har åtgärdats eller tagits bort har de inställningar som sparats i den sina standardvärden, förutom Skrivskyddat läge och verktygssäkerhetspolicyer som är på om inte en miljövariabel eller appalternativ (tilläggsalternativ) stänger av dem, och ändringar av dem kan inte sparas.",
+    "notice.embedded_settings": "Hantera serveromfattande funktioner som verktygssökning, YAML-konfigurationsredigering och filsystemverktyg under <strong>[%key:tabs.server%]</strong>. De flesta ändringar träder i kraft efter en omstart av HA-MCP. För anslutningsinställningar och startnotisen öppnar du integrationssidan och väljer kugghjulet bredvid <strong>HA-MCP Server</strong>.",
+    "notice.integration_settings_link": "Avancerade integrationsinställningar",
+    "notice.integration_settings_embedded_only": "(endast inbäddade installationer)",
+    "notice.env_pins": "Verktyg som finns med i miljövariablerna <code>DISABLED_TOOLS</code> eller <code>PINNED_TOOLS</code> är låsta som skrivskyddade; ta bort miljövariabeln för att redigera dem här. Växlingar för fästning träder bara i kraft när verktygssökning är aktiverat (på fliken [%key:tabs.server%] eller appens (tilläggets) konfigurationssida).",
     "actions.restart_addon": "Starta om app (tillägg)",
     "actions.save": "Spara",
     "actions.save_settings": "Spara inställningar",
     "actions.refresh": "Uppdatera",
     "actions.close": "Stäng",
     "tools.read_only.label": "Skrivskyddat läge",
-    "tools.read_only.help": "Stänger av alla skrivverktyg och blockerar varje verktyg från att göra skriv- eller destruktiva anrop. Blandade läs-/skrivverktyg (säkerhetskopior, Appar (tillägg), energipreferenser, röstpipelines och kodläge när aktiverat) förblir tillgängliga med sina skrivoperationer blockerade.",
+    "tools.read_only.help": "Stänger av alla skrivverktyg och blockerar alla verktyg från att göra skrivande eller destruktiva anrop. Ett verktyg som både läser och skriver, och vars läsning inget annat verktyg erbjuder, förblir tillgängligt med sina skrivåtgärder blockerade.",
     "tools.read_only.unknown": "Kunde inte läsa serverinställningar. Status för skrivskyddat läge okänd; denna vy kanske inte återspeglar vad servern tillämpar.",
     "tools.search": "Sök verktyg...",
-    "server.auto_save_notice": "Inställningarna på den här fliken sparas automatiskt. Ändringar träder i kraft först efter att du har startat om HA-MCP (tillämpar dem på serversidan) och återanslutit eller uppdaterat MCP-servern i din AI-klient (läser in verktygslistan på nytt), t.ex. uppdatera verktygslistan på claude.ai; i ChatGPT öppnar du Inställningar, sedan inställningarna för tillägg, väljer anslutningen och klickar på Uppdatera verktyg; koppla från och återanslut en anpassad anslutning i Claude Desktop; eller avsluta och öppna Claude Desktop igen för en server i claude_desktop_config.json; starta sedan en ny konversation. ChatGPT fortsätter ibland att tillhandahålla sin cachade verktygslista även efter att anslutningen har tagits bort och lagts till igen — om verktyg fortfarande saknas tar du bort anslutningen och skapar en ny med ett annat namn.",
+    "server.auto_save_notice": "Inställningar på den här fliken sparas automatiskt. De flesta ändringar börjar gälla först efter att du startar om HA-MCP (tillämpar dem på serversidan) och ansluter igen eller uppdaterar MCP-servern i din AI-klient (läser om verktygslistan), t.ex. uppdatera verktygslistan på claude.ai; i ChatGPT öppnar du Inställningar, sedan inställningarna för plugin-programmet, väljer anslutningen och klickar på Uppdatera verktyg; kopplar från och ansluter en anpassad anslutning för Claude Desktop igen; eller avslutar och öppnar Claude Desktop för en server i claude_desktop_config.json; och sedan startar en ny konversation. ChatGPT fortsätter ibland att leverera sin cachade verktygslista även efter att anslutningen har tagits bort och lagts till igen – om verktyg fortfarande saknas tar du bort anslutningen och skapar en ny med ett annat namn.",
+    "server.search": "Sök inställningar...",
     "server.sections.search": "Sök & matchning",
     "server.sections.operations": "Operationer",
     "server.sections.tool_surface": "Verktygsyta",
@@ -48,6 +54,47 @@
     "server.sections.beta": "Betafunktioner (farliga)",
     "server.sections.developer": "Utvecklare",
     "server.sections.remote_access": "Fjärråtkomst",
+    "transfer.title": "Exportera och importera HA-MCP-inställningar",
+    "transfer.help": "Flytta dina serverinställningar, verktygsval, säkerhetspolicy, entitetssynlighet och säkerhetskopieringsalternativ mellan HA-MCP-installationer. Destinationen behåller sin Home Assistant-åtkomsttoken och åtkomstomkopplare. Molnleverantörer kan tilldela en annan publik URL.",
+    "transfer.secrets": "En fil som exporteras från HA-MCP-servern i Home Assistant innehåller dess webhook-ID, hemliga sökväg och eventuella sparade OAuth-uppgifter i klartext. Alla som har den filen kan komma åt HA-MCP. Förvara den privat och importera endast en fil som du litar på.",
+    "transfer.export": "Ladda ner inställnings-JSON",
+    "transfer.file": "Inställningsfil att importera",
+    "transfer.import": "Importera inställningar",
+    "transfer.confirm": "Vill du ersätta denna installations HA-MCP-inställningar med dem i den här filen? Detta kan koppla bort klienter som använder de nuvarande inställningarna.",
+    "transfer.confirm_connection": "Vill du ersätta denna installations HA-MCP-inställningar med dem i den här filen? Filen innehåller även HA-MCP-serverns anslutningshemligheter, vilket endast HA-MCP-sidofältspanelen tillämpar. Detta kan koppla bort klienter som använder de nuvarande inställningarna.",
+    "transfer.exporting": "Förbereder nedladdningen…",
+    "transfer.importing": "Importerar inställningar…",
+    "transfer.downloaded": "Nedladdning av inställningar har startat.",
+    "transfer.imported": "Inställningarna har importerats. Ladda om sidan för att se de återställda inställningarna.",
+    "transfer.restart_server": "Inställningarna har importerats. Starta om HA-MCP för att slutföra tillämpningen av de återställda inställningarna.",
+    "transfer.connection_skipped": "Filens anslutningsinställningar gäller endast för HA-MCP-servern i Home Assistant, så denna server behöll sina egna.",
+    "transfer.file_permissions_skipped": "Filens behörigheter för File & YAML Tools tillämpades inte eftersom den integrationsposten inte är tillgänglig här.",
+    "transfer.file_permissions_unreachable_skipped": "Filens behörigheter för File & YAML Tools tillämpades inte: i OAuth-läge saknar den här sidan Home Assistant-uppgifter för att ändra dem. Ställ in dem i Konfigurera för File & YAML Tools i Home Assistant.",
+    "transfer.export_file_permissions_unreachable": "Filen utelämnar behörigheterna för File & YAML Tools: i OAuth-läge saknar den här sidan Home Assistant-uppgifter för att läsa dem.",
+    "transfer.restart": "Inställningarna har importerats. Starta om Home Assistant för att slutföra tillämpningen av de återställda inställningarna.",
+    "transfer.too_large": "Välj en inställningsfil på högst 4 MiB.",
+    "transfer.export_too_large": "Dessa inställningar överskrider exportgränsen på 4 MiB.",
+    "transfer.invalid_backup": "Välj en giltig HA-MCP-inställningsexport.",
+    "transfer.allowed_paths_store_unavailable": "Home Assistant kunde inte läsa eller spara de tillåtna katalogerna. Öppna Konfigurera för File & YAML Tools och spara katalogerna igen och försök sedan igen. Om det misslyckas, kontrollera Home Assistant-lagringen.",
+    "transfer.extra_yaml_keys_store_unavailable": "Home Assistant kunde inte läsa eller spara de extra YAML-nycklarna. Öppna Konfigurera för File & YAML Tools och spara nycklarna igen och försök sedan igen. Om det misslyckas, kontrollera Home Assistant-lagringen.",
+    "transfer.tools_entry_busy": "File & YAML Tools ändrar tillstånd. Vänta tills det är klart och importera sedan inställningarna igen.",
+    "transfer.tools_entry_unavailable": "File & YAML Tools är aktiverat men har inte lästs in. Öppna Enheter och tjänster, åtgärda eventuella konfigurationsfel, läs in posten igen och försök importera igen.",
+    "transfer.rollback_incomplete": "Importen misslyckades och vissa inställningar kunde inte återställas. Kontrollera Home Assistant-loggen och granska destinationsinställningarna innan du försöker igen.",
+    "transfer.extra_tools_entry": "Den här filen innehåller endast serverposten. Välj en säkerhetskopia som inkluderar File & YAML Tools, eller använd en destination utan den posten.",
+    "transfer.tools_must_be_disabled": "File & YAML Tools inaktiverades på källan. Lägg till den posten på destinationen i Home Assistant om det behövs, inaktivera den och importera sedan igen.",
+    "transfer.tools_must_be_enabled": "File & YAML Tools aktiverades på källan. Aktivera destinationsposten i Home Assistant och importera sedan igen.",
+    "transfer.incompatible_version": "Den här versionen av HA-MCP kan inte importera det filformatet. Kontrollera HA-MCP-versionen på båda installationerna.",
+    "transfer.webhook_in_use": "En annan integration på denna Home Assistant använder redan webhook-ID:t i denna fil. Lös konflikten innan du importerar.",
+    "transfer.decision_pin_required": "Denna policy kräver en besluts-PIN. Ställ in en under fliken [%key:tabs.policies%] på denna installation och importera sedan filen igen.",
+    "transfer.server_unavailable": "HA-MCP-servern är inte tillgänglig. Kontrollera integrationen och öppna panelen igen.",
+    "transfer.session": "Öppna HA-MCP-sidofältspanelen som en Home Assistant-administratör och försök igen.",
+    "transfer.restore_failed": "HA-MCP kunde inte slutföra importen av inställningarna. Kontrollera destinationsinställningarna innan du försöker igen.",
+    "transfer.export_failed": "Det gick inte att ladda ner inställningarna. Öppna panelen igen och försök igen.",
+    "transfer.invalid_source_entries": "De nuvarande integrationsinställningarna kan inte återställas från en fil. Öppna Konfigurera för HA-MCP Server och File & YAML Tools om de är installerade, kontrollera anslutnings- och behörighetsinställningarna och exportera sedan igen.",
+    "transfer.invalid_server_settings": "HA-MCP kunde inte läsa en av sina inställningsfiler på denna installation. Home Assistant-loggen anger filnamnet. Laga eller ta bort den och försök igen.",
+    "transfer.origin_denied": "Begäran kom inte från HA-MCP-sidofältspanelen på denna Home Assistant-adress. Öppna panelen från sidofältet. En omvänd proxyserver måste skicka vidare det ursprungliga Host-huvudet.",
+    "transfer.read_failed": "Det gick inte att läsa den valda filen. Välj filen igen.",
+    "transfer.permissions_changed": "Behörigheterna för File & YAML Tools ändrades under importen, så importen stoppades och behölls oförändrade. Importera filen igen.",
     "server.sidecar.disable": "Inaktivera inställningsservern permanent",
     "server.sidecar.disable_title": "Inaktiverar inställnings-UI permanent: stoppar denna server OCH skriver ~/.ha-mcp/settings_ui_disabled så att den inte återuppstår vid framtida ha-mcp-starter. Ta bort den filen för att återaktivera.",
     "backups.loading": "Laddar säkerhetskopieringsstatus…",
@@ -57,19 +104,19 @@
     "backups.filter.entity_aria": "Filtrera säkerhetskopior efter entitets-ID",
     "backups.bulk_delete": "Massradera matchande…",
     "policies.title": "Verktygssäkerhetspolicyer",
-    "policies.intro": "Godkännandestyrning per verktyg för kritiska anrop. Strömbrytaren <strong>Säkerhetsstyrd</strong> på fliken <strong>Verktyg</strong> avgör om ett helt verktyg kräver godkännande; finjustera det här med villkor. I en svarta listan anger en regel anrop som kräver godkännande och kan behålla ett godkännande ett tag; i en vita listan anger en regel anrop som körs utan ett sådant. Villkorsoperatorer: equals, is one of, regex, contains, is present, greater than, less than.",
+    "policies.intro": "Godkännandestyrning per verktyg för kritiska anrop. Strömbrytaren <strong>[%key:tools.states.security_gated%]</strong> på fliken <strong>[%key:tabs.tools%]</strong> avgör om ett helt verktyg kräver godkännande; finjustera det här med villkor. I en svarta listan anger en regel anrop som kräver godkännande och kan behålla ett godkännande ett tag; i en vita listan anger en regel anrop som körs utan ett sådant. Villkorsoperatorer: [%key:policies.operators.eq%], [%key:policies.operators.in%], [%key:policies.operators.regex%], [%key:policies.operators.contains%], [%key:policies.operators.exists_long%], [%key:policies.operators.gt%], [%key:policies.operators.lt%].",
     "policies.global.title": "Globala inställningar",
     "policies.global.rule_effect.label": "Godkännandeläge",
-    "policies.global.rule_effect.help": "<strong>Svart lista</strong> (standard): reglerna nedan listar de anrop som kräver ditt godkännande och alla andra anrop körs. <strong>Vit lista</strong>: reglerna nedan listar de anrop som körs utan godkännande och alla andra anrop kräver det, inklusive läsning; endast verktygssökning och hantering av väntande godkännanden förblir undantagna. Gäller från nästa anrop efter att du sparar. En vit lista matchar strikt: exakt skiftläge, varje värde som nås av en sökväg med jokertecken eller en lista, varje gren av en sökväg med jokertecken som innehåller fältet, och objekt endast via equals eller is one of. Regex och contains matchar fortfarande delsträngar, så ankra ett regex med <code>^…$</code>; does NOT equal och is NOT one of godkänner allt de inte namnger. Text med ett kommatecken eller omgivande blanksteg matchar inga villkor förutom is present. En regel begränsar endast de argument den namnger.",
+    "policies.global.rule_effect.help": "<strong>Blockeringslista</strong> (standard): reglerna nedan listar de anrop som kräver ditt godkännande, och alla andra anrop körs. <strong>Tillåten lista</strong>: reglerna nedan listar de anrop som körs utan godkännande, och alla andra anrop kräver det, inklusive läsningar; endast verktygssökning och hantering av väntande godkännanden förblir undantagna. Gäller från och med nästa anrop efter att du sparar. En tillåten lista matchar strikt: exakt gemener/versaler, varje värde som en sökväg med jokertecken eller en lista når, varje gren av en sökväg med jokertecken som innehåller fältet, och objekt enbart med \"[%key:policies.operators.eq%]\" eller \"[%key:policies.operators.in%]\". Regex och \"[%key:policies.operators.contains%]\"> matchar fortfarande delsträngar, så förankra ett regex med <code>^…$</code>; \"[%key:policies.operators.neq%]\"> och \"[%key:policies.operators.not_in%]\" godkänner allt de inte namnger. Text med ett komma eller omgivande blanksteg matchar inga villkor förutom \"[%key:policies.operators.exists_long%]\". En regel begränsar endast de argument den namnger. I båda lägena bedöms text som läses som ett nummer som det numret där ett villkor jämför med ett.",
     "policies.global.rule_effect.require_approval": "Kräv godkännande för matchande anrop (svart lista)",
     "policies.global.rule_effect.allow": "Kräv godkännande om inte en regel matchar (vit lista)",
     "policies.global.rule_effect.confirm": "Byt från \"{from}\" till \"{to}\"?\n\nVarje regel nedan får då motsatt effekt: anrop som den styrde körs utan godkännande, eller anrop som den godkände kommer att kräva godkännande. Anrop som ingen regel matchar vänder åt det andra hållet, och i en vit lista matchar villkor striktare.",
     "policies.global.unknown": "Kunde inte läsa serverinställningar. De två omkopplarna nedan visas som okända och kan inte ändras förrän sidan laddas om framgångsrikt; denna vy kanske inte återspeglar vad servern tillämpar.",
     "policies.global.enabled.label": "Aktivera verktygssäkerhetspolicyer",
-    "policies.global.enabled.help": "Huvudströmbrytare. Speglar reglaget i Server Settings. Av som standard. Slå på och starta om HA-MCP för att aktivera skydds-middlewaren. När den är av finns reglerna nedan kvar men tillämpas inte.",
+    "policies.global.enabled.help": "Huvudströmbrytare. Speglar reglaget i [%key:tabs.server%]. Av som standard. Träder i kraft omedelbart. Medan den är av behålls reglerna nedan men tillämpas inte.",
     "policies.global.manage_tool.label": "Låt AI-agenter redigera dessa policyer (ha_manage_security_policy)",
     "policies.global.manage_tool.help": "Registrerar verktyget ha_manage_security_policy, som läser och ersätter policydokumentet som denna flik redigerar. Avstängd som standard. Oberoende av huvudomkopplaren ovan: detta styr vem som kan redigera reglerna, inte om de tillämpas. Verktyget exponerar inte köoperationer för väntande godkännanden, men en policy-spärrad inställningsåtgärd kan fortfarande kräva godkännande.",
-    "policies.global.manage_tool.warning": "Om du aktiverar detta kan anslutna AI-agenter skriva om säkerhetsprinciperna på den här fliken, inklusive att ta bort godkännandespärrar. För att behålla en människa i loopen, spärra verktyget INNAN du aktiverar det: på fliken Tools, slå på \"security gated\" för Manage Security Policy. Den regeln kan skapas medan verktyget fortfarande är av, och den börjar gälla så snart huvudströmbrytaren ovan är på och servern har startats om. Starta om appen (tillägget) efter att du har växlat någon av strömbrytarna.",
+    "policies.global.manage_tool.warning": "Om du aktiverar detta kan anslutna AI-agenter skriva om säkerhetspolicyerna på den här fliken, inklusive att ta bort godkännandespärrar. För att ha en människa med i loopen spärrar du verktyget INNAN du aktiverar det: på fliken [%key:tabs.tools%], slå på \"[%key:tools.states.security_gated%]\" för Hantera säkerhetspolicy. Den regeln kan skapas medan verktyget fortfarande är avstängt, och den tillämpas när huvudströmbrytaren ovan är på. Starta om appen (tillägget) efter att du har växlat detta reglage.",
     "policies.global.wait.label": "Vänta sekunder (5-600)",
     "policies.global.wait.help": "Hur länge mjukvaran väntar på ett godkännande innan den tidsinställs.",
     "policies.global.ttl.label": "Godkännande TTL minuter (1-60)",
@@ -79,8 +126,8 @@
     "policies.pending.empty": "Inga väntande godkännanden.",
     "policies.rules.title": "Spärrade verktyg",
     "policies.rules.title_allow": "Godkända verktyg",
-    "policies.rules.empty": "Inga verktyg är för närvarande säkerhetsspärrade. Aktivera spärr per verktyg från fliken <a href=\"#\" data-panel-link=\"tools\">Verktyg</a>.",
-    "policies.rules.empty_allow": "Inga verktyg godkända, så varje verktygsanrop kräver ditt godkännande, förutom verktygssökning och hantering av väntande godkännanden. Godkänn ett verktyg genom att stänga av dess spärr på fliken <a href=\"#\" data-panel-link=\"tools\">Verktyg</a>.",
+    "policies.rules.empty": "Inga verktyg är för närvarande säkerhetsspärrade. Aktivera spärr per verktyg från fliken <a href=\"#\" data-panel-link=\"tools\">[%key:tabs.tools%]</a>.",
+    "policies.rules.empty_allow": "Inga verktyg godkända, så varje verktygsanrop kräver ditt godkännande, förutom verktygssökning och hantering av väntande godkännanden. Godkänn ett verktyg genom att stänga av dess spärr på fliken <a href=\"#\" data-panel-link=\"tools\">[%key:tabs.tools%]</a>.",
     "accessibility.intro": "Dessa inställningar tillämpas omedelbart och sparas i denna webbläsare och på servern, så de överlever omstarter i alla lägen (inklusive stdio, där inställningssidan ibland kan flyttas till en ny port). Dokumentationswebbplatsen erbjuder samma kontroller i sin navigeringsfält; den har ingen server och sparar per webbläsare.",
     "accessibility.storage_blocked": "Din webbläsare blockerar lagring för den här webbplatsen; dina val gäller bara den här sessionen.",
     "accessibility.theme.title": "Tema",
@@ -103,7 +150,7 @@
     "visibility.boundary": "Utan tvingande läge (nedan) är detta brusreducering, inte åtkomstkontroll: en dold entitet returneras fortfarande vid en direkt läsning av dess entity_id och visas fortfarande i innehåll för automatisering, instrumentpaneler och mallar. Förlita dig inte enbart på filtret som en säkerhetsgräns.",
     "visibility.enabled": "Aktivera entitets synlighetsfilter",
     "visibility.enforce.title": "Tvingande läge",
-    "visibility.enforce.help": "Utökar filtret från att rensa sökningar och översikter till att som standard gälla alla verktygsläsningar förutom ha_report_issue. En direkt läsning av en dold entitet returnerar \"hittades inte\", och en innehållsläsning som skulle visa en sådan nekas. Undantaget för rapportverktyget styrs nedan. Bästa möjliga döljande mot oavsiktlig exponering, inte en säkerhetsgräns. Den kan också neka mer än nödvändigt: en läsning som bara delar nyckeln eller ID:t för ett dolt skript, en dold scen eller automatisering kan också nekas.",
+    "visibility.enforce.help": "Utökar filtret från att rensa sökningar och översikter till att som standard gälla alla läsverktyg utom ha_report_issue. En direkt läsning av en dold entitet returnerar \"ej hittades\", och en innehållsläsning som skulle visa en vägras. Rapporteringsverktygets undantag styrs nedan. Bästa ansträngning för att dölja mot oavsiktlig exponering, inte en säkerhetsgräns. Det kan också vägra mer än nödvändigt: en läsning som bara delar en dold skript-, scen- eller automationsnyckel eller ID kan också vägras. Medan ett skript, en scen eller en automation är dold, vägrar konfigurationsfilsverktygen (ha_read_file, ha_config_get_yaml, ha_write_file, ha_delete_file) en fil som definierar den, och ha_manage_backup vägrar att visa, jämföra, återställa eller säkerhetskopiera den filen.",
     "visibility.enforce.only_enforced": "Gör dolda entiteter oläsbara vid alla verktygsläsandet (förutom felrapporter som standard)",
     "visibility.enforce.report_issue_help": "Medan detta är avstängt förblir ha_report_issue och all dess diagnostiska utdata – inklusive loggar – utanför tvingande läge vid varje anrop, även när synlighetsdata är felfri eller otillgänglig. Slå på det för att skanna och neka det verktyget liksom andra läsningar.",
     "visibility.enforce.restrict_report_issue": "Tillämpa tvingande läge på ha_report_issue",
@@ -134,35 +181,37 @@
     "features.tool_search_max_results.label": "Max antal resultat för verktygssökning",
     "features.tool_search_max_results.help": "Maximalt antal dolda verktyg som returneras per ha_search_tools-anrop när verktygssökning är aktiverad; ett fastnålat verktyg som rankas inom det översta antalet läggs till som en kort post enbart med namn ovanför det. Lägre värden (2–3) sparar kontext-tokens men kan missa relevanta verktyg. Kräver omstart.",
     "features.enable_tool_security_policies.label": "Aktivera verktygssäkerhetspolicyer (avancerat)",
-    "features.enable_tool_security_policies.help": "Spärra verktygsanrop med hög risk (lås-/larmkontroll, automatiseringsskrivningar, etc.) bakom användargodkännande. När ett skyddat verktyg anropas, ber agenten användaren att öppna fliken Verktygssäkerhetspolicyer i webbgränssnittet och klicka på Godkänn innan anropet fortsätter. Regler per verktyg med valfria argumentvillkor konfigureras i fliken Verktygssäkerhetspolicyer. Avstängt som standard. Kräver omstart för att träda i kraft.",
+    "features.enable_tool_security_policies.help": "Spärra riskfyllda verktygsanrop (lås-/alarmstyrning, automationsskrivningar med mera) bakom användarens godkännande. När ett skyddat verktyg anropas uppmanar agenten användaren att öppna fliken [%key:tabs.policies%] i webbgränssnittet och klicka på Godkänn innan anropet fortsätter. Regler per verktyg med valfria villkor för argument konfigureras på fliken [%key:tabs.policies%]. Av som standard.",
     "features.read_only_mode.label": "Skrivskyddat läge",
-    "features.read_only_mode.help": "Stänger av alla skrivverktyg och tar bort möjligheten för verktyg att göra några skrivningar eller destruktiva anrop. Blandade läs-/skrivverktyg – säkerhetskopior, appar (tillägg), energipreferenser, röstpipeliner och kodläge när det är aktiverat – förblir tillgängliga men med sina skrivåtgärder blockerade. Samma reglage som på fliken Tools i webbgränssnittet. Av som standard. Kräver omstart för att träda i kraft.",
+    "features.read_only_mode.help": "Slår av alla skrivverktyg och tar bort möjligheten för verktyg att göra några skrivande eller destruktiva anrop. Ett verktyg som både läser och skriver, och vars läsning inget annat verktyg erbjuder, förblir tillgängligt med sina skrivåtgärder blockerade. Samma reglage som fliken [%key:tabs.tools%] i webbgränssnittet. Av som standard. Kräver omstart för att träda i kraft.",
     "features.redact_secrets.label": "Redigera hemligheter",
-    "features.redact_secrets.help": "Döljer hemligheter från verktygsrespons innan de når AI-assistenten. Appalternativ (tillägg) och integreringsfält markerade som lösenord ersätts med en satt/tom-markör (så att \"är denna uppgift konfigurerad?\" kan besvaras), och annan verktygsrespons rensas från hemliga värden som servern redan har sett (värden kortare än 6 tecken hoppas över, eftersom utbyte av små fragment skulle skada orelaterad utdata. Andra fält upptäcks inte, förutom privata nycklar i appalternativ och de appalternativnamn som listas nedan. Av som standard.",
+    "features.redact_secrets.help": "Döljer hemligheter från verktygssvar innan de når AI-assistenten. Dessa ersätts med en markör för satt/tomt (så att \"är den här inloggningsuppgiften konfigurerad?\" kan besvaras): app-alternativ (tillägg) och integrationsfält som markerats som lösenord, privata nycklar i app-alternativ, namnen som listas nedan, webhook-id:n, krypteringsnyckeln för Home Assistant-säkerhetskopior samt standardkoden för ett lås eller larmpanel. När Supervisor vägrar ett apps alternativ citerar meddelandet alla; de ersätts som helhet, inklusive alternativ som inte är hemligheter. Inga andra hemligheter detekteras. Dessa döljs alltid när den här inställningen är på; listan nedan lägger bara till fler. Integrationsalternativ som inte är hemligheter kan också ersättas, med en varning i svaret, när formuläret som markerar lösenordsfälten inte kan läsas i förväg. Ett lösenord eller en nyckel som döljs på detta sätt, även om det inte är ett webhook-id eller en kod, tas också bort från alla senare verktygssvar (värden kortare än 6 tecken hoppas över, eftersom utbyte av små fragment skulle skada orelaterad utdata). Verktyg för direkt filåtkomst kanske inte följer \"[%key:features.redact_secrets.label%]\" eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen räddningsväg. En filläsning returnerar filtext som den är lagrad, inklusive webhook-id:n, minus de lösenord och nycklar som servern redan har dolt. Av som standard.",
+    "features.legacy_component_fallback.label": "Återgång till äldre komponent",
+    "features.legacy_component_fallback.help": "Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools om komponenten inte är serverns version eller om ett kommando misslyckas. Aktivera detta för att behålla det tidigare beteendet eller medan du inte kan uppdatera. Under uppstart ber verktygen dig fortfarande att försöka igen. Av som standard. Gäller endast externa servrar.",
     "features.enable_mandatory_bps.label": "Bifoga bästa praxis-färdigheter vid skrivningar",
     "features.enable_mandatory_bps.help": "Huvudbrytare för funktionen för leverans av skrivverktygsfärdighetsinnehåll (ärende #1182). När aktiverat (standard), bifogar de sex konfigurationsskrivverktygen (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML) de kanoniska Home Assistant bästa praxis-referensfilerna under `skill_content` vid varje lyckad skrivning, plus att de automatiskt bäddar in alla referenssektioner som citeras av bästa praxis-varningar. Varje verktyg exponerar också en per-anrop `MandatoryBPS`-parameter som agenten kan sätta till false vid efterföljande anrop när den har innehållet. När denna huvudbrytare är avstängd, skickas INGET skill_content ut oavsett per-anrop-parametern eller BP-varningar. Rekommenderas PÅ som första val; inaktivera endast för modeller med mycket små kontextfönster. Att stänga av detta kan försämra skrivnoggrannheten. Kräver omstart för att träda i kraft.",
     "features.enable_strict_mandatory_bps.label": "Strikt bästa praxis-läge",
-    "features.enable_strict_mandatory_bps.help": "Strikt läge: förhindrar klienten från att använda verktyget tills den kan bevisa att den har läst de bästa praxis. När aktiverat, blockeras de sex bästa praxis-skrivverktygen (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML) och returnerar ett fel som instruerar klienten att läsa bästa praxis-färdigheten via ha_get_skill_guide och skicka tillbaka den bekräftelsenyckel den får där. När aktiverat, är verktyget ha_get_skill_guide låst aktiverat — det är den enda utgivaren av bekräftelsenyckeln. Underordnad alternativet ”Bifoga bästa praxis-färdigheter vid skrivningar” ovan och inaktivt när det överordnade alternativet är avstängt. Kräver omstart för att träda i kraft.",
+    "features.enable_strict_mandatory_bps.help": "Strikt läge: förhindrar klienten från att använda verktyget tills den kan bevisa att den har läst best practice. Medan detta är aktiverat blockeras verktygen som täcks (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML, tjänstanrop och Assist-hantering, förutom de som undantas nedan) och returnerar ett fel som instruerar klienten att läsa best practice-guiden via ha_get_skill_guide och skicka tillbaka bekräftelsenyckeln som erhålls där. Medan detta är aktiverat är verktyget ha_get_skill_guide låst som aktiverat – det är den enda utfärdaren av bekräftelsenyckeln. Underordnat alternativet \"[%key:features.enable_mandatory_bps.label%]\" ovan och inaktivt när föräldern är avstängd. Kräver omstart för att träda i kraft.",
     "features.enable_beta_features.label": "Aktivera beta-funktioner (huvud)",
-    "features.enable_beta_features.help": "⚠ FARA — dessa verktyg kan PERMANENT SKADA din Home Assistant-installation. De skriver till din YAML-konfiguration, ditt filsystem, installerar anpassade komponenter, kör godtycklig sandlådad Python och redigerar verktygsdokumentsträngar som AI:n ser. Det finns ingen garanti och ingen supportgaranti — du aktiverar dem på EGEN RISK. Ta en Home Assistant-säkerhetskopia innan du aktiverar detta, och aktivera aldrig i produktion utan en. Huvudgrind för de experimentella underflaggorna nedan; underflaggor ignoreras vid körning när denna huvudgrind är avstängd, även när de uttryckligen är inställda på sant. Samma växling visas också i webbinställningsgränssnittet under \"Betafunktioner (farliga)\" — båda ytorna återspeglar den andra vid omstart.",
+    "features.enable_beta_features.help": "⚠ FARA — dessa verktyg kan PERMANENT SKADA din Home Assistant-installation. De skriver till din YAML-konfiguration, ditt filsystem, installerar anpassade komponenter, kör godtycklig sandlådad Python och redigerar verktygsdokumentsträngar som AI:n ser. Det finns ingen garanti och ingen supportgaranti — du aktiverar dem på EGEN RISK. Ta en Home Assistant-säkerhetskopia innan du aktiverar detta, och aktivera aldrig i produktion utan en. Huvudgrind för de experimentella underflaggorna nedan; underflaggor ignoreras vid körning när denna huvudgrind är avstängd, även när de uttryckligen är inställda på sant. Samma växling visas också i webbinställningsgränssnittet under \"[%key:server.sections.beta%]\" — båda ytorna återspeglar den andra vid omstart.",
     "features.enable_yaml_config_editing.label": "Aktivera redigering av YAML-konfiguration (beta)",
-    "features.enable_yaml_config_editing.help": "Betafunktion. Tillåter AI-assistenter att lägga till, ersätta eller ta bort toppnivånycklar i configuration.yaml och packages/*.yaml. Endast vitlistade nycklar är tillåtna (t.ex. template, sensor, command_line, mqtt, knx); kärnnycklar som homeassistant, http och recorder är blockerade. Varje redigering validerar YAML-syntax, kör en konfigurationskontroll och skapar en automatisk säkerhetskopia. Ändringar av de flesta nycklar kräver en fullständig HA-omstart för att träda i kraft. Se docs/beta.md för kända begränsningar. Dedikerade verktyg (automations, scripts, scenes, helpers, template sensors) bör föredras när de är tillgängliga. KRÄVER att huvudbrytaren \"Aktivera betafunktioner\" ovan (och i webbgränssnittet) är påslagen — annars ignoreras denna underflagga vid körning oavsett dess värde här.",
+    "features.enable_yaml_config_editing.help": "Betafunktion. Tillåter AI-assistenter att lägga till, ersätta eller ta bort toppnivånycklar i configuration.yaml och paketfiler. Endast vitlistade nycklar är tillåtna (t.ex. template, sensor, command_line, mqtt, knx); kärnycklar som homeassistant och http är blockeade. Varje ändring validerar YAML-syntax, kör en konfigurationskontroll och skapar en automatisk säkerhetskopia. Varje skrivning kör de omladdningar som Home Assistant har för nyckeln; en nyckel som saknar detta kräver en fullständig HA-omstart. Se docs/beta.md för kända begränsningar. Dedikerade verktyg (automatiseringar, skript, scener, hjälpare, mallssensorer) bör föredras när de finns tillgängliga. Verktyg för direkt filåtkomst kanske inte hanterar \"[%key:features.redact_secrets.label%]\" eller entiteters synlighet konsekvent, eftersom de anses vara verktyg av typen \"utväg\". KRÄVER att huvudreglaget \"[%key:features.enable_beta_features.label%]\" ovan (och i webbgränssnittet) är aktiverat – annars ignoreras denna underordnade flagga vid körning oavsett dess värde här.",
     "features.enable_yaml_edit_confirm.label": "Kräv bekräftelse för YAML-redigeringar (diff-förhandsvisning)",
     "features.enable_yaml_edit_confirm.help": "Underbrytare för YAML-konfigurationsredigering, PÅ som standard (rekommenderas). Det första anropet till ha_config_set_yaml returnerar en enhetlig diff av exakt vad som skulle ändras på disken plus en bekräftelsetoken och skriver ingenting; redigeringen sparas endast när anropet upprepas med den token. Finns för att oavsiktliga ändringar utanför den begärda redigeringen ska upptäckas innan de når disken (ärende #1720). Stäng endast av för att spara en tur och retur per redigering.",
-    "features.enable_yaml_packages_automation.label": "Tillåt automation i packages/*.yaml",
-    "features.enable_yaml_packages_automation.help": "Underbrytare för YAML-konfigurationsredigering. När den är på, accepterar ha_config_set_yaml yaml_path='automation' inuti packages/*.yaml. När den är av, avvisas anropet både klient- och serversidan. Lagringslägesverktyget (ha_config_set_automation) påverkas inte. Standard AV; träder endast i kraft när \"Aktivera redigering av YAML-konfiguration\" ovan också är påslagen.",
-    "features.enable_yaml_packages_script.label": "Tillåt script i packages/*.yaml",
-    "features.enable_yaml_packages_script.help": "Underbrytare för YAML-konfigurationsredigering. När den är på, accepterar ha_config_set_yaml yaml_path='script' inuti packages/*.yaml. När den är av, avvisas anropet både klient- och serversidan. Lagringslägesverktyget (ha_config_set_script) påverkas inte. Standard AV; träder endast i kraft när \"Aktivera redigering av YAML-konfiguration\" ovan också är påslagen.",
-    "features.enable_yaml_packages_scene.label": "Tillåt scene i packages/*.yaml",
-    "features.enable_yaml_packages_scene.help": "Underbrytare för YAML-konfigurationsredigering. När den är på, accepterar ha_config_set_yaml yaml_path='scene' inuti packages/*.yaml. När den är av, avvisas anropet både klient- och serversidan. Lagringslägesverktyget (ha_config_set_scene) påverkas inte. Standard AV; träder endast i kraft när \"Aktivera redigering av YAML-konfiguration\" ovan också är påslagen.",
+    "features.enable_yaml_packages_automation.label": "Tillåt automatisering i paketfiler",
+    "features.enable_yaml_packages_automation.help": "Underreglage för YAML-konfigurationsredigering. När det är aktiverat accepterar ha_config_set_yaml yaml_path='automation' i paketfiler. När det är inaktiverat avvisas anropet. Verktyget för lagringsläge (ha_config_set_automation) påverkas inte. Standard är AV; träder endast i kraft när \"[%key:features.enable_yaml_config_editing.label%]\" ovan också är aktiverat.",
+    "features.enable_yaml_packages_script.label": "Tillåt skript i paketfiler",
+    "features.enable_yaml_packages_script.help": "Underreglage för YAML-konfigurationsredigering. När det är aktiverat accepterar ha_config_set_yaml yaml_path='script' i paketfiler. När det är inaktiverat avvisas anropet. Verktyget för lagringsläge (ha_config_set_script) påverkas inte. Standard är AV; träder endast i kraft när \"[%key:features.enable_yaml_config_editing.label%]\" ovan också är aktiverat.",
+    "features.enable_yaml_packages_scene.label": "Tillåt scen i paketfiler",
+    "features.enable_yaml_packages_scene.help": "Underreglage för YAML-konfigurationsredigering. När det är aktiverat accepterar ha_config_set_yaml yaml_path='scene' i paketfiler. När det är inaktiverat avvisas anropet. Verktyget för lagringsläge (ha_config_set_scene) påverkas inte. Standard är AV; träder endast i kraft när \"[%key:features.enable_yaml_config_editing.label%]\" ovan också är aktiverat.",
     "features.enable_filesystem_tools.label": "Aktivera filsystemverktyg (beta)",
-    "features.enable_filesystem_tools.help": "Sätter HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiverar direkt läs-/skrivåtkomst till ditt Home Assistant-filsystem. VARNING: Detta ger MCP-servern känslig direkt filåtkomst till ditt system. Aktivera endast om du litar på AI-assistenten med filoperationer. Kräver omstart för att träda i kraft. KRÄVER att huvudbrytaren \"Aktivera betafunktioner\" ovan (och i webbgränssnittet) är påslagen — annars ignoreras denna underflagga vid körning oavsett dess värde här.",
+    "features.enable_filesystem_tools.help": "Ställer in HAMCP_ENABLE_FILESYSTEM_TOOLS=true. Aktiverar direkt läs- och skrivåtkomst till filsystemet i Home Assistant. VARNING: Detta ger MCP-servern känslig direkt filåtkomst till ditt system. Aktivera endast om du litar på AI-assistenten med filåtgärder. Verktyg för direkt filåtkomst kanske inte följer \"[%key:features.redact_secrets.label%]\" eller entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen utväg. Kräver omstart för att träda i kraft. KRÄVER att huvudreglaget \"[%key:features.enable_beta_features.label%]\" ovan (och i webbgränssnittet) är på — annars ignoreras denna underordnade flagga vid körning oavsett dess värde här.",
     "features.enable_code_mode.label": "Aktivera sandlåda för anpassade verktyg (beta)",
-    "features.enable_code_mode.help": "Betafunktion. Aktiverar verktyget ha_manage_custom_tool, som låter AI-assistenter skapa, köra, spara och ta bort anpassad Python-kod i en säker sandlåda när inget inbyggt verktyg kan hantera begäran. Koden körs i en isolerad tolkningsmiljö utan åtkomst till filsystem eller godtyckligt nätverk. Sandlådekod kan nå HA REST API (api_get/api_post), skicka WebSocket-kommandon (ws_send), anropa befintliga MCP-verktyg (call_tool) eller ta bort ett sparat verktyg (delete_saved_tool). Sparade verktyg sparas i /data/saved_tools.json som standard så att de överlever omstart av appen (tillägget), och är synliga för alla klienter som kan ansluta. Se docs/beta.md för kända begränsningar. Kräver omstart för att träda i kraft. KRÄVER att huvudreglaget \"Enable betafeatures\" ovan (och i webbgränssnittet) är på – annars ignoreras denna underflagga vid körning oavsett dess värde här.",
+    "features.enable_code_mode.help": "Betafunktion: kräver att huvudreglaget \"[%key:features.enable_beta_features.label%]\" är på och en omstart för att träda i kraft. Aktiverar verktyget ha_manage_custom_tool, som låter AI-assistenter skapa, köra, spara och ta bort anpassade Python-verktyg när inget inbyggt verktyg kan hantera begäran. Koden körs i en begränsad, säker sandlåda utan egen åtkomst till filsystem eller nätverk. Själva verktygen har samma åtkomst som HA-MCP själv har till HA REST API (api_get/api_post), WebSocket-kommandon (ws_send) och befintliga MCP-verktyg (call_tool), och kan ta bort ett sparat verktyg (delete_saved_tool). Sparade verktyg sparas som standard (till /data/saved_tools.json i appen och till .ha_mcp/saved_tools.json i Home Assistant-konfigurationskatalogen för servern i processen) och är synliga för alla klienter som kan ansluta. VARNING: Detta verktyg är medvetet brett och avsett att fungera som en utväg. Det kan göra nästan vad som helst som en administratör kan göra i Home Assistant-gränssnittet, inklusive att ändra HA-MCP-inställningar. Det är inte avsett att användas utan uppsikt. Se docs/beta.md för kända begränsningar.",
     "features.enable_lite_docstrings.label": "Aktivera lätta verktygsdocstrings (beta)",
-    "features.enable_lite_docstrings.help": "Betafunktion. Ersätter dokumentationssträngarna på 15 tunga ha-mcp-verktyg (ha_config_get_automation, ha_config_set_automation, ha_config_get_script, ha_config_set_script, ha_config_get_scene, ha_config_set_scene, ha_config_list_helpers, ha_config_set_helper, ha_config_get_dashboard, ha_config_set_dashboard, ha_call_service, ha_config_set_yaml, ha_search, ha_manage_backup, ha_report_issue) med kortare varianter som flyttar schema- och exempletaljer till verktyget ha_get_skill_guide (eller dess skill://-resurs). Ett undantag: ha_report_issue hänvisar till fältet instructions i sitt eget svar istället. VARNING: detta minskar tokenanvändningen vid inaktivitet, men kan försämra LLM-prestandan – de kortare beskrivningarna förlitar sig på att LLM:en faktiskt anropar skill-verktyget eller läser skill-resursen för detaljer, vilket inte är garanterat (vissa modeller hoppar över det extra verktygsanropet och slutar med mindre vägledning än tidigare). Passar bäst med en klient som stöder MCP-resurser eller med enable_tool_search. Kräver omstart för att träda i kraft. KRÄVER att huvudreglaget \"Enable beta features\" ovan (och i webbgränssnittet) är aktiverat – annars ignoreras denna underordnade flagga vid körning oavsett dess värde här.",
+    "features.enable_lite_docstrings.help": "Betafunktion. Ersätter dokumentationssträngarna på 15 tunga ha-mcp-verktyg (ha_config_get_automation, ha_config_set_automation, ha_config_get_script, ha_config_set_script, ha_config_get_scene, ha_config_set_scene, ha_config_list_helpers, ha_config_set_helper, ha_config_get_dashboard, ha_config_set_dashboard, ha_call_service, ha_config_set_yaml, ha_search, ha_manage_backup, ha_report_issue) med kortare varianter som flyttar schema- och exempletaljer till verktyget ha_get_skill_guide (eller dess skill://-resurs). Ett undantag: ha_report_issue hänvisar till fältet instructions i sitt eget svar istället. VARNING: detta minskar tokenanvändningen vid inaktivitet, men kan försämra LLM-prestandan – de kortare beskrivningarna förlitar sig på att LLM:en faktiskt anropar skill-verktyget eller läser skill-resursen för detaljer, vilket inte är garanterat (vissa modeller hoppar över det extra verktygsanropet och slutar med mindre vägledning än tidigare). Passar bäst med en klient som stöder MCP-resurser eller med enable_tool_search. Kräver omstart för att träda i kraft. KRÄVER att huvudreglaget \"[%key:features.enable_beta_features.label%]\" ovan (och i webbgränssnittet) är aktiverat – annars ignoreras denna underordnade flagga vid körning oavsett dess värde här.",
     "features.enable_dashboard_screenshot.label": "Aktivera skärmbildsläge för instrumentpanel (beta)",
-    "features.enable_dashboard_screenshot.help": "Betafunktion — inaktiverad som standard. Lägger till verktyget ha_get_dashboard_screenshot samt alternativen include_screenshot / return_screenshot för verktyg som hämtar/sparar vyer, så att AI-assistenter kan granska responsiva Lovelace-bilder. Stöder fasta namngivna vyer, mobil-/surfplatte-/datorbatchar samt utdata i PNG/JPEG/WebP/BMP. Renderingen körs i en separat app: balloobs Puppet eller WPE Screenshot Engine. Installera och konfigurera en motor med en egen långlivad åtkomsttoken (long-lived access token) för Home Assistant. HA OS / Supervised upptäcker en startad motor via Supervisor; Docker-/Container-distributioner kör den som en sidecar och anger HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL. Inget tungt installeras om du inte aktiverar detta och installerar en motor. Kräver omstart för att träda i kraft. KRÄVER att huvudreglaget \"Aktivera betafunktioner\" ovan (och i webbgränssnittet) är på — annars ignoreras denna underordnade flagga vid körning oavsett dess värde här.",
+    "features.enable_dashboard_screenshot.help": "Betafunktion — inaktiverad som standard. Lägger till verktyget ha_get_dashboard_screenshot samt alternativen include_screenshot / return_screenshot för verktyg som hämtar/sparar vyer, så att AI-assistenter kan granska responsiva Lovelace-bilder. Stöder fasta namngivna vyer, mobil-/surfplatte-/datorbatchar samt utdata i PNG/JPEG/WebP/BMP. Renderingen körs i en separat app: balloobs Puppet eller WPE Screenshot Engine. Installera och konfigurera en motor med en egen långlivad åtkomsttoken (long-lived access token) för Home Assistant. HA OS / Supervised upptäcker en startad motor via Supervisor; Docker-/Container-distributioner kör den som en sidecar och anger HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL. Inget tungt installeras om du inte aktiverar detta och installerar en motor. Kräver omstart för att träda i kraft. KRÄVER att huvudreglaget \"[%key:features.enable_beta_features.label%]\" ovan (och i webbgränssnittet) är på — annars ignoreras denna underordnade flagga vid körning oavsett dess värde här.",
     "actions.restart_server": "Starta om HA-MCP-servern",
     "actions.restart_confirm": "Starta om HA-MCP nu? Sidan laddas om automatiskt när den är online igen.",
     "actions.view": "Visa",
@@ -221,8 +270,10 @@
     "common.range_or_value": "Intervall {min}–{max}, eller {value}.",
     "common.restart_required": "Omstart krävs.",
     "common.none": "(ingen)",
-    "notice.restart.addon": "⚠ Ändringar sparade. Klicka på \"Starta om app (tillägg)\" för att de ska träda i kraft. Inaktiverade verktyg kommer att tas bort från listan över MCP-verktyg vid nästa start. Uppdatera sedan verktygslistan i din AI-klient (för en anpassad anslutning i Claude Desktop, koppla från och anslut igen; för en server i claude_desktop_config.json, avsluta och öppna Claude Desktop igen) och starta en ny konversation; att enbart starta om appen uppdaterar inte klientens cachade lista.",
-    "notice.restart.embedded": "⚠ Ändringar sparade. Klicka på \"Starta om HA-MCP Server\" för att läsa in integreringen i processen igen. Uppdatera sedan listan över MCP-verktyg i din AI-klient (för en anpassad anslutning i Claude Desktop, koppla från och anslut igen; för en server i claude_desktop_config.json, avsluta och öppna Claude Desktop igen) och starta en ny konversation.",
+    "notice.restart.addon": "⚠ Ändringar sparade. Klicka på \"[%key:actions.restart_addon%]\" för att de ska träda i kraft. Inaktiverade verktyg kommer att tas bort från listan över MCP-verktyg vid nästa start. Uppdatera sedan verktygslistan i din AI-klient (för en anpassad anslutning i Claude Desktop, koppla från och anslut igen; för en server i claude_desktop_config.json, avsluta och öppna Claude Desktop igen) och starta en ny konversation; att enbart starta om appen uppdaterar inte klientens cachade lista.",
+    "notice.restart.embedded": "⚠ Ändringar sparade. Klicka på \"[%key:actions.restart_server%]\" för att läsa in integreringen i processen igen. Uppdatera sedan listan över MCP-verktyg i din AI-klient (för en anpassad anslutning i Claude Desktop, koppla från och anslut igen; för en server i claude_desktop_config.json, avsluta och öppna Claude Desktop igen) och starta en ny konversation.",
+    "notice.stdio.deprecated": "Lokal stdio är föråldrad och stöds inte. Exportera dina inställningar och gå sedan över till HA-MCP-integrationen (rekommenderas) eller en annan installation som stöds.",
+    "notice.stdio.migrate": "Migreringsguide",
     "notice.restart.sidecar": "⚠ Ändringar sparade. Avsluta och öppna din MCP-klient helt igen för att de ska träda i kraft. Inaktiverade verktyg kommer att tas bort från listan över MCP-verktyg vid nästa start. Starta sedan en ny konversation.",
     "notice.restart.standalone": "⚠ Ändringar sparade. Starta om ha-mcp-processen och uppdatera sedan listan över MCP-verktyg i din AI-klient (för en anpassad anslutning i Claude Desktop, koppla från och anslut igen; för en server i claude_desktop_config.json, avsluta och öppna Claude Desktop igen) och starta en ny konversation.",
     "server.sidecar.confirm_disable": "⚠ PERMANENTT inaktivera inställningsservern?\n\nDetta stoppar servern och skriver en markör som förhindrar den från att starta igen. För att återställa åtkomst, ta bort ~/.ha-mcp/settings_ui_disabled och avmarkera HA_MCP_DISABLE_SETTINGS_UI. Fortsätt?",
@@ -233,10 +284,10 @@
     "tools.badges.read_only": "skrivskyddad",
     "tools.badges.writes": "skriver",
     "tools.badges.deletes": "tar bort",
-    "tools.notes.gated_disabled": "Inaktiverat. Slå på {setting} – reglaget för policyredigeringsverktyget finns på fliken Tool Security Policies – och starta sedan om appen (tillägget).",
+    "tools.notes.gated_disabled": "Inaktiverat. Slå på {setting} – reglaget för policyredigeringsverktyget finns på fliken [%key:tabs.policies%] – och starta sedan om appen (tillägget).",
     "tools.notes.beta_disabled": "Beta. Ställ in {setting} i konfigurationen för dev-appen (tillägget) eller motsvarande miljövariabel (se docs/beta.md).",
     "tools.notes.env_pinned": "Fäst av {variable}. Avmarkera miljövariabeln för att redigera här.",
-    "tools.notes.bps_locked": "Låst när strikt bästa praxis-läge är på. Stäng av den inställningen först för att inaktivera detta verktyg.",
+    "tools.notes.bps_locked": "Låst medan strikt läge för best practice är aktiverat. Stäng av den inställningen först för att inaktivera detta verktyg eller dölja det för konversationsagenter.",
     "tools.notes.mandatory_disabled_ignored": "Inaktiveringsbegäran ignorerades: det här verktyget är obligatoriskt och förblir aktiverat.",
     "tools.notes.read_only_off": "Av. Skrivskyddat läge är på; skrivverktyg är inaktiverade.",
     "tools.notes.read_only_partial": "Skrivskyddat läge: skrivoperationer för detta verktyg är blockerade; läsoperationer förblir tillgängliga.",
@@ -249,7 +300,7 @@
     "tools.states.enabled": "aktiverad",
     "tools.states.pinned": "fäst",
     "tools.states.security_gated": "säkerhetsspärrad",
-    "tools.security.enable_first": "Aktivera verktygssäkerhetsprinciper (Tool Security Policies) i serverinställningarna först.",
+    "tools.security.enable_first": "Aktivera Verktygssäkerhetspolicyer i serverinställningarna först.",
     "tools.summary.total": "{count} totalt",
     "tools.summary.enabled": "{count} aktiverade",
     "tools.summary.pinned": "{count} fästa",
@@ -258,19 +309,21 @@
     "backup.fields.enable_auto_backup.label": "Automatisk säkerhetskopiering av redigeringar",
     "backup.fields.enable_auto_backup.help": "Spara en ögonblicksbild av en entitet innan varje skriv- eller ta bort-verktygsanrop ändrar den. Medan detta är avstängt vägrar fil- och rå-YAML-verktygen (ha_write_file, ha_delete_file, ha_config_set_yaml) att skriva.",
     "backup.fields.enable_snapshot_actions.label": "Tillåt fullständiga HA-ögonblicksbildsåtgärder",
-    "backup.fields.enable_snapshot_actions.help": "Tillåt AI-assistenter att hantera fullständiga Home Assistant-ögonblicksbilder genom ha_manage_backup och motsvarande säkerhetskopieringstjänster och kommandon i ha_call_service. Att stänga av detta blockerar alla ögonblicksbildsåtgärder, inklusive listning. Borttagning av ögonblicksbilder är endast tillgänglig via ha_manage_backup och kräver dessutom Tillåt borttagning av ögonblicksbilder. Redigera säkerhetskopior och de säkerhetskopieringsåtgärder som en person utför i webbinställningarnas gränssnitt förblir tillgängliga.",
+    "backup.fields.enable_snapshot_actions.help": "Tillåt AI-assistenter att hantera fullständiga Home Assistant-ögonblicksbilder genom ha_manage_backup och motsvarande säkerhetskopieringstjänster och kommandon i ha_call_service. Att stänga av detta blockerar alla ögonblicksbildsåtgärder, inklusive listning. Borttagning av ögonblicksbilder är endast tillgänglig via ha_manage_backup och kräver dessutom [%key:backup.fields.enable_snapshot_delete.label%]. Redigera säkerhetskopior och de säkerhetskopieringsåtgärder som en person utför i webbinställningarnas gränssnitt förblir tillgängliga.",
+    "backup.fields.enable_settings_transfer_actions.label": "Tillåt ha_manage_backup att exportera och importera inställningar",
+    "backup.fields.enable_settings_transfer_actions.help": "Tillåt AI-assistenter att ladda ner denna servers inställningsfil och importera en via ha_manage_backup, precis som knapparna Exportera och Importera på fliken [%key:tabs.server%] gör. En import behåller de inställningar som endast är till för människor, och att ändra säkerhetspolicyn, entitetssynligheten eller behörigheterna för File & YAML Tools kräver dessutom åtkomst till utvecklarverktyg för säkerhetspolicy. En import kan också aktivera utvecklarläge, verktyg och funktioner samt inaktivera skydd som hemlig maskering, SSL-verifiering och IPv6-tillåtningslistan, enligt filen, så kontrollera dina inställningar efter att en AI-assistent har importerat en.",
     "backup.fields.backup_read_only.label": "Gör säkerhetskopieringshanteringen skrivskyddad",
-    "backup.fields.backup_read_only.help": "Tillåt AI-assistenter att lista, visa och göra diff på redigeringssäkerhetskopior, samt lista fullständiga HA-ögonblicksbilder när ögonblicksbildsåtgärder är aktiverade. Blockera manuell skapande, återställning (inklusive redigeringsåterställningar) och borttagning av säkerhetskopior, inklusive motsvarande säkerhetskopieringstjänster och kommandon i ha_call_service. Automatiska säkerhetskopior före redigering fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbinställningarnas gränssnitt förblir tillgängliga.",
+    "backup.fields.backup_read_only.help": "Tillåt AI-assistenter att lista, visa och jämföra (diff) redigera säkerhetskopior, samt lista fullständiga HA-ögonblicksbilder när åtgärder för ögonblicksbilder är aktiverade. Blockera manuell skapande av säkerhetskopior, återställning (inklusive redigeringsåterställningar), borttagning och ändringar av Home Assistants säkerhetskopieringsinställningar, inklusive motsvarande säkerhetskopieringstjänster och kommandon i ha_call_service. Automatiska säkerhetskopior före redigering fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbgränssnittet för inställningar förblir tillgängliga.",
     "backup.fields.auto_backup_throttle_minutes.label": "Tidsbegränsning för automatisk säkerhetskopiering (minuter)",
     "backup.fields.auto_backup_throttle_minutes.help": "Hur ofta automatisk säkerhetskopiering får ta en ögonblicksbild av samma entitet. 0 tar en vid varje skrivning; N över 0 tar högst en ögonblicksbild per N minuter per entitet.",
     "backup.fields.auto_backup_retain_per_entity.label": "Sparade säkerhetskopior (per entitet)",
     "backup.fields.auto_backup_retain_per_entity.help": "De flesta ögonblicksbilder som sparas per entitet. Varje ny ögonblicksbild tar bort de äldsta ögonblicksbilderna som överstiger detta antal.",
     "backup.fields.auto_backup_dir.label": "Åsidosätt säkerhetskopieringskatalog",
-    "backup.fields.auto_backup_dir.help": "Lämna tom för standardvärdet: /data/ha_mcp_backups i tillägget (add-on), annars underkatalogen backups/ i ha-mcp:s datakatalog; eninstallation som redan sparar säkerhetskopior under det tidigare standardvärdet fortsätter att använda det. Katalogen som används visas i statusen för säkerhetskopiering. Eller ange en absolut sökväg.",
+    "backup.fields.auto_backup_dir.help": "Lämna tomt för standard: /data/ha_mcp_backups i appen (tillägget), annars underkatalogen backups/ i datakatalogen för ha-mcp. Katalogen som används visas i backupstatusen. Eller ange en absolut sökväg.",
     "backup.fields.auto_backup_calendar_lookahead_days.label": "Kalenderframåtblick (dagar)",
     "backup.fields.auto_backup_calendar_lookahead_days.help": "Hur långt fram i tiden kalenderhändelser ska efterfrågas för ögonblicksbilder före redigering.",
     "backup.fields.enable_snapshot_delete.label": "Tillåt borttagning av ögonblicksbilder",
-    "backup.fields.enable_snapshot_delete.help": "Tillåt ha_manage_backup att ta bort fullständiga Home Assistant-ögonblicksbilder. En ögonblicksbild kan vara den sista utvägen efter en felaktig ändring, så en person måste aktivera detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden och ögonblicksbilder som är yngre än minimiåldern förblir skyddade.",
+    "backup.fields.enable_snapshot_delete.help": "Tillåt ha_manage_backup att radera fullständiga Home Assistant-ögonblicksbilder. En ögonblicksbild kan vara den sista utvägen efter en misstagen ändring, så en person måste slå på detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden och ögonblicksbilder som är yngre än minimiåldern förblir skyddade. Detta tillåter också att ändra hur många säkerhetskopior Home Assistant behåller, eller hur länge; Home Assistant raderar de som inte längre behålls, inklusive schemalagda säkerhetskopior.",
     "backup.fields.snapshot_delete_min_age_days.label": "Minsta ålder för ögonblicksbild att ta bort (dagar)",
     "backup.fields.snapshot_delete_min_age_days.help": "Hur gammal en ögonblicksbild måste vara, i dagar, innan den kan tas bort. 0 stänger av åldersgränsen; den nyaste ögonblicksbilden och schemalagda säkerhetskopior förblir skyddade.",
     "backup.origins.addon": "Synkroniserad med Supervisor. Omstart krävs efter spara.",
@@ -312,6 +365,7 @@
     "backup.restore.reason.flow_aborted": "Home Assistant avbröt återställningsflödet.",
     "backup.restore.fields": "Fält: {fields}",
     "backup.restore.recreated_entry": "Återskapad konfigurationspost: {entry_id}",
+    "backup.restore.recreated_subentry": "Återskapad underpost: {entity_id}",
     "backup.restore.entity_mapping": "Entitets-ID: {created} → {restored}",
     "backup.restore.entity_mapping_unknown": "Det gick inte att bekräfta namnbytet på entiteten: {created} → {target}. Inspektera den nya posten innan du försöker igen.",
     "backup.restore.mapping_unavailable": "Den här ögonblicksbilden saknar entitetsmappning; den återskapade hjälparen kan få ett nytt entitets-ID.",
@@ -329,12 +383,13 @@
     "filesystem.custom.enable_first": "Aktivera beta-funktioner och filsystemverktyg ovan för att redigera.",
     "filesystem.custom.unavailable": "Anpassade sökvägar är för närvarande inte tillgängliga.",
     "filesystem.custom.save": "Spara sökvägar",
+    "filesystem.custom.newer_text": "Dina ändringar sedan dess har inte sparats än.",
     "filesystem.custom.saved_rejected": "Sparat. Avvisades (blockerade eller ogiltiga): {paths}",
     "oauth_callbacks.title": "Tillåtna OAuth-återanrops-URL:er",
-    "oauth_callbacks.help": "Medan autentiseringsläget är hemlig webbhook-URL skickas en klient som loggar in med OAuth endast tillbaka till en återanrops-URL på den här listan; alla andra återanrop nekas med en sida som förklarar hur den läggs till. Ange en URL per rad, exakt som klienten skickar den. Ett <code>http://</code>-återanrop för loopback (127.0.0.1, [::1] eller localhost) matchar också på valfri port. Klienter som ansluter utan en OAuth-inloggning behöver ingen post. Ändringar gäller för nästa inloggning, utan omstart.",
+    "oauth_callbacks.help": "Medan autentiseringsläget är hemlig webbhook-URL skickas en klient som loggar in med OAuth endast tillbaka till en återanrops-URL på den här listan; alla andra återanrop nekas med en sida som förklarar hur den läggs till. Ange en URL per rad, exakt som klienten skickar den. Ett <code>http://</code>-återanrop för loopback (<code>127.0.0.1</code>, <code>[::1]</code> eller <code>localhost</code>) matchar också på valfri port. Klienter som ansluter utan en OAuth-inloggning behöver ingen post. Ändringar gäller för nästa inloggning, utan omstart.",
     "oauth_callbacks.default": "Standardlista: {urls}",
     "oauth_callbacks.inactive": "Inte i bruk just nu: listan gäller endast när fjärråtkomst är på och autentiseringsläget är den hemliga webhook-URL:en.",
-    "oauth_callbacks.allow_any": "Avstängt: \"Tillåt valfri OAuth-återanrops-URL\" är aktiverat i Konfigurera, så alla https://- eller loopback-återanrop accepteras och den här listan används inte.",
+    "oauth_callbacks.allow_any": "Avstängt: \"Tillåt valfri OAuth-återanrops-URL\" är aktiverat i Konfigurera, så alla <code>https://</code>- eller loopback-återanrop accepteras och den här listan används inte.",
     "oauth_callbacks.save": "Spara återanrop",
     "oauth_callbacks.reset": "Återställ standard",
     "oauth_callbacks.invalid": "Inte sparat. Dessa är inte användbara återanrops-URL:er: {urls}. Använd https:// eller http:// på 127.0.0.1, [::1] eller localhost, utan användarnamn, lösenord eller #fragment.",
@@ -347,15 +402,15 @@
     "origins.beta_legacy_bridge": "Automatiskt aktiverat i appens (tilläggets) läge för bakåtkompatibilitet (legacy). Ställ in <code>enable_beta_features</code> explicit i Configuration för att ta kontroll. (miljövar: {variable})",
     "origins.addon_runtime": "Sätt av appens (tilläggets) körtidsmiljö som hanteras av Supervisor; kan inte ändras här. (miljövar: {variable})",
     "origins.display_only": "Endast visning. Ändra via miljövariabel eller inställningar för appen (tillägget).",
-    "features.errors.network": "Funktionsflaggor otillgängliga (nätverksfel vid åtkomst till /api/settings/features).",
+    "features.errors.network": "Funktionsflaggor otillgängliga (nätverksfel vid åtkomst till <code>/api/settings/features</code>).",
     "features.errors.http": "Funktionsflaggor otillgängliga (HTTP {status}).",
     "features.errors.json": "Svar från funktionsflaggor var inte giltig JSON.",
-    "advanced.errors.network": "Avancerade inställningar otillgängliga (nätverksfel vid åtkomst till /api/settings/advanced).",
+    "advanced.errors.network": "Avancerade inställningar otillgängliga (nätverksfel vid åtkomst till <code>/api/settings/advanced</code>).",
     "advanced.errors.http": "Avancerade inställningar otillgängliga (HTTP {status}).",
     "advanced.errors.json": "Svar från avancerade inställningar var inte giltig JSON.",
     "advanced.sidecar.stdio_only": "Endast tillgänglig i stdio-läge. Denna HTTP-server har ingen inställnings-UI-sidovagn att fästa.",
-    "advanced.enable_dev_mode.confirm": "⚠ Aktivera utvecklarläge?\n\nEfter omstart kommer dolda utvecklarverktyg att exponeras för anslutna AI-agenter. Aktivera endast för utveckling och testning.",
-    "advanced.dev_tools_security_policy_access.confirm": "⚠ Låt utvecklarverktyg ändra säkerhetspolicyer?\n\nMedan utvecklarläget är aktiverat kommer anslutna AI-agenter att kunna skriva om verktygens säkerhetspolicyer, lägga till eller ta bort godkännandeportar per verktyg, och godkänna eller neka väntande godkännanden – inklusive deras egna portade anrop. Aktivera endast vid testning av policyer.",
+    "advanced.enable_dev_mode.confirm": "⚠ Aktivera utvecklarläge?\n\nEfter omstart exponeras ett dolt utvecklarverktyg för anslutna AI-agenter. Det kan ändra serverinställningar och starta om servern. Aktivera endast för utveckling och testning.",
+    "advanced.dev_tools_security_policy_access.confirm": "⚠ Låta utvecklarverktyget ändra säkerhetspolicys?\n\nMedan utvecklarläget är aktiverat kommer anslutna AI-agenter att kunna skriva om verktygens säkerhetspolicys, lägga till eller ta bort godkännandespärrar per verktyg samt godkänna eller neka väntande godkännanden – inklusive sina egna spärrade anrop. Aktivera endast under policytestning.",
     "advanced.code_mode_saved_tools_path.addon_locked": "Hårdkodad till <code>/data/saved_tools.json</code> i app-läge (tilläggsläge) så att sparade verktyg överlever uppdateringar.",
     "advanced.code_mode_saved_tools_path.blank_warning": "Om tom, sparas anpassade verktyg endast i minnet och förloras vid omstart.",
     "policies.errors.conflict": "{operation} misslyckades: policyn ändrades i en annan flik eller session. Ladda om och tillämpa dina ändringar igen.",
@@ -366,7 +421,7 @@
     "policies.errors.corrupt_suffix": " (tool_policy.json verkar vara skadad; redigera eller ta bort den i serverns datakatalog)",
     "policies.errors.load_detail": "Misslyckades med att ladda policy: {detail}",
     "policies.errors.update_tool": "Misslyckades med att uppdatera verktygets säkerhetspolicy: {message}",
-    "policies.errors.wildcard_rule": "En ovillkorlig \"*\"-regel i den här vita listan godkänner varje verktyg, så den här strömbrytaren kan inte spärra ett. Ta bort den regeln på fliken Tool Security Policies först.",
+    "policies.errors.wildcard_rule": "En ovillkorlig \"*\"-regel i den här vita listan godkänner varje verktyg, så den här strömbrytaren kan inte spärra ett. Ta bort den regeln på fliken [%key:tabs.policies%] först.",
     "policies.errors.remove_rule": "Misslyckades med att ta bort regel: {message}",
     "policies.errors.master_save": "Ändringen av verktygets säkerhetspolicyer sparades inte. Servern har fortfarande det tidigare värdet.",
     "policies.errors.manage_tool_save": "Ändringen av policyredigeringsverktyget sparades inte. Servern har fortfarande det tidigare värdet.",
@@ -394,8 +449,8 @@
     "policies.card.add_and_title_allow": "Lägg till ett villkor som också måste matcha. Detta villkor godkänner sedan färre anrop.",
     "policies.card.and_hint": "Måste också matcha: {condition}",
     "policies.card.remove_condition": "Ta bort villkor",
-    "policies.card.never_matches": "Inget enskilt värde för {path} uppfyller alla dess predikat i det här villkoret. För ett listargument, använd \"contains\" för varje värde det måste innehålla.",
-    "policies.card.never_matches_allow": "Inget enskilt värde för {path} uppfyller alla dess predikat i det här villkoret. För att godkänna ett listargument, använd \"is one of\" med varje värde dess objekt kan ha.",
+    "policies.card.never_matches": "Inget enskilt värde för {path} uppfyller alla dess predikat i det här villkoret. För ett listargument, använd \"[%key:policies.operators.contains%]\" för varje värde det måste innehålla.",
+    "policies.card.never_matches_allow": "Inget enskilt värde för {path} uppfyller alla dess predikat i det här villkoret. För att godkänna ett listargument, använd \"[%key:policies.operators.in%]\" med varje värde dess objekt kan ha.",
     "policies.card.confirm_loosen": "Denna ändring kan godkänna anrop till \"{tool}\" som behövde ditt godkännande tidigare. Spara den?",
     "policies.card.stale_not_saved": "Principen lästes in på nytt innan denna ändring sparades. Gör ändringen igen.",
     "policies.card.save_pending": "En ändring sparas fortfarande eller så läses principen in på nytt. Försök igen om en stund.",
@@ -436,7 +491,7 @@
     "policies.editor.validation.argument_required": "argument krävs",
     "policies.editor.validation.still_loading": "läser fortfarande in, försök igen om en stund",
     "policies.pending.offline": "Förlorade kontakten med servern ({message}). Försöker igen.",
-    "policies.pending.disabled": "Verktygssäkerhetsprinciper är avstängda. Slå på dem och starta om HA-MCP för att aktivera styrning.",
+    "policies.pending.disabled": "Verktygssäkerhetspolicyer är avstängt. Slå på det för att aktivera spärrar.",
     "policies.pending.unavailable": "Direktgodkännanden inte tillgängliga. Kontrollera HA-MCP-loggen.",
     "policies.pending.expires": "Förfaller: {time}",
     "policies.pending.already_decided": "Det här godkännandet är redan {decision}, möjligen i en annan flik eller session.",
@@ -445,6 +500,14 @@
     "policies.pending.invalid_token": "Denna godkännandetoken är inte längre giltig (redan förbrukad eller utgången).",
     "policies.pending.action_failed": "Godkännandeåtgärden misslyckades: {detail}",
     "policies.pending.announcement": "Väntande godkännanden: {count}",
+    "policies.pending.approve_all": "Godkänn alla ({count})",
+    "policies.pending.deny_all": "Neka alla ({count})",
+    "policies.pending.confirm_approve_all": "Godkänn alla {count} väntande begäranden?\n\n{tools}\n\nVar och en körs med de argument som visas på dess kort.",
+    "policies.pending.bulk_approved": "Godkände {applied} av {count} begäranden.",
+    "policies.pending.bulk_denied": "Nekade {applied} av {count} begäranden.",
+    "policies.pending.bulk_expired": "Utgick innan ditt beslut: {tools}.",
+    "policies.pending.bulk_already_decided": "Redan avgjorda: {tools}.",
+    "policies.pending.bulk_unknown_token": "Inte längre väntande: {tools}.",
     "visibility.errors.reach_server": "Kunde inte nå servern: {message}",
     "visibility.errors.corrupt_suffix": " (entity_visibility.json verkar vara skadad; redigera eller ta bort den i serverns datakatalog)",
     "visibility.errors.load_detail": "Misslyckades med att ladda synlighetskonfiguration: {detail}",
@@ -455,14 +518,12 @@
     "advanced.homeassistant_token.help": "Endast visning. Anges via HOMEASSISTANT_TOKEN. Maskerad här av säkerhetsskäl.",
     "advanced.timeout.label": "HA begäran timeout (s)",
     "advanced.timeout.help": "HTTP-timeout per förfrågan.",
-    "advanced.max_retries.label": "HA begäran max antal försök",
-    "advanced.max_retries.help": "Antal tillåtna försök per misslyckat REST-anrop.",
     "advanced.verify_ssl.label": "Verifiera TLS-certifikat",
     "advanced.verify_ssl.help": "Verifiera Home Assistant-serverns TLS-certifikat. Stäng bara av detta på ett betrott nätverk, för ett självsignerat certifikat eller om värdnamnet inte matchar: det försvagar transportsäkerheten.",
     "advanced.ipv6_allowed_networks.label": "Extra IPv6-nätverk som tillåts",
     "advanced.ipv6_allowed_networks.help": "IPv6-klienter når denna servers egen port endast från det lokala nätverket: loopback, link-local, unique local (fc00::/7) och de nätverk som Home Assistant-värden är direkt ansluten till. IPv4 påverkas inte. Lista andra IPv6-nätverk att tillåta, separerade med kommatecken eller nya rader (till exempel 2001:db8:5::/48). Att lägga till ::/0 tillåter alla IPv6-klienter, inklusive från internet om din router släpper igenom inkommande IPv6.",
     "advanced.fuzzy_threshold.label": "Fuzzy-sökningströskel",
-    "advanced.fuzzy_threshold.help": "Lägre värden tillåter mer tillåtande entitetsmatchning.",
+    "advanced.fuzzy_threshold.help": "Lägre värden tillåter lösare entitetsmatchning. Gäller endast utan HA-MCP-komponenten; med den avgör Home Assistants egna sökning.",
     "advanced.automation_config_time_budget.label": "Tidsbudget för automatiseringskonfiguration (s)",
     "advanced.automation_config_time_budget.help": "Maximal tid som djup sökning lägger på att hämta automationskonfigurationer.",
     "advanced.script_config_time_budget.label": "Tidsbudget för skriptkonfiguration (s)",
@@ -475,34 +536,29 @@
     "advanced.individual_fetch_batch_size.help": "Samtidiga konfigurationshämtningar per ID. Sänk mot 1 på seriella HA-servrar.",
     "advanced.enable_history_query_guardrails.label": "Skyddsregler för historikfrågor",
     "advanced.enable_history_query_guardrails.help": "Avvisa recorder-frågor som överskrider konservativa budgetar för entiteter och tidsintervall. Inaktiverat som standard.",
-    "advanced.hacs_refresh_after_update.label": "Uppdatera komponenten i HACS efter en uppdatering",
-    "advanced.hacs_refresh_after_update.help": "Vid start efter en serveruppdatering, be HACS (Marknadsplatsen i Home Assistant 2026.11+) att kontrollera HA-MCP-förvaret igen, så att dess matchande uppdatering visas direkt i stället för att vänta på nästa bakgrundskontroll. Av som standard; installationer som redan har gjort detta behåller det på.",
+    "advanced.hacs_refresh_after_update.label": "Uppdatera komponenten i Marketplace efter en uppdatering",
+    "advanced.hacs_refresh_after_update.help": "Vid start efter en serveruppdatering, be Marketplace att kontrollera HA-MCP-repot igen så att dess matchande uppdatering visas direkt istället för att vänta på nästa bakgrundskontroll. Av som standard; installationer som redan har gjort detta behåller den på.",
     "advanced.ha_tool_concurrency.label": "Samtidighet för Home Assistant-verktyg",
     "advanced.ha_tool_concurrency.help": "Valfri gräns för yttre Home Assistant-verktygsanrop över alla sessioner. Intern REST-, WebSocket- och per-verktyg-samtidighet förblir oförändrad. 0 behåller obegränsat beteende. Ett anrop som väntar på kapacitet misslyckas efter 60 sekunder.",
     "advanced.dashboard_screenshot_engine_url.label": "URL för skärmbildsmotor för instrumentpanel",
     "advanced.dashboard_screenshot_engine_url.help": "Bas-URL för skärmbildsmotorn. Lämna tomt för automatisk upptäckt av Supervisor. Tillämpas omedelbart.",
-    "advanced.enable_websocket.label": "Aktivera WebSocket",
-    "advanced.enable_websocket.help": "Övervakning av WebSocket-tillstånd. Inaktivering återgår till avsökning (polling) och försämrar många verktyg.",
+    "advanced.instance_identifier.label": "Instansidentifierare",
+    "advanced.instance_identifier.help": "Valfri ensiffrig siffra 0-9. När den är inställd heter varje verktyg som denna server exponera haN_… där N är den siffran (till exempel blir ha_get_overview ha0_get_overview) så att flera Home Assistant-instanser kan vara anslutna utan identiska verktygsnamn. PINNED_TOOLS och sparade verktygsinställningar använder de kanoniska ha_*-namnen. Ett exponerat haN_*-namn accepteras och lagras som det kanoniska namnet. Lämna tomt för att behålla de vanliga ha_-namnen. Kräver omstart; uppdatera klientens verktygslista efteråt.",
+    "advanced.instance_identifier.choices.": "Av",
     "advanced.custom_instructions.label": "Anpassade serverinstruktioner",
     "advanced.custom_instructions.help": "Text som skickas till varje AI-assistent som ansluter, som en del av instruktionerna för MCP-servern – till exempel var anteckningar om hushållet förvaras och när de ska läsas eller uppdateras. Också en del av prompten för Home Assistant-konversationsagenter (Assist) som använder denna verktygsuppsättning. Använd den för vägledning som bör nå alla dina klienter samtidigt; håll den kort och fri från hemligheter. Lämna tom för att inte lägga till något. Kräver omstart; klienter ser ändringen när de ansluter igen.",
     "advanced.enabled_tool_modules.label": "Aktiverade verktygsmoduler",
     "advanced.enabled_tool_modules.help": "Kommaseparerade modulnamn, eller 'all'.",
-    "advanced.enable_dashboard_partial_tools.label": "Verktyg för partiell uppdatering av instrumentpanel",
-    "advanced.enable_dashboard_partial_tools.help": "Token-effektiva partiella instrumentpanelverktyg. Inaktivera för klienter med programmatisk verktygsanvändning.",
     "advanced.mcp_server_name.label": "MCP-servernamn",
     "advanced.mcp_server_name.help": "Rapporteras i MCP-handskakningen.",
     "advanced.mcp_server_version.label": "MCP-serverversion",
     "advanced.mcp_server_version.help": "Standardvärdet är paketets version. Att åsidosätta detta kan förvirra klienter.",
-    "advanced.environment.label": "Miljö",
-    "advanced.environment.help": "development eller production. Påverkar loggningens detaljnivå.",
     "advanced.http_transport_diagnostics.label": "HTTP-transportdiagnostik",
     "advanced.http_transport_diagnostics.help": "Experimentell. Aktivera automatiskt INFO-loggning för HTTP-diagnostik medan servern körs, utan nyttolaster eller autentiseringsuppgifter. Andra loggare förblir oförändrade; uttryckliga åsidosättningar och filter för Home Assistant-loggaren gäller fortfarande. Bekräftar inte klientmottagning. Endast HTTP.",
     "advanced.http_json_response.label": "JSON-svar i stället för strömning",
     "advanced.http_json_response.help": "Experimentell. Returnera ett enda JSON-svar i stället för en SSE-ström. Påverkar alla HTTP-klienter på denna server och inaktiverar strömmad förloppsrapportering för dessa svar. Endast HTTP.",
     "advanced.log_level.label": "Loggnivå",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
-    "advanced.debug.label": "Felsökningsläge",
-    "advanced.debug.help": "Utförlig loggning av förfrågningar. Kan exponera känslig data.",
     "advanced.code_mode_max_duration.label": "Maximal varaktighet för kodläge (s)",
     "advanced.code_mode_max_duration.help": "Tidsbudget i realtid per sandlådekörning.",
     "advanced.code_mode_max_memory.label": "Maximalt minne för kodläge (byte)",
@@ -514,26 +570,35 @@
     "advanced.code_mode_saved_tools_path.label": "Sökväg för sparade verktyg",
     "advanced.code_mode_saved_tools_path.help": "JSON-fil som används för att spara anpassade verktyg mellan omstarter.",
     "advanced.extra_yaml_write_keys.label": "Extra YAML-skrivnycklar",
-    "advanced.extra_yaml_write_keys.help": "Extra toppnivånycklar som ha_config_set_yaml kan skriva utöver de inbyggda, för YAML-första integrationer på den här installationen (t.ex. alert2). Ange en nyckel per rad eller separera nycklar med kommatecken. Nycklar som omdefinierar Home Assistants egna förtroendegräns kan aldrig läggas till och ignoreras. Kräver anpassad komponent 1.2.4 eller nyare.",
-    "advanced.redact_app_option_keys.label": "Extra appalternativnycklar att dölja",
-    "advanced.redact_app_option_keys.help": "Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar vars schema lagrar en hemlighet som klartext (till exempel backup_password). Separera namn med kommatecken eller nya rader. Ett namn gäller för varje app; skriv app_slug:name för att begränsa det till en app. Att namnge en alternativgrupp täcker varje alternativ i den. Används endast när Dölj hemligheter är aktiverat. Tom som standard.",
+    "advanced.extra_yaml_write_keys.help": "Extra nycklar på toppnivå som ha_config_set_yaml kan skriva utöver de inbyggda, för YAML-först-integrationer på denna installation (t.ex. alert2). Ange en nyckel per rad eller separera nycklar med kommatecken. Nycklar som omdefinierar Home Assistants egna förtroendegräns kan aldrig läggas till och ignoreras.",
+    "advanced.strict_bps_ungated_tools.label": "Bekräftelsenyckel för best practice per verktyg",
+    "advanced.strict_bps_ungated_tools.help": "Vilka av verktygen som täcks av det strikta läget som behöver bekräftelsenyckeln. Avmarkera ett verktyg på inställningssidan för att låta klienter anropa det utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg som har undantagits, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder att varje täckt verktyg behöver nyckeln. ha_call_service och ha_manage_pipeline kan köra och ändra automatiseringar, så att undanta dem ger klienter ett sätt att kringgå nyckeln på de andra verktygen.",
+    "advanced.redact_app_option_keys.label": "Extra namn att dölja",
+    "advanced.redact_app_option_keys.help": "Namn som ska döljas, separerade med kommatecken eller nya rader. Ett namn är ett app-alternativ (tillägg) som ska döljas som ett lösenordsfält, för appar vars schema lagrar en hemlighet som ren text (till exempel backup_password), och även ett fält i ett verktygssvar (till exempel access_token). Skriv app:name endast för app-alternativ, app_slug:name för en app, eller entity_id:name (till exempel camera.front_door:access_token) för en entitet: det gäller där ett svar innehåller fältet i entitetens egna post, och ett svar som innehåller det i en annan form behåller det. Endast det listade fältet ersätts: samma värde i ett annat fält, till exempel token i en kameras entity_picture, förblir läsbart om inte det fältet också listas. Ett fält inuti text, till exempel innehållet i en YAML-fil, matchas inte. Medan listan namnger ett fält vägras en skrivning som skickar tillbaka en döljningsmarkör, så ett dolt värde sparas aldrig över det verkliga; för att skriva fältet, ta bort det från listan och läs det igen. Att namnge en alternativgrupp täcker varje alternativ i den. Denna lista lägger bara till de inbyggda döljningarna, som inte kan stängas av här. Döljer endast medan [%key:features.redact_secrets.label%] är på; vägran av en sådan skrivning gäller när som helst ett fält listas. Tom som standard.",
     "advanced.sidecar_pin_port.label": "Inställnings-UI sidovagnsport",
     "advanced.sidecar_pin_port.help": "0 väljer en ledig port vid första start och behåller den för senare omstarter; en port i intervallet låser fast en föredragen port (återgår till en ledig om den är upptagen).",
     "advanced.enable_dev_mode.label": "Utvecklarläge",
-    "advanced.enable_dev_mode.help": "⚠ Registrerar dolda verktyg som kan ändra inställningar och ersätta den körande servern. Det kan också kringgå vissa begränsningar för entitetssynlighet eller annat. Endast för utveckling och testning.",
+    "advanced.enable_dev_mode.help": "⚠ Registrerar ett dolt verktyg som kan ändra inställningar och starta om servern. Det kan också kringgå vissa begränsningar för enheters synlighet eller annat. Endast för utveckling och testning.",
     "advanced.dev_tools_security_policy_access.label": "Åtkomst till säkerhetspolicy för utvecklarverktyg",
-    "advanced.dev_tools_security_policy_access.help": "⚠ När utvecklarläget är aktiverat låter det utvecklarverktygen skriva om verktygens säkerhetspolicyer, lägga till eller ta bort godkännandegrindar per verktyg, och godkänna eller neka väntande godkännanden å dina vägnar – en AI-agent kan acceptera sina egna grindade anrop. Endast för policytestning. Träder i kraft utan omstart.",
+    "advanced.dev_tools_security_policy_access.help": "⚠ Medan utvecklarläget är aktiverat, låter det utvecklarverktyget skriva om verktygens säkerhetspolicys, lägga till eller ta bort godkännandespärrar per verktyg samt godkänna eller neka väntande godkännanden för din räkning – en AI-agent kan godkänna sina egna spärrade anrop. Endast för policytestning. Träder i kraft utan omstart.",
     "addon.secret_path.name": "Åsidosättning av hemlig sökväg",
     "addon.secret_path.description": "Valfri anpassad HTTP-sökväg för MCP-servern. Lämna tom för att använda den automatiskt genererade säkra sökvägen.\n",
     "addon.enable_security_policy_tool.name": "Låt AI-agenter redigera verktygens säkerhetspolicyer",
-    "addon.enable_security_policy_tool.description": "Registrerar verktyget ha_manage_security_policy, vilket låter anslutna AI-agenter läsa och skriva om verktygens säkerhetspolicyer – inklusive att ta bort godkännandegrindar. Avstängt som standard. Oberoende av alternativet Verktygssäkerhetspolicyer ovan: detta styr vem som kan redigera reglerna, inte om de verkställs. Verktyget kan inte se eller besluta om väntande godkännanden. För att behålla en människa i loopen, grinda verktyget innan du aktiverar det: slå på \"säkerhetsgrindad\" för Hantera säkerhetspolicy under fliken Verktyg i webbgränssnittet. Kräver omstart för att träda i kraft.",
+    "addon.enable_security_policy_tool.description": "Registrerar verktyget ha_manage_security_policy, vilket låter anslutna AI-agenter läsa och skriva om verktygens säkerhetspolicyer – inklusive att ta bort godkännandegrindar. Avstängt som standard. Oberoende av alternativet Verktygssäkerhetspolicyer ovan: detta styr vem som kan redigera reglerna, inte om de verkställs. Verktyget kan inte se eller besluta om väntande godkännanden. För att behålla en människa i loopen, grinda verktyget innan du aktiverar det: slå på \"[%key:tools.states.security_gated%]\" för Hantera säkerhetspolicy under fliken [%key:tabs.tools%] i webbgränssnittet. Kräver omstart för att träda i kraft.",
     "addon.disabled_tools.name": "Inaktiverade verktyg (kommaseparerade)",
-    "addon.disabled_tools.description": "Verktyg som listas här är tvingade att vara avstängda och låsta i webbinställningsgränssnittet (fliken Verktyg) – de kan inte återaktiveras där utan att först avmarkera detta alternativ. En liten uppsättning obligatoriska verktyg (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan inte inaktiveras och fortsätter att köras även om de listas här. ha_get_skill_guide kan endast inaktiveras när strikt bästa praxis-läge (enable_strict_mandatory_bps) är avstängt. Kommaseparerade verktygsnamn (t.ex. ha_call_event,ha_eval_template).",
+    "addon.disabled_tools.description": "Verktyg som listas här är tvingade att vara avstängda och låsta i webbinställningsgränssnittet (fliken [%key:tabs.tools%]) – de kan inte återaktiveras där utan att först avmarkera detta alternativ. En liten uppsättning obligatoriska verktyg (ha_search, ha_get_overview, ha_get_state, ha_report_issue, ha_manage_backup) kan inte inaktiveras och fortsätter att köras även om de listas här. ha_get_skill_guide kan endast inaktiveras när strikt bästa praxis-läge (enable_strict_mandatory_bps) är avstängt. Kommaseparerade verktygsnamn (t.ex. ha_call_event,ha_eval_template).",
     "addon.pinned_tools.name": "Fästa verktyg (kommaseparerade)",
-    "addon.pinned_tools.description": "Verktyg som listas här är låsta som fästa – de visas överst på fliken Verktyg och kan inte lossas från webbinställningsgränssnittet utan att först avmarkera detta alternativ. Användbart i kombination med Verktygssökning. Kommaseparerade verktygsnamn.",
+    "addon.pinned_tools.description": "Verktyg som listas här är låsta som fästa – de visas överst på fliken [%key:tabs.tools%] och kan inte lossas från webbinställningsgränssnittet utan att först avmarkera detta alternativ. Användbart i kombination med Verktygssökning. Kommaseparerade verktygsnamn.",
+    "addon.cloudflare_access.name": "Cloudflare Access",
+    "addon.cloudflare_access.description": "För en Cloudflare Tunnel till porten för denna app (tillägg) bakom en Cloudflare Access-applikation, som en med Managed OAuth. När båda fälten har angetts behöver en förfrågan som kommer via Cloudflare en giltig Access-token för den applikation som avses, annars ges 403. Klienter i ditt lokala nätverk och Home Assistant Ingress behöver ingen. Webhook Proxy-approp som når Home Assistant via Cloudflare avvisas. Kräver omstart.",
+    "addon.cloudflare_access.team_domain.name": "Teamdomän",
+    "addon.cloudflare_access.team_domain.description": "Ditt Cloudflare Zero Trust-teamnamn eller domän, till exempel myteam eller myteam.cloudflareaccess.com.",
+    "addon.cloudflare_access.audience.name": "Applikationens audience-tagg (AUD)",
+    "addon.cloudflare_access.audience.description": "Access-applikationens Application Audience-tagg (AUD), från dess ytterligare inställningar i Cloudflare Zero Trust.",
     "addon_stable.enable_tool_search.description": "Ersätt hela verktygskatalogen med sökbaserad upptäckt. Minskar inaktiv kontext med ungefär 90 %, till cirka 5K tokens. ⚠️ Aktivera INTE detta i klienter med inbyggd verktygssökning / uppskjutna verktyg (claude.ai, Claude Desktop, Claude Code) – de två söklagren krockar, och klientens inbyggda verktygssökning är det bättre valet där; lämna denna avstängd. Huruvida verktyg skjuts upp beror på din klient- och modellkombination: använd detta när din konfiguration läser in hela katalogen i förväg – modeller utan inbyggda uppskjutna verktyg (t.ex. Gemini, OpenAI-kompatibla lokala modeller, Claude Haiku), klienter som infogar alla verktygsscheman oavsett modell (t.ex. GitHub Copilot CLI), eller mindre kontextfönster. Vissa Codex-modeller och ChatGPT inkluderar också uppskjutna verktyg – kontrollera din klient/modell direkt för att bekräfta dess funktioner så att du inte lämnar detta aktiverat i onödan. Verktyg hittas via ha_search_tools och exekveras via kategoriserade proxyservrar (läs/skriv/ta bort). Kräver omstart av appen (tillägget) för att träda i kraft – återanslut eller uppdatera sedan MCP-servern i din AI-klient så att den läser om verktygslistan. Enbart omstart av appen (tillägget) uppdaterar INTE en klients cachade verktygslista; detta gäller efter att du har ändrat någon inställning här.",
     "policies.global.event_decisions.label": "Tillåt godkännande/nekande från Home Assistant-händelser",
-    "policies.global.event_decisions.help": "Av som standard. När funktionen är aktiverad avgör en <code>ha_mcp_approval_response</code>-händelse som innehåller en väntande begärans token, ett beslut och PIN-koden nedan den begäran – så att din egen notifieringsautomatisering kan godkänna den från en telefon. Kräver en PIN-kod innan den kan slås på.",
+    "policies.global.event_decisions.help": "Av som standard. När det är aktiverat avgör en <code>ha_mcp_approval_response</code>-händelse som bär en väntande förfrågans token, ett beslut och PIN-koden nedan den förfrågan — så att din egen automatisering kan godkänna den från en telefon. Varje hållen förfrågan meddelas som <code>ha_mcp_approval_requested</code> med dess verktyg, argument, utgångstid och token, så att automatisering kan skicka en Companion app-notis med knapparna Godkänn och Nekas; FAQ:n har ett färdigt exempel. Kräver en PIN-kod innan den kan slås på.",
+    "policies.global.event_decisions.faq_link": "Aviseringsrecept i FAQ:n",
     "policies.global.event_decisions.warning": "En AI-agent med tillräcklig behörighet kan gissa eller få tag på denna PIN-kod – genom att fråga dig efter den, eller genom att skriva en automatisering som läser av den från en svarsstöt – och sedan godkänna sina egna begäranden. Home Assistant kan inte skilja på en händelse som utlösts av din automatisering och en som utlösts av en agent, så PIN-koden är det enda som skiljer dem åt. Att slå på detta innebär ett accepterande av den begränsningen. Beslut i listan Väntande påverkas inte – på inställnings-UI som servern själv tillhandahåller. Stdio-sidovagnens inställningssida ställer in PIN-koden och policyn, men kan inte lista eller fatta beslut om väntande godkännanden: de finns i serverprocessen som den inte når.",
     "policies.global.pin.label": "Godkännande-PIN",
     "policies.global.pin.help": "Minst 4 tecken. Lagras som en saltad hash och visas aldrig igen, och hålls utanför policydokumentet så att inget som läser eller skriver policy bär med sig den. Fem felaktiga PIN-koder inom fem minuter stänger kanalen under resten av det tidsfönstret – listan Väntande på serverns egna inställnings-UI fortsätter att fungera (stdio-sidovagnens sida kan inte visa den).",
@@ -553,9 +618,9 @@
     "policies.operations.clear_pin": "Ta bort PIN"
   },
   "tools": {
-    "ha_bulk_control": {
-      "title": "Masskontroll",
-      "description": "Hantera explicita åtgärder eller en deterministisk strukturell massåtgärd."
+    "ha_call_assist": {
+      "title": "Styr enheter",
+      "description": "Anropa ett av Home Assistants egna Assist-verktyg för att styra enheter: slå på eller av, öppna eller stäng, lås eller lås upp, tryck på en knapp, ställ in ett läge eller stoppa, och ställ in belysning, klimatanläggning, fläktar, luftfuktare, mediaspelare, robotdammsugare och gräsklippare."
     },
     "ha_call_event": {
       "title": "Anropa Händelse",
@@ -563,7 +628,7 @@
     },
     "ha_call_service": {
       "title": "Anropa Tjänst",
-      "description": "Anropa valfri Home Assistant-tjänst eller ett engångs-WebSocket-kommando: den ultimata utvägen."
+      "description": "Anropa valfri Home Assistant-tjänst eller WebSocket-kommando: den allsidiga utvägen."
     },
     "ha_config_delete_dashboard": {
       "title": "Ta bort Dashboard",
@@ -575,7 +640,7 @@
     },
     "ha_config_get_automation": {
       "title": "Hämta Automatiseringskonfiguration",
-      "description": "Hämta en Home Assistant-automations lagrade konfiguration."
+      "description": "Hämta konfigurationen för en Home Assistant-automation."
     },
     "ha_config_get_calendar_events": {
       "title": "Hämta Kalenderhändelser",
@@ -671,7 +736,7 @@
     },
     "ha_config_set_helper": {
       "title": "Skapa eller Uppdatera Hjälpare",
-      "description": "Skapa eller uppdatera Home Assistant-hjälpare: lagringstyper, alla hjälpare"
+      "description": "Skapa eller uppdatera Home Assistant-hjälpare: lagringstyper, alla hjälparflöden som HA listar och konfigurationsunderposter."
     },
     "ha_config_set_label": {
       "title": "Skapa eller Uppdatera Etikett",
@@ -693,17 +758,13 @@
       "title": "Ta bort Fil",
       "description": "Ta bort en fil från tillåtna kataloger."
     },
-    "ha_dev_manage_server": {
+    "ha_dev_manage_mcp_server": {
       "title": "Hantera MCP-server (dev)",
-      "description": "Hantera den körande ha-mcp-servern själv (utvecklarläge)."
-    },
-    "ha_dev_manage_settings": {
-      "title": "Hantera Serverinställningar (dev)",
-      "description": "Hantera ha-mcp-serverinställningar och ytorna Verktyg/Policyer/Säkerhetskopior (utvecklarläge)."
+      "description": "Hantera den körande ha-mcp-servern och dess inställningar (utvecklarläge)."
     },
     "ha_eval_template": {
       "title": "Utvärdera Mall",
-      "description": "Kör en Jinja2-mallrendering eller en automationsvillkorskontroll i Home Assistant."
+      "description": "Utför en Jinja2-mallrendering, en kontroll av automatiseringsvillkor eller en utlösarväntan i Home Assistant."
     },
     "ha_get_app": {
       "title": "Hämta appar (tillägg)",
@@ -715,7 +776,7 @@
     },
     "ha_get_camera_image": {
       "title": "Hämta Kamerabild",
-      "description": "Hämta en ögonblicksbild från en Home Assistant-kameraentitet."
+      "description": "Hämta en stillbild från en Home Assistant-kamera eller bildentitet."
     },
     "ha_get_dashboard_screenshot": {
       "title": "Hämta Skärmdump av Dashboard",
@@ -727,15 +788,11 @@
     },
     "ha_get_entity": {
       "title": "Hämta Entitet",
-      "description": "Hämta entitetsregisterinformation för en eller flera entiteter."
-    },
-    "ha_get_entity_exposure": {
-      "title": "Hämta Entitetsexponering",
-      "description": "Hämta inställningar för entitetsexponering - lista alla eller hämta inställningar för en specifik entitet."
+      "description": "Hämta poster i enhetsregistret, eller utan en entitet, registerinställningar och exponerade entiteter."
     },
     "ha_get_hacs_info": {
-      "title": "Hämta HACS-info",
-      "description": "Hämta HACS (Home Assistant Community Store)-data — sök i butiken eller hämta förvaringsdetaljer."
+      "title": "Hämta Marketplace-information",
+      "description": "Hämta data från Home Assistants Marketplace, det som HACS blev i 2026.11."
     },
     "ha_get_history": {
       "title": "Hämta Entitetshistorik eller Statistik",
@@ -749,21 +806,17 @@
       "title": "Hämta Loggar",
       "description": "Hämta Home Assistant-loggar från olika källor."
     },
-    "ha_get_operation_status": {
-      "title": "Hämta Operationsstatus",
-      "description": "Hämta status för en eller flera enhetsoperationer med realtids WebSocket-verifiering."
-    },
     "ha_get_overview": {
       "title": "Hämta Systemöversikt",
       "description": "Hämta AI-vänlig systemöversikt med intelligent kategorisering."
     },
     "ha_get_state": {
       "title": "Hämta Entitetsstatus",
-      "description": "Hämta aktuell status, tillstånd och attribut för en eller flera entiteter (lampor, strömbrytare, sensorer, klimat, persienner, lås, fläktar"
+      "description": "Hämta aktuell status, tillstånd och attribut för en eller flera entiteter (lampor, strömbrytare, sensorer, klimat, omslag, lås, fläktar etc.)."
     },
     "ha_get_system_health": {
-      "title": "Hämta Systemhälsa (inkl. ZHA/Z-Wave/integrationsdiagnostik)",
-      "description": "Hämta Home Assistant-systemhälsa, inklusive Zigbee (ZHA), Z-Wave JS och diagnostikdumpar per integration."
+      "title": "Hämta systemhälsa (inkl. ZHA-/Z-Wave-/Thread-/Matter-nätverk)",
+      "description": "Hämta Home Assistant-systemhälsa, inklusive Zigbee (ZHA), Z-Wave JS-, Thread- och Matter-nätverk."
     },
     "ha_get_todo": {
       "title": "Hämta Att göra",
@@ -779,11 +832,11 @@
     },
     "ha_list_floors_areas": {
       "title": "Lista Våningar och Områden",
-      "description": "Lista våningar sorterade efter nivå stigande, var och en med sina tilldelade områden kapslade, plus områden utan våning."
+      "description": "Lista våningsplan i den ordning Home Assistant sparar dem, var och en med tillhörande områden inbäddade, samt områden utan våningsplan."
     },
     "ha_list_services": {
-      "title": "Lista Tillgängliga Tjänster",
-      "description": "Lista tillgängliga Home Assistant-tjänster med valfri paginering och detaljkontroll."
+      "title": "Lista tjänster, kommandon och LLM-verktyg",
+      "description": "Lista tillgängliga Home Assistant-tjänster, WebSocket-kommandon eller LLM API-verktyg."
     },
     "ha_manage_app": {
       "title": "Hantera app (tillägg)",
@@ -803,19 +856,23 @@
     },
     "ha_manage_energy_prefs": {
       "title": "Hantera inställningar för energipanelen",
-      "description": "Hantera inställningar för Home Assistant Energy Dashboard: elnät / solenergi /"
+      "description": "Hantera inställningarna för Home Assistant-energipanelen."
     },
     "ha_manage_hacs": {
-      "title": "Hantera HACS",
-      "description": "Hantera HACS (Home Assistant Community Store) — installera/uppdatera, ta bort, lägga till anpassade förråd, eller uppdatera förråd i"
+      "title": "Hantera Marketplace",
+      "description": "Hantera Home Assistants Marketplace (det som HACS blev i 2026.11): installera, uppdatera, ta bort och lägg till repor."
+    },
+    "ha_manage_logs": {
+      "title": "Hantera Recorder, statistik och loggar",
+      "description": "Hantera Home Assistants recorder, dess långtidsstatistik och dess loggar."
     },
     "ha_manage_pipeline": {
-      "title": "Hantera Assist-pipeline",
-      "description": "Hantera Home Assistant Assist-pipelines."
+      "title": "Hantera Assist",
+      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster, samt anropa verktygen för LLM-API:er som är registrerade i Home Assistant: pipelines, konversationsagenter, talmotorer, satelliter, timerlistor och de verktyg som integrationer ger till assistenter."
     },
     "ha_manage_radio": {
       "title": "Hantera radioenheter (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Hantera Home Assistant-radioenheter — Z-Wave, Zigbee, Matter och Thread."
+      "description": "Hantera Z-Wave, Zigbee (ZHA), Matter och Thread via integrationernas egna WebSocket-kommandon och tjänster."
     },
     "ha_manage_security_policy": {
       "title": "Hantera säkerhetspolicy",
@@ -827,7 +884,7 @@
     },
     "ha_manage_updates": {
       "title": "Hantera uppdateringar",
-      "description": "Hantera Home Assistant-uppdateringar (lista, detaljer, installera, hoppa över) och reparationsärenden (ignorera)."
+      "description": "Hantera Home Assistant-uppdateringar (lista, hämta, uppdatera, installera, hoppa över, clear_skipped, set_channel) och problem i Felsökning (ignorera, avbryt ignorering, åtgärda)."
     },
     "ha_read_file": {
       "title": "Läs fil",
@@ -871,11 +928,11 @@
     },
     "ha_search": {
       "title": "Sök",
-      "description": "Sök efter entiteter (lampor, sensorer, strömbrytare, klimat, etc.) efter namn, domän eller område — OCH inuti automatiseringar/skript"
+      "description": "Sök efter entiteter (lampor, sensorer, strömbrytare, klimat etc.) efter namn, domän eller område – OCH i konfigurationer för automatiseringar/skript/scener/hjälpare/instrumentpaneler – i ett enda anrop."
     },
     "ha_set_area_or_floor": {
-      "title": "Skapa eller uppdatera område eller våning",
-      "description": "Skapa eller uppdatera ett Home Assistant-område eller en våning."
+      "title": "Skapa, uppdatera eller ändra ordning på områden eller våningsplan",
+      "description": "Skapa, uppdatera eller ändra ordning på områden eller våningsplan i Home Assistant."
     },
     "ha_set_device": {
       "title": "Ställ in enhet",
@@ -883,7 +940,7 @@
     },
     "ha_set_entity": {
       "title": "Ställ in entitet",
-      "description": "Uppdatera entitetsegenskaper i entitetsregistret."
+      "description": "Uppdatera poster i enhetsregistret, eller utan entity_id de registeromfattande inställningarna."
     },
     "ha_set_integration": {
       "title": "Ställ in integration",

@@ -1,16 +1,14 @@
 """Verify approval continuations survive MCP serialization and proxy dispatch."""
 
-from unittest.mock import AsyncMock
-
 import pytest
 
 from ha_mcp._vendor.fastmcp import Client, FastMCP
 from ha_mcp._vendor.fastmcp.client.elicitation import ElicitResult
-from ha_mcp._vendor.fastmcp.server.middleware import MiddlewareContext
 from ha_mcp._vendor.mcp import MCPError
 from ha_mcp._vendor.mcp_types import ElicitResult as MCPElicitResult
 from ha_mcp._vendor.mcp_types import InputRequiredResult
-from ha_mcp.policy.approval_queue import ApprovalQueue, PendingApproval
+from ha_mcp.policy import mrtr
+from ha_mcp.policy.approval_queue import ApprovalQueue
 from ha_mcp.policy.middleware import PolicyMiddleware
 from ha_mcp.policy.model import Policy, Rule
 from ha_mcp.transforms.categorized_search import CategorizedSearchTransform
@@ -36,21 +34,23 @@ def server(monkeypatch: pytest.MonkeyPatch) -> ApprovalServer:
     middleware = PolicyMiddleware(
         policy_provider=lambda: Policy(rules=[Rule(tool_name="ha_test_write")]),
         queue=queue,
+        wait_seconds=2,
     )
-    monkeypatch.setattr(middleware, "_wait_for_decision", AsyncMock())
+    monkeypatch.setattr(mrtr, "ROUND_WAIT_SECONDS", 0)
     mcp.add_middleware(middleware)
     return mcp, queue, executed, middleware
 
 
 @pytest.mark.usefixtures("tool_search_default")
-@pytest.mark.anyio
+@pytest.mark.asyncio
 @pytest.mark.parametrize("proxy", [False, True])
 async def test_wire_continuation_is_bound_and_single_use(
     server: ApprovalServer, proxy: bool
 ) -> None:
     """Both direct and categorized calls carry sealed state, not JSON tool content."""
     mcp, queue, executed, _ = server
-    name, args = "ha_test_write", {"value": "original"}
+    name = "ha_test_write"
+    args: dict[str, object] = {"value": "original"}
     if proxy:
         mcp.add_transform(CategorizedSearchTransform())
         name, args = "ha_call_write_tool", {"name": name, "arguments": args}
@@ -74,7 +74,7 @@ async def test_wire_continuation_is_bound_and_single_use(
                 request_state=first.request_state + "tampered",
                 allow_input_required=True,
             )
-        changed = {"value": "changed"}
+        changed: dict[str, object] = {"value": "changed"}
         if proxy:
             changed = {"name": "ha_test_write", "arguments": changed}
         with pytest.raises(MCPError):
@@ -110,30 +110,29 @@ async def test_wire_continuation_is_bound_and_single_use(
         assert executed == ["original"]
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_sdk_automatically_resumes_pending_approval(
-    server: ApprovalServer, monkeypatch: pytest.MonkeyPatch
+    server: ApprovalServer,
 ) -> None:
-    mcp, queue, executed, middleware = server
-    waits = []
+    mcp, queue, executed, _ = server
+    prompts = []
 
-    async def decide_on_resume(
-        ctx: MiddlewareContext, pending: PendingApproval, wait: float
-    ) -> None:
-        waits.append(pending.token)
-        if len(waits) == 2:
-            queue.approve(pending.token)
+    async def approve_pending(*_args: object) -> ElicitResult:
+        pending = queue.list_pending()
+        assert len(pending) == 1
+        assert executed == []
+        prompts.append(pending[0].token)
+        queue.approve(pending[0].token)
+        return ElicitResult(action="accept", content={"decided": True})
 
-    monkeypatch.setattr(middleware, "_wait_for_decision", decide_on_resume)
-    async with Client(mcp, elicitation_handler=accept) as client:
+    async with Client(mcp, elicitation_handler=approve_pending) as client:
         result = await client.call_tool("ha_test_write", {"value": "approved"})
     assert not result.is_error
-    assert len(waits) == 2
-    assert waits[0] == waits[1]
+    assert len(prompts) == 1
     assert executed == ["approved"]
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_legacy_wire_call_uses_normal_error_and_manual_retry(
     server: ApprovalServer,
 ) -> None:
@@ -151,7 +150,7 @@ async def test_legacy_wire_call_uses_normal_error_and_manual_retry(
         assert executed == ["approved"]
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_modern_client_without_elicitation_gets_normal_error(
     server: ApprovalServer,
 ) -> None:

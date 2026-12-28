@@ -2,8 +2,7 @@
 
 from typing import Any
 
-from ...client.rest_client import HomeAssistantError
-from ...errors import ErrorCode, create_error_response
+from ...client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from ...utils.registry_update_lock import registry_update_lock
 from ..component_helper_collections import (
     collection_payload,
@@ -12,13 +11,12 @@ from ..component_helper_collections import (
     write_helper_item,
 )
 from ..config_write_helpers import apply_entity_category
-from ..helpers import raise_tool_error, ws_failure_code
-from ..ws_waiters import wait_for_entity_registered
+from ..core_refusals import failure_text, later_write_warning, raise_core_refusal
+from ..ws_waiters import verify_entity_registered
 from .core_payload import (
     with_create_defaults,
 )
 from .icon_route import icon_targets, note_hidden_icon
-from .registry import _ws_error_msg
 from .schemas import (
     _attach_helper_skill,
     _helper_response,
@@ -62,19 +60,20 @@ async def _apply_create_entity_registry(
         update_message["area_id"] = area_id if area_id else None
     if labels is not None:
         update_message["labels"] = labels
-    async with registry_update_lock("entity", entity_id):
-        update_result = await client.send_websocket_message(update_message)
-    if update_result.get("success"):
-        if icon is not None:
-            helper_data["icon"] = icon if icon else None
-        if area_id is not None:
-            helper_data["area_id"] = area_id if area_id else None
-        if labels is not None:
-            helper_data["labels"] = labels
-    else:
+    try:
+        async with registry_update_lock("entity", entity_id):
+            await client.run_ws_command(update_message)
+    except HomeAssistantError as failure:
         warnings.append(
-            f"Helper created but entity registry update failed: {_ws_error_msg(update_result)}"
+            later_write_warning("Helper created", "entity registry update", failure)
         )
+        return
+    if icon is not None:
+        helper_data["icon"] = icon if icon else None
+    if area_id is not None:
+        helper_data["area_id"] = area_id if area_id else None
+    if labels is not None:
+        helper_data["labels"] = labels
 
 
 async def _apply_create_category(
@@ -87,14 +86,8 @@ async def _apply_create_category(
     """Apply category to a newly created helper entity."""
     if not (category and entity_id):
         return
-    cat_result: dict[str, Any] = {}
-    await apply_entity_category(
-        client, entity_id, category, "helpers", cat_result, "helper"
-    )
-    if "category" in cat_result:
-        helper_data["category"] = cat_result["category"]
-    elif cat_result.get("warnings"):
-        warnings.extend(cat_result["warnings"])
+    await apply_entity_category(client, entity_id, category, "helpers", helper_data)
+    warnings.extend(helper_data.pop("warnings", []))
 
 
 async def _execute_create_simple_helper(
@@ -109,18 +102,11 @@ async def _execute_create_simple_helper(
     MandatoryBPS: bool,
     fields: dict[str, Any],
 ) -> dict[str, Any]:
-    """Execute the create path for a simple (non-flow) helper type."""
-    # Core says which types need a name (a tag does not). A blank one it would
-    # store for a zone or person is refused, as their dialogs refuse it.
-    if name is not None and not name.strip():
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "name cannot be blank.",
-                context=_simple_helper_error_context(helper_type),
-            )
-        )
+    """Execute the create path for a simple (non-flow) helper type.
 
+    The name goes to Core as given: its schema for the type says whether one
+    is needed and what it takes.
+    """
     item_icon, registry_icon = await icon_targets(client, helper_type, "create", icon)
     message = _build_create_message(helper_type, name, item_icon, fields)
     native = await _create_via_component(
@@ -141,17 +127,14 @@ async def _execute_create_simple_helper(
         _attach_helper_skill(create_response, MandatoryBPS)
         return create_response
 
-    result = await client.send_websocket_message(message)
-    if not result.get("success"):
-        raise_tool_error(
-            create_error_response(
-                ws_failure_code(result),
-                f"Failed to create helper: {result.get('error', 'Unknown error')}",
-                context=_simple_helper_error_context(helper_type, name=name),
-            )
+    try:
+        helper_data = await client.run_ws_command(message)
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            "Failed to create helper",
+            refusal,
+            _simple_helper_error_context(helper_type, name=name),
         )
-
-    helper_data = result.get("result", {})
     warnings: list[str] = []
     entity_id, lookup_error = await _created_entity_id(client, helper_type, helper_data)
     given = [
@@ -175,17 +158,13 @@ async def _execute_create_simple_helper(
         )
         warnings.append(f"{helper_type} created, but {reason}{not_applied}.")
 
+    # What the wait found of the entity: no_state_yet, disabled_by, hint.
+    checked: dict[str, Any] = {}
     # Tags live in their own tag registry and never appear in /api/states/<entity_id> —
     # polling there always 404s for the full timeout (~10s per tag), burning CI time.
     if wait and entity_id and helper_type != "tag":
-        try:
-            registered = await wait_for_entity_registered(client, entity_id)
-            if not registered:
-                warnings.append(
-                    f"Helper created but {entity_id} not yet queryable. It may take a moment to become available."
-                )
-        except Exception as e:  # noqa: BLE001
-            warnings.append(f"Helper created but verification failed: {e}")
+        await verify_entity_registered(client, entity_id, checked)
+        warnings.extend(checked.pop("warnings", []))
 
     if entity_id:
         await _apply_create_entity_registry(
@@ -208,6 +187,7 @@ async def _execute_create_simple_helper(
         entity_id=entity_id,
         message=f"Successfully created {helper_type}" + (f": {name}" if name else ""),
         warnings=warnings,
+        **checked,
     )
     _attach_helper_skill(create_response, MandatoryBPS)
     return create_response
@@ -219,7 +199,7 @@ async def _created_entity_id(
     """The new helper's entity_id, and why it could not be read.
 
     Core's create replies with the stored item, which has no entity_id, so
-    only the registry knows it: a tag's, zone's or person's entity_id follows
+    only the registry knows it: a tag's, person's or zone's entity_id follows
     its name, and ``<type>.<id>`` can be a renamed entity of another helper,
     in which case Core suffixes the new one. The helper already exists, so a
     failed read is reported rather than raised: a caller retrying would create
@@ -228,7 +208,7 @@ async def _created_entity_id(
     try:
         entity_id = await registry_entity_id(client, helper_type, helper_data.get("id"))
     except (HomeAssistantError, OSError, TimeoutError) as err:
-        return None, str(err)
+        return None, failure_text(err)
     return entity_id, None
 
 

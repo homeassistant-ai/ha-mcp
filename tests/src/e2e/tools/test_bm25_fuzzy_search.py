@@ -1,8 +1,10 @@
 """
 E2E tests for BM25 fuzzy search (issue #851).
 
-Tests that BM25 scoring improves search quality for:
-- Multi-word queries where terms exist but are not adjacent (the "dryer override" case)
+BM25 serves these without the component; with it Home Assistant's own searches
+must meet the same expectations, except where a test says otherwise:
+- Multi-word queries where terms exist but are not adjacent (the "dryer override"
+  case); in a config, the component finds only the whole text
 - Underscore/space equivalence in tokenization
 - Noise reduction (returning 0 instead of hundreds of false positives)
 - ha_search fuzzy path with config dict scoring
@@ -13,6 +15,7 @@ import logging
 import pytest
 
 from ..utilities.assertions import assert_mcp_success
+from ..utilities.topology import component_surface_available
 from ..utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -98,10 +101,11 @@ async def test_fuzzy_search_underscore_space_equivalence(mcp_client):
 
 @pytest.mark.asyncio
 async def test_deep_search_fuzzy_multi_word(mcp_client):
-    """Deep search with fuzzy matching finds automations where terms are not adjacent.
+    """Deep search finds an automation by text in its config.
 
-    Mirrors the "dryer override" case from issue #851: query terms exist in the
-    config but not as a contiguous substring.
+    Without the component by two terms that are not adjacent there (the "dryer
+    override" case from issue #851). The component searches a config for the
+    whole text, so there the query is one of the terms.
     """
     # Create an automation with terms that are non-adjacent
     automation_config = {
@@ -128,24 +132,23 @@ async def test_deep_search_fuzzy_multi_word(mcp_client):
     assert_mcp_success(create_result, "Create BM25 test automation")
 
     try:
-        # Search for "dryer override" — terms exist in config but not adjacent
+        query = "bm25_dryer" if component_surface_available() else "dryer override"
         data = await wait_for_tool_result(
             mcp_client,
             tool_name="ha_search",
             arguments={
-                "query": "dryer override",
+                "query": query,
                 "search_types": ["automation"],
                 "limit": 10,
                 "exact_match": False,
             },
             predicate=lambda d: len(d.get("automations", [])) > 0,
-            description="BM25 deep search finds non-adjacent terms",
+            description=f"deep search finds the automation by {query!r}",
         )
 
         automations = data.get("automations", [])
         assert len(automations) > 0, (
-            "BM25 should find the automation where 'dryer' and 'override' "
-            "exist in different config fields"
+            f"Deep search should find the automation by {query!r} in its config"
         )
 
         # Verify exact_match=True does NOT find it (contiguous substring required)

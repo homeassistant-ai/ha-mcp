@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, NotRequired, TypedDict
 
 from ..server_tool_text import SKILL_TOOL_NAME
 from ..transforms import categorize_capability
+from ..transforms.compact_params import summary
 
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp import FastMCP
@@ -66,7 +67,7 @@ def primary_tag(tags: Iterable[str]) -> str:
     The first tag that is not cross-cutting wins, in sorted order; a tool
     tagged only with cross-cutting tags falls back to its first tag, and an
     untagged tool to ``Other``. Exported so the locale check in
-    tests/src/unit/test_locale_parity.py derives the set of reachable group
+    tests/src/unit/ci/test_locale_parity.py derives the set of reachable group
     names from this rule itself — a copy of the rule drifts even when the
     set it reads cannot.
     """
@@ -113,8 +114,8 @@ MANDATORY_TOOLS: set[str] = {
 # install (``npx skills add homeassistant-ai/skills``) may disable the
 # tool whenever strict mode is off. Enforced in three places: here at
 # apply time (authoritative, covers env seeds and hand-edited config),
-# and in the two settings-UI save handlers (_save_tools /
-# _save_feature_flags) so each direction of the conflict gets an
+# and in apply_tool_config / apply_feature_flags, which the settings page
+# and the developer tool share, so each direction of the conflict gets an
 # actionable error.
 BPS_MANDATORY_TOOLS: set[str] = {
     SKILL_TOOL_NAME,
@@ -348,7 +349,7 @@ async def _get_tool_metadata(
             {
                 "name": tool.name,
                 "title": title,
-                "description": (tool.description or "")[:200],
+                "description": summary(tool.description),
                 "tags": tags,
                 "primary_tag": primary,
                 **_capability_fields(

@@ -28,7 +28,7 @@ from ha_mcp._vendor.fastmcp import Client
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.server import HomeAssistantSmartMCPServer
-from ha_mcp.strict_bps import current_strict_bps_ack_key
+from ha_mcp.strict_bps import STRICT_BPS_GATED_TOOLS, current_strict_bps_ack_key
 from ha_mcp.utils.data_paths import get_data_dir
 from ha_mcp.utils.skill_loader import get_skills_dir
 
@@ -155,6 +155,8 @@ _GATED_TOOL_MINIMAL_ARGS: dict[str, dict[str, Any]] = {
     "ha_config_set_helper": {"helper_type": "input_boolean", "name": "x"},
     "ha_config_set_dashboard": {"url_path": "x", "config": {"views": []}},
     "ha_config_set_yaml": {"yaml_path": "automations.yaml", "content": "[]"},
+    "ha_call_service": {"domain": "automation", "service": "trigger"},
+    "ha_manage_pipeline": {"llm_api": "homeassistant"},
 }
 
 
@@ -222,9 +224,9 @@ async def test_write_with_key_from_skill_guide_succeeds(strict_bps_mcp):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tool_name", sorted(_GATED_TOOL_MINIMAL_ARGS))
+@pytest.mark.parametrize("tool_name", sorted(STRICT_BPS_GATED_TOOLS))
 async def test_every_gated_tool_blocked_keyless(strict_bps_mcp, tool_name):
-    """The gate covers all six tools through the real registered surface —
+    """The gate covers every gated tool through the real registered surface —
     not just the automation tool the happy-path tests exercise. The block
     fires before tool-argument validation, so nothing is created."""
     client, _server = strict_bps_mcp

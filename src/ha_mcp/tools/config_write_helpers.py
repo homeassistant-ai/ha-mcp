@@ -2,13 +2,15 @@
 
 Covers skill content attached to write responses (the ``MandatoryBPS``
 parameter), entity category lookup and assignment, reference-validator
-metadata, and the config reload waiter.
+metadata, the config reload waiter, the refusal of a write by a bare id
+that names another storage key, and of a config that is malformed or carries
+a redaction placeholder.
 """
 
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -17,16 +19,113 @@ from pydantic import ValidationError
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import (
-    HomeAssistantAPIError,
-    HomeAssistantAuthError,
     HomeAssistantConnectionError,
+    HomeAssistantError,
 )
+from ..errors import ErrorCode, create_error_response
+from ..redaction import sentinel_option_keys
+from ..utils.python_sandbox import safe_execute
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
+)
+from .core_refusals import failure_warning, later_write_warning
+from .helpers import (
+    extract_tool_error_message,
+    raise_tool_error,
+    read_or_warn,
+    reject_malformed_list_fields,
 )
 from .ws_waiters import _get_waiter_ws_client, _ws_cleanup, _ws_subscribe_all
 
 logger = logging.getLogger(__name__)
+
+
+def transform_config(
+    expression: str, config: dict[str, Any]
+) -> tuple[dict[str, Any], list[str]]:
+    """Run a python_transform on the stored config.
+
+    Returns the result and where the stored config already held placeholder
+    text, read first because the transform edits the config in place.
+    """
+    held = sentinel_option_keys(config)
+    return safe_execute(expression, config), held
+
+
+def reject_malformed_config(
+    config: dict[str, Any],
+    list_keys: tuple[str, ...],
+    context: dict[str, Any],
+    *,
+    held: Sequence[str] = (),
+    **source: Any,
+) -> None:
+    """Refuse malformed list fields, and values carrying a redaction placeholder.
+
+    A config read under redact_secrets holds a placeholder where a webhook
+    trigger's id was; written back, it would replace the id (#3293). Refused
+    whether the flag is on or off, like the other redaction write guards. A
+    config that breaks both rules is told both. ``held`` are the places where
+    the stored config already had such text, which a python_transform keeps.
+    """
+    paths = [path for path in sentinel_option_keys(config) if path not in held]
+    try:
+        reject_malformed_list_fields(config, list_keys, context, **source)
+    except ToolError as malformed:
+        if not paths:
+            raise
+        also = f" Also: {extract_tool_error_message(malformed)}"
+    else:
+        also = ""
+    if not paths:
+        return
+    if source.get("source") == "python_transform":
+        suggestion = (
+            "Leave those values as the stored config has them: python_transform "
+            "edits the stored config, which holds the real values"
+        )
+    else:
+        suggestion = (
+            "Edit the stored config with python_transform, which keeps the real values"
+        )
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_INVALID_PARAMETER,
+            f"config carries redaction placeholders at: {', '.join(paths)}. "
+            f"Home Assistant would store them over the real values.{also}",
+            context=context,
+            suggestions=[suggestion],
+        )
+    )
+
+
+def refuse_write_by_bare_id_of_another_key(
+    domain: str, identifier: str, storage_key: str | None
+) -> None:
+    """Refuse a write by a bare id that resolved to another storage key.
+
+    The resolvers return another key for a bare id only when nothing is stored
+    under it and the entity ``<domain>.<id>`` belongs to that key; writing there
+    would overwrite that object instead of creating one under the bare key.
+    """
+    if storage_key in (None, identifier) or identifier.startswith(f"{domain}."):
+        return
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.VALIDATION_FAILED,
+            f"No {domain} is stored under key '{identifier}', so nothing was "
+            f"written; {domain}.{identifier} is the {domain} whose storage key "
+            f"is '{storage_key}'",
+            suggestions=[
+                f"Pass '{domain}.{identifier}' to update that {domain}",
+                (
+                    f"To create a new {domain}, pass a key whose {domain}.<key> "
+                    f"entity_id no other {domain} has"
+                ),
+            ],
+            context={f"{domain}_id": identifier, "storage_key": storage_key},
+        )
+    )
 
 
 async def fetch_registry_entry(
@@ -44,34 +143,17 @@ async def fetch_registry_entry(
     entity without the field it wanted (#1947).
     """
     try:
-        result = await client.send_websocket_message(
+        entry: dict[str, Any] = await client.run_ws_command(
             {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
-        if isinstance(result, dict) and result.get("success"):
-            entry = result.get("result")
-            # The registry entry is a dict; anything else (a list, None) is a
-            # malformed read rather than an entry without the field.
-            return entry if isinstance(entry, dict) else None
-        # Shape-guarded rather than relying on a broad except: a non-dict
-        # payload is a malformed read, not a missing field.
-        reason = (
-            (result.get("error") or "request failed")
-            if isinstance(result, dict)
-            else f"unexpected response type: {type(result).__name__}"
-        )
-        if warnings is not None:
-            warnings.append(f"{purpose} unavailable for {entity_id}: {reason}")
-    except (
-        HomeAssistantConnectionError,
-        HomeAssistantAPIError,
-        HomeAssistantAuthError,
-        TimeoutError,
-        OSError,
-    ) as e:
+    except HomeAssistantError as e:
         logger.warning(f"Failed to fetch {purpose} for {entity_id}: {e}")
         if warnings is not None:
-            warnings.append(f"{purpose} unavailable for {entity_id}: {e}")
-    return None
+            warnings.append(
+                failure_warning(f"{purpose} unavailable for {entity_id}", e)
+            )
+        return None
+    return entry
 
 
 def entry_category(entry: dict[str, Any] | None, scope: str) -> str | None:
@@ -104,76 +186,37 @@ async def apply_entity_category(
     entity_id: str,
     category: str,
     scope: str,
-    result_dict: dict[str, Any],
-    entity_type: str = "entity",
+    result: dict[str, Any],
 ) -> None:
-    """Apply a category to an entity via the entity registry.
+    """Assign a category the caller validated; empty clears the scope.
 
-    Updates result_dict in-place: sets ``'category'`` on success, or appends
-    to the top-level ``'warnings'`` list on failure. The list shape mirrors
-    the canonical response contract documented in ``.gemini/styleguide.md`` →
-    *Tool Tags and Return Values*.
-
-    Args:
-        client: HomeAssistantClient instance
-        entity_id: Entity to update
-        category: Category ID to assign; empty clears the scope
-        scope: Category scope (e.g., 'automation', 'script')
-        result_dict: Tool result dict to update with category status
-        entity_type: Human-readable type for warning messages
+    The config is already saved, so a failure is a warning in ``result``.
     """
-    # Best-effort recheck immediately before the write (issue #2159): the
-    # caller validated the category at tool entry, but the config upsert and
-    # registration wait sit between that check and this write — a category
-    # deleted in that window would otherwise be stored dangling (HA does not
-    # validate it). A failed recheck lookup falls through to the write: entry
-    # validation already screened typos, and the config is saved either way.
-    try:
-        check = await client.send_websocket_message(
-            {"type": "config/category_registry/list", "scope": scope}
-        )
-        if isinstance(check, dict) and check.get("success"):
-            valid_ids = {
-                c.get("category_id")
-                for c in check.get("result") or []
-                if isinstance(c, dict)
-            }
-            if category and category not in valid_ids:
-                result_dict.setdefault("warnings", []).append(
-                    f"{entity_type.capitalize()} saved but category "
-                    f"{category!r} no longer exists in the {scope} registry — "
-                    "not applied."
-                )
-                return
-    except Exception as e:  # noqa: BLE001
-        logger.debug(f"Category recheck failed for {entity_id}: {e}")
+    # The save and the wait sit between the caller's check and this write, and
+    # Core stores an unknown id as sent: one deleted meanwhile is not assigned
+    # (#2159). A registry that cannot be read leaves the caller's check standing.
+    from .config_helpers.registry import validate_registry_ids
 
     try:
-        ws_result = await client.send_websocket_message(
+        await validate_registry_ids(client, None, None, {scope: category})
+    except ToolError as gone:
+        result.setdefault("warnings", []).append(extract_tool_error_message(gone))
+        return
+    try:
+        await client.run_ws_command(
             {
                 "type": "config/entity_registry/update",
                 "entity_id": entity_id,
                 "categories": {scope: category or None},
             }
         )
-        if ws_result.get("success"):
-            result_dict["category"] = category or None
-        else:
-            error_detail = ws_result.get("error", {})
-            error_msg = (
-                error_detail.get("message", "Unknown error")
-                if isinstance(error_detail, dict)
-                else str(error_detail)
-            )
-            logger.warning(f"Failed to set category for {entity_id}: {error_msg}")
-            result_dict.setdefault("warnings", []).append(
-                f"{entity_type.capitalize()} saved but failed to set category: {error_msg}"
-            )
-    except Exception as e:  # noqa: BLE001
+    except HomeAssistantError as e:
         logger.warning(f"Failed to set category for {entity_id}: {e}")
-        result_dict.setdefault("warnings", []).append(
-            f"{entity_type.capitalize()} saved but failed to set category: {e}"
+        result.setdefault("warnings", []).append(
+            later_write_warning("Saved", "setting its category", e)
         )
+        return
+    result["category"] = category or None
 
 
 def merge_validation_meta(
@@ -326,6 +369,8 @@ def attach_skill_content(
 ) -> None:
     """In-place attach skill_content to a response, warn on degraded vendor.
 
+    Call it last: a field added afterwards lands behind ``skill_content``.
+
     Resolves ``canonical_files`` and/or ``referenced_files`` via
     :func:`build_skill_content` and attaches the result under
     ``response["skill_content"]`` when non-empty.
@@ -459,7 +504,7 @@ def augment_tool_error_with_skill_content(
     """
     try:
         error_dict = json.loads(str(te))
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         return te
     if not isinstance(error_dict, dict):
         return te
@@ -491,18 +536,19 @@ async def config_reload_waiter(
     async def handler(event: dict[str, Any]) -> None:
         reloaded.set()
 
-    ws_client = await _get_waiter_ws_client(client) if enabled else None
+    ws_client = None
     attached_handlers: list[str] = []
     sub_ids: list[int] = []
-    subscribed = ws_client is not None and await _ws_subscribe_all(
-        ws_client,
-        (event_type,),
-        handler,
-        attached_handlers,
-        sub_ids,
-        "config reload",
-        event_type,
-    )
+    subscribed = False
+    if enabled:
+        try:
+            ws_client = await _get_waiter_ws_client(client)
+            await _ws_subscribe_all(
+                ws_client, (event_type,), handler, attached_handlers, sub_ids
+            )
+            subscribed = True
+        except HomeAssistantConnectionError as e:
+            logger.debug("Cannot watch %s: %s", event_type, e)
 
     async def wait_for_reload() -> bool | None:
         if not subscribed:
@@ -521,22 +567,29 @@ async def config_reload_waiter(
             await _ws_cleanup(ws_client, attached_handlers, sub_ids, handler)
 
 
-def note_reload_outcome(
-    result: dict[str, Any], reloaded: bool | None, *, domain: str, requested: bool
-) -> None:
-    """Warn when a runtime change could not be ordered after a config reload.
-
-    ``reloaded`` is the ``config_reload_waiter`` verdict: False when the
-    reload was never confirmed, None when nothing could watch for it.
-    """
-    if not requested or reloaded:
+async def add_repair_issues(client: Any, result: dict[str, Any]) -> None:
+    """Replace the ``repair_domains`` of a YAML write's component answer with
+    ``repair_issues``: the rows of Core's ``repairs/list_issues`` raised by or
+    about one of those integrations (its ``domain`` or ``issue_domain``), as
+    Core sends them. The write is already applied, so a failed read becomes a
+    warning."""
+    if "repair_domains" not in result:
         return
-    reason = (
-        f"did not confirm the {domain} reload"
-        if reloaded is False
-        else f"could not be watched for the {domain} reload (no WebSocket)"
+    domains = set(result.pop("repair_domains"))
+    warnings: list[str] = result.pop("warnings", [])
+    reply = await read_or_warn(
+        client.run_ws_command({"type": "repairs/list_issues"}),
+        None,
+        warnings,
+        "repairs/list_issues",
+        after_write=True,
     )
-    result.setdefault("warnings", []).append(
-        f"Home Assistant {reason}; the requested runtime change may be "
-        "reverted or lost when the reload completes."
-    )
+    if warnings:
+        result["warnings"] = warnings
+    if reply is None:
+        return
+    result["repair_issues"] = [
+        issue
+        for issue in reply.get("issues") or []
+        if issue.get("domain") in domains or issue.get("issue_domain") in domains
+    ]

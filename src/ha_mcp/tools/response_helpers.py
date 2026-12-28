@@ -10,13 +10,23 @@ from datetime import tzinfo as _TZInfo
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
+    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
+from ..errors import ErrorCode, create_error_response
+from ..redaction import mark_listed_entity
 from .coercion import parse_string_list_param
 from .component_api import get_component_caps
+from .helpers import (
+    exception_to_structured_error,
+    note_unread,
+    raise_tool_error,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,19 +51,22 @@ def project_entity_record(
     record: dict[str, Any],
     fields: list[str] | None,
     attribute_keys: list[str] | None,
+    *,
+    fields_name: str = "fields",
 ) -> tuple[dict[str, Any], str | None]:
     """Apply optional field projection to a HA entity record.
 
     ``fields`` filters which top-level keys to keep (e.g. ["state", "attributes"]).
     ``attribute_keys`` further filters the ``attributes`` sub-dict.
-    Both default None = full payload (no-op).
+    Both default None = full payload (no-op). ``fields_name`` is what the calling
+    tool names ``fields``.
 
     Returns ``(projected_record, warning_string | None)``.  *warning_string* is
-    non-None when ``attribute_keys`` was specified, the original ``attributes``
-    dict was non-empty, and the filter produced an empty result — i.e. the caller
-    supplied only unknown attribute keys (typo guard).  Callers should append the
-    warning to the response ``warnings`` list so the user receives a diagnostic
-    rather than a silently empty ``attributes: {}``.
+    non-None when no name in ``fields`` is a key of the record, else when
+    ``attribute_keys`` matched none of its attributes, found no attributes dict,
+    or had no effect because ``fields`` leaves ``attributes`` out.  Callers should
+    append the warning to the response ``warnings`` list so the user receives a
+    diagnostic rather than a silently empty record or ``attributes: {}``.
 
     Both parameters are already parsed into ``list[str] | None`` — string/CSV inputs
     must be normalised at the call site via ``parse_string_list_param`` (see
@@ -73,10 +86,11 @@ def project_entity_record(
     """
     if not isinstance(record, dict):
         return record, None
-    if fields is not None:
-        keep = set(fields)
-        record = {k: v for k, v in record.items() if k in keep}
     attr_warn: str | None = None
+    if fields is not None:
+        [projected] = project_records([record], fields)
+        attr_warn = result_fields_warning([record], [projected], fields, fields_name)
+        record = projected
     if attribute_keys is not None:
         attrs = record.get("attributes")
         if isinstance(attrs, dict):
@@ -100,6 +114,11 @@ def project_entity_record(
             attr_warn = (
                 f"attribute_keys filter skipped — record 'attributes' is "
                 f"{type(attrs).__name__} (expected dict)"
+            )
+        elif fields is not None and "attributes" not in fields and not attr_warn:
+            attr_warn = (
+                "The attribute filter had no effect: the requested fields leave "
+                "out 'attributes'"
             )
     return record, attr_warn
 
@@ -125,9 +144,9 @@ _COMPACT_RESULT_DROP_ATTRIBUTES: frozenset[str] = frozenset(
 
 
 def compact_service_result(
-    result: Any,
+    result: list[dict[str, Any]],
     target_entity_id: str | None,
-) -> Any:
+) -> list[dict[str, Any]]:
     """Trim a ha_call_service ``result`` list to the compact default (issue #1446).
 
     Compact rules:
@@ -141,30 +160,21 @@ def compact_service_result(
     3. Drop known-heavy attribute keys (``effect_list``, ``hue_scenes``) from
        every record's ``attributes`` dict.
 
-    Returns ``result`` unchanged when it is not a list (defensive — every
-    ha_call_service path now projects a changed-state list), or when the list
-    is empty.
+    Returns ``result`` unchanged when the list is empty.
     """
-    if not isinstance(result, list) or not result:
+    if not result:
         return result
 
-    records: list[Any] = result
+    records = result
     if isinstance(target_entity_id, str) and target_entity_id:
         targets = {t.strip() for t in target_entity_id.split(",") if t.strip()}
         if targets:
-            matched = [
-                r
-                for r in records
-                if isinstance(r, dict) and r.get("entity_id") in targets
-            ]
+            matched = [r for r in records if r.get("entity_id") in targets]
             if matched:
                 records = matched
 
-    compacted: list[Any] = []
+    compacted: list[dict[str, Any]] = []
     for record in records:
-        if not isinstance(record, dict):
-            compacted.append(record)
-            continue
         trimmed = {
             k: v for k, v in record.items() if k not in _COMPACT_RESULT_DROP_TOP_LEVEL
         }
@@ -196,8 +206,8 @@ def project_fields(
     contract / diagnostic keys (e.g. the orchestrator's pagination + partial-
     state keys) without having to reimplement the projection logic.
 
-    ``available_fields`` supplies the complete response schema when *data* was
-    collected narrowly. It affects typo diagnostics only; projection still
+    ``available_fields`` names the keys to offer for an unknown one when *data*
+    was collected narrowly. It affects typo diagnostics only; projection still
     returns only keys present in *data*.
 
     Typo guard: if any requested key does not exist in *data* (excluding the
@@ -220,8 +230,10 @@ def project_fields(
     unknown = sorted(set(parsed) - known_fields - always_keep)
     if unknown:
         available = sorted(k for k in known_fields if k not in always_keep)
-        result.setdefault("warnings", []).append(
-            f"fields {unknown!r} not found in response — available keys: {available!r}"
+        warn_ignored(
+            result,
+            [repr(name) for name in unknown],
+            f"not found in response; available keys: {available!r}",
         )
     return result
 
@@ -239,7 +251,10 @@ def project_records(
     if fields is None:
         return records
     keep = set(fields)
-    return [{k: v for k, v in r.items() if k in keep} for r in records]
+    return [
+        mark_listed_entity(r, {k: v for k, v in r.items() if k in keep})
+        for r in records
+    ]
 
 
 def result_fields_warning(
@@ -309,7 +324,7 @@ async def fetch_ha_timezone(client: Any) -> tuple[str, bool]:
     additive ``info`` field — see ``ComponentCaps.timezone``), return it
     directly with NO REST call. Otherwise falls back to the legacy
     ``client.get_config()`` fetch exactly as before — the path taken when the
-    component is absent, predates the ``timezone`` field, or reports it empty.
+    component is absent or reports it empty.
 
     Staleness trade-off: the component route reads a cached probe, so an HA
     timezone change mid-session keeps serving the value from the last
@@ -324,27 +339,73 @@ async def fetch_ha_timezone(client: Any) -> tuple[str, bool]:
     when the legacy REST fetch raised, in which case *ha_timezone* is always
     ``"UTC"``.
     """
+    ha_timezone, error = await _ha_timezone_or_error(client)
+    if error is not None:
+        logger.warning(
+            "Could not fetch Home Assistant's time zone, using UTC: %s",
+            error,
+            exc_info=error,
+        )
+    return ha_timezone, error is not None
+
+
+async def _ha_timezone_or_error(client: Any) -> tuple[str, Exception | None]:
+    """The time zone, or ``"UTC"`` with what ``/api/config`` failed with."""
     caps = await get_component_caps(client)
     if caps is not None and caps.timezone:
-        return caps.timezone, False
-
+        return caps.timezone, None
     try:
         config = await client.get_config()
-        return config.get("time_zone", "UTC"), False
     except (
         HomeAssistantConnectionError,
         HomeAssistantAPIError,
         HomeAssistantAuthError,
         TimeoutError,
         OSError,
-    ) as _tz_exc:
-        logger.warning(
-            "add_timezone_metadata: failed to fetch HA timezone config — "
-            "falling back to UTC: %s",
-            _tz_exc,
-            exc_info=True,
+    ) as error:
+        return "UTC", error
+    return config.get("time_zone", "UTC"), None
+
+
+async def require_ha_timezone(
+    client: Any, *, needed_for: str, workaround: str
+) -> _TZInfo:
+    """Home Assistant's time zone, refusing the call when it cannot be fetched
+    or this server has no tzdata entry for it.
+
+    *needed_for* ends the refusal message ("..., which <needed_for>");
+    *workaround* is the suggestion that avoids needing the zone. A failed fetch
+    keeps its own code, so a rejected token is not reported as a lost
+    connection.
+    """
+    try:
+        ha_timezone, error = await _ha_timezone_or_error(client)
+    except HomeAssistantCommandNotSent as exc:
+        # Discovery rejected the token before the REST lookup: report that
+        # refusal without sending the token again.
+        ha_timezone, error = "UTC", exc
+    if error is not None:
+        refusal = exception_to_structured_error(
+            error, suggestions=[workaround], raise_error=False
         )
-        return "UTC", True
+        refusal["error"]["message"] = (
+            f"Could not get Home Assistant's time zone, which {needed_for}: {error}"
+        )
+        raise_tool_error(refusal)
+    local_tz, resolved = resolve_local_timezone(ha_timezone)
+    if resolved != ha_timezone:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                f"Could not resolve Home Assistant's time zone, which {needed_for}",
+                context={"home_assistant_timezone": ha_timezone},
+                suggestions=[
+                    "Set a Home Assistant time zone this server's tzdata knows, then retry",
+                    workaround,
+                ],
+            )
+        )
+    return local_tz
 
 
 def resolve_local_timezone(ha_timezone: str) -> tuple[_TZInfo, str]:
@@ -382,7 +443,7 @@ def _convert_timestamp_fields(obj: Any, local_tz: _TZInfo) -> Any:
                     if parsed.tzinfo is None:
                         parsed = parsed.replace(tzinfo=UTC)
                     out[k] = parsed.astimezone(local_tz).isoformat()
-                except (ValueError, TypeError):
+                except ValueError, TypeError:
                     out[k] = v
             else:
                 out[k] = _convert_timestamp_fields(v, local_tz)
@@ -434,13 +495,27 @@ async def add_timezone_metadata(
     return result
 
 
+def warn_ignored(response: dict[str, Any], names: list[str], why: str) -> None:
+    """Name the tool's own inputs that had no effect (a parameter a mode does
+    not use, a response key that does not exist), and why."""
+    if names:
+        response.setdefault("warnings", []).append(f"{', '.join(names)} ignored: {why}")
+
+
 async def _wrap_with_timezone(
     client: Any, data: dict[str, Any], convert_timestamps: bool
 ) -> dict[str, Any]:
     """Fetch the timezone, convert *data* and wrap it; may add top-level ``warnings``."""
-    ha_timezone, fetch_failed = await fetch_ha_timezone(client)
+    failure: Exception | None
+    ha_timezone = "UTC"
+    try:
+        ha_timezone, failure = await _ha_timezone_or_error(client)
+    except (ToolError, HomeAssistantCommandNotSent) as exc:
+        # Enrichment comes after the operation, which may have saved a write.
+        # Preserve its outcome without guessing how to convert timestamps.
+        failure = exc
 
-    if not convert_timestamps:
+    if not convert_timestamps or failure is not None:
         note = "Timestamp fields retain their native format; see the tool description for units."
         result: dict[str, Any] = {
             "data": data,
@@ -450,21 +525,14 @@ async def _wrap_with_timezone(
                 "note": note,
             },
         }
-        if fetch_failed:
-            result["warnings"] = [
-                "Could not fetch Home Assistant timezone; timezone context defaults to UTC."
-            ]
+        if failure is not None:
+            result["warnings"] = []
+            note_unread(
+                result["warnings"],
+                "Home Assistant's time zone, so UTC is used",
+                failure,
+            )
         return result
-
-    if fetch_failed:
-        return {
-            "data": data,
-            "metadata": {
-                "home_assistant_timezone": "UTC",
-                "timestamp_format": "ISO 8601 (UTC)",
-                "note": "Could not fetch Home Assistant timezone — timestamps are in UTC.",
-            },
-        }
 
     local_tz, ha_timezone = resolve_local_timezone(ha_timezone)
     converted_data = _convert_timestamp_fields(data, local_tz)
@@ -474,6 +542,6 @@ async def _wrap_with_timezone(
         "metadata": {
             "home_assistant_timezone": ha_timezone,
             "timestamp_format": f"ISO 8601 ({ha_timezone})",
-            "note": f"Per-record timestamp fields (last_changed, last_updated, last_reported, when, last_triggered) have been converted to {ha_timezone} local time. Query-window boundary fields (period, start_time, end_time) remain in UTC.",
+            "note": f"Per-record timestamp fields (last_changed, last_updated, last_reported, when, last_triggered) are in {ha_timezone} local time where they parsed. Query-window fields (period, start_time, end_time) are not converted.",
         },
     }

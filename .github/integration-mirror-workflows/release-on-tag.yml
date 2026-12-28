@@ -76,23 +76,34 @@ jobs:
             exit 0
           fi
           # -dev. tags are the dev channel: the prerelease flag is what keeps
-          # them away from stable HACS users (HACS filters on it unless the
+          # them away from stable users (the Marketplace filters on it unless the
           # repository's "Pre-release" switch entity is on) and out of
           # GitHub's "latest" release.
           PRERELEASE_FLAG=""
           case "$GITHUB_REF_NAME" in
             *-dev.*) PRERELEASE_FLAG="--prerelease" ;;
           esac
+          # A tag whose hacs.json selects a release ZIP ships the ZIP the main
+          # repository attached to the same build's release (vX.Y.Z, or
+          # vX.Y.Z.devN for this repository's vX.Y.Z-dev.N). It goes up with
+          # the release: a published release is immutable.
+          ASSET=()
+          if jq -e '.zip_release == true' hacs.json >/dev/null; then
+            FILE=$(jq -er '.filename' hacs.json)
+            gh release download "${GITHUB_REF_NAME/-dev./.dev}" \
+              --repo homeassistant-ai/ha-mcp --pattern "$FILE" --dir "$RUNNER_TEMP"
+            ASSET=("$RUNNER_TEMP/$FILE")
+          fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --title "$VER" -F /tmp/notes.md $PRERELEASE_FLAG
+            --title "$VER" -F /tmp/notes.md $PRERELEASE_FLAG "${ASSET[@]}"
 
       - name: Retire superseded dev pre-releases
         # A stable release supersedes every dev pre-release cut before it:
         # the component version on master only moves forward, so when the
         # bare v<version> lands, any existing -dev. tag is for a version at
-        # or below it. HACS's newest-first scan already stops offering those
+        # or below it. The Marketplace's newest-first scan already stops offering those
         # builds once the stable release exists - this step just keeps the
-        # releases page and the HACS version dropdown from accumulating
+        # releases page and the Marketplace's version list from accumulating
         # stale dev builds. The base-version guard (not a blanket wipe)
         # protects a dev build for a HIGHER version that races in between.
         if: ${{ !contains(github.ref_name, '-dev.') }}
@@ -130,7 +141,7 @@ jobs:
 
       - name: Keep the newest five dev pre-releases
         # The main repository keeps its newest five dev pre-releases
-        # (publish-dev.yml); the mirror keeps the same number. HACS reads a
+        # (publish-dev.yml); the mirror keeps the same number. The Marketplace reads a
         # repository's 30 newest releases and installs the default branch
         # when none of them is stable, so a dev channel left to grow for a
         # whole release cycle pushes the stable release out of reach.

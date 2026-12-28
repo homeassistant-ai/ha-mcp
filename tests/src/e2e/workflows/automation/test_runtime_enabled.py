@@ -1,4 +1,5 @@
-"""Runtime control through ha_config_set_automation(enabled=..., run_actions=...)."""
+"""Runtime control through ha_config_set_automation(enabled=..., run_actions=...,
+run_sequence=...)."""
 
 from uuid import uuid4
 
@@ -80,12 +81,13 @@ async def test_config_write_disable_survives_reload(mcp_client, cleanup_tracker)
         {
             "entity_id": identifier,
             "config": {**config, "description": "changed"},
+            "force_replace": True,
             "enabled": False,
             "wait": False,
         },
     )
     assert updated["enabled_applied"] is True
-    assert not any("automation reload" in w for w in updated.get("warnings", []))
+    assert "reload_error" not in updated
     assert await _state(mcp, entity_id) == "off"
 
 
@@ -111,7 +113,7 @@ async def test_python_transform_cannot_store_enabled(mcp_client, cleanup_tracker
             "python_transform": "config['enabled'] = False",
             "config_hash": before["config_hash"],
         },
-        expected_error="runtime-only",
+        expected_error="enabled",
     )
 
     after = await mcp.call_tool_success(
@@ -160,9 +162,32 @@ async def test_run_actions_standalone_and_after_write(mcp_client, cleanup_tracke
         {
             "entity_id": identifier,
             "config": {**config, "description": "changed"},
+            "force_replace": True,
             "run_actions": True,
         },
     )
     assert updated["actions_triggered"] is True
-    assert not any("automation reload" in w for w in updated.get("warnings", []))
+    assert "reload_error" not in updated
     await _last_triggered_after(mcp_client, entity_id, first)
+
+
+@pytest.mark.automation
+async def test_run_sequence_runs_actions_with_variables(mcp_client):
+    """Actions run as the editor runs one: variables reach them and the run's
+    response comes back."""
+    mcp = MCPAssertions(mcp_client)
+
+    result = await mcp.call_tool_success(
+        "ha_config_set_automation",
+        {
+            "run_sequence": [
+                {"variables": {"out": {"state": "{{ trigger.to_state.state }}"}}},
+                {"stop": "done", "response_variable": "out"},
+            ],
+            "variables": {"trigger": {"to_state": {"state": "on"}}},
+            "MandatoryBPS": False,
+        },
+    )
+
+    assert result["action"] == "run_sequence"
+    assert result["response"] == {"state": "on"}

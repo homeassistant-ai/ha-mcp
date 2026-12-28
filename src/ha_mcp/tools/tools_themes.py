@@ -2,12 +2,11 @@
 
 Themes are YAML/file-based: Home Assistant itself exposes no API to create or
 edit theme files. This module covers what CAN be managed at runtime - listing
-the installed themes and selecting the backend default theme. Creating or
-editing custom theme files goes through ha_config_set_yaml (beta, ha-mcp
-custom component); installing community themes goes through HACS.
+the installed themes and selecting the backend default themes through Core's
+``frontend.set_theme``. Theme files are edited with the file and YAML tools and
+installed through the Marketplace.
 """
 
-import logging
 from typing import Annotated, Any, Literal
 
 from pydantic import Field
@@ -15,21 +14,36 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
-from ..client.rest_client import HomeAssistantAPIError
+from ..client.rest_client import (
+    HomeAssistantAdminRequiredError,
+    HomeAssistantCommandError,
+    HomeAssistantCommandNotSent,
+    HomeAssistantConnectionError,
+)
+from ..error_wording import service_call_unauthorized
 from ..errors import ErrorCode, create_error_response
 from .coercion import JSON_STRING_COERCION
+from .component_advice import component_unasked_warning, component_unusable_warning
+from .component_api import (
+    ComponentDiscoveryError,
+    ask_component,
+    get_component_caps,
+)
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
+    extract_tool_error_message,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
+    tool_error_code,
 )
 from .tool_hints import write_hints
-from .util_helpers import summarize_theme_listing, websocket_error_message
-
-logger = logging.getLogger(__name__)
+from .util_helpers import summarize_theme_listing
 
 ThemeAction = Literal["list", "set", "get_engine_theme", "set_engine_theme"]
+
+_WITHOUT_NO_THEME = "Core's theme name for no theme (value_no_theme) is not listed"
 
 
 class ThemesTools:
@@ -52,7 +66,7 @@ class ThemesTools:
         explicit_url = (
             get_global_settings().dashboard_screenshot_engine_url or ""
         ).strip()
-        engine_target = await resolve_engine()
+        engine_target = await resolve_engine(self._client)
         # An explicit URL is never provably paired with a credential. Even on
         # HA OS, _addon_credential_best_effort() hands back the DISCOVERED
         # Puppet app's credential without checking it identifies the engine
@@ -82,8 +96,8 @@ class ThemesTools:
                         ),
                         (
                             "Restore the theme from that account's own "
-                            + "session: Profile > General in the Home "
-                            + "Assistant UI."
+                            + "session: the Theme setting on its Home "
+                            + "Assistant profile page."
                         ),
                     ],
                 )
@@ -96,10 +110,6 @@ class ThemesTools:
                     "No screenshot-engine credential is discoverable in this "
                     "deployment, so the engine account's theme cannot be read "
                     "or written.",
-                    suggestions=[
-                        "This action only applies where a screenshot engine "
-                        "is configured.",
-                    ],
                 )
             )
         return guard.credential
@@ -156,7 +166,7 @@ class ThemesTools:
                     },
                     suggestions=[
                         (
-                            "Something else changed the theme since the "
+                            "The theme may have changed since the "
                             + "warning was emitted -- confirm the intended "
                             + "value before retrying."
                         ),
@@ -170,20 +180,124 @@ class ThemesTools:
         return {"success": True, "data": {"theme": value}}
 
     async def _list_themes(self) -> dict[str, Any]:
-        """Fetch installed theme names and defaults via websocket."""
-        result = await self._client.send_websocket_message(
-            {"type": "frontend/get_themes"}
-        )
-        if not result.get("success"):
-            error_msg = websocket_error_message(result.get("error", "Operation failed"))
+        """Core's ``frontend/get_themes`` answer, whole: every theme with its
+        definition, and the defaults."""
+        try:
+            themes: dict[str, Any] = await self._client.run_ws_command(
+                {"type": "frontend/get_themes"}
+            )
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal("Failed to list themes", refusal, {"action": "list"})
+        return themes
+
+    async def _list_with_no_theme_name(self, *, full: bool) -> dict[str, Any]:
+        """Core's themes, and beside them its name for no theme, which only the
+        component can read (``theme_values.py``).
+
+        Unless ``full``, a theme is its name and modes: an HA-MCP bound on the
+        response, as one published theme file can hold 150,000 characters."""
+        listing = await self._list_themes()
+        response: dict[str, Any] = {
+            "success": True,
+            "data": listing if full else summarize_theme_listing(listing),
+        }
+        try:
+            caps = await get_component_caps(self._client, strict=True)
+            values = await ask_component(self._client, "theme_values")
+        except (ToolError, ComponentDiscoveryError) as exc:
+            if (
+                isinstance(exc, ToolError)
+                and tool_error_code(exc) != ErrorCode.COMPONENT_STARTING
+            ):
+                raise
+            # Core has answered with the themes; only the name is missing.
+            reason = extract_tool_error_message(str(exc))
+            response["warnings"] = [
+                component_unasked_warning(reason, _WITHOUT_NO_THEME)
+            ]
+            return response
+        if values is None:
+            response["warnings"] = [component_unusable_warning(caps, _WITHOUT_NO_THEME)]
+        else:
+            response["value_no_theme"] = values["value_no_theme"]
+        return response
+
+    async def _set_theme(
+        self, theme_name: str | None, theme_name_dark: str | None
+    ) -> dict[str, Any]:
+        """Call ``frontend.set_theme`` over WebSocket, where Core's refusal keeps
+        its text (REST answers it with a bare 400), then read back the defaults
+        Core stored."""
+        service_data = {
+            key: value
+            for key, value in (("name", theme_name), ("name_dark", theme_name_dark))
+            if value is not None
+        }
+        context = {
+            "action": "set",
+            "theme_name": theme_name,
+            "theme_name_dark": theme_name_dark,
+        }
+        list_hint = "Check with ha_manage_theme(action='list')"
+        try:
+            # Core refuses an unknown or missing theme as invalid_format: the
+            # caller's input, answered below, not a server fault to log.
+            await self._client.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": "frontend",
+                    "service": "set_theme",
+                    "service_data": service_data,
+                },
+                expected_error_codes=frozenset({"invalid_format"}),
+            )
+        except HomeAssistantCommandNotSent:
+            raise
+        except HomeAssistantCommandError as refusal:
+            if service_call_unauthorized(refusal.code, str(refusal)):
+                raise HomeAssistantAdminRequiredError(
+                    "Service frontend.set_theme is admin-only in Home Assistant "
+                    "and this token's user is not an administrator"
+                ) from refusal
+            raise_core_refusal(
+                "frontend.set_theme failed",
+                refusal,
+                context,
+                [
+                    "Core's 'name' is theme_name and 'name_dark' is theme_name_dark",
+                    "Call ha_manage_theme(action='list') to see installed themes",
+                ],
+            )
+        except HomeAssistantConnectionError as e:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.SERVICE_CALL_FAILED,
-                    f"Failed to list themes: {error_msg}",
-                    context={"action": "list"},
+                    "frontend.set_theme got no answer, so whether the theme was "
+                    f"set is unknown: {e}",
+                    context={**context, "write_outcome_unknown": True},
+                    suggestions=[f"{list_hint} before retrying"],
                 )
             )
-        return summarize_theme_listing(result.get("result") or {})
+
+        try:
+            listing = await self._list_themes()
+        except HomeAssistantConnectionError as e:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.CONNECTION_FAILED,
+                    "frontend.set_theme was applied, but the defaults could "
+                    f"not be re-read: {e}",
+                    context=context,
+                    suggestions=[list_hint],
+                )
+            )
+        return {
+            "success": True,
+            "data": {
+                "default_theme": listing.get("default_theme"),
+                "default_dark_theme": listing.get("default_dark_theme"),
+            },
+        }
 
     @tool(
         name="ha_manage_theme",
@@ -203,7 +317,7 @@ class ThemesTools:
             Field(
                 description=(
                     "Theme operation: 'list' installed themes, 'set' the "
-                    "backend default theme, or read/restore the screenshot "
+                    "backend default themes, or read/restore the screenshot "
                     "engine account's own per-user theme with "
                     "'get_engine_theme' / 'set_engine_theme'."
                 ),
@@ -213,9 +327,19 @@ class ThemesTools:
             str | None,
             Field(
                 description=(
-                    "Theme name when action='set'. Must be an installed theme; "
-                    "'default' restores the built-in theme, 'none' resets the "
-                    "chosen mode to the built-in default."
+                    "action='set': the default theme, sent as "
+                    "frontend.set_theme's 'name'."
+                ),
+                default=None,
+            ),
+        ] = None,
+        theme_name_dark: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "action='set': the dark-mode default theme, sent as "
+                    "frontend.set_theme's 'name_dark'. For no dark theme, send "
+                    "the value_no_theme that action='list' returns."
                 ),
                 default=None,
             ),
@@ -258,28 +382,34 @@ class ThemesTools:
                 default=None,
             ),
         ] = None,
-        mode: Annotated[
-            Literal["light", "dark"] | None,
+        detail_level: Annotated[
+            Literal["summary", "full"],
             Field(
                 description=(
-                    "Which mode the theme applies to when action='set'. "
-                    "Defaults to light."
+                    "action='list': 'summary' gives the themes' names, their "
+                    "modes and the defaults; 'full' gives Home Assistant's whole "
+                    "answer, every theme with its definition (often very large)."
                 ),
-                default=None,
+                default="summary",
             ),
-        ] = None,
+        ] = "summary",
     ) -> dict[str, Any]:
         """Manage Home Assistant frontend themes.
 
         When NOT to use: themes are YAML files - Home Assistant has no API to
-        create or edit them. Installing community themes goes through HACS
-        (the Marketplace on 2026.11+, both via ha_manage_hacs); editing custom theme files goes through
-        ha_config_set_yaml (beta, edits themes/<name>.yaml keyed by theme name
-        and attempts an automatic theme reload).
+        create or edit them. Installing community themes goes through the
+        Marketplace (ha_manage_hacs); theme files
+        are edited with ha_write_file or ha_config_set_yaml (beta), which
+        reload themes after the edit. After any other change to theme files,
+        ha_reload_core(target='themes') loads them.
 
-        When to use: action='list' discovers installed theme names and the
-        current defaults; action='set' selects the backend default theme
-        (optionally per light/dark mode).
+        When to use: action='list' returns the installed themes, the current
+        defaults and value_no_theme, Home Assistant's theme name for no theme;
+        action='set' selects
+        the backend default theme, the dark-mode one, or both in one call,
+        and returns the defaults Home Assistant then holds. Home Assistant
+        describes frontend.set_theme's fields in
+        ha_list_services(domain='frontend', detail_level='full').
 
         SCREENSHOT-ENGINE ACTIONS (per-user, not the backend default):
         Taking a dashboard screenshot makes the Puppet engine write the saved
@@ -293,17 +423,15 @@ class ThemesTools:
         Giving the engine its own dedicated user and token avoids the issue
         entirely.
 
-        Caveats: action='set' changes the backend-selected default only -
+        Caveats: action='set' changes the backend-selected defaults only -
         users who explicitly picked a theme in their profile keep their
-        choice. Theme names are validated by Home Assistant at call time.
+        choice.
 
         EXAMPLES:
         - List themes: ha_manage_theme(action="list")
         - Set default theme: ha_manage_theme(action="set", theme_name="nord")
-        - Set dark-mode theme: ha_manage_theme(
-              action="set", theme_name="nord", mode="dark")
-        - Restore built-in default: ha_manage_theme(
-              action="set", theme_name="default")
+        - Set light and dark defaults: ha_manage_theme(
+              action="set", theme_name="nord", theme_name_dark="nord_dark")
         - Inspect the engine account's theme: ha_manage_theme(
               action="get_engine_theme")
         - Undo a screenshot's theme change (pass BOTH values from the
@@ -314,7 +442,7 @@ class ThemesTools:
         """
         try:
             if action == "list":
-                return {"success": True, "data": await self._list_themes()}
+                return await self._list_with_no_theme_name(full=detail_level == "full")
 
             if action == "get_engine_theme":
                 return await self._get_engine_theme()
@@ -324,62 +452,17 @@ class ThemesTools:
                     action, value, expected_current, force
                 )
 
-            if not theme_name:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_MISSING_PARAMETER,
-                        "theme_name is required when action='set'",
-                        context={"action": action},
-                        suggestions=[
-                            "Call ha_manage_theme(action='list') to see "
-                            "installed themes",
-                        ],
-                    )
-                )
-
-            service_data: dict[str, Any] = {"name": theme_name}
-            if mode is not None:
-                service_data["mode"] = mode
-            try:
-                await self._client.call_service("frontend", "set_theme", service_data)
-            except HomeAssistantAPIError as e:
-                # HA's REST layer collapses the service's validation detail
-                # ("Theme X not found") into a bare 400 - name the theme here.
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        f"Failed to set theme '{theme_name}': {e}. "
-                        "The theme may not be installed.",
-                        context={
-                            "action": action,
-                            "theme_name": theme_name,
-                            "mode": mode,
-                        },
-                        suggestions=[
-                            "Call ha_manage_theme(action='list') to see "
-                            "installed themes",
-                        ],
-                    )
-                )
-
-            # Re-read the defaults so the agent sees the effective state.
-            listing = await self._list_themes()
-            return {
-                "success": True,
-                "data": {
-                    "theme": theme_name,
-                    # HA applies the theme to light mode when mode is omitted.
-                    "mode": mode or "light",
-                    "default_theme": listing.get("default_theme"),
-                    "default_dark_theme": listing.get("default_dark_theme"),
-                },
-            }
+            return await self._set_theme(theme_name, theme_name_dark)
         except ToolError:
             raise
         except Exception as e:  # noqa: BLE001
             exception_to_structured_error(
                 e,
-                context={"action": action, "theme_name": theme_name, "mode": mode},
+                context={
+                    "action": action,
+                    "theme_name": theme_name,
+                    "theme_name_dark": theme_name_dark,
+                },
                 suggestions=[
                     "Call ha_manage_theme(action='list') to see installed themes",
                     "Verify the Home Assistant connection",

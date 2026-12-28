@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from anyio.to_thread import run_sync as run_in_thread
 from pydantic import ValidationError
@@ -13,7 +13,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..utils.config_write_lock import config_write_guard
-from .approval_queue import ApprovalQueue
+from .approval_queue import ApprovalQueue, DecisionOutcome
 from .decision_pin import clear_pin, is_pin_set, pin_status, set_pin, validate_pin
 from .model import (
     ALLOW_LIST_OMITTED_MESSAGE,
@@ -153,37 +153,73 @@ async def _put_config(
     return JSONResponse({"saved": True, "version": new_policy.version + 1})
 
 
-async def _get_pending(queue: ApprovalQueue) -> JSONResponse:
-    return JSONResponse(
+def pending_rows(queue: ApprovalQueue) -> list[dict[str, Any]]:
+    """The tool calls waiting for a decision, as the settings page and the
+    developer tool list them."""
+    return [
         {
-            "pending": [
-                {
-                    "token": e.token,
-                    "tool_name": e.tool_name,
-                    "args": e.args,
-                    "created_at": e.created_at.isoformat(),
-                    "expires_at": e.expires_at.isoformat(),
-                }
-                for e in queue.list_pending()
-            ]
+            "token": e.token,
+            "tool_name": e.tool_name,
+            "args": e.args,
+            "created_at": e.created_at.isoformat(),
+            "expires_at": e.expires_at.isoformat(),
         }
+        for e in queue.list_pending()
+    ]
+
+
+def _decide_batch(
+    queue: ApprovalQueue, tokens: Any, decision: Literal["approve", "deny"]
+) -> JSONResponse:
+    """Decide the tokens the settings page listed, and no others.
+
+    The page sends the cards it was showing, so a request that joined the
+    queue after the click is not decided by it. Each token is decided exactly
+    as the button on its own card would decide it; one that expired or was
+    decided elsewhere is reported, and the rest still apply.
+    """
+    if (
+        not isinstance(tokens, list)
+        or not tokens
+        or not all(isinstance(token, str) and token for token in tokens)
+    ):
+        return JSONResponse(
+            {"error": "tokens must be a non-empty list of non-empty strings"},
+            status_code=400,
+        )
+    results = queue.decide_many(tokens, decision)
+    logger.info(
+        "policy: %s applied to %d of %d listed approval tokens",
+        decision,
+        sum(outcome is DecisionOutcome.APPLIED for outcome in results.values()),
+        len(results),
     )
+    return JSONResponse({"results": results})
 
 
-async def _post_approve(queue: ApprovalQueue, request: Request) -> JSONResponse:
+async def _post_decision(
+    queue: ApprovalQueue, request: Request, decision: Literal["approve", "deny"]
+) -> JSONResponse:
     try:
         body = await request.json()
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return JSONResponse({"error": "invalid JSON body"}, status_code=400)
     if not isinstance(body, dict):
         return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
+    if "tokens" in body:
+        if "token" in body:
+            return JSONResponse(
+                {"error": "send either token or tokens, not both"}, status_code=400
+            )
+        return _decide_batch(queue, body["tokens"], decision)
     token = body.get("token")
     if not token:
         return JSONResponse({"error": "unknown token"}, status_code=404)
     entry = queue.get(token)
     if entry is None:
         return JSONResponse({"error": "unknown token"}, status_code=404)
-    if not queue.approve(token):
+    decided = queue.approve(token) if decision == "approve" else queue.deny(token)
+    if not decided:
         # Token exists but already decided (idempotent retry, or a
         # second approver hitting the button after the first). 409
         # so the UI can show "already approved/denied" rather than a
@@ -192,31 +228,13 @@ async def _post_approve(queue: ApprovalQueue, request: Request) -> JSONResponse:
             {"error": "already decided", "current_decision": entry.decision},
             status_code=409,
         )
+    if decision == "deny":
+        return JSONResponse({"denied": True})
     # remember_minutes is applied by middleware as soon as the blocked
-    # call wakes up (event.set in approve fires the wait); later calls
-    # within the window hit the remember cache and bypass approval entirely.
+    # call wakes up (PendingApproval.decide sets the event it waits on);
+    # later calls within the window hit the remember cache and bypass
+    # approval entirely.
     return JSONResponse({"approved": True})
-
-
-async def _post_deny(queue: ApprovalQueue, request: Request) -> JSONResponse:
-    try:
-        body = await request.json()
-    except (ValueError, TypeError):
-        return JSONResponse({"error": "invalid JSON body"}, status_code=400)
-    if not isinstance(body, dict):
-        return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
-    token = body.get("token")
-    if not token:
-        return JSONResponse({"error": "unknown token"}, status_code=404)
-    entry = queue.get(token)
-    if entry is None:
-        return JSONResponse({"error": "unknown token"}, status_code=404)
-    if not queue.deny(token):
-        return JSONResponse(
-            {"error": "already decided", "current_decision": entry.decision},
-            status_code=409,
-        )
-    return JSONResponse({"denied": True})
 
 
 async def _get_decision_pin(data_dir: Path) -> JSONResponse:
@@ -227,7 +245,7 @@ async def _get_decision_pin(data_dir: Path) -> JSONResponse:
 async def _post_decision_pin(data_dir: Path, request: Request) -> JSONResponse:
     try:
         body = await request.json()
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         return JSONResponse({"error": "invalid JSON body"}, status_code=400)
     if not isinstance(body, dict):
         return JSONResponse({"error": "body must be a JSON object"}, status_code=400)
@@ -354,12 +372,10 @@ async def _get_tool_schema(server: Any | None, request: Request) -> JSONResponse
             {"error": "tool schema introspection unavailable in this mode"},
             503,
         )
-    # `local_provider._list_tools()` is a private FastMCP API but the
-    # public ``mcp.list_tools()`` filters out tools the operator has
-    # disabled via the Tools tab — the same disabled tools the user
-    # may still want to author gating rules for.
+    # The provider's public list includes disabled tools, unlike the server's
+    # client-facing list. Operators can still author rules for disabled tools.
     try:
-        tools = await server.mcp.local_provider._list_tools()
+        tools = await server.mcp.local_provider.list_tools()
     except Exception as e:
         logger.exception("tool-schema: failed to list tools")
         return JSONResponse({"error": f"tool list failed: {e}"}, 500)
@@ -453,13 +469,13 @@ def build_policy_handlers(
         return await _put_config(data_dir, queue, request)
 
     async def get_pending(_: Request) -> JSONResponse:
-        return await _get_pending(queue)
+        return JSONResponse({"pending": pending_rows(queue)})
 
     async def post_approve(request: Request) -> JSONResponse:
-        return await _post_approve(queue, request)
+        return await _post_decision(queue, request, "approve")
 
     async def post_deny(request: Request) -> JSONResponse:
-        return await _post_deny(queue, request)
+        return await _post_decision(queue, request, "deny")
 
     async def get_tool_schema(request: Request) -> JSONResponse:
         return await _get_tool_schema(server, request)

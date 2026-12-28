@@ -11,14 +11,7 @@ from ..helpers import (
     raise_tool_error,
     validate_identifier_not_empty,
 )
-from .schemas import SIMPLE_HELPER_TYPES, _simple_helper_error_context
-
-
-def _helper_error_context(helper_type: str, **extra: Any) -> dict[str, Any]:
-    """A call-shape error's context: a storage helper's carries its fields."""
-    if helper_type in SIMPLE_HELPER_TYPES:
-        return _simple_helper_error_context(helper_type, **extra)
-    return {"helper_type": helper_type, **extra}
+from .schemas import _simple_helper_error_context
 
 
 def _reject_flow_params_on_storage_helper(
@@ -56,7 +49,7 @@ def _validate_set_helper_action(
                     f"action='create' was passed together with helper_id={helper_id!r}. "
                     "These are contradictory: create makes a new helper, while helper_id "
                     "targets an existing one.",
-                    context=_helper_error_context(
+                    context=_simple_helper_error_context(
                         helper_type, action=action, helper_id=helper_id
                     ),
                     suggestions=[
@@ -70,7 +63,7 @@ def _validate_set_helper_action(
                 create_error_response(
                     ErrorCode.VALIDATION_INVALID_PARAMETER,
                     "action='update' requires helper_id to identify which helper to modify.",
-                    context=_helper_error_context(helper_type, action=action),
+                    context=_simple_helper_error_context(helper_type, action=action),
                     suggestions=[
                         'Pass "helper_id": "my_helper" to identify the helper',
                         "Or pass action='create' (or omit action) to create a new helper",

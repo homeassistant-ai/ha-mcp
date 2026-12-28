@@ -14,7 +14,7 @@ negative reads as "nothing uses it" and makes an unsafe rename look safe.
 One test, against a real Home Assistant, closes exactly that gap. It pins the
 command name, its parameters, the envelope parsing, and the item-type-to-bucket
 mapping in a single pass. Everything else about the merge is pure logic already
-covered by ``tests/src/unit/test_search_related_graph.py``.
+covered by ``tests/src/unit/search/test_search_related_graph.py``.
 
 The public search now serves complete windows through the component. This
 contract test invokes the legacy search implementation with the real HA

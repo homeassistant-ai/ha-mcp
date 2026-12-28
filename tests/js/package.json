@@ -7,6 +7,6 @@
   "type": "module",
   "dependencies": {
     "esbuild": "^0.28.1",
-    "jsdom": "^25.0.1"
+    "jsdom": "^31.3.0"
   }
 }

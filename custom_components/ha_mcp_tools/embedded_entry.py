@@ -46,7 +46,6 @@ from .const import (
     OPT_OAUTH_ALLOW_ANY_CALLBACK,
     OPT_OAUTH_CLIENT_ID,
     OPT_OAUTH_CLIENT_SECRET,
-    OPT_OAUTH_REDIRECT_ALLOWLIST,
     OPT_OAUTH_REGENERATE,
     OPT_REGENERATE_SECRETS,
     OPT_SECRET_PATH_OVERRIDE,
@@ -58,6 +57,7 @@ from .const import (
     WEBHOOK_AUTH_NONE,
 )
 from .entry_device import async_register_entry_device
+from .oauth_redirect_allowlist import OPT_OAUTH_REDIRECT_ALLOWLIST
 
 # NOTE: embedded_setup (and its embedded_server / mcp_webhook
 # chain), plus websocket_api, are imported lazily inside the entry lifecycle
@@ -80,9 +80,9 @@ async def async_setup_server_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
 
     On the entry's first setup in a Home Assistant run,
     ``OPT_ACCESS_OFF_AFTER_RESTART`` turns access off before the switch platform
-    is forwarded, so the switch starts out off. The bring-up (an override's pip
-    install of the fastmcp tree, token checks, thread start, webhook
-    registration) can take minutes, so it must not stall HA startup. It runs as
+    is forwarded, so the switch starts out off. The bring-up (loading the
+    bundled server, token checks, thread start, webhook registration) must
+    not stall HA startup. It runs as
     a config-entry background task — automatically cancelled on unload. The
     secret webhook id and secret path are generated first, before
     the update listener is registered, so those ``entry.data`` writes never
@@ -122,13 +122,13 @@ async def async_setup_server_entry(hass: HomeAssistant, entry: ConfigEntry) -> b
 
     domain_data = hass.data.setdefault(DOMAIN, {})
     # Snapshot the options so the update listener reloads only on a genuine
-    # options change — the background bring-up persists ids/token/pip spec to
+    # options change — the background bring-up persists credentials to
     # entry.data, and those writes must not self-reload.
     domain_data[DATA_LAST_OPTIONS] = dict(entry.options)
 
-    # The server package arrives with the component release HACS delivers
-    # (the manifest pins it), so the server update entity, its PyPI poll and
-    # the automatic reinstall are gone. Drop the entity they left behind.
+    # The server ships inside the component, so the server update entity, its
+    # PyPI poll and the automatic reinstall are gone. Drop the entity they left
+    # behind.
     _remove_retired_update_entity(hass, entry)
     await async_register_entry_device(
         hass, entry, name=SERVER_ENTRY_TITLE, model="ha-mcp (in-process server)"
@@ -220,9 +220,11 @@ def bring_up_in_progress(hass: HomeAssistant) -> bool:
 
 
 def server_running(hass: HomeAssistant) -> bool:
+    manager = hass.data.get(DOMAIN, {}).get(DATA_MANAGER)
+    if manager is None:
+        return False
     from .embedded_server import EmbeddedServerManager  # lazy (see import note)
 
-    manager = hass.data.get(DOMAIN, {}).get(DATA_MANAGER)
     return isinstance(manager, EmbeddedServerManager) and manager.is_running
 
 
@@ -287,8 +289,35 @@ def _remove_retired_update_entity(hass: HomeAssistant, entry: ConfigEntry) -> No
         registry.async_remove(entity_id)
 
 
+async def async_remove_component_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Clean up after a removed entry of either type."""
+    from homeassistant.helpers import issue_registry as ir
+
+    from . import yaml_rt
+    from .const import CONF_ENTRY_TYPE, ENTRY_TYPE_SERVER, ISSUE_PACKAGE_FAILED
+
+    if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_SERVER:
+        await async_remove_server_entry(hass, entry)
+    others = [
+        other
+        for other in hass.config_entries.async_entries(DOMAIN)
+        if other.entry_id != entry.entry_id
+    ]
+    if yaml_rt.BUNDLE_ERROR is not None and not others:
+        # Setup filed this card for the bundle; no entry is left to own it.
+        ir.async_delete_issue(hass, DOMAIN, ISSUE_PACKAGE_FAILED)
+
+
 async def async_remove_server_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Release the credentials an older release provisioned when the entry is removed."""
+    from . import yaml_rt
+
+    if yaml_rt.BUNDLE_ERROR is not None:
+        # The server modules cannot load; the token must still be revoked.
+        from .server_credentials import async_release_credentials
+
+        await async_release_credentials(hass, entry.data)
+        return
     from .embedded_setup import (  # lazy (see import note)
         async_revoke_credentials_on_remove,
     )
@@ -312,10 +341,10 @@ def _reload_relevant(options: Mapping[str, Any] | None) -> dict[str, Any] | None
 
 
 async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when its OPTIONS change (port / auth / pip spec / URL).
+    """Reload the entry when its OPTIONS change (port / auth / URL).
 
     Ignores the ``entry.data`` writes the background bring-up performs (webhook
-    id, secret path, an adopted token, last pip spec): those fire the same
+    id, secret path, an adopted token): those fire the same
     update listener but must not reload the entry. Options read per request
     (the callback allowlist) or only at the entry's first setup in a run (access
     off after a restart) need no reload either.
@@ -329,11 +358,11 @@ async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> Non
 
 
 def _prebind_oauth_views(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Register OAuth routes before the background bring-up's slow install.
+    """Register OAuth routes before the background bring-up.
 
     An aiohttp route is only ever live if it is registered before Home Assistant
     freezes its HTTP app at the end of startup. Binding these views from the
-    background bring-up task races HA reaching RUNNING: on a slow-install boot
+    background bring-up task races HA reaching RUNNING: on a slow boot
     the advertised metadata, scoped authorize/token, and DCR routes would never
     become live until a restart. Bind the shared metadata/scoped pair for every
     remote mode, DCR for none/ha_auth, and legacy's root aliases when credentials
@@ -505,15 +534,14 @@ def _ensure_legacy_oauth_secrets(data: dict, options: dict) -> bool:
             changed = True
         # Consume the OAuth override fields once applied. entry.options is
         # readable through the server's own tools
-        # (ha_get_integration(include_options=True) rebuilds it from the
-        # options-form suggested_values), so a rotated client_secret left here
-        # in cleartext would let a pre-restart old-identity token holder read
-        # the NEW secret that way — the exact party the rotation evicts, and
-        # the same leak the startup log withholds. The resolved values live in
-        # entry.data and on the admin-only Configure screen
-        # (config_flow._oauth_creds_hint), so nothing is lost. Cleared even
-        # when the override matched the current value: the cleartext must not
-        # linger regardless of whether it changed data.
+        # (ha_get_integration returns an entry's stored options), so a rotated
+        # client_secret left here in cleartext would let a pre-restart
+        # old-identity token holder read the NEW secret that way — the exact
+        # party the rotation evicts, and the same leak the startup log withholds.
+        # The resolved values live in entry.data and on the admin-only
+        # Configure screen (config_flow._oauth_creds_hint), so nothing is lost.
+        # Cleared even when the override matched the current value: the
+        # cleartext must not linger regardless of whether it changed data.
         #
         # DELIBERATE divergence from the webhook_id / secret_path overrides
         # above, which persist. Three reasons the OAuth secret is different:

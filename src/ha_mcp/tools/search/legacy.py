@@ -19,6 +19,7 @@ from ..helpers import (
     exception_to_structured_error,
     raise_tool_error,
 )
+from ..no_component import no_component_only
 from ..util_helpers import merge_visibility_warnings
 from .entities import (
     _normalize_state_filter,
@@ -33,11 +34,11 @@ from .response import (
     _finalize_partial_state,
     _mirror_partial_to_warnings,
     _new_search_response,
-    _prefetch_shared_search_snapshots,
     _project_response_fields,
     _ResolvedSearch,
     _synthesize_combined_pagination,
     _validate_search_types,
+    prefetch_shared_search_snapshots,
 )
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ logger = logging.getLogger(__name__)
 class LegacySearchMixin(EntityModesMixin):
     """Server-side ``ha_search`` orchestration without the component command."""
 
+    @no_component_only
     async def _legacy_ha_search(
         self, req: _ResolvedSearch, ctx: Context | None
     ) -> dict[str, Any]:
@@ -60,7 +62,7 @@ class LegacySearchMixin(EntityModesMixin):
         # machine (/api/states) and the entity-registry list; fetch each once and
         # thread the snapshots down so the two branches share one of each instead
         # of fetching two.
-        shared_states, shared_registry = await _prefetch_shared_search_snapshots(
+        shared_states, shared_registry = await prefetch_shared_search_snapshots(
             self._client,
             registry_eligible=req.registry_eligible,
             body_eligible=req.body_eligible,
@@ -109,7 +111,7 @@ class LegacySearchMixin(EntityModesMixin):
         # cancelled before the tasks complete.
         outcomes = await asyncio.gather(*tasks, return_exceptions=True)
 
-        response = _new_search_response(req.query, req.parsed_search_types)
+        response = _new_search_response(req)
         # Surface the body-skip so a caller who actually wanted config
         # matches alongside the entity scope can see why their request
         # returned no automations / scripts / etc.
@@ -274,7 +276,9 @@ class LegacySearchMixin(EntityModesMixin):
                     'E.g. ["entity_id", "state"] returns slim entity records. '
                     "None = full records (default). "
                     "Base keys: entity_id, friendly_name, domain, state, score, match_type. "
-                    "Opt-in enrichment/membership keys (computed on request): area, floor, labels, aliases, is_group, member_entity_ids. "
+                    "Opt-in enrichment/membership keys (computed on request): area, floor, "
+                    "labels (its own and its device's; ha_get_entity's label_names are its own), "
+                    "aliases, is_group, member_entity_ids. "
                     "An unknown key is rejected."
                 ),
             ),
@@ -318,7 +322,6 @@ class LegacySearchMixin(EntityModesMixin):
             if area_filter:
                 area_result = await self._smart_tools.get_entities_by_area(
                     area_filter,
-                    group_by_domain=True,
                     include_hidden=include_hidden_bool,
                     **(
                         {"include_membership": True}

@@ -12,8 +12,11 @@ import logging
 
 import pytest
 
+from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
+
 # Import test utilities
 from ...utilities.assertions import MCPAssertions, safe_call_tool
+from ...utilities.topology import component_surface_available
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
@@ -47,7 +50,6 @@ class TestUpdateManagement:
                 f"Missing 'updates_available' field: {result}"
             )
             assert "updates" in result, f"Missing 'updates' field: {result}"
-            assert "categories" in result, f"Missing 'categories' field: {result}"
 
             # updates_available should be a non-negative integer
             updates_count = result.get("updates_available", -1)
@@ -71,34 +73,15 @@ class TestUpdateManagement:
                     "title",
                     "installed_version",
                     "latest_version",
-                    "category",
+                    "update_available",
+                    "platform",
+                    "features",
                 ]
                 for field in expected_fields:
                     assert field in first_update, (
                         f"Update missing field '{field}': {first_update}"
                     )
                 logger.info(f"First update: {first_update.get('title')}")
-
-            # Verify categories structure
-            categories = result.get("categories", {})
-            assert isinstance(categories, dict), (
-                f"Categories should be a dict: {type(categories)}"
-            )
-
-            # Valid category keys
-            valid_categories = {
-                "core",
-                "os",
-                "supervisor",
-                "addons",
-                "hacs",
-                "devices",
-                "other",
-            }
-            for cat_key in categories.keys():
-                assert cat_key in valid_categories, (
-                    f"Unknown category '{cat_key}': {categories.keys()}"
-                )
 
             logger.info("Basic update listing test passed")
 
@@ -325,7 +308,7 @@ class TestUpdateToolsEdgeCases:
             # Both should have same structure
             assert result1.get("success") == result2.get("success")
             assert "updates_available" in result1 and "updates_available" in result2
-            assert "categories" in result1 and "categories" in result2
+            assert ("groups" in result1) == ("groups" in result2)
 
             # Update counts should be same or very similar
             # (small differences possible if update status changes between calls)
@@ -334,6 +317,13 @@ class TestUpdateToolsEdgeCases:
             assert abs(count1 - count2) <= 1, (
                 f"Update counts differ significantly: {count1} vs {count2}"
             )
+
+            # A check for updates answers with the same listing.
+            refreshed = await mcp.call_tool_success(
+                "ha_manage_updates", {"action": "refresh"}
+            )
+            assert "updates_available" in refreshed and "updates" in refreshed
+            assert isinstance(refreshed["refreshed"], int), refreshed
 
             logger.info("Consistency test passed")
 
@@ -375,51 +365,21 @@ class TestUpdateToolsEdgeCases:
 
             logger.info("Field presence test passed")
 
-    async def test_update_categorization(self, mcp_client):
-        """
-        Test: Verify update entities are correctly categorized.
-
-        Tests the categorization logic for different update types.
-        """
-        logger.info("Testing update categorization logic...")
-
+    @pytest.mark.requires_component_surface
+    async def test_the_updates_page_groups_cover_the_listed_updates(self, mcp_client):
+        """``list`` carries the Updates page's groups: each installable update
+        is in exactly one, and every grouped or not-installable update is a
+        listed row."""
         async with MCPAssertions(mcp_client) as mcp:
-            result = await mcp.call_tool_success(
-                "ha_manage_updates", {"include_skipped": True}
-            )
+            result = await mcp.call_tool_success("ha_manage_updates", {})
 
-            updates = result.get("updates", [])
-            categories = result.get("categories", {})
-
-            # Every update in the list should have a category
-            for update in updates:
-                assert "category" in update, (
-                    f"Update missing category: {update.get('entity_id')}"
-                )
-                category = update.get("category")
-                assert category in {
-                    "core",
-                    "os",
-                    "supervisor",
-                    "addons",
-                    "hacs",
-                    "devices",
-                    "other",
-                }, f"Invalid category '{category}' for {update.get('entity_id')}"
-
-            # Categories dict should only contain updates that match
-            for cat_name, cat_updates in categories.items():
-                for update in cat_updates:
-                    assert update.get("category") == cat_name, (
-                        f"Update {update.get('entity_id')} in category {cat_name} "
-                        f"but has category {update.get('category')}"
-                    )
-
-            logger.info(
-                f"Verified categorization for {len(updates)} updates "
-                f"across {len(categories)} categories"
-            )
-            logger.info("Categorization test passed")
+        listed = {update["entity_id"] for update in result["updates"]}
+        grouped = [eid for group in result["groups"] for eid in group["entity_ids"]]
+        assert len(grouped) == len(set(grouped)), result["groups"]
+        assert {*grouped, *result["not_installable"]} == listed, result
+        for group in result["groups"]:
+            assert isinstance(group["key"], str) and group["key"], group
+            assert isinstance(group["show_update_button"], bool), group
 
 
 @pytest.mark.updates
@@ -450,7 +410,7 @@ class TestIncludeReleaseNotes:
         # Find core update entity
         core_entity_id = None
         for update in result.get("updates", []):
-            if update.get("category") == "core":
+            if update.get("hassio_kind") == "core":
                 core_entity_id = update.get("entity_id")
                 break
 
@@ -472,7 +432,7 @@ class TestIncludeReleaseNotes:
         assert detail_result.get("success") is True, (
             f"Expected success=True: {detail_result}"
         )
-        assert detail_result.get("category") == "core"
+        assert detail_result.get("hassio_kind") == "core"
 
         # If an update is available, verify breaking changes structure
         if detail_result.get("update_available"):
@@ -502,6 +462,29 @@ class TestIncludeReleaseNotes:
             )
 
         logger.info("include_release_notes test passed")
+
+
+@pytest.mark.updates
+@pytest.mark.component_topology
+async def test_update_features_come_from_the_component(mcp_client):
+    """What each update supports is read from Home Assistant's feature flags
+    through the component; without it the rows say it is unknown and warnings
+    names the component."""
+    async with MCPAssertions(mcp_client) as mcp:
+        result = await mcp.call_tool_success(
+            "ha_manage_updates", {"include_skipped": True}
+        )
+
+    updates = result.get("updates", [])
+    warnings = result.get("warnings", [])
+    if component_surface_available():
+        assert not any(COMPONENT_INSTALL_HINT in w for w in warnings), warnings
+        for update in updates:
+            assert isinstance(update["features"], list), update
+    else:
+        assert any(COMPONENT_INSTALL_HINT in w for w in warnings), result
+        for update in updates:
+            assert update["features"] is None, update
 
 
 async def test_update_tools_discovery(mcp_client):
@@ -555,22 +538,15 @@ class TestUpdatesGetNegativeInputs:
     update entities, but do not call ha_manage_updates with an entity_id that
     has no matching update.
 
-    Methodology: source-verified against tools_updates.py. _get_update_details
-    fetches the entity state via REST; a 404 from /api/states/<entity_id>
-    raises HomeAssistantAPIError("API error: 404 - Entity not found.").
-    The except-Exception branch in ha_manage_updates matches "404" / "not found"
-    in the error message and raises ErrorCode.ENTITY_NOT_FOUND. Live-probed
-    against a real HA instance: GET /api/states/update.<nonexistent> returns
-    HTTP 404 with body {"message": "Entity not found."}.
+    The update reader (update_entities.py) raises ENTITY_NOT_FOUND when the
+    component lists no such update, or without the component on Core's 404
+    for the entity's state.
     """
 
     async def test_get_updates_nonexistent_entity_id(self, mcp_client):
         """
         Test: ha_manage_updates(entity_id="update.<nonexistent>") returns a
         structured error with code ENTITY_NOT_FOUND, not success=True.
-
-        Source path: REST 404 → HomeAssistantAPIError → except-Exception
-        in ha_manage_updates → ENTITY_NOT_FOUND.
         """
         async with MCPAssertions(mcp_client) as mcp:
             data = await mcp.call_tool_failure(
@@ -600,31 +576,50 @@ class TestManageUpdates:
                 expected_error="Invalid action",
             )
 
-    async def test_install_requires_exactly_one_scope(self, mcp_client):
-        """install must reject entity_ids+categories together, and neither."""
+    async def test_install_of_an_up_to_date_update_needs_a_version(self, mcp_client):
+        """Demo's update with nothing pending (installed equals latest) offers
+        install at a chosen version: without one Home Assistant refuses the
+        item; with its installed version it reinstalls it."""
+        entity_id = "update.demo_no_update"
         async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
-                "ha_manage_updates",
-                {"action": "install"},
-                expected_error="exactly one",
+            current = await mcp.call_tool_success(
+                "ha_manage_updates", {"action": "get", "entity_ids": [entity_id]}
             )
+            assert current["installed_version"] == current["latest_version"], current
+
+            refused = await mcp.call_tool_failure(
+                "ha_manage_updates",
+                {"action": "install", "entity_ids": [entity_id]},
+            )
+            [item] = refused["results"]
+            assert (item["success"], item["entity_id"]) == (False, entity_id), refused
+            assert item["ha_error_code"] == "home_assistant_error", refused
+
+            installed = await mcp.call_tool_success(
+                "ha_manage_updates",
+                {
+                    "action": "install",
+                    "entity_ids": [entity_id],
+                    "version": current["installed_version"],
+                },
+            )
+            [item] = installed["results"]
+            assert (item["success"], item["version"]) == (
+                True,
+                current["installed_version"],
+            ), installed
+
+    async def test_groups_are_not_combined_with_entity_ids(self, mcp_client):
+        """Which of the two names the updates would be a guess."""
+        async with MCPAssertions(mcp_client) as mcp:
             await mcp.call_tool_failure(
                 "ha_manage_updates",
                 {
                     "action": "install",
                     "entity_ids": ["update.some_update"],
-                    "categories": ["addons"],
+                    "groups": ["demo"],
                 },
-                expected_error="exactly one",
-            )
-
-    async def test_skip_requires_entity_ids(self, mcp_client):
-        """skip/clear_skipped act on explicit entities only."""
-        async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
-                "ha_manage_updates",
-                {"action": "skip"},
-                expected_error="requires entity_ids",
+                expected_error="not combined with entity_ids",
             )
 
     async def test_non_update_entity_rejected(self, mcp_client):
@@ -636,27 +631,24 @@ class TestManageUpdates:
                 expected_error="update.",
             )
 
-    async def test_protected_categories_rejected(self, mcp_client):
-        """core/os/supervisor are never batch-installed (mirrors HA Update all)."""
+    @pytest.mark.component_topology
+    async def test_install_of_a_group_the_page_does_not_list(self, mcp_client):
+        """The Updates page lists a group only while it has an installable
+        update, so one it does not list installs nothing and is named.
+        Without the component the page cannot be read, and the refusal says
+        so."""
+        install = {"action": "install", "groups": ["e2e_no_such_integration"]}
         async with MCPAssertions(mcp_client) as mcp:
-            await mcp.call_tool_failure(
-                "ha_manage_updates",
-                {"action": "install", "categories": ["core"]},
-                expected_error="excluded from batch install",
-            )
-
-    async def test_install_all_with_no_pending_updates(self, mcp_client):
-        """Category install with nothing pending succeeds with zero targets."""
-        async with MCPAssertions(mcp_client) as mcp:
-            result = await mcp.call_tool_success(
-                "ha_manage_updates",
-                {"action": "install", "categories": ["addons", "hacs"]},
-            )
-            assert result["action"] == "install"
-            assert result["requested"] == result["succeeded"] + result["failed"]
-            assert isinstance(result["results"], list)
-            if result["requested"] == 0:
-                assert "note" in result
+            if not component_surface_available():
+                await mcp.call_tool_failure(
+                    "ha_manage_updates", install, expected_error="groups"
+                )
+                return
+            result = await mcp.call_tool_success("ha_manage_updates", install)
+        assert result["action"] == "install"
+        assert (result["requested"], result["results"]) == (0, [])
+        assert result["groups_not_on_page"] == ["e2e_no_such_integration"]
+        assert "note" in result
 
     async def test_skip_nonexistent_entity_reports_item_failure(self, mcp_client):
         """A failing entity is reported per-item, not as a tool-level error,

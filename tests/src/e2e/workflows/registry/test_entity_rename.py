@@ -15,10 +15,11 @@ Key test scenarios:
 """
 
 import logging
+import uuid
 
 import pytest
 
-from ...utilities.assertions import safe_call_tool
+from ...utilities.assertions import MCPAssertions, safe_call_tool
 from ...utilities.wait_helpers import wait_for_entity_registration
 
 logger = logging.getLogger(__name__)
@@ -182,21 +183,59 @@ class TestEntityRename:
         assert delete_data.get("success"), f"Failed to delete helper: {delete_data}"
         logger.info("Cleanup completed")
 
+    async def test_auto_id_follows_the_name_the_call_sets(
+        self, mcp_client, cleanup_tracker
+    ):
+        """new_entity_id='auto' with a new name: Core 2026.12 generates the id
+        from that name."""
+        suffix = uuid.uuid4().hex[:8]
+        original_entity_id = final_entity_id = f"input_boolean.auto_rename_{suffix}"
+        async with MCPAssertions(mcp_client) as mcp:
+            await mcp.call_tool_success(
+                "ha_config_set_helper",
+                {"helper_type": "input_boolean", "name": f"auto rename {suffix}"},
+            )
+        cleanup_tracker.track("input_boolean", original_entity_id)
+        try:
+            assert await wait_for_entity_registration(mcp_client, original_entity_id)
+            async with MCPAssertions(mcp_client) as mcp:
+                result = await mcp.call_tool_success(
+                    "ha_set_entity",
+                    {
+                        "entity_id": original_entity_id,
+                        "name": f"Reading Lamp {suffix}",
+                        "new_entity_id": "auto",
+                    },
+                )
+            final_entity_id = result["entity_id"]
+            cleanup_tracker.track("input_boolean", final_entity_id)
+            assert final_entity_id == f"input_boolean.reading_lamp_{suffix}"
+        finally:
+            await safe_call_tool(
+                mcp_client,
+                "ha_remove_helpers_integrations",
+                {
+                    "helper_type": "input_boolean",
+                    "target": final_entity_id,
+                    "confirm": True,
+                },
+            )
+
     async def test_rename_domain_mismatch_rejected(self, mcp_client):
         """
         Test: Attempting to change domain should fail
 
         Entity renaming cannot change the domain (e.g., light -> switch).
+        Home Assistant refuses it before anything is written.
         """
         logger.info("Testing domain mismatch rejection")
 
-        # Attempt to rename with domain change
         rename_data = await safe_call_tool(
             mcp_client,
             "ha_set_entity",
             {
-                "entity_id": "input_boolean.some_entity",
-                "new_entity_id": "input_number.some_entity",
+                "entity_id": "light.bed_light",
+                "new_entity_id": "switch.bed_light",
             },
         )
 
@@ -216,7 +255,8 @@ class TestEntityRename:
 
     async def test_rename_invalid_format_rejected(self, mcp_client):
         """
-        Test: Invalid entity_id formats should be rejected
+        Test: Invalid entity_id formats are refused by Home Assistant, before
+        anything is written
         """
         logger.info("Testing invalid entity_id format rejection")
 
@@ -233,7 +273,7 @@ class TestEntityRename:
                 mcp_client,
                 "ha_set_entity",
                 {
-                    "entity_id": "input_boolean.test",
+                    "entity_id": "light.bed_light",
                     "new_entity_id": invalid_id,
                 },
             )
@@ -249,9 +289,8 @@ class TestEntityRename:
             assert error.get("code") == "VALIDATION_INVALID_PARAMETER", (
                 f"Expected VALIDATION_INVALID_PARAMETER for {invalid_id}, got: {error}"
             )
-            error_msg = error.get("message", "")
-            assert invalid_id in error_msg, (
-                f"Error message should identify rejected input '{invalid_id}', got: {error_msg}"
+            assert "Invalid entity ID" in error.get("message", ""), (
+                f"Expected Home Assistant's refusal for {invalid_id}, got: {error}"
             )
             logger.info(f"Invalid format correctly rejected: {invalid_id}")
 
@@ -271,7 +310,7 @@ class TestEntityRename:
         )
 
         assert not rename_data.get("success"), "Non-existent entity rename should fail"
-        assert rename_data["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert rename_data["error"]["code"] == "ENTITY_NOT_FOUND"
         logger.info(
             f"Non-existent entity correctly rejected: {rename_data.get('error')}"
         )
@@ -403,11 +442,12 @@ class TestEntityRenameVoiceExposure:
         # 4. VERIFY: New entity still has exposure settings (preserved by HA Core)
         check_data = await safe_call_tool(
             mcp_client,
-            "ha_get_entity_exposure",
+            "ha_get_entity",
             {"entity_id": new_entity_id},
         )
         assert check_data.get("success"), f"Failed to check exposure: {check_data}"
-        logger.info(f"New entity exposure: {check_data.get('exposed_to')}")
+        options = check_data["entity_entry"]["options"]
+        assert options["conversation"]["should_expose"] is True, options
 
         # 5. CLEANUP
         delete_data = await safe_call_tool(
@@ -536,7 +576,7 @@ class TestRenameEntityWithDevice:
 
         assert rename_data.get("success"), f"Failed to rename: {rename_data}"
 
-        logger.info(f"Rename result: {rename_data.get('message')}")
+        logger.info(f"Rename result: {rename_data.get('updates')}")
 
         # 3. CLEANUP
         delete_data = await safe_call_tool(

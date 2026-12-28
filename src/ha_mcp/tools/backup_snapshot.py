@@ -16,8 +16,10 @@ from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 
+from .._version import is_running_in_addon
 from ..client.rest_client import (
     HomeAssistantClient,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
@@ -25,28 +27,31 @@ from ..client.rest_client import (
 from ..client.websocket_client import HomeAssistantWebSocketClient
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
+from .component_api import UNKNOWN_COMMAND_CODE, ask_component, component_failed
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     get_connected_ws_client,
     raise_tool_error,
     safe_progress,
 )
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
 # Upper bound for one backup wait. Home Assistant's frontend waits on
 # backup/subscribe_events without a timeout; a tool call needs a finite bound,
 # and a multi-GB full backup on slow hardware takes many minutes (#1433, #1681).
-_BACKUP_MAX_WAIT_S = 1800
+BACKUP_MAX_WAIT_S = 1800
 # Longest gap between MCP progress heartbeats while a backup runs (#1861: a
 # client that saw no progress for 300s concluded the connection was dead).
-_BACKUP_PROGRESS_INTERVAL_S = 10
+BACKUP_PROGRESS_INTERVAL_S = 10
 # backup/delete fans out to every configured agent (including cloud/remote
 # ones — S3, Google Drive, WebDAV, etc.) via asyncio.gather server-side, and
 # the WS response doesn't arrive until all of them finish. The client's
 # default 30s wait (HomeAssistantWebSocketClient.send_command's
 # _wait_timeout) can be too tight for a slow or rate-limited remote agent —
-# same class of false timeout that _BACKUP_MAX_WAIT_S covers for creation.
+# same class of false timeout that BACKUP_MAX_WAIT_S covers for creation.
 _BACKUP_DELETE_WAIT_S = 60.0
 _CHECK_LIST_SUGGESTION = (
     "Check the snapshot list before retrying: the backup may exist or still run"
@@ -94,11 +99,30 @@ async def _automatic_backup_settings(
     """
     info = await ws_client.send_command("backup/config/info")
     create = cast(dict[str, Any], info["result"]["config"]["create_backup"])
-    # Not the fail-open probe, and no default for a missing key: a Supervisor
-    # install read as Core would pick backup.local, which Supervisor does not
-    # have, and refuse the apps and folders a backup or restore names.
-    config = await client.get_config()
-    return create, "hassio" in config["components"]
+    return create, await supervisor_refusal(client) is None
+
+
+async def supervisor_refusal(
+    client: HomeAssistantClient, endpoint: str = "/mounts"
+) -> str | None:
+    """Core's ``unknown_command`` answer to ``supervisor/api`` (a read of
+    ``endpoint``) when it serves
+    no Supervisor, an expected answer on such an install; None when a
+    Supervisor answers (an app reaches it directly). Any other failure raises:
+    a Supervisor install read as Core would pick backup.local, which it does
+    not have."""
+    if is_running_in_addon():
+        return None
+    try:
+        await client.run_ws_command(
+            {"type": "supervisor/api", "endpoint": endpoint, "method": "get"},
+            expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE}),
+        )
+    except HomeAssistantCommandError as refusal:
+        if refusal.code == UNKNOWN_COMMAND_CODE:
+            return str(refusal)
+        raise_core_refusal("supervisor/api", refusal)
+    return None
 
 
 def _require_password(create: dict[str, Any]) -> str:
@@ -109,8 +133,10 @@ def _require_password(create: dict[str, Any]) -> str:
                 ErrorCode.SERVICE_CALL_FAILED,
                 "No default backup password configured in Home Assistant",
                 suggestions=[
-                    "Configure automatic backups in Home Assistant "
-                    "settings to set a default password"
+                    (
+                        "Configure automatic backups in Home Assistant "
+                        "settings to set a default password"
+                    )
                 ],
             )
         )
@@ -125,6 +151,7 @@ async def _full_backup(
     create: dict[str, Any],
     is_supervised: bool,
     name: str,
+    locations: list[str] | None = None,
 ) -> tuple[dict[str, Any], int, list[str]]:
     """A full backup, routed the way Home Assistant routes its own before a Core update.
 
@@ -134,9 +161,10 @@ async def _full_backup(
     default agent, as ``backup_core_before_update`` in hassio/backup.py does.
     Unlike Home Assistant's, it keeps the contents of the automatic-backup
     settings and the default password, so a full backup holds the same
-    either way.
+    either way. ``locations`` chosen by the caller make it that manual backup,
+    on those agents.
     """
-    if create.get("agent_ids"):
+    if create.get("agent_ids") and locations is None:
         return await _generate_backup(
             ws_client, ctx, name=None, command="backup/generate_with_automatic_settings"
         )
@@ -145,7 +173,11 @@ async def _full_backup(
         ctx,
         name=name,
         password=_require_password(create),
-        agent_ids=[await _default_agent(client, is_supervised)],
+        agent_ids=(
+            [await _default_agent(client, is_supervised)]
+            if locations is None
+            else locations
+        ),
         **_backup_contents(create, include_homeassistant=True),
     )
 
@@ -170,50 +202,65 @@ def _backup_contents(
     return contents
 
 
-async def _default_agent(client: HomeAssistantClient, is_supervised: bool) -> str:
-    """Home Assistant's default backup agent (``_default_agent`` in hassio/backup.py).
+async def _component_agent(
+    client: HomeAssistantClient, command: str, **params: Any
+) -> str | None:
+    """The backup agent the component's ``command`` answers with; None when no
+    component answers."""
+    reply = await ask_component(client, command, **params)
+    if reply is None:
+        return None
+    agent_id = reply.get("agent_id")
+    if isinstance(agent_id, str):
+        return agent_id
+    component_failed(f"ha_mcp_tools/{command}", "answered without an agent_id")
+    return None
 
-    Supervisor's default backup mount, else local storage; a Core install
-    always has the backup integration's local agent.
-    """
+
+async def _default_agent(client: HomeAssistantClient, is_supervised: bool) -> str:
+    """Home Assistant's default backup agent, read from Core by the component."""
+    agent_id = await _component_agent(client, "backup_default_agent")
+    if agent_id is not None:
+        return agent_id
+    return await _default_agent_without_component(client, is_supervised)
+
+
+@no_component_only
+async def _default_agent_without_component(
+    client: HomeAssistantClient, is_supervised: bool
+) -> str:
+    """Supervisor's default backup mount, else local storage; a Core install
+    always has the backup integration's local agent."""
     if not is_supervised:
         return "backup.local"
-    from .tools_addons import _supervisor_api_call
+    from .app_supervisor_calls import _supervisor_api_call
 
     mounts = (await _supervisor_api_call(client, "/mounts")).get("result") or {}
     return f"hassio.{mounts.get('default_backup_mount') or 'local'}"
 
 
-async def _installed_apps(client: HomeAssistantClient) -> set[str]:
-    """Slugs of the installed apps.
-
-    Supervisor leaves any other slug out of a backup without reporting it.
-    """
-    from .tools_addons import _supervisor_api_call
-
-    result = (await _supervisor_api_call(client, "/addons")).get("result") or {}
-    return {app.get("slug") for app in result.get("addons") or []}
-
-
-def _require_idle(
-    queue: asyncio.Queue[dict[str, Any]], context: dict[str, Any] | None = None
-) -> None:
-    """Refuse unless the backup manager is idle; ``context`` goes into the error.
-
-    Core sends the manager's last event before acknowledging the subscription;
-    anything but idle is another operation whose events would be read as this
-    one's.
-    """
-    last = queue.get_nowait().get("event") or {}
-    if last.get("manager_state") != "idle":
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "Home Assistant's backup manager is busy "
-                f"({last.get('manager_state')}); wait for it to finish",
-                context=context,
-            )
+def _failure_hint(err: Exception, shows: str) -> str:
+    """Beside Home Assistant's own refusal, where to look; the connection hint
+    is for the other failures."""
+    if isinstance(err, HomeAssistantCommandError):
+        return (
+            f"List snapshots with ha_manage_backup(scope='snapshot', action='list') "
+            f"to see {shows}"
         )
+    return "Check Home Assistant connection and backup availability"
+
+
+def _skip_replayed(queue: asyncio.Queue[dict[str, Any]]) -> bool:
+    """Drop the events Core replays on subscribing: they belong to an earlier
+    operation. Core itself refuses a command while another one runs.
+
+    True when that operation is still running: its last events follow, up to
+    the ``idle`` Core sends before it takes another command."""
+    running = False
+    while not queue.empty():
+        event = queue.get_nowait().get("event") or {}
+        running = event.get("manager_state") != "idle"
+    return running
 
 
 async def _generate_backup(
@@ -245,7 +292,7 @@ async def _generate_backup(
     loop = asyncio.get_running_loop()
     started = loop.time()
     try:
-        _require_idle(queue)
+        earlier_running = _skip_replayed(queue)
         if name is not None:
             params["name"] = name
         try:
@@ -269,7 +316,7 @@ async def _generate_backup(
                 )
             )
         job_id = job["result"]["backup_job_id"]
-        outcome = await _wait_for_backup(queue, job_id, started, ctx)
+        outcome = await _wait_for_backup(queue, job_id, started, ctx, earlier_running)
     finally:
         await ws_client.release_subscription(sub_id)
     try:
@@ -347,25 +394,28 @@ async def _wait_for_backup(
     job_id: str,
     started: float,
     ctx: Context | None,
+    earlier_running: bool,
 ) -> dict[str, Any]:
     """Return the backup manager's terminal create event, sending heartbeats.
+    With ``earlier_running``, the events up to the first ``idle`` are another
+    operation's.
 
     Heartbeats keep an MCP client from dropping the connection during a long
     backup (#1861).
     """
     loop = asyncio.get_running_loop()
     may_still_run = {"backup_job_id": job_id, "likely_in_progress": True}
-    while (waited := loop.time() - started) < _BACKUP_MAX_WAIT_S:
+    while (waited := loop.time() - started) < BACKUP_MAX_WAIT_S:
         await safe_progress(
             ctx,
             progress=round(waited),
-            total=_BACKUP_MAX_WAIT_S,
+            total=BACKUP_MAX_WAIT_S,
             message="waiting for backup to complete",
         )
         try:
             message = await asyncio.wait_for(
                 queue.get(),
-                timeout=min(_BACKUP_PROGRESS_INTERVAL_S, _BACKUP_MAX_WAIT_S - waited),
+                timeout=min(BACKUP_PROGRESS_INTERVAL_S, BACKUP_MAX_WAIT_S - waited),
             )
         except TimeoutError:
             continue
@@ -379,7 +429,9 @@ async def _wait_for_backup(
                 )
             )
         event = message.get("event") or {}
-        if event.get("manager_state") == "create_backup" and event.get("state") in (
+        if earlier_running:
+            earlier_running = event.get("manager_state") != "idle"
+        elif event.get("manager_state") == "create_backup" and event.get("state") in (
             "completed",
             "failed",
         ):
@@ -387,7 +439,7 @@ async def _wait_for_backup(
     raise_tool_error(
         create_error_response(
             ErrorCode.TIMEOUT_OPERATION,
-            f"Backup did not finish within {_BACKUP_MAX_WAIT_S} seconds",
+            f"Backup did not finish within {BACKUP_MAX_WAIT_S} seconds",
             context=may_still_run,
             suggestions=[_CHECK_LIST_SUGGESTION],
         )
@@ -411,42 +463,6 @@ def _backup_warnings(entry: dict[str, Any]) -> list[str]:
     return warnings
 
 
-async def _check_custom_parts(
-    client: HomeAssistantClient, parts: dict[str, Any], is_supervised: bool
-) -> None:
-    """Refuse a custom backup Home Assistant would reject, that holds nothing,
-    or that names an app Supervisor would leave out."""
-    reasons = []
-    if not any(parts.values()):
-        reasons.append("nothing is selected")
-    if parts["include_database"] and not parts["include_homeassistant"]:
-        reasons.append(
-            "the database is part of Home Assistant's own backup; "
-            "set include_homeassistant=true with it"
-        )
-    if parts["include_all_addons"] and parts["include_addons"]:
-        reasons.append("include_all_addons and include_addons exclude each other")
-    has_supervisor_parts = (
-        parts["include_all_addons"]
-        or parts["include_addons"]
-        or parts["include_folders"]
-    )
-    if not is_supervised and has_supervisor_parts:
-        reasons.append("apps (add-ons) and folders need a Supervisor install")
-    elif parts["include_addons"]:
-        installed = await _installed_apps(client)
-        if missing := [a for a in parts["include_addons"] if a not in installed]:
-            reasons.append(f"apps not installed: {', '.join(missing)}")
-    if reasons:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Backup not started: " + "; ".join(reasons),
-                context={"parts": parts},
-            )
-        )
-
-
 async def create_backup(
     client: HomeAssistantClient,
     name: str | None = None,
@@ -457,16 +473,18 @@ async def create_backup(
     include_addons: list[str] | None = None,
     include_all_addons: bool | None = None,
     include_folders: list[str] | None = None,
+    locations: list[str] | None = None,
 ) -> dict[str, Any]:
     """Create a full backup, or a custom one when any ``include_*`` is given.
 
     A full backup is made by ``_full_backup``. A custom backup holds only the
-    parts given (an unset part is left out) and goes to the default agent.
+    parts given (an unset part is left out) and goes to ``locations`` (backup
+    agent ids, which Core checks), the default agent without them.
 
     Args:
         client: Home Assistant REST client
-        name: Optional backup name (auto-generated if not provided); Home
-            Assistant names an automatic backup itself
+        name: Optional backup name (auto-generated if not provided); not
+            sent for an automatic backup, which Home Assistant names
         ctx: Optional FastMCP context for progress heartbeats during the wait
         include_homeassistant, include_database, include_addons,
         include_all_addons, include_folders: the parts of a custom backup
@@ -489,13 +507,16 @@ async def create_backup(
                 f"MCP_Backup_{datetime.now().strftime('%Y-%m-%d_%H:%M:%S')}"
             )
             if custom:
-                await _check_custom_parts(client, parts, is_supervised)
                 entry, seconds, warnings = await _generate_backup(
                     ws_client,
                     ctx,
                     name=name,
                     password=password,
-                    agent_ids=[await _default_agent(client, is_supervised)],
+                    agent_ids=(
+                        [await _default_agent(client, is_supervised)]
+                        if locations is None
+                        else locations
+                    ),
                     **_backup_contents(
                         parts, include_homeassistant=bool(include_homeassistant)
                     ),
@@ -508,33 +529,46 @@ async def create_backup(
                     create=create,
                     is_supervised=is_supervised,
                     name=name,
+                    locations=locations,
                 )
         if custom:
             note = "Backup uses your Home Assistant's default backup password"
+            # An app Core names as failed is already in _backup_warnings.
+            held = {
+                app.get("slug")
+                for app in [
+                    *(entry.get("addons") or []),
+                    *(entry.get("failed_addons") or []),
+                ]
+            }
+            if missing := [slug for slug in include_addons or [] if slug not in held]:
+                warnings.append(
+                    "The backup Home Assistant lists does not hold "
+                    f"{', '.join(missing)}."
+                )
+        elif entry.get("with_automatic_settings"):
+            note = (
+                "Made with Home Assistant's automatic-backup settings (contents, "
+                "locations, name, password); their retention counts it like a "
+                "scheduled backup"
+            )
+            if given_name:
+                warnings.append(
+                    f"The name {given_name!r} was not sent: the backup was "
+                    "made with backup/generate_with_automatic_settings, and "
+                    f"Home Assistant stored it as {entry.get('name')!r}"
+                )
         else:
-            if entry.get("with_automatic_settings"):
-                note = (
-                    "Made with Home Assistant's automatic-backup settings (contents, "
-                    "locations, name, password); their retention counts it like a "
-                    "scheduled backup"
-                )
-                if given_name:
-                    warnings.append(
-                        "Home Assistant names an automatic backup itself; "
-                        f"the name {given_name!r} was not used"
-                    )
-            else:
-                note = (
-                    "No automatic-backup locations are configured, so it was made "
-                    "on the default location with the contents of Home Assistant's "
-                    "automatic-backup settings and the default backup password"
-                )
-            if is_supervised and not entry.get("addons"):
-                note += (
-                    ". It holds no apps (add-ons); Home Assistant's automatic-backup "
-                    "settings choose the apps of a full backup. Back up an app with "
-                    "include_addons"
-                )
+            where = (
+                "On the locations given, it was made"
+                if locations
+                else "No automatic-backup locations are configured, so it was "
+                "made on the default location"
+            )
+            note = (
+                f"{where} with the contents of Home Assistant's "
+                "automatic-backup settings and the default backup password"
+            )
         result = {
             **entry,
             "success": True,
@@ -550,10 +584,9 @@ async def create_backup(
         raise
     except Exception as e:  # noqa: BLE001
         logger.error(f"Error creating backup: {e}")
+        hint = _failure_hint(e, "the backup state, settings and locations it has")
         exception_to_structured_error(
-            e,
-            context={"tool": "create_backup"},
-            suggestions=["Check Home Assistant connection and backup configuration"],
+            e, context={"tool": "create_backup"}, suggestions=[hint]
         )
         return None  # unreachable: exception_to_structured_error always raises
 
@@ -580,21 +613,10 @@ async def list_backups(client: HomeAssistantClient, limit: int = 200) -> dict[st
     to ``limit`` (``count`` / ``total``), so per-agent sizes and encryption,
     failed agents, add-ons and folders reach the caller. A non-empty
     ``agent_errors`` means the list is partial; a warning says so.
-    Read-only: no safety backup, no restart.
+    Read-only.
     """
     try:
-        # Shared pooled WebSocket (#1813): one request/response command, so no
-        # per-call connect. A failed command surfaces as ``success=False``.
-        info = await client.send_websocket_message({"type": "backup/info"})
-        if not info.get("success"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    info.get("error", "Failed to retrieve backup information"),
-                )
-            )
-
-        result = dict(info.get("result") or {})
+        result = await client.run_ws_command({"type": "backup/info"})
         # Parsed dates, not raw strings: `'Z'` sorts after `'+'`. Undated
         # entries sink to the bottom.
         date_floor = datetime.min.replace(tzinfo=UTC)
@@ -612,8 +634,10 @@ async def list_backups(client: HomeAssistantClient, limit: int = 200) -> dict[st
         }
         if failed := result.get("agent_errors"):
             listing["warnings"] = [
-                "Partial list: these backup agents failed to list their "
-                f"backups: {', '.join(failed)}"
+                (
+                    "Partial list: these backup agents failed to list their "
+                    f"backups: {', '.join(failed)}"
+                )
             ]
         return listing
 
@@ -771,8 +795,10 @@ async def _verify_delete_inventory(
                 ErrorCode.RESOURCE_NOT_FOUND,
                 f"Backup '{backup_id}' not found",
                 suggestions=[
-                    "Use ha_manage_backup(scope='snapshot', action='list') "
-                    "to see available backup IDs",
+                    (
+                        "Use ha_manage_backup(scope='snapshot', action='list') "
+                        "to see available backup IDs"
+                    ),
                 ],
             )
         )

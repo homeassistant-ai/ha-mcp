@@ -4,22 +4,22 @@ Several read paths pull an entire HA registry and filter client-side for a
 handful of entries: ``ha_list_floors_areas`` (two CONCURRENT but independent
 ``config/area_registry/list`` / ``config/floor_registry/list`` calls — a
 TOCTOU window where a registry change between the two reads can misclassify
-an area as orphaned/unassigned) and the auto-backup capture reads for label /
-category / area / floor (``backup_manager.py``, one whole-registry dump per
-captured entity). When the component advertises the ``registries``
-capability, all of that becomes ONE in-process read: ``ha_mcp_tools/registries``
+an area as orphaned/unassigned) and the auto-backup reads for label /
+category / area / floor (``backup_registry_items.py``: capture, restore and diff
+each read the registry). With the component, all of that becomes ONE in-process read: ``ha_mcp_tools/registries``
 returns exactly the requested registry kinds (``area`` / ``floor`` / ``label``
-/ ``category``) as their FULL-FIELD ``config/<x>_registry/list``-shaped rows —
-byte-compatible with the legacy WS list responses the consumers already parse
-(see ``custom_components/ha_mcp_tools/websocket_api/registries.py::_do_registries``).
+/ ``category``) as the rows Core's own ``config/<x>_registry/list`` sends (Core's serializers,
+so the consumers parse the same shape as the legacy WS list responses; see
+``custom_components/ha_mcp_tools/websocket_api/registries.py::_do_registries``).
 
 This module owns the caps-gated fetch so the routing discipline — probe caps,
-send one frame, invalidate on ``unknown_command``, fall back to the legacy
-path on any component error — lives in one place instead of being duplicated
-per consumer, mirroring ``component_devices.fetch_device_via_component``.
-Returns ``None`` to mean "component unavailable — use the legacy path"; a
-component that answers authoritatively returns its payload (only the keys for
-the requested registry kinds present).
+send one frame, invalidate on ``unknown_command`` — lives in one place instead
+of being duplicated per consumer, mirroring
+``component_devices.fetch_device_via_component``. Returns ``None`` to mean "no
+component answers — use Core's own lists"; a component that answers returns its
+payload (only the keys for the requested registry kinds present), and one that
+is outdated or fails is the tool's error (``component_failed``) unless
+``legacy_component_fallback`` is on.
 """
 
 from __future__ import annotations
@@ -33,11 +33,13 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
 )
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +55,9 @@ def _has_valid_shape(
 ) -> bool:
     """True if every requested slice in ``result`` is its expected list/dict shape.
 
-    Mirrors the legacy path's ``_require_list``-style guard
-    (``backup_manager.py``) but never raises — an unexpected shape here just
-    means "don't trust this component response", so the caller falls back to
-    the legacy WS list(s) instead of surfacing a malformed dump as a
-    confident tool result. A requested slice missing from ``result``
+    Mirrors the legacy path's ``require_list``-style guard
+    (``backup_ha_io.py``) but never raises; the caller reports an unexpected
+    shape as the component's failure. A requested slice missing from ``result``
     entirely counts as a mismatch too: the contract is that a requested kind
     is always present (empty list, never absent) when the component answers.
     """
@@ -89,29 +89,16 @@ async def fetch_registries_via_component(
     ``registries`` kinds are present (a kind not requested is absent, never an
     empty list, so a caller can't confuse "not asked for" with "asked for,
     empty"). ``category`` additionally consults ``category_scopes``: categories
-    are scoped and the component REQUIRES a non-empty scope list for a category
-    request, so an omitted/empty list makes the component raise
-    ``HomeAssistantError`` — which this helper logs and maps to ``None`` (legacy
-    fallback), NOT ``{"categories": {}}``. Callers requesting ``category`` must
-    pass scopes.
+    are scoped, so callers requesting ``category`` must pass scopes; without one
+    the map is empty.
 
-    ``None`` on capability miss, downgrade (``unknown_command`` → invalidate
-    the cached caps), command error/timeout (logged), a connection-establishment
-    failure (logged), or a malformed response — the outer ``result`` isn't a
-    dict, or a requested slice isn't its expected list/dict shape (logged; see
-    ``_has_valid_shape``) — the caller falls back to its legacy WS list call(s)
-    in every case. A ``HomeAssistantConnectionError`` — a pooled-WS drop, or a
-    failed (re)connect — is caught here and mapped to ``None``: the auto-backup capture fetchers'
-    legacy ``_ws_send`` builds a DEDICATED one-shot WS client (which can succeed
-    while the pooled socket is wedged) under a best-effort contract that requires
-    warn-and-skip, never a blocked write; ``ha_list_floors_areas``' legacy rides
-    the ``send_websocket_message`` bridge, which is the SAME pooled connection
-    and raises on a dead transport (#1947) rather than degrading. Only the
-    capture path's dedicated socket survives a wedged pool, so a
-    component-side fault must fall back rather than escape.
+    ``None`` when no component answers. An outdated component, a refused or
+    unanswered command and a malformed response (see ``_has_valid_shape``) are
+    the tool's error (``component_failed``); only with
+    ``legacy_component_fallback`` on are they ``None`` too.
     """
     caps = await get_component_caps(client)
-    if not component_supports(caps, "registries"):
+    if not component_supports(caps):
         return None
     kwargs: dict[str, Any] = {"registries": list(registries)}
     if category_scopes:
@@ -121,7 +108,7 @@ async def fetch_registries_via_component(
             url=client.base_url,
             token=client.token,
             # verify_ssl keys the client pool, so omitting it hands back a
-            # DIFFERENT pooled client than the capability probe used and a
+            # DIFFERENT pooled client than the handshake probe used and a
             # self-signed setup fails the read after passing detection.
             verify_ssl=getattr(client, "verify_ssl", None),
         )
@@ -129,24 +116,57 @@ async def fetch_registries_via_component(
     except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
-        else:
-            logger.warning("%s failed; fell back to legacy: %r", WS_REGISTRIES, exc)
+        component_failed(WS_REGISTRIES, f"refused: {exc!r}", exc)
         return None
     except Exception as exc:  # noqa: BLE001
-        # HomeAssistantConnectionError: a pooled-WS drop or a failed
-        # (re)connect. The capture
-        # fetchers use a dedicated one-shot socket and forbid a blocked write, so
-        # this must fall back to legacy rather than escape into the write path.
-        logger.warning(
-            "%s connection error; falling back to legacy: %r", WS_REGISTRIES, exc
-        )
+        component_failed(WS_REGISTRIES, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result")
-    if not isinstance(result, dict):
-        return None
-    if not _has_valid_shape(result, registries, category_scopes):
-        logger.warning(
-            "%s returned an unexpected shape; fell back to legacy", WS_REGISTRIES
-        )
+    if not isinstance(result, dict) or not _has_valid_shape(
+        result, registries, category_scopes
+    ):
+        component_failed(WS_REGISTRIES, "malformed result")
         return None
     return result
+
+
+async def registry_list_rows(client: Any, kind: str) -> list[dict[str, Any]]:
+    """What Core answers for ``config/<kind>_registry/list``, the component asked first.
+
+    ``kind`` is ``area``, ``floor`` or ``label``. Without the component's
+    answer Core's command is sent, and its refusal or its transport error is
+    the caller's.
+    """
+    via_component = await fetch_registries_via_component(client, [kind])
+    if via_component is not None:
+        rows: list[dict[str, Any]] = via_component[_LIST_SLICES[kind]]
+        return rows
+    return await core_registry_list_rows(client, kind)
+
+
+@no_component_only
+async def core_registry_list_rows(client: Any, kind: str) -> list[dict[str, Any]]:
+    """Core's ``config/<kind>_registry/list`` rows (``device`` included)."""
+    rows: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": f"config/{kind}_registry/list"}
+    )
+    return rows
+
+
+async def category_list_rows(client: Any, scope: str) -> list[dict[str, Any]]:
+    """:func:`registry_list_rows` for the categories of ``scope``."""
+    via_component = await fetch_registries_via_component(
+        client, ["category"], category_scopes=[scope]
+    )
+    if via_component is not None:
+        rows: list[dict[str, Any]] = via_component["categories"][scope]
+        return rows
+    return await _core_category_list_rows(client, scope)
+
+
+@no_component_only
+async def _core_category_list_rows(client: Any, scope: str) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = await client.run_ws_command(
+        {"type": "config/category_registry/list", "scope": scope}
+    )
+    return rows

@@ -62,50 +62,80 @@ configuration:
       tools. Vereist herstart. Bereik 2–10.
   enable_tool_security_policies:
     name: Schakel Tool Beveiligingsbeleid in (geavanceerd)
-    description: Beveilig risicovolle tool-aanroepen (vergrendelings-/alarmbediening,
-      automatiseringsschrijvingen, enz.) achter gebruikersgoedkeuring. Wanneer een
-      beveiligde tool wordt aangeroepen, instrueert de agent de gebruiker om het tabblad
-      'Tool Security Policies' in de web-UI te openen en op 'Goedkeuren' te klikken
-      voordat de aanroep doorgaat. Per-tool regels met optionele argumentcondities
-      worden geconfigureerd in het tabblad 'Tool Security Policies'. Standaard uitgeschakeld.
-      Vereist een herstart om van kracht te worden.
+    description: Beveilig ingrijpende toolaanroepen (slot-/alarmbesturing, automatiseringsschrijvingen,
+      enz.) achter goedkeuring door de gebruiker. Wanneer een beveiligde tool wordt
+      aangeroepen, vertelt de agent de gebruiker om het tabblad Toolbeveiligingsbeleid
+      te openen in de web-ui en op Goedkeuren te klikken voordat de aanroep doorgaat.
+      Regels per tool met optionele argumentvoorwaarden worden geconfigureerd op het
+      tabblad Toolbeveiligingsbeleid. Standaard uit.
   enable_security_policy_tool:
     name: Laat AI-agenten het beveiligingsbeleid van tools bewerken
     description: 'Registreert de ha_manage_security_policy tool, waarmee verbonden
       AI-agenten het beveiligingsbeleid van tools kunnen lezen en herschrijven — inclusief
       het verwijderen van goedkeuringspoorten. Standaard uitgeschakeld. Onafhankelijk
-      van de optie ''Tool Security Policies'' hierboven: dit bepaalt wie de regels
+      van de optie ''Toolbeveiligingsbeleid'' hierboven: dit bepaalt wie de regels
       kan bewerken, niet of ze worden afgedwongen. De tool kan openstaande goedkeuringen
       niet zien of beslissen. Om een mens in de lus te houden, sluit de tool af voordat
-      je deze inschakelt: schakel "security gated" in voor ''Manage Security Policy''
+      je deze inschakelt: schakel "beveiligd" in voor ''Beveiligingsbeleid Beheren''
       op het tabblad ''Tools'' van de web-UI. Vereist herstart om van kracht te worden.'
   read_only_mode:
     name: Alleen-lezen modus
-    description: Schakelt alle schrijftools uit en verwijdert de mogelijkheid voor
-      tools om schrijf- of destructieve aanroepen te doen. Gemengde lees-/schrijftools
-      — back-ups, apps (add-ons), energievoorkeuren, spraakpijplijnen en codemodus
-      wanneer ingeschakeld — blijven beschikbaar waarbij hun schrijfoperaties worden
-      geblokkeerd. Dezelfde schakelaar als het web-ui-tabblad Tools. Standaard uit.
-      Vereist herstart om van kracht te worden.
+    description: Schakelt alle schrijfhulpmiddelen uit en verwijdert de mogelijkheid
+      voor hulpmiddelen om schrijf- of destructieve aanroepen te doen. Een hulpmiddel
+      dat zowel leest als schrijft, en waarvan de lezingen door geen enkel ander hulpmiddel
+      worden aangeboden, blijft beschikbaar met zijn schrijfoperaties geblokkeerd.
+      Dezelfde schakelaar als het tabblad Tools in de web-ui. Standaard uitgeschakeld.
+      Vereist een herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: Verbergt geheimen in toolreacties voordat ze de AI-assistent bereiken.
-      App-optie (add-on) velden en integratievelden die als wachtwoord zijn gemarkeerd,
-      worden vervangen door een marker voor ingesteld/leeg (zodat "is dit credential
-      geconfigureerd?" beantwoordbaar blijft), en andere toolreacties worden opgeschoond
-      van geheime waarden die de server al heeft gezien (waarden korter dan 6 tekens
+    description: 'Verbergt geheimen in toolantwoorden voordat ze de AI-assistent bereiken.
+      Deze worden vervangen door een marker voor ingesteld/leeg (zodat "is dit inloggegeven
+      geconfigureerd?" beantwoordbaar blijft): opties van app (add-on) en integratievelden
+      die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
+      vermelde namen, webhook-id''s, de back-up-coderingssleutel van Home Assistant
+      en de standaardcode van een slot of alarmpaneel. Wanneer Supervisor de opties
+      van een app weigert, citeert het bericht ze allemaal; deze worden als geheel
+      vervangen, inclusief niet-geheime opties. Er worden geen andere geheimen gedetecteerd.
+      Deze worden altijd verborgen zolang deze instelling aan staat; de onderstaande
+      lijst is hierop een aanvulling. Integratie-opties die geen geheim zijn, kunnen
+      ook worden vervangen, met een waarschuwing in het antwoord, wanneer het formulier
+      dat de wachtwoordvelden markeert niet vooraf kan worden gelezen. Een wachtwoord
+      of sleutel die op deze manier is verborgen, hoewel geen webhook-id of code,
+      wordt ook verwijderd uit elk later toolantwoord (waarden korter dan 6 tekens
       worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde
-      uitvoer zou beschadigen. Andere velden worden niet gedetecteerd, met uitzondering
-      van privésleutels in app-opties en de hieronder vermelde app-optienamen. Standaard
-      uitgeschakeld.
+      uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren "Geheimen
+      redigeren" of entiteitzichtbaarheid mogelijk niet consistent, aangezien dit
+      wordt beschouwd als escape-hatch-achtige tools. Een gelezen bestand retourneert
+      de bestandsinhoud zoals opgeslagen, inclusief webhook-id''s, minus de wachtwoorden
+      en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.'
   redact_app_option_keys:
-    name: Extra app-optiesleutels om te verbergen
-    description: Namen van app-opties (add-on) om te verbergen zoals wachtwoordvelden,
-      voor apps waarvan het schema een geheim opslaat als platte tekst (bijvoorbeeld
-      backup_password). Scheid namen met komma's of nieuwe regels. Een naam is van
-      toepassing op elke app; schrijf app_slug:name om het te beperken tot één app.
-      Het benoemen van een optiegroep dekt elke optie daarin. Alleen gebruikt wanneer
-      Verberg geheimen aan staat. Standaard leeg.
+    name: Extra te verbergen namen
+    description: 'Namen om te anonimiseren, gescheiden door komma''s of nieuwe regels.
+      Een naam is een app-optie (add-on) om te anonimiseren zoals een wachtwoordveld,
+      voor apps waarvan het schema een geheim als platte tekst opslaat (bijvoorbeeld
+      backup_password), en tevens een veld van elk tool-antwoord (bijvoorbeeld access_token).
+      Schrijf app:naam voor alleen app-opties, app_slug:naam voor één app, of entity_id:naam
+      (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van
+      toepassing wanneer een antwoord het veld bevat binnen het eigen record van die
+      entiteit, en een antwoord dat het in een andere vorm bevat, behoudt het. Alleen
+      het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals
+      het token in de entity_picture van een camera, blijft leesbaar tenzij dat veld
+      ook wordt vermeld. Een veld binnen tekst, zoals de inhoud van een YAML-bestand,
+      wordt niet gematcht. Terwijl de lijst een veld benoemt, wordt een schrijfactie
+      die een anonimiseringstemarkering terugstuurt geweigerd, zodat een geanonimiseerde
+      waarde nooit over de echte wordt opgeslagen; om naar het veld te schrijven,
+      haal je het van de lijst en lees je het opnieuw. Het noemen van een optiegroep
+      dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen,
+      die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl Geheimen
+      redigeren aan staat; de weigering van een dergelijke schrijfactie is van toepassing
+      wanneer een veld op de lijst staat. Standaard leeg.'
+  legacy_component_fallback:
+    name: Terugvalmechanisme voor verouderde componenten
+    description: Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools
+      als het component niet de versie van de server heeft of als een opdracht mislukt.
+      Schakel dit in om het eerdere gedrag te behouden of zolang je niet kunt updaten.
+      Tijdens het opstarten vragen tools nog steeds om het opnieuw te proberen. Standaard
+      uitgeschakeld. Is alleen van toepassing op externe servers.
   ipv6_allowed_networks:
     name: Extra toegestane IPv6-netwerken
     description: 'IPv6-clients bereiken de eigen poort van deze server alleen vanuit
@@ -132,28 +162,42 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strikte best-practices modus
     description: 'Strikte modus: voorkomt dat de client de tool gebruikt totdat deze
-      kan bewijzen dat het de best practices heeft gelezen. Wanneer ingeschakeld,
-      worden de zes best-practice schrijftools (automatiseringen, scripts, scènes,
-      helpers, dashboards, ruwe YAML) geblokkeerd en retourneren ze een fout die de
-      client instrueert om de best-practice vaardigheid te lezen via ha_get_skill_guide
-      en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld,
-      is de ha_get_skill_guide tool vergrendeld ingeschakeld — het is de enige uitgever
-      van de bevestigingssleutel. Onderdeel van de optie "Koppel best-practice vaardigheden
-      aan schrijfbewerkingen" hierboven en inactief zolang die ouder uitgeschakeld
-      is. Vereist een herstart om van kracht te worden.'
+      kan bewijzen dat de best practices zijn gelezen. Wanneer ingeschakeld, worden
+      de gedekte tools (automatiseringen, scripts, scènes, helpers, dashboards, ruime
+      YAML, service-aanroepen en Assist-beheer, met uitzondering van de hieronder
+      uitgeschakelde) geblokkeerd en geven ze een foutmelding terug die de client
+      opdraagt om de best-practices-vaardigheid te lezen via ha_get_skill_guide en
+      de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld,
+      blijft de tool ha_get_skill_guide vergrendeld en ingeschakeld — dit is de enige
+      uitgever van de bevestigingssleutel. Onderdeel van de optie "Koppel best-practice
+      vaardigheden aan schrijfbewerkingen" hierboven en inactief zolang die ouder
+      is uitgeschakeld. Vereist een herstart om te worden toegepast.'
+  strict_bps_ungated_tools:
+    name: Best-practices-sleutel per tool
+    description: Welke van de door de strikte modus gedekte tools de bevestigingssleutel
+      nodig hebben. Vink op de instellingenpagina een tool uit om clients deze te
+      laten aanroepen zonder de sleutel. De app-optie (add-on) bevat alleen de uitgeschakelde
+      tools als door komma's gescheiden namen (bijv. ha_call_service); leeg betekent
+      dat elke gedekte tool de sleutel nodig heeft. ha_call_service en ha_manage_pipeline
+      kunnen automatiseringen uitvoeren en wijzigen, dus door deze uit te schakelen
+      geef je clients een manier om de sleutel te omzeilen voor de andere tools.
   enable_yaml_config_editing:
     name: YAML-configuratie bewerken inschakelen (bèta)
-    description: Bètafunctie. Stelt AI-assistenten in staat om top-level sleutels
-      toe te voegen, te vervangen of te verwijderen in configuration.yaml en packages/*.yaml.
-      Alleen toegestane sleutels zijn toegestaan (bijv. template, sensor, command_line,
-      mqtt, knx); kernsleutels zoals homeassistant, http en recorder zijn geblokkeerd.
-      Elke bewerking valideert de YAML-syntaxis, voert een configuratiecontrole uit
-      en maakt een automatische back-up. Wijzigingen aan de meeste sleutels vereisen
-      een volledige HA-herstart om van kracht te worden. Zie docs/beta.md voor bekende
-      beperkingen. Specifieke tools (automations, scripts, scenes, helpers, template
-      sensors) moeten de voorkeur krijgen indien beschikbaar. VEREIST dat de hoofdschakelaar
-      "Bètafuncties inschakelen" hierboven (en in de web-UI) is ingeschakeld — anders
-      wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hier.
+    description: Bètafunctie. Hiermee kunnen AI-assistenten top-level sleutels toevoegen,
+      vervangen of verwijderen in configuration.yaml en pakketbestanden. Alleen toegestane
+      sleutels zijn toegestaan (bijv. template, sensor, command_line, mqtt, knx);
+      kernelementen zoals homeassistant en http worden geblokkeerd. Elke bewerking
+      valideert de YAML-syntaxis, voert een configuratiecontrole uit en maakt een
+      automatische back-up. Elke schrijfactie voert de herlaadacties uit die Home
+      Assistant voor de sleutel heeft; een sleutel zonder herlaadfunctie vereist een
+      volledige HA-herstart. Zie docs/beta.md voor bekende beperkingen. Dedicated
+      tools (automatiseringen, scripts, scènes, helpers, templatesensors) verdienen
+      de voorkeur wanneer deze beschikbaar zijn. Tools voor directe bestandsrechten
+      respecteren "Geheimen redigeren" of entiteitszichtbaarheid mogelijk niet consistent,
+      aangezien deze worden beschouwd als escape-hatch-achtige tools. VEREIST dat
+      de hoofdoptie "Schakel bètafuncties in (hoofd)" hierboven (en in de web-ui)
+      is ingeschakeld — anders wordt deze sub-vlag op runtime genegeerd, ongeacht
+      de waarde hierv.
   enable_yaml_edit_confirm:
     name: Bevestiging vereisen voor YAML-bewerkingen (diff-voorbeeld)
     description: 'Sub-schakelaar van YAML-configuratiebewerking, standaard AAN (aanbevolen).
@@ -164,29 +208,26 @@ configuration:
       opgevangen voordat ze de schijf bereiken (issue #1720). Schakel alleen uit om
       één round-trip per bewerking te besparen.'
   enable_yaml_packages_automation:
-    name: Automatisering toestaan in packages/*.yaml
-    description: Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld,
-      accepteert ha_config_set_yaml yaml_path='automation' binnen packages/*.yaml.
-      Wanneer uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd.
-      De storage-mode tool (ha_config_set_automation) wordt niet beïnvloed. Standaard
-      UIT; wordt alleen van kracht wanneer "YAML-configuratie bewerken inschakelen"
-      hierboven ook is ingeschakeld.
+    name: Automatisering toestaan in pakketbestanden
+    description: Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert
+      ha_config_set_yaml yaml_path='automation' binnen pakketbestanden. Indien uitgeschakeld,
+      wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_automation) blijft
+      ongewijzigd. Standaard UIT; werkt alleen wanneer "YAML-configuratie bewerken
+      inschakelen (bèta)" hierboven ook aan staat.
   enable_yaml_packages_script:
-    name: Script toestaan in packages/*.yaml
-    description: Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld,
-      accepteert ha_config_set_yaml yaml_path='script' binnen packages/*.yaml. Wanneer
-      uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd.
-      De storage-mode tool (ha_config_set_script) wordt niet beïnvloed. Standaard
-      UIT; wordt alleen van kracht wanneer "YAML-configuratie bewerken inschakelen"
-      hierboven ook is ingeschakeld.
+    name: Script toestaan in pakketbestanden
+    description: Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert
+      ha_config_set_yaml yaml_path='script' binnen pakketbestanden. Indien uitgeschakeld,
+      wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_script) blijft
+      ongewijzigd. Standaard UIT; werkt alleen wanneer "YAML-configuratie bewerken
+      inschakelen (bèta)" hierboven ook aan staat.
   enable_yaml_packages_scene:
-    name: Scène toestaan in packages/*.yaml
-    description: Sub-schakelaar van YAML-configuratiebewerking. Wanneer ingeschakeld,
-      accepteert ha_config_set_yaml yaml_path='scene' binnen packages/*.yaml. Wanneer
-      uitgeschakeld, wordt de aanroep zowel client-side als server-side geweigerd.
-      De storage-mode tool (ha_config_set_scene) wordt niet beïnvloed. Standaard UIT;
-      wordt alleen van kracht wanneer "YAML-configuratie bewerken inschakelen" hierboven
-      ook is ingeschakeld.
+    name: Scene toestaan in pakketbestanden
+    description: Sub-schakelaar van YAML-configbewerking. Indien ingeschakeld, accepteert
+      ha_config_set_yaml yaml_path='scene' binnen pakketbestanden. Indien uitgeschakeld,
+      wordt de aanroep geweigerd. De opslagmodus-tool (ha_config_set_scene) blijft
+      ongewijzigd. Standaard UIT; werkt alleen wanneer "YAML-configuratie bewerken
+      inschakelen (bèta)" hierboven ook aan staat.
   enable_lite_docstrings:
     name: Lite tool-docstrings inschakelen (bèta)
     description: 'Bètafunctie. Vervangt de docstrings op 15 zware ha-mcp-tools (ha_config_get_automation,
@@ -202,33 +243,39 @@ configuration:
       voor details, wat niet gegarandeerd is (sommige modellen slaan de extra tool-aanroep
       over en eindigen met minder begeleiding dan voorheen). Werkt het best in combinatie
       met een client die MCP-resources ondersteunt of met enable_tool_search. Vereist
-      een herstart om van kracht te worden. VEREIST dat de hoofd-schakelaar "Enable
-      beta features" hierboven (en in de web-UI) is ingeschakeld — anders wordt deze
-      sub-vlag tijdens runtime genegeerd, ongeacht de waarde hiervan.'
+      een herstart om van kracht te worden. VEREIST dat de hoofd-schakelaar "Schakel
+      bètafuncties in (hoofd)" hierboven (en in de web-UI) is ingeschakeld — anders
+      wordt deze sub-vlag tijdens runtime genegeerd, ongeacht de waarde hiervan.'
   enable_filesystem_tools:
     name: Bestandssysteemtools inschakelen (bèta)
     description: 'Stelt HAMCP_ENABLE_FILESYSTEM_TOOLS=true in. Schakelt directe lees-/schrijftoegang
-      tot je Home Assistant-bestandssysteem in. WAARSCHUWING: Dit geeft de MCP-server
-      gevoelige directe bestandstoegang tot je systeem. Schakel alleen in als je de
-      AI-assistent vertrouwt met bestandsbewerkingen. Vereist een herstart om van
-      kracht te worden. VEREIST dat de hoofdschakelaar "Bètafuncties inschakelen"
-      hierboven (en in de web-UI) is ingeschakeld — anders wordt deze sub-vlag tijdens
-      runtime genegeerd, ongeacht de waarde hier.'
+      tot bestanden in op je Home Assistant-bestandssysteem. WAARSCHUWING: Dit geeft
+      de MCP-server gevoelige directe bestandstoegang tot je systeem. Schakel dit
+      alleen in als je de AI-assistent vertrouwt met bewerkingen op bestanden. Tools
+      voor directe bestandstoegang respecteren "Geheimen redigeren" of zichtbaarheid
+      van entiteiten mogelijk niet consistent, aangezien ze worden beschouwd als tools
+      in de stijl van een nooduitgang. Vereist een herstart om van kracht te worden.
+      VEREIST dat de hoofdschakelaar "Schakel bètafuncties in (hoofd)" hierboven (en
+      in de web-ui) is ingeschakeld — anders wordt deze sub-vlag tijdens runtime genegeerd,
+      ongeacht de waarde hiervan.'
   enable_code_mode:
     name: Aangepaste tool-sandbox inschakelen (bèta)
-    description: Bètafunctie. Schakelt de tool ha_manage_custom_tool in, waarmee AI-assistenten
-      aangepaste Python-code kunnen maken, uitvoeren, opslaan en verwijderen in een
-      veilige sandbox wanneer geen enkele ingebouwde tool het verzoek kan afhandelen.
-      Code wordt uitgevoerd in een geïsoleerde interpreter zonder bestandsysteem of
-      willekeurige netwerktoegang. Sandbox-code kan de HA REST API aanroepen (api_get/api_post),
-      WebSocket-commando's verzenden (ws_send), bestaande MCP-tools aanroepen (call_tool)
-      of een opgeslagen tool verwijderen (delete_saved_tool). Opgeslagen tools worden
-      standaard opgeslagen in /data/saved_tools.json zodat ze herstarten van de app
-      (add-on) overleven, en zijn zichtbaar voor elke client die verbinding kan maken.
-      Zie docs/beta.md voor bekende beperkingen. Vereist herstart om van kracht te
-      worden. VEREIST dat de hoofdschakelaar "Bètafuncties inschakelen" hierboven
-      (en in de web-ui) aan staat — anders wordt deze sub-vlag tijdens runtime genegeerd,
-      ongeacht de waarde hiervan.
+    description: 'Bètafunctie: vereist dat de hoofdoptie "Schakel bètafuncties in
+      (hoofd)" aan staat en dat de toepassing wordt herstart om te werken. Schakelt
+      de ha_manage_custom_tool tool in, waarmee AI-assistenten aangepaste Python-tools
+      kunnen maken, uitvoeren, opslaan en verwijderen wanneer geen enkele ingebouwde
+      tool het verzoek kan afhandelen. De code wordt uitgevoerd in een beperkte, veilige
+      sandbox zonder eigen toegang tot het bestandssysteem of netwerk. De tools zelf
+      hebben dezelfde toegang tot de HA REST API (api_get/api_post), WebSocket-commando''s
+      (ws_send) en bestaande MCP-tools (call_tool) die HA-MCP zelf heeft, en kunnen
+      een opgeslagen tool verwijderen (delete_saved_tool). Opgeslagen tools blijven
+      standaard behouden (naar /data/saved_tools.json in de app, en naar .ha_mcp/saved_tools.json
+      in de Home Assistant-configuratiemap voor de in-process server) en zijn zichtbaar
+      voor elke client die verbinding kan maken. WAARSCHUWING: Deze tool is bewust
+      breed opgezet en bedoeld als ontsnappingsroute. Deze kan bijna alles wat een
+      beheerder kan doen in de Home Assistant UI, inclusief het wijzigen van HA-MCP-instellingen.
+      Deze is niet bedoeld om onbeheerd te worden gebruikt. Zie docs/beta.md voor
+      bekende beperkingen.'
   enable_dashboard_screenshot:
     name: Dashboard-screenshotmodus inschakelen (bèta)
     description: 'Bètafunctie — standaard uitgeschakeld. Voegt de ha_get_dashboard_screenshot-tool
@@ -241,9 +288,9 @@ configuration:
       Supervisor; Docker/Container-implementaties voeren deze uit als sidecar en stellen
       HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL in. Er wordt niets zwaars geïnstalleerd
       tenzij je dit inschakelt en een engine installeert. Vereist een herstart om
-      te worden toegepast. VEREIST dat de hoofd-schakelaar "Enable beta features"
-      hierboven (en in de web-ui) aan staat — anders wordt deze sub-vlag tijdens runtime
-      genegeerd, ongeacht de waarde hier.'
+      te worden toegepast. VEREIST dat de hoofd-schakelaar "Schakel bètafuncties in
+      (hoofd)" hierboven (en in de web-ui) aan staat — anders wordt deze sub-vlag
+      tijdens runtime genegeerd, ongeacht de waarde hier.'
   enable_auto_backup:
     name: Auto-backup bewerkingen
     description: Sla een snapshot van een entiteit op voordat een toolaanroep voor
@@ -265,22 +312,37 @@ configuration:
       via ha_manage_backup en de equivalente back-upservices en -commando's in ha_call_service.
       Dit uitschakelen blokkeert elke snapshotactie, inclusief het weergeven van een
       lijst. Het verwijderen van snapshots is alleen beschikbaar via ha_manage_backup
-      en vereist ook Sta het verwijderen van snapshots toe. Back-ups bewerken en de
+      en vereist ook "Momentopname verwijdering toestaan". Back-ups bewerken en de
       back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.
   backup_read_only:
     name: Beheer van back-ups alleen-lezen maken
-    description: Sta AI-assistenten toe om back-ups voor bewerken te tonen, te bekijken
-      en te vergelijken (diff), en volledige HA-snapshots weer te geven wanneer snapshotacties
-      zijn ingeschakeld. Blokkeer handmatig aanmaken, herstellen (inclusief bewerkingsherstel)
-      en verwijderen van back-ups, inclusief de equivalente back-upservices en -commando's
-      in ha_call_service. Automatische back-ups van vóór een bewerking gaan door.
-      De back-upacties die een persoon uitvoert in de webinstellingen-UI blijven beschikbaar.
+    description: Hiermee kunnen AI-assistenten back-ups opzoeken, bekijken en bewerken
+      via diff, en volledige HA-snapshots opzoeken wanneer snapshot-acties zijn ingeschakeld.
+      Blokkeert handmatig aanmaken, herstellen (inclusief bewerkingsherstel), verwijderen
+      van back-ups en wijzigingen in de back-upinstellingen van Home Assistant, inclusief
+      de equivalente back-upservices en commando's in ha_call_service. Automatische
+      back-ups vóór bewerkingen gaan door. De back-upacties die iemand uitvoert in
+      de webinstellingen-UI blijven beschikbaar.
+  enable_settings_transfer_actions:
+    name: Toestaan dat ha_manage_backup instellingen exporteert en importeert
+    description: Stel AI-assistenten in staat om het instellingenbestand van deze
+      server te downloaden en er een te importeren via ha_manage_backup, net zoals
+      de Knoppen voor exporteren en importeren op het tabblad Serverinstellingen doen.
+      Een import behoudt de instellingen die alleen voor mensen zijn bedoeld, en het
+      wijzigen van het beveiligingsbeleid, de zichtbaarheid van entiteiten of de machtigingen
+      voor File & YAML Tools vereist ook toegang tot het beveiligingsbeleid voor ontwikkelaarstools.
+      Een import kan ook de ontwikkelaarsmodus, tools en functies inschakelen, en
+      beveiligingen zoals het maskeren van geheimen, SSL-verificatie en de IPv6-toelatingslijst
+      uitschakelen, zoals het bestand aangeeft. Controleer daarom uw instellingen
+      nadat een AI-assistent deze heeft geïmporteerd.
   enable_snapshot_delete:
     name: Momentopname verwijdering toestaan
-    description: Sta ha_manage_backup toe om volledige Home Assistant-snapshots te
-      verwijderen. Een snapshot is mogelijk de laatste redding na een vergissing,
-      dus iemand moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en
-      snapshots die jonger zijn dan de minimumleeftijd blijven beschermd.
+    description: Hiermee kan ha_manage_backup volledige Home Assistant-snapshots verwijderen.
+      Een snapshot is mogelijk de laatste reddingslijn na een vergissing, dus iemand
+      moet dit inschakelen. Geplande back-ups, het nieuwste snapshot en snapshots
+      die jonger zijn dan de minimumleeftijd blijven beschermd. Hierdoor kan ook worden
+      gewijzigd hoeveel back-ups Home Assistant bewaart, of voor hoe lang; Home Assistant
+      verwijdert degene die niet langer worden bewaard, inclusief geplande back-ups.
   snapshot_delete_min_age_days:
     name: Minimale leeftijd momentopname om te verwijderen (dagen)
     description: Hoe oud een snapshot moet zijn, in dagen, voordat het kan worden
@@ -302,6 +364,23 @@ configuration:
       het tabblad 'Tools' en kunnen niet worden losgemaakt vanuit de webinstellingen-UI
       zonder eerst deze optie ongedaan te maken. Handig in combinatie met Tool Search.
       Door komma's gescheiden toolnamen.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: Voor een Cloudflare Tunnel naar de poort van deze app (add-on) achter
+      een Cloudflare Access-applicatie, zoals een met Managed OAuth. Zodra beide velden
+      zijn ingesteld, heeft een verzoek dat via Cloudflare binnenkomt een geldig Access-token
+      voor die applicatie nodig, anders krijgt het een 403. Clients op je lokale netwerk
+      en Home Assistant ingress hebben dit niet nodig. Webhook Proxy-appaanroepen
+      die Home Assistant bereiken via Cloudflare worden geweigerd. Vereist een herstart.
+    fields:
+      team_domain:
+        name: Teamdomein
+        description: Je Cloudflare Zero Trust-teamnaam of -domein, bijvoorbeeld myteam
+          of myteam.cloudflareaccess.com.
+      audience:
+        name: Applicatie-audience (AUD)-tag
+        description: De Application Audience (AUD)-tag van de Access-applicatie, te
+          vinden bij de aanvullende instellingen in Cloudflare Zero Trust.
   secret_path:
     name: Overschrijving van geheim pad
     description: 'Optioneel aangepast HTTP-pad voor de MCP-server. Laat leeg om het

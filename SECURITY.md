@@ -31,19 +31,73 @@ Consequences:
   variable through any normal MCP or HA API call. See
   [python_sandbox.py](src/ha_mcp/utils/python_sandbox.py) for the explicit
   "not a security boundary" note.
+- Tool responses can contain secrets that Home Assistant stores. The client may
+  read them, so they are returned as Home Assistant returns them. See
+  [Secret redaction is opt-in](#secret-redaction-is-opt-in).
+
+### Secret redaction is opt-in
+
+`redact_secrets` is **off by default** because the AI behind an authenticated
+client is considered part of the trusted principal above. The setting is there
+for anyone who disagrees with that policy, or who does not want secrets in AI
+conversation transcripts. Turn it on with the `redact_secrets` app (add-on)
+option, the `REDACT_SECRETS` environment variable, or **Redact Secrets** in the
+web settings UI.
+
+While it is on, tool responses carry a marker (`<redacted: set>` or
+`<redacted: empty>`) in place of:
+
+- app options and integration fields marked as passwords, and PEM private keys
+  in app options
+- webhook ids
+- the Home Assistant backup encryption key
+- the default code of a lock or alarm panel
+
+Passwords and keys redacted this way are also removed from later tool responses
+until the server restarts, except values shorter than 6 characters. After a
+restart, the server learns a value again when it next redacts it.
+
+Anything else, such as a private key in another format, can be added by name in
+`redact_app_option_keys`, separated by commas or new lines:
+
+- `access_token`: that app option, and that field in any tool response
+- `app:backup_password`: that option in any app
+- `app_slug:backup_password`: that option in one app
+- `camera.front_door:access_token`: that field in one entity's record
+
+A secret that is neither listed above nor named there is not detected.
+
+Redaction reduces how often secrets reach the AI incidentally. It is not a
+boundary against a client that sets out to read one: direct file access tools
+may not honor it consistently, and app options read through Supervisor's own API
+with `ha_call_service` are returned as stored. The
+[app documentation](homeassistant-addon/DOCS.md#redact_secrets) has the full
+behavior and its exceptions.
 
 ### Custom dashboard cards are the user's own code
 
-To describe and check `custom:` cards, the `ha_mcp_tools` component runs the
+To describe and check dashboard cards, the `ha_mcp_tools` component runs the
 JavaScript files the user registered as dashboard resources (`/hacsfiles/...`,
-`/local/...`) in a QuickJS sandbox inside Home Assistant. ha-mcp installs no
-card; it only runs cards the user chose to install, the same files their
-browsers already run with a logged-in Home Assistant session. Deciding which
-cards are safe to install is the user's responsibility. The sandbox exposes no
-network, filesystem or process APIs, and caps each card's memory, file size and
-run time to contain a broken card, not an adversarial one. The DOM library it
-runs on (linkedom) is fetched from the npm registry at a pinned version and
-checked against its integrity hash before use.
+`/local/...`) or as the frontend's `extra_module_url` in QuickJS sandboxes
+inside Home Assistant: each file alone to describe a `custom:` card, and all of
+them on one page with the installed frontend's own card modules to check a
+saved dashboard, as a browser loads them. ha-mcp installs no card; it only runs
+cards the user chose to install, the same files their browsers already run
+with a logged-in Home Assistant session. Deciding which cards are safe to
+install is the user's responsibility. The page holds the saved dashboard and
+the state objects of the entities it names, which the same files read in the
+browser. The sandboxes expose no network,
+filesystem or process APIs, with one exception on the page: its `fetch` serves
+files under the installed frontend's `static/` directory to the frontend's own
+modules, which load before any card file runs; from the first card file on,
+every call into the page runs under a time limit, under which QuickJS refuses
+that callable. The sandboxes cap memory, file size and each card's run time to
+contain a broken card, not an adversarial one. The scripts they run before
+any card, core-js (browser APIs QuickJS lacks, such as `URL`) and the DOM
+library linkedom, ship in the component's bundle: the bundle build downloads
+the release each `bundle/<name>.json` pins from the npm registry and checks
+it against the integrity hash pinned there. The component never downloads
+them.
 
 Inspection starts on the first relevant request, never at HA startup. QuickJS
 is an optional, exact-version dependency installed through HA's requirements
@@ -59,14 +113,18 @@ secrecy and is designed for loopback HTTP or LAN HTTP with a high-entropy
 `MCP_SECRET_PATH`. Any peer that can reach the configured path is treated as
 trusted — securing the local network is outside ha-mcp's scope.
 
-On app (add-on) installs, ha-mcp additionally talks to the Supervisor REST
-API at `http://supervisor` with the Supervisor-issued token. That transport
-is the platform's contract, not a choice this project can harden: Supervisor
-serves its API over plain HTTP only (`web.TCPSite(..., port=80)` in
-`supervisor/api/__init__.py` — no TLS endpoint, no IPC socket), on the
-internal `hassio` docker network that is not reachable from the LAN. The
-isolation of that internal network is the boundary protecting the token, and
-it is enforced by the Home Assistant OS platform, not by ha-mcp.
+On app (add-on) installs, ha-mcp additionally calls the Supervisor REST API.
+When Supervisor mounts the app's Unix socket (`SUPERVISOR_SOCKET`, Supervisor
+2026.11.1 and later), those calls go over it: Supervisor identifies the app by
+the socket and no token is sent. Otherwise they go to `http://supervisor`
+with the Supervisor-issued token. Either way the app reaches Core through
+Supervisor's `/core` proxy with that token, over plain HTTP on the internal
+`hassio` docker network that is not reachable from the LAN; the proxy handler
+checks the token itself, and Supervisor does not count those proxy paths as
+Supervisor API use. The isolation of that network, enforced by the Home
+Assistant OS platform, is the boundary protecting the token. The embedded
+server makes no Supervisor call of its own: it asks Core's `hassio`
+integration, which reaches Supervisor as Core does.
 
 For internet-facing deployments use the OAuth entrypoint (`ha-mcp-oauth`) or,
 for gating access behind an external identity provider instead of per-user HA
@@ -87,6 +145,23 @@ addresses, the host's directly connected networks and the operator's
 `X-Forwarded-For` handling, so a forged header cannot pass it. The in-process
 server's authentication mode applies to its webhook, not to this direct port,
 which is protected by the secret path as on IPv4.
+
+The app's `cloudflare_access` option adds a second check for a Cloudflare
+Tunnel to that port behind a Cloudflare Access application. A request that
+carries a header Cloudflare's edge sets (`CF-Ray`, `CF-Connecting-IP` or
+`Cf-Access-Jwt-Assertion`) must hold an RS256 Access JWT whose signature
+verifies against the team's published keys and whose issuer, audience and
+expiry match, or it is refused with 403. A request without those headers has
+not passed Cloudflare's HTTP proxy: local-network clients keep the secret path
+as their only credential, consistent with the trusted-LAN model above, and a
+LAN peer can reach the port without the JWT by leaving the headers off. Home
+Assistant ingress, identified by its socket peer (the Supervisor,
+`172.30.32.2`) before any `X-Forwarded-For` handling, is exempt because it may
+forward those headers from a Cloudflare-proxied frontend. The Webhook Proxy
+app relays a call with the headers it reached Home Assistant with, so one that
+came through Cloudflare is refused unless Home Assistant's hostname is behind
+the same Access application; the app warns at start when both are set up. With only one of the two fields set, or a team domain with no
+usable host, every Cloudflare-borne request is refused.
 
 ### Host/Origin validation (DNS-rebinding guard) is off by default
 
@@ -149,10 +224,52 @@ surface a hidden entity_id are refused on contact. A hidden script, scene or
 automation addressed by its bare storage key or config `id` (the registry
 `unique_id`) rather than its entity_id is concealed the same way, including
 its traces. A `script.<storage key>` service call is concealed, and a config
-body or result that names one is refused. A config-file read is refused when
-the whole file defines a hidden script, scene or automation (judged on the full
-file, whatever slice was asked for). Those
-enforced paths fail closed when registry data cannot be loaded.
+body or result that names one is refused. A config-file read (`ha_read_file`,
+`ha_config_get_yaml`), an `ha_write_file` or `ha_config_set_yaml` write or an
+`ha_delete_file` delete is refused when the file holds part of a hidden script,
+scene or automation's definition as Home Assistant's loader reads the
+configuration, `!include`, `!include_dir_*` and packages included (judged per
+file, whatever slice was asked for); the write and delete are refused before
+their auto-backup is taken. The configuration check that answers a YAML write
+or restore leaves a hidden script or automation out of the items it reports.
+An automation without an `id` is the exception: it has no config `id` to match,
+so it is not left out of those items, and the file that defines it is not
+refused. When the outbound name scan then catches its alias in a write's answer,
+the call is answered `ENTITY_VISIBILITY_ENFORCED` although the write was applied.
+A YAML write's `reload_log` and `repair_issues` leave out every entry that the
+domain of a hidden script, scene or automation logged or raised (an
+integration's platform of that domain included), because Home
+Assistant names such an item by its alias, and every other entry that names a
+hidden item's key, config `id` or entity_id or a friendly name the outbound
+name scan matches.
+A copy Home Assistant does not load defines nothing and passes this check. That
+includes a file an agent makes into such a copy by rewriting the file that
+includes it: the check reads the files on disk, not the configuration Home
+Assistant has loaded. A file that holds a single value, or no text at all (only
+numbers, booleans or nulls), can pass it too: `!include` names the included
+value after the including file, and `!include_dir_merge_list` keeps only each
+file's items. Such a read is still refused on contact when its content surfaces
+a hidden entity, like any content read above. Core's log files and
+`secrets.yaml` are not checked.
+`ha_manage_backup(scope="edits")` refuses to show, compare, restore or take a
+backup of a file while the file defines a hidden item, and, while enforce mode
+hides a script, scene or automation, a backup whose file it cannot tell (a
+legacy backup that could not be read, or whose name does not map to exactly one
+file). The check judges the file as it is now: any backup whose file no longer
+defines the item stays readable. Those enforced paths fail closed when registry
+data or the configuration cannot be loaded, or the component cannot be reached
+or lacks the check. One exception keeps a broken configuration repairable: while
+the configuration does not load, a whole-file `ha_write_file`, a confirmed
+`ha_delete_file` and a backup `restore` still run, so the backup such a write,
+delete or restore takes is not checked and can hold a hidden definition.
+An agent can cause that state itself, with a YAML error in an included file it
+may write. Such a backup is taken even of a file the file tools may read but
+not change, and it turns readable once the configuration loads again and the
+file no longer defines the item. A hidden definition in a file these calls can
+replace (by default one under `www/`, `themes/`, `custom_templates/` or
+`dashboards/`, plus any path added in the File & YAML Tools permissions, or
+one a backup `restore` puts back) is therefore not concealed from an agent set
+on reading it, and one in any other file once that file no longer defines it.
 
 One shape-bounded exception preserves an allowed entity's state: JSON
 `ha_get_state` results omit fields, mapping keys, list items, or related records
@@ -171,9 +288,17 @@ values.
 
 `ha_get_skill_guide` and `ha_search_tools` are never scanned: they return
 bundled docs and tool schemas, whose examples can name an entity_id that is also
-hidden. The developer-mode `ha_dev_*` tools are not scanned either: developer
-mode is a development and testing override that can change settings and replace
-the running server, and its reads (a stored security-policy rule, for example)
+hidden. The best-practices text attached to a write tool's result or error (the
+bundled guide and the checker's warnings) is not scanned either; the rest of
+that result or error is. One of the checker's warnings, on the order of keys in
+a `variables` block, repeats key names from the config it checks. A write whose
+arguments name a hidden entity_id is refused before it runs, but when the tool
+builds the config from what is stored (`python_transform`,
+`take_control_of_blueprint`), a key can name a hidden entity_id that the
+arguments never named, and that warning returns it unscanned. The developer-mode
+tool `ha_dev_manage_mcp_server` is not scanned either: developer mode is a
+development and testing override that can change settings and restart the server,
+and its reads (a stored security-policy rule, for example)
 can return a hidden entity_id.
 
 One diagnostic path is deliberately outside that guarantee by default:
@@ -186,14 +311,25 @@ all other calls fail closed.
 
 This is a strong barrier against an agent *incidentally* surfacing a hidden
 entity, not a cryptographic guarantee: enforcement scans for the hidden
-entity_id, so a Jinja template or sandbox-adjacent computation that *derives* a
-hidden entity's state without naming its entity_id cannot be caught. On enforced
+entity_id and for the hidden entity's friendly name, so a Jinja template or
+sandbox-adjacent computation that *derives* a hidden entity's state without
+naming its entity_id or its name cannot be caught. The name scan has two gaps
+of its own. A name of a single word is not scanned for, nor is the name
+"Home Assistant", which Core gives its built-in conversation agent
+(`conversation.home_assistant`). A name does not count
+where it is, or is part of, a visible entity's, a device's or an area's name
+or a config entry's title:
+a hidden entity named exactly like its device, the default for a device's main
+entity such as a lock without an entity name of its own, is therefore returned
+by name with its state. Give such an entity a name of its own, of more than one
+word, to have the name scanned for. On enforced
 scannable paths, a matching hidden entity's data is not returned. Existence
 concealment is best-effort: per-tool not-found shapes vary, so a prober comparing
-errors may infer that an id is hidden rather than absent. The boundary covers
-Home Assistant entity data, not physical-world imagery: a visible camera stays
-readable (`ha_get_camera_image`) and could incidentally show a display that
-renders a hidden entity's state — hide that camera when its view is sensitive.
+errors may infer that an id is hidden rather than absent. Enforcement checks the entity requested by
+`ha_get_camera_image`. Pixels from a visible camera or image entity stay
+readable. A camera can show a sensitive display, and an image entity can render
+another entity's data directly in a chart, map, or template image. Hide the
+camera or image entity itself when its output is sensitive.
 Enforce mode is not a defense against an adversarial prompt author deliberately
 trying to exfiltrate a hidden entity's state, nor a substitute for Home
 Assistant's permission model; restrict what the configured token can reach in
@@ -397,9 +533,19 @@ sidebar that reverse-proxies the server's web settings UI over Home Assistant's
 own HTTP. Because a browser cannot attach a Bearer token to a panel view, access
 is gated by a short-lived, HttpOnly session cookie that an authenticated
 **administrator** obtains through Home Assistant, and every proxied request
-re-validates that the session still maps to an active admin. The loopback secret
-path is never exposed to the browser and no token or secret is placed in a URL;
-the proxy returns 503 whenever the server is not running.
+re-validates that the session still maps to an active admin. The proxy never
+sends the loopback secret path to the browser and places no token or secret in a
+URL; it returns 503 whenever the server is not running. The one deliberate
+exception is the administrator's settings export: its JSON download carries the
+webhook ID, the secret path and any legacy OAuth credentials, which the panel
+states before the download. The export and import routes accept only
+same-origin requests from that admin session.
+
+One value that does travel in a URL is a pending approval token, when a
+notification link names a card (`/ha-mcp?tab=tool-security-policies&token=…`). It
+is not a credential: without the administrator session the policy endpoints
+answer 401, and the same token is already carried by
+`ha_mcp_approval_requested` and by the `USER_APPROVAL_REQUIRED` error.
 
 ### Webhook Proxy app (`ha_mcp_webhook_proxy`)
 
@@ -455,6 +601,13 @@ boundary, admin-equivalent access, self-issued HMAC bearers, and revocation by
 credential rotation plus a restart. Only one of the two may own the root
 `/authorize` and `/token` routes per Home Assistant instance.
 
+With OAuth off, the app's anonymous auto-approve endpoint redirects only to a
+callback on the allowlist set in the app's options, with the same matching
+rules as the in-process `none` mode above; **Allow any OAuth callback URL**
+turns the list off. This holds from dev-channel version 3.0.6.dev3 and the
+stable release that promotes it, after Home Assistant is restarted; earlier
+versions redirect to any spec-valid callback.
+
 ## Scope
 
 **In scope** — please report these:
@@ -478,6 +631,14 @@ credential rotation plus a restart. Only one of the two may own the root
   this is a configuration or usage issue, not a security vulnerability.
   Tool visibility controls (`ENABLED_TOOL_MODULES`, group toggles) exist for
   this purpose.
+- Secrets returned to an authenticated client, such as the Home Assistant backup
+  encryption key, a network key, app options or webhook ids: the client is a
+  trusted principal, and redaction is opt-in and covers only what
+  [Secret redaction is opt-in](#secret-redaction-is-opt-in) lists and the names
+  the user adds. If one of those is still returned with `redact_secrets` on, and
+  the app documentation does not name it as an exception, that is a bug: open a
+  regular issue.
+- Reports about the File & YAML Tools caller token (`_ha_mcp_token`) itself. It guards against accidental direct service calls. Administrators can read it by design, and it grants no Home Assistant access on its own.
 - Prompt injection that only travels through read-only tool return values —
   the MCP client controls what the LLM sees and acts on; hardening that path
   is the client's responsibility (see [Threat Model](#threat-model) above).
@@ -540,6 +701,15 @@ and carries a larger attack surface than the standard LLAT setup.
   for direct access, and at the bare root for Home Assistant ingress, where the
   routes admit only the Supervisor peer (`172.30.32.2`) and 403 every other
   caller.
+  The settings page's import is reachable through a tool too: once a person
+  turns on `enable_settings_transfer_actions`, `ha_manage_backup(scope="settings",
+  action="import")` applies a settings file an agent passes, including one it
+  wrote. It keeps the human-only settings and needs
+  `dev_tools_security_policy_access` for the tool-security policy, the
+  `enable_tool_security_policies` switch, entity visibility and File & YAML
+  Tools permissions, but it can turn other feature flags on or off, such as
+  `redact_secrets`, `verify_ssl` and `ipv6_allowed_networks`. Read Only Mode
+  and Backup Read Only still block it. The toggle is off by default.
 
 If you choose to run OAuth mode, restrict the consent endpoint to trusted
 networks and place it behind a TLS-terminating reverse proxy.

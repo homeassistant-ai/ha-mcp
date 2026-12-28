@@ -14,6 +14,7 @@ from ...utilities.assertions import (
     assert_mcp_success,
     parse_mcp_result,
 )
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -476,6 +477,22 @@ class TestEvalCondition:
         assert matching["result"] is True
         assert other["result"] is False
 
+    async def test_watched_condition(self, mcp_client):
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_success(
+                "ha_eval_template",
+                {
+                    "condition": {
+                        "condition": "state",
+                        "entity_id": "sun.sun",
+                        "state": ["above_horizon", "below_horizon"],
+                    },
+                    "watch": True,
+                    "timeout": 1,
+                },
+            )
+        assert data["results"][0] == {"result": True}
+
     async def test_and_condition(self, mcp_client):
         async with MCPAssertions(mcp_client) as mcp:
             data = await mcp.call_tool_success(
@@ -519,7 +536,9 @@ class TestEvalCondition:
                 },
             )
         assert data["result"] is False
-        assert any("undefined_var_xyz" in w for w in data.get("warnings", [])), data
+        assert any("undefined_var_xyz" in w for w in data.get("template_errors", [])), (
+            data
+        )
 
     async def test_invalid_condition_is_rejected(self, mcp_client):
         async with MCPAssertions(mcp_client) as mcp:
@@ -541,17 +560,22 @@ class TestEvalCondition:
             )
 
 
-async def _component_diagnoses(ha_client) -> bool:
-    """Whether this lane's ha_mcp_tools component can name a template line.
+@pytest.mark.asyncio
+@pytest.mark.core
+class TestEvalTrigger:
+    """ha_eval_template(trigger=...) waits for a trigger through subscribe_trigger."""
 
-    The component is absent on the no-component lanes and present, with the
-    same WebSocket surface, on every other one, including the embedded
-    server-entry-only lane.
-    """
-    info = await ha_client.send_websocket_message({"type": "ha_mcp_tools/info"})
-    if info.get("success") is not True:
-        return False
-    return "template_diagnose" in info["result"]["capabilities"]
+    async def test_trigger_that_fires_returns_its_variables(self, mcp_client):
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_success(
+                "ha_eval_template",
+                {
+                    "trigger": {"trigger": "time_pattern", "seconds": "/1"},
+                    "timeout": 10,
+                },
+            )
+        assert data["triggered"] is True
+        assert data["variables"]["trigger"]["platform"] == "time_pattern"
 
 
 @pytest.mark.asyncio
@@ -566,57 +590,42 @@ class TestEvalTemplateErrorLocation:
                 "ha_eval_template", args, expected_error=expected_error
             )
 
-    async def test_runtime_error_line(self, mcp_client, ha_client):
+    @pytest.mark.component_topology
+    async def test_runtime_error_line(self, mcp_client):
         template = "line one\n{% set d = {'a': 1} %}\n{{ d.split('-') }}\nline four"
         data = await self._failure(
             mcp_client, {"template": template}, "has no attribute 'split'"
         )
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             assert data.get("line") == 3, data
             assert data.get("source_line") == "{{ d.split('-') }}", data
         else:
             assert "line" not in data, data
 
-    async def test_leading_blank_lines_keep_the_callers_numbering(
-        self, mcp_client, ha_client
-    ):
+    @pytest.mark.component_topology
+    async def test_leading_blank_lines_keep_the_callers_numbering(self, mcp_client):
         """Core strips the template; the line still points at the caller's text."""
         template = "\n\nline three\n{{ 1/0 }}\n"
         data = await self._failure(
             mcp_client, {"template": template}, "division by zero"
         )
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             assert data.get("line") == 4, data
             assert data.get("source_line") == "{{ 1/0 }}", data
         else:
             assert "line" not in data, data
 
-    async def test_syntax_error_line(self, mcp_client, ha_client):
+    @pytest.mark.component_topology
+    async def test_syntax_error_line(self, mcp_client):
         data = await self._failure(
             mcp_client,
             {"template": "line one\n{% set x = 1 %}\n{% if x == %}\nline four"},
             "TemplateSyntaxError",
         )
-        if await _component_diagnoses(ha_client):
+        if component_surface_available():
             assert data.get("line") == 3, data
         else:
             assert "line" not in data, data
-
-    async def test_report_errors_false(self, mcp_client, ha_client):
-        """HA only logs this failure; the component render recovers it."""
-        if await _component_diagnoses(ha_client):
-            data = await self._failure(
-                mcp_client,
-                {"template": "{{ 1/0 }}", "report_errors": False},
-                "division by zero",
-            )
-            assert data.get("line") == 1, data
-        else:
-            await self._failure(
-                mcp_client,
-                {"template": "{{ 1/0 }}", "report_errors": False},
-                "report_errors=true",
-            )
 
     async def test_runaway_template_times_out_and_home_assistant_stays_responsive(
         self, mcp_client

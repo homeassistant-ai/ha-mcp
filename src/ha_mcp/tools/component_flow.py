@@ -1,11 +1,10 @@
-"""What Core knows about a flow that its flow endpoints do not report, read
-through the ``ha_mcp_tools`` component.
+"""The steps Core declares for a schema-based flow, read through the
+``ha_mcp_tools`` component.
 
-``flow_record`` is Core's record of a flow in progress (what it was started
-for). ``flow_outline`` is the steps Core declares for a schema-based flow,
-which is how a form after the first is known without answering the ones
-before it. Both return ``None`` when no component answers, and the caller
-then works from the step Core returns alone.
+Core's flow endpoints answer one step at a time; ``flow_outline`` reads the
+steps a flow declares as a mapping (most helper flows), which is how a form
+after the first is known without answering the ones before it. It returns
+``None`` when no component answers.
 """
 
 from __future__ import annotations
@@ -13,13 +12,6 @@ from __future__ import annotations
 from typing import Any
 
 from .component_api import ask_component
-
-
-async def flow_record(client: Any, manager: str, flow_id: str) -> dict[str, Any] | None:
-    """Core's record of ``flow_id`` in its ``config``, ``options`` or
-    ``subentries`` flow manager: ``found``, and when found the flow's
-    ``handler``, ``source``, ``entry_id`` and ``subentry_id``."""
-    return await ask_component(client, "flow_record", manager=manager, flow_id=flow_id)
 
 
 async def flow_outline(
@@ -69,10 +61,6 @@ def steps_after(
 
 
 def _shown(step: dict[str, Any]) -> bool:
-    """Whether Core shows something at ``step``: a form step declared without
-    a schema is passed straight through."""
-    return (
-        step.get("type") != "form"
-        or step.get("data_schema") is not None
-        or bool(step.get("schema_from_answers"))
-    )
+    """False for a step the outline marks ``data_schema: None``: Core passes it
+    without showing a form."""
+    return not ("data_schema" in step and step["data_schema"] is None)

@@ -24,16 +24,18 @@
           "admin_password": "Hasło tego konta"
         },
         "data_description": {
-          "remote_access": "Pozwala klientom MCP łączyć się przez webhook Home Assistanta, co działa wszędzie tam, gdzie Home Assistant jest dostępny (w tym Nabu Casa). Logowanie przez Home Assistant: klienci tacy jak claude.ai logują się przy użyciu konta administratora Home Assistanta. Legacy OAuth: identyfikator klienta (Client ID) i sekret do wklejenia w klientach, które tego wymagają. Sekretny URL: sam link webhooka jest jedynym poświadczeniem – każdy, kto go ma, może korzystać z każdego narzędzia.",
+          "remote_access": "Umożliwia klientom MCP łączenie się przez webhook Home Assistanta, co działa wszędzie tam, dokąd sięga Home Assistant (w tym Nabu Casa). Logowanie do Home Assistanta: klienci tacy jak claude.ai logują się na konto administratora Home Assistanta. Legacy OAuth: identyfikator klienta (Client ID) i sekret (Secret) do wklejenia w klientach, które ich wymagają. Tajny URL: sam link webhooka jest jedynym poświadczeniem — każdy, kto go ma, może używać każdego narzędzia. Claude Code wymaga protokołu HTTPS do logowania w Home Assistant (ha_auth) na każdym adresie innym niż localhost lub 127.0.0.1, w tym na adresie IP w sieci lokalnej lub nazwie hosta. Jeśli adres URL Twojego webhooka zaczyna się od http:// i znajdujesz się w zaufanej sieci LAN, wybierz Tajny URL. Jeśli chcesz używać logowania do Home Assistanta, użyj adresu URL webhooka z protokołem HTTPS.",
           "bind_host": "Kto może łączyć się bezpośrednio z portem serwera. Bezpiecznym domyślnym ustawieniem jest tylko ta maszyna. Sieć lokalna pozwala innym urządzeniom w Twojej sieci łączyć się za pomocą sekretnego URL-a bezpośredniego dostępu widocznego na ekranie konfiguracji.",
-          "admin_token": "Długoterminowy token dostępu konta administratora. Twój własny też zadziała: otwórz swój profil (Twoje imię i nazwisko na dole paska bocznego), wybierz kartę Bezpieczeństwo, a w sekcji Długoterminowe tokeny dostępu wybierz Utwórz token. Twój własny token działa również spoza sieci domowej, jeśli kiedykolwiek wycieknie, a Home Assistant rejestruje zmiany dokonywane przez serwer pod Twoim imieniem. Bezpieczniejsza opcja: konto utworzone specjalnie dla HA-MCP z włączonym tylko dostępem lokalnym (zobacz pola poniżej).",
-          "admin_username": "Tylko dla konta utworzonego specjalnie dla HA-MCP w Ustawienia → Użytkownicy → Dodaj użytkownika z włączonymi opcjami Zezwalaj na logowanie, Tylko dostęp lokalny oraz Administrator. Nigdy nie wpisuj tutaj swojego własnego loginu: aby użyć własnego konta, wklej powyżej jego token. HA-MCP tworzy token tego konta (o nazwie HA-MCP Server), więc nikt nie musi się na nie logować, a hasło nie jest przechowywane. Jego token działa tylko z Twojej sieci lokalnej, w której działa serwer, a Home Assistant rejestruje zmiany serwera pod tym kontem.",
+          "admin_token": "Długoterminowy token dostępu konta administratora. Twój własny też zadziała: otwórz swój profil (Twoje imię i nazwisko na dole paska bocznego), wybierz kartę Bezpieczeństwo, a w sekcji Długotrwałe tokeny dostępu wybierz Utwórz token. Twój własny token działa również spoza sieci domowej, jeśli kiedykolwiek wycieknie, a Home Assistant rejestruje zmiany dokonywane przez serwer pod Twoim imieniem. Bezpieczniejsza opcja: konto utworzone specjalnie dla HA-MCP z włączoną opcją Tylko dostęp lokalny (zobacz pola poniżej).",
+          "admin_username": "Tylko dla konta utworzonego specjalnie dla HA-MCP w Ustawienia → Osoby → Dodaj osobę z włączonymi opcjami Zezwalaj na logowanie, Tylko dostęp lokalny oraz Administrator. Nigdy nie wpisuj tutaj swojego własnego loginu: aby użyć własnego konta, wklej powyżej jego token. HA-MCP tworzy token tego konta (o nazwie HA-MCP Server), więc nikt nie musi się na nie logować, a hasło nie jest przechowywane. Jego token działa tylko z Twojej sieci lokalnej, w której działa serwer, a Home Assistant rejestruje zmiany serwera pod tym kontem.",
           "admin_password": "Używane jednorazowo do utworzenia tokena. Nigdy Twoje własne hasło."
         }
       }
     },
     "abort": {
       "already_configured": "Ten wpis jest już skonfigurowany.",
+      "bundle_storage_unavailable": "HA-MCP nie mógł wypakować swoich dołączonych plików ({detail}). Zwolnij miejsce lub przywróć dostęp do zapisu w pamięci tymczasowej Home Assistanta oraz w katalogu `.cache/ha_mcp_tools` w katalogu konfiguracyjnym, a następnie uruchom ponownie Home Assistanta.",
+      "bundle_unavailable": "HA-MCP nie mógł wczytać swoich dołączonych plików ({detail}). Pobierz ponownie zainstalowaną wersję HA-MCP z Marketplace, a następnie uruchom ponownie Home Assistanta.",
       "unsupported_home_assistant": "Wbudowany HA-MCP Server wymaga Home Assistanta w wersji {required} lub nowszej, ale ta instancja uruchomiona jest w wersji {installed}. Nadal możesz używać wpisu HA-MCP File & YAML Tools tego komponentu z zewnętrznym serwerem ha-mcp działającym jako aplikacja (dodatek) lub kontener Docker."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Legacy OAuth: niestandardowy Client ID (opcjonalnie)",
           "oauth_client_secret_override": "Legacy OAuth: niestandardowy Client Secret (opcjonalnie)",
           "oauth_regenerate": "Legacy OAuth: wygeneruj ponownie Client ID/Secret teraz",
-          "pip_spec": "Deweloper: nadpisanie pakietu ha-mcp",
           "server_url": "URL Home Assistanta (zaawansowane)",
           "external_url": "Zewnętrzny URL (opcjonalnie)",
           "webhook_id_override": "Niestandardowy sekret webhooka (opcjonalnie)",
@@ -100,11 +101,10 @@
         "data_description": {
           "server_port": "Port, na którym nasłuchuje ten serwer. Aplikacja (dodatek) ha-mcp używa portu 9583, więc domyślnie ustawiono 9584, aby umożliwić działanie obu obok siebie – jeśli nie używasz aplikacji (dodatku), odpowiedni będzie dowolny wolny port.",
           "bind_host": "Kto może łączyć się bezpośrednio z portem serwera MCP. Sieć lokalna sprawia, że jest on dostępny z sieci lokalnej, przy czym sekretna ścieżka służy jako poświadczenie, podobnie jak w aplikacji (dodatku). Tylko ta maszyna zezwala na połączenia wyłącznie z samej maszyny Home Assistanta – URL webhooka i panel boczny działają w obu przypadkach.",
-          "webhook_auth": "W jaki sposób klienci MCP uwierzytelniają się pod adresem URL webhooka. W przypadku sekretnego adresu URL sam link jest jedynym poświadczeniem – OAuth nadal działa dla klientów, którzy go używają, a logowanie powracające do dozwolonego adresu URL wywołania zwrotnego (zobacz poniżej) jest zatwierdzane automatycznie: bez logowania, identyfikatora klienta i sekretu. Przy logowaniu przez Home Assistant klienci tacy jak claude.ai logują się przy użyciu konta administratora Home Assistanta (OAuth). W przypadku Legacy OAuth ta integracja uruchamia własną usługę logowania i wydaje identyfikator klienta (Client ID) oraz sekret do wklejenia w klientach, które tego wymagają – ponowne uruchomienie Home Assistanta może być konieczne, aby w pełni je włączyć lub wyłączyć.",
+          "webhook_auth": "W jaki sposób klienci MCP uwierzytelniają się pod adresem URL webhooka. W przypadku tajnego adresu URL sam link jest jedynym poświadczeniem — OAuth nadal działa dla klientów, którzy go używają, a logowanie powracające do dozwolonego adresu URL wywołania zwrotnego (patrz niżej) jest zatwierdzane automatycznie: nie jest wymagane logowanie ani Client ID czy Secret. W przypadku logowania do Home Assistanta klienci tacy jak claude.ai logują się na konto administratora Home Assistanta (OAuth). W przypadku legacy OAuth ta integracja uruchamia własną usługę logowania i wydaje identyfikator klienta (Client ID) oraz sekret (Secret) do wklejenia w klientach, które ich wymagają — ponowne uruchomienie Home Assistanta może być potrzebne, aby w pełni je włączyć lub wyłączyć. Claude Code wymaga protokołu HTTPS do logowania w Home Assistant (ha_auth) na każdym adresie innym niż localhost lub 127.0.0.1, w tym na adresie IP w sieci lokalnej lub nazwie hosta. Jeśli adres URL Twojego webhooka zaczyna się od http:// i znajdujesz się w zaufanej sieci LAN, wybierz Tajny adres URL webhooka. Jeśli chcesz używać logowania do Home Assistanta, użyj adresu URL webhooka z protokołem HTTPS.",
           "oauth_client_id_override": "Zastępuje automatycznie wygenerowany Client ID legacy OAuth. Pozostaw puste, aby zachować obecny. Używane tylko, gdy tryb uwierzytelniania jest ustawiony na legacy OAuth.",
           "oauth_client_secret_override": "Zastępuje automatycznie wygenerowany Client Secret legacy OAuth. Pozostaw puste, aby zachować obecny. Używane tylko, gdy tryb uwierzytelniania jest ustawiony na legacy OAuth.",
           "oauth_regenerate": "Jednorazowa akcja: generuje nowe Client ID i Secret dla trybu legacy OAuth. Wchodzi w życie dopiero po restarcie Home Assistanta, o który prosi monit naprawy – dopóki nie zrestartujesz, poprzednie Client ID i Secret nadal działają, a nowe nie. Czyści również dwa powyższe pola nadpisania.",
-          "pip_spec": "Pozostaw puste, aby uruchomić serwer ha-mcp zainstalowany przez tę wersję komponentu. Tylko do testowania konkretnej kompilacji ha-mcp (przypiętej wersji, archiwum tarball żądania pull lub adresu URL koła wheel); stosowane przez ponowne załadowanie serwera bez restartowania Home Assistanta. Wyczyść, aby powrócić do sparowanego serwera.",
           "server_url": "URL, którego serwer działający w procesie używa do dotarcia do Twojego Home Assistanta (zazwyczaj tej samej instancji). Pozostaw puste, aby wyprowadzić go z portu i ustawień SSL tej instancji; ustaw wartość tylko wtedy, gdy serwer potrzebuje innej trasy.",
           "external_url": "Wyświetlany jako główny URL połączenia — użyj go, gdy Home Assistant znajduje się za Twoją własną domeną lub odwrotnym proxy. Wprowadź pełny adres bazowy, włączając schemat. Musi wskazywać bezpośrednio na Home Assistant – otwarcie go w przeglądarce powinno prowadzić do strony logowania HA – i nie może zawierać portu, takiego jak :8123 (ani żadnego innego portu), w przeciwnym razie zdalne klienty MCP nie będą mogły się z nim połączyć. Pozostaw puste, aby automatycznie użyć Nabu Casa / adresu lokalnego.",
           "webhook_id_override": "Zastępuje losowy sekret webhooka w URL-u połączenia (/api/webhook/...). URL jest poświadczeniem – użyj długiej, trudnej do odgadnięcia wartości. Pozostaw puste, aby zachować obecny.",
@@ -117,9 +117,9 @@
           "enable_sidebar_panel": "Pokaż panel ustawień HA-MCP na pasku bocznym (tylko dla administratorów). Wyłącz, aby usunąć wpis z paska bocznego – opcje serwera pozostają dostępne na tym ekranie.",
           "access_off_after_restart": "Przełącznik Dostęp serwera zazwyczaj zachowuje swój ostatni stan po ponownym uruchomieniu Home Assistanta. Włącz tę opcję, aby dostęp był wyłączony po każdym ponownym uruchomieniu; pozostaje wyłączony, dopóki nie zostanie włączony. Najpierw włącz przełącznik (jest domyślnie wyłączony): dopóki jest wyłączony, nic nie może ponownie włączyć dostępu.",
           "oauth_redirect_allowlist": "Używane tylko wtedy, gdy trybem uwierzytelniania jest tajny adres URL webhooka. Gdy klient loguje się za pomocą OAuth, HA-MCP zwraca informację o logowaniu tylko na adres URL wywołania zwrotnego z tej listy; każdy inny jest odrzucany ze stroną wyjaśniającą, jak go dodać. Wpisz każde wywołanie zwrotne dokładnie tak, jak przesyła je klient. Wywołanie zwrotne pętli zwrotnej http:// (127.0.0.1, [::1] lub localhost) pasuje również do dowolnego portu. Klienci łączą się bez logowania OAuth i nie potrzebują wpisu. Zaczyna działać bez ponownego uruchamiania.",
-          "admin_token_replacement": "Pozostaw puste, aby zachować bieżący dostęp; serwer uruchomi się ponownie po przełączeniu. Długoterminowy token dostępu konta administratora. Twój własny też zadziała: otwórz swój profil (Twoje imię i nazwisko na dole paska bocznego), wybierz kartę Bezpieczeństwo, a w sekcji Długoterminowe tokeny dostępu wybierz Utwórz token. Twój własny token działa również spoza sieci domowej, jeśli kiedykolwiek wycieknie, a Home Assistant rejestruje zmiany dokonywane przez serwer pod Twoim imieniem. Bezpieczniejsza opcja: konto utworzone specjalnie dla HA-MCP z włączonym tylko dostępem lokalnym (zobacz pola poniżej).",
-          "admin_username": "Tylko dla konta utworzonego specjalnie dla HA-MCP, w Ustawienia → Osoby → Dodaj osobę z włączonymi opcjami Zezwalaj na logowanie, Tylko dostęp lokalny oraz Administrator. Nigdy nie wpisuj tutaj swojego loginu: aby użyć własnego konta, wklej powyżej jego token. HA-MCP tworzy token tego konta (o nazwie HA-MCP Server), więc nikt nie musi się na nie logować, a hasło nie jest przechowywane. Jego token działa tylko w sieci lokalnej, w której uruchomiony jest serwer, a Home Assistant rejestruje zmiany dokonywane przez serwer na tym koncie.",
-          "admin_password": "Używane raz, do utworzenia tokena. Nigdy Twoje własne hasło.",
+          "admin_token_replacement": "Pozostaw puste, aby zachować bieżący dostęp; serwer uruchomi się ponownie po przełączeniu. Długoterminowy token dostępu konta administratora. Twój własny też zadziała: otwórz swój profil (Twoje imię i nazwisko na dole paska bocznego), wybierz kartę Bezpieczeństwo, a w sekcji Długotrwałe tokeny dostępu wybierz Utwórz token. Twój własny token działa również spoza sieci domowej, jeśli kiedykolwiek wycieknie, a Home Assistant rejestruje zmiany dokonywane przez serwer pod Twoim imieniem. Bezpieczniejsza opcja: konto utworzone specjalnie dla HA-MCP z włączoną opcją Tylko dostęp lokalny (zobacz pola poniżej).",
+          "admin_username": "Tylko dla konta utworzonego specjalnie dla HA-MCP w Ustawienia → Osoby → Dodaj osobę z włączonymi opcjami Zezwalaj na logowanie, Tylko dostęp lokalny oraz Administrator. Nigdy nie wpisuj tutaj swojego własnego loginu: aby użyć własnego konta, wklej powyżej jego token. HA-MCP tworzy token tego konta (o nazwie HA-MCP Server), więc nikt nie musi się na nie logować, a hasło nie jest przechowywane. Jego token działa tylko z Twojej sieci lokalnej, w której działa serwer, a Home Assistant rejestruje zmiany serwera pod tym kontem.",
+          "admin_password": "Używane jednorazowo do utworzenia tokena. Nigdy Twoje własne hasło.",
           "oauth_allow_any_callback": "Używane tylko wtedy, gdy trybem uwierzytelniania jest tajny adres URL webhooka. Akceptuje logowanie OAuth dla dowolnego wywołania zwrotnego https:// lub http:// na adresach 127.0.0.1, [::1] lub localhost zamiast tylko z powyższej listy, dzięki czemu nigdy nie trzeba dodawać klienta. Koszt: adres Home Assistanta przesyła wtedy spreparowany link do logowania na dowolną wskazaną przez niego stronę internetową, co link phishingowy może wykorzystać, aby wyglądał tak, jakby pochodził z Twojego Home Assistanta. Zaczyna działać bez ponownego uruchamiania."
         }
       }
@@ -130,24 +130,32 @@
       "title": "Serwer HA-MCP w procesie nie uruchomił się",
       "description": "Serwer HA-MCP w procesie nie mógł zostać uruchomiony wewnątrz Home Assistant:\n\n{detail}\n\nSprawdź logi Home Assistant, a następnie przeładuj integrację (lub napraw podstawowy problem i przeładuj), aby spróbować ponownie."
     },
-    "server_package_install_failed": {
-      "title": "Pakiet serwera HA-MCP w procesie nie mógł zostać zainstalowany",
+    "server_restart_needed": {
+      "title": "Uruchom ponownie Home Assistanta, aby uruchomić serwer wewnątrzprocesowy HA-MCP",
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "Zainstaluj ponownie serwer HA-MCP",
-            "description": "Nie udało się zainstalować lub uruchomić serwera działającego w procesie HA-MCP:\n\n{detail}\n\nZatwierdź, aby uruchomić ponownie Home Assistanta; pakiet serwera zostanie zainstalowany ponownie przed uruchomieniem serwera, wraz z każdą zależnością, której wersja już go nie spełnia. Jeśli w opcjach serwera HA-MCP ustawiono opcję **ha-mcp package (advanced)**, sprawdź najpierw tę wartość: ponowna instalacja pakietu, którego nie można zainstalować, kończy się takim samym błędem."
+            "title": "Uruchomić ponownie Home Assistanta?",
+            "description": "{detail}\n\nKliknij **Wyślij**, aby uruchomić ponownie teraz."
           }
-        },
-        "abort": {
-          "entry_removed": "Wpis serwera HA-MCP już nie istnieje.",
-          "externally_managed": "Home Assistant został uruchomiony z parametrem skip_pip, więc nie instaluje pakietów języka Python. Zainstaluj ponownie pakiet ha-mcp za pomocą menedżera pakietów swojego systemu, a następnie wczytaj ponownie integrację."
         }
       }
     },
-    "component_outdated": {
-      "title": "Zaktualizuj integrację HA-MCP",
-      "description": "Zainstalowany serwer ha-mcp wymaga integracji HA-MCP w wersji {required} lub nowszej, ale masz zainstalowaną wersję {installed}. Zaktualizuj integrację w sekcji Ustawienia > System > Aktualizacje (w HACS lub Sklepie na Home Assistant 2026.11+, otwórz integrację HA-MCP i użyj opcji „Aktualizuj informacje” (HACS) lub „Odśwież informacje” (Sklep), jeśli aktualizacja nie jest jeszcze widoczna) i uruchom ponownie Home Assistanta. Serwer działa w międzyczasie, ale niektóre nowsze funkcje mogą nie działać do momentu aktualizacji integracji."
+    "server_dependency_conflict": {
+      "title": "Zależność Home Assistanta jest w konflikcie z serwerem HA-MCP",
+      "description": "{detail}"
+    },
+    "server_override_removed": {
+      "title": "HA-MCP usunął zapisane nadpisanie pakietu serwera",
+      "description": "Serwer HA-MCP jest teraz dostarczany wewnątrz komponentu, więc każda wersja komponentu uruchamia własny serwer i nie można już zainstalować innego kompilowanego serwera. Zapisane nadpisanie pakietu we wpisie serwera HA-MCP zostało usunięte. Serwer działa teraz w wersji {version}, czyli tej, którą zawiera ta wersja komponentu."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP nie mógł wczytać swoich dołączonych plików",
+      "description": "```\n{detail}\n```\n\nPobierz ponownie zainstalowaną wersję HA-MCP z Marketplace, a następnie uruchom ponownie Home Assistanta."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP nie mógł wypakować swoich dołączonych plików",
+      "description": "```\n{detail}\n```\n\nHA-MCP wypakowuje swoje pliki do pamięci tymczasowej Home Assistanta oraz do katalogu `.cache/ha_mcp_tools` w katalogu konfiguracyjnym. Zwolnij miejsce lub przywróć tam dostęp do zapisu, a następnie uruchom ponownie Home Assistanta."
     },
     "legacy_oauth_restart": {
       "title": "Uruchom ponownie Home Assistanta, aby zastosować ustawienia Legacy OAuth",
@@ -192,12 +200,12 @@
         "step": {
           "confirm": {
             "title": "Pozostawić HA-MCP na jednym wpisie w sklepie?",
-            "description": "HA-MCP jest zaznaczony jako zainstalowany z obu źródeł: {records}. Dotyczą one tej samej integracji (drugie to lustro dystrybucyjne, z którego pochodziły wcześniejsze instalacje). Sklep w Home Assistant 2026.11 pozwala tylko jednemu wpisowi posiadać integrację, więc tam żaden z nich nie może zaktualizować HA-MCP; HACS nadal aktualizuje, ale uaktualnienie do wersji 2026.11 pozostawiłoby HA-MCP w stanie zawieszenia.\n\nPrzycisk Wyślij zachowuje **{keep}**, wpis w domyślnym katalogu, który nie wymaga niestandardowego repozytorium, i oznacza drugi wpis jako niezainstalowany. Nic nie zostaje usunięte: Twoje wpisy, ustawienia i pliki HA-MCP pozostają dokładnie takie, jakie są, a od teraz aktualizacje będą pojawiać się pod {keep} w zwykły sposób."
+            "description": "HA-MCP jest oznaczony jako zainstalowany z obu źródeł: {records}. Zawierają one tę samą integrację (druga tomirror dystrybucyjny, z którego pochodziły wcześniejsze instalacje). Sklep pozwala, aby tylko jeden wpis był właścicielem integracji, więc żaden z nich nie może zaktualizować HA-MCP.\n\nKliknięcie „Wyślij” zachowuje **{keep}**, czyli wpis w domyślnym katalogu, który nie wymaga niestandardowego repozytorium, i oznacza drugi wpis jako niezainstalowany. Nic nie jest usuwane: Twoje wpisy, ustawienia i pliki HA-MCP pozostają bez zmian, a od teraz aktualizacje będą pojawiać się w {keep} tak jak zwykle."
           }
         },
         "abort": {
           "already_resolved": "HA-MCP jest teraz zainstalowany z jednego wpisu w sklepie; nie ma nic do naprawienia.",
-          "store_unavailable": "Sklep (HACS lub Marketplace) nie został jeszcze załadowany, więc nie można sprawdzić wpisów. Spróbuj ponownie za kilka minut."
+          "store_unavailable": "Sklep nie został jeszcze załadowany, więc nie można sprawdzić wpisów. Spróbuj ponownie za kilka minut."
         }
       }
     }
@@ -228,28 +236,34 @@
   },
   "common": {
     "connect_direct_access": "Bezpośredni dostęp z maszyny Home Assistant: {url}",
-    "connect_local_lan": "Lokalnie/LAN (gdy dostęp do sieci to \"Local network\"): {url}",
+    "network_access_loopback": "Tylko ta maszyna (loopback)",
+    "network_access_lan": "Sieć lokalna",
+    "connect_local_lan": "Lokalnie/LAN (gdy Dostęp sieciowy to \"{option}\"): {url}",
     "connect_remote_url": "Zdalny URL połączenia: {url}",
     "connect_urls_label": "URL(e) połączenia:",
     "connect_urls_pending": "Adresy URL połączenia pojawią się tutaj po uruchomieniu serwera.",
     "connect_webhook_disabled": "Zdalny dostęp przez webhook jest wyłączony (tryb tylko lokalny).",
     "oauth_creds_pending": "Client ID i Client Secret pojawią się tutaj po uruchomieniu serwera.",
     "oauth_not_serving": "Legacy OAuth jeszcze ich nie udostępnia — uruchom ponownie Home Assistanta, gdy pojawi się taka prośba, aby je aktywować.",
-    "oauth_select_legacy_mode": "W przypadku klientów, które nie obsługują nowoczesnego OAuth, zmień tryb na starszy OAuth, aby wygenerować identyfikator i sekret. Jeśli masz problemy z połączeniem przy ustawieniu „Zaloguj się przez Home Assistant”, zalecamy przełączenie na „Adres URL tajnego webhooka”, aby najpierw przetestować połączenie przed wypróbowaniem starszego OAuth.",
+    "oauth_select_legacy_mode": "W przypadku klientów, które nie obsługują nowoczesnego OAuth, zmień tryb na starszy OAuth, aby wygenerować identyfikator i sekret. Jeśli masz problemy z połączeniem przy ustawieniu „{sign_in_mode}”, zalecamy przełączenie na „{secret_url_mode}”, aby najpierw przetestować połączenie przed wypróbowaniem starszego OAuth.",
     "panel_hint": "Otwórz [panel ustawień HA-MCP](/ha-mcp) do zarządzania narzędziami i ustawieniami serwera.",
     "tools_module_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Zainstalowany",
-    "tools_module_not_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Niezainstalowany — naciśnij „Dodaj wpis” na stronie tej integracji i wybierz „HA-MCP File & YAML Tools”, aby go dodać",
+    "tools_module_not_installed": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Niezainstalowany — naciśnij „Dodaj wpis” na stronie tej integracji i wybierz „Narzędzia plików i YAML HA-MCP (opcjonalne)” (HA-MCP File & YAML Tools), aby go dodać",
     "tools_module_not_loaded": "Moduł narzędzi beta/zaawansowanych plików i YAML (opcjonalny): Zainstalowany, ale niezaładowany — włącz lub przeładuj wpis „HA-MCP File & YAML Tools” na stronie tej integracji",
-    "version_line": "Komponent {component_version} - Serwer ha-mcp {server_version} ({source})",
-    "server_source_paired": "zainstalowane z tym wydaniem komponentu",
-    "server_source_override": "zastąpienie wymagania pip",
-    "version_not_installed": "jeszcze niezainstalowany",
-    "version_unknown": "nieznany"
+    "component_version_line": "Komponent {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Wersja"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Dostęp"
+      },
+      "server_read_only_mode": {
+        "name": "Tryb tylko do odczytu"
       }
     }
   }

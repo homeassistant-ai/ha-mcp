@@ -1,7 +1,7 @@
 """The comparison a translation has to survive, in one place.
 
 Two callers ask the same question and must not answer it differently. The
-merge-time check in ``tests/src/unit/test_locale_parity.py`` asks it of the
+merge-time check in ``tests/src/unit/ci/test_locale_parity.py`` asks it of the
 catalogs already on disk; ``translate_locales._validate`` asks it of every
 string the engine produces, before it is accepted.
 
@@ -84,19 +84,18 @@ def _pipeline() -> Any:
 #
 # Separators inside a number are kept as GROUP BOUNDARIES rather than deleted.
 # Deleting them tolerates locale punctuation but also erases the difference
-# between the "4.5:1" contrast ratio and "45:1", and between the minimum
-# version floor "1.2.4" and "12.4" -- both live English strings. That 1.2.4
-# is a number a help string states, not MIN_COMPONENT_VERSION, which is a
-# different value and not pinned here. Comparing the tuple of groups keeps
+# between the "4.5:1" contrast ratio, a live English string, and "45:1", and
+# between a version such as "1.2.4" and "12.4". Comparing the tuple of groups keeps
 # "4.5" and "4,5" equal while "45" stays a different number.
 _NUMBER_RE = re.compile(r"(?<![A-Za-z0-9])\d+(?:[.,   ]\d+)*")
 # A magnitude suffix is part of the claim: "5K" and "5M" share their digits.
 _MAGNITUDE_RE = re.compile(r"(?<![A-Za-z0-9])(\d+)([KMGT])(?![A-Za-z])")
-# A percentage is a unit every catalog keeps, spaced or not: four write
-# "90 %" and four "90%", so the sign is required but the space is free. The
-# fullwidth sign counts as the sign: a CJK catalog may set U+FF05, and
-# demanding the ASCII one would fail a correct rendering.
+# English and translated suffixes may use a space and a fullwidth sign.
 _PERCENT_RE = re.compile(r"(?<![A-Za-z0-9])(\d+)\s?[%％]")
+# Match the whole amount when comparing Turkish prefix and suffix forms.
+# Otherwise "%90,5" could satisfy "5%" when both numbers occur in the text.
+_TR_SUFFIX_PERCENT_RE = re.compile(rf"({_NUMBER_RE.pattern})\s?[%％](?!\d)")
+_TR_PREFIX_PERCENT_RE = re.compile(rf"(?<!\d)%({_NUMBER_RE.pattern})")
 # A storage unit is part of the claim too: "1-256 MB" and "1-256 GB" differ by
 # three orders of magnitude while the digits match.
 _COMPOUND_UNIT_RE = re.compile(
@@ -144,8 +143,10 @@ def _canonical_unit(unit: str) -> str | None:
     return _LOCALISED_UNITS_FOLDED.get(unit.casefold())
 
 
-# "N > 0" and "N < 0" are opposite conditions with identical numbers.
-_COMPARISON_RE = re.compile(r"([A-Za-z_]\w*)\s*([<>]=?)\s*(\d+)")
+# "N > 0" and "N < 0" are opposite conditions with identical numbers. A name
+# right after "<" or "/" is a tag or a path segment, and "\w" keeps a match
+# from starting inside the tag name, so "<code>127.0.0.1" is not "code > 127".
+_COMPARISON_RE = re.compile(r"(?<![</\w])([A-Za-z_]\w*)\s*([<>]=?)\s*(\d+)")
 # A range is an ordered claim, and reversing it leaves the digits untouched:
 # "Range 1-600" and "Range 600-1" hold the same multiset while the second
 # names a lower bound above its upper one. The endpoints are spelled by
@@ -180,6 +181,9 @@ _GROUP_SEPARATOR_RE = re.compile(r"[.,   ]")
 # "конфигурация.yaml", is no longer seen as invented either.
 _FILE_PATTERN = r"[A-Za-z0-9_.~*/-]+\.(?:yaml|yml|json|py|md|txt)"
 _FILE_RE = re.compile(_FILE_PATTERN)
+
+# The invisible bidi marks (ALM, LRM, RLM), embeddings, overrides and isolates.
+_BIDI_CONTROL_RE = re.compile("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 _LITERAL_RE = re.compile(
     rf"""(?:
@@ -229,8 +233,8 @@ def _canonical_number(token: str) -> tuple[str, ...]:
     A separator followed by groups of exactly three digits is grouping, not a
     boundary: English ships `10000`, `1440` and `65535`, and a locale writing
     `10.000` states the same number. Anything else keeps its groups, so the
-    "4.5:1" ratio and the version floor "1.2.4" a help string states stay
-    distinct from "45" and "12.4".
+    "4.5:1" ratio and a version such as "1.2.4" stay distinct from "45" and
+    "12.4".
     A decimal written to exactly three places is the ambiguous case and folds
     with the thousands; no English string has one.
     """
@@ -370,13 +374,32 @@ def _unit_fault(
     return None
 
 
-def _lost_magnitudes(english: str, translated: str) -> list[str]:
+def _lost_percentages(english: str, translated: str, locale: str | None) -> set[str]:
+    if locale != "tr":
+        return {
+            f"{digits}%"
+            for digits in _PERCENT_RE.findall(english)
+            if not re.search(rf"(?<![A-Za-z0-9]){digits}\s?[%％]", translated)
+        }
+
+    carried = {
+        _canonical_number(amount)
+        for pattern in (_TR_PREFIX_PERCENT_RE, _TR_SUFFIX_PERCENT_RE)
+        for amount in pattern.findall(translated)
+    }
+    return {
+        f"{amount}%"
+        for amount in _TR_SUFFIX_PERCENT_RE.findall(english)
+        if _canonical_number(amount) not in carried
+    }
+
+
+def _lost_magnitudes(english: str, translated: str, locale: str | None) -> list[str]:
     """Magnitude suffixes the translation contradicts or drops.
 
     A unit is part of the claim, and the value comparison cannot see it: "5K"
     and "5M" carry the same digits, and so do "90%" and a bare "90". The
-    percent sign is required outright because every catalog keeps it -- four
-    write "90 %" and four "90%", so only the space is free. Requiring a
+    percent sign is required, including when Turkish puts it first. Requiring a
     magnitude suffix outright would be wrong, though: Polish writes
     "5 tys." and Russian "5 тыс." for it, and both are correct. So the suffix
     is only compared when the translation itself puts a letter straight
@@ -433,9 +456,7 @@ def _lost_magnitudes(english: str, translated: str) -> list[str]:
             translated,
         ):
             contradicted.add(f"{name} {operator} {digits}")
-    for digits in _PERCENT_RE.findall(english):
-        if not re.search(rf"(?<![A-Za-z0-9]){re.escape(digits)}\s?[%％]", translated):
-            contradicted.add(f"{digits}%")
+    contradicted.update(_lost_percentages(english, translated, locale))
     for digits, suffix in _MAGNITUDE_RE.findall(english):
         fault = _unit_fault(
             digits,
@@ -502,10 +523,11 @@ def _show_numbers(counted: Counter[tuple[str, ...]]) -> list[str]:
     return sorted(".".join(groups) for groups in counted.elements())
 
 
-def _parity_fault(
+def parity_fault(
     english: str,
     translated: str,
     *,
+    locale: str | None = None,
     tolerated_losses: Counter[tuple[str, ...]] | None = None,
     tolerated_additions: Counter[tuple[str, ...]] | None = None,
 ) -> str:
@@ -518,6 +540,8 @@ def _parity_fault(
     identical to an arm that found nothing.
     ``test_the_comparison_runs_every_arm`` holds each one to a case it must
     report, which only works if there is a single place they are summed.
+    The bidi arm's case is in ``test_translate_locales.py`` instead, because
+    that test's module is at its module-size baseline.
 
     The engine and the merge gate ask exactly this, with no setting between
     them. A string the engine accepts and the merge gate refuses lands as a
@@ -537,19 +561,38 @@ def _parity_fault(
     ) - additions
     lost = (
         _lost_literals(english, translated)
-        + _lost_magnitudes(english, translated)
+        + _lost_magnitudes(english, translated, locale)
         + _reversed_ordered_pairs(english, translated)
         + _localised_hardcoded_name(english, translated)
         + _invented_files(english, translated)
     )
+    bidi = _bidi_controls(translated)
     return ", ".join(
         part
         for part in (
             f"numbers lost {_show_numbers(lost_numbers)}" if lost_numbers else "",
             f"numbers added {_show_numbers(gained_numbers)}" if gained_numbers else "",
             f"identifiers dropped {lost}" if lost else "",
+            f"bidi controls {bidi}" if bidi else "",
         )
         if part
+    )
+
+
+def _bidi_controls(translated: str) -> list[str]:
+    """The invisible bidi marks and controls a string carries.
+
+    A copied token keeps them: pasted into the component's allowed
+    directories, a path behind U+200F no longer starts with "/" and names a
+    folder under the config directory. Unicode's bidirectional algorithm
+    (UAX #9, sections 2 and 2.7) asks web pages to use markup instead of the
+    explicit embeddings, overrides and isolates, and Home Assistant Core's
+    integration catalogs carry none of these characters. A settings message
+    rendered through ``tHtml`` marks such a token with ``<code>``, which the
+    page isolates.
+    """
+    return sorted(
+        {f"U+{ord(char):04X}" for char in _BIDI_CONTROL_RE.findall(translated)}
     )
 
 

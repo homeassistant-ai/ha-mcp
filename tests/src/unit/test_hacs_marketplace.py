@@ -1,367 +1,692 @@
-"""The HACS tools on Home Assistant 2026.11+, where HACS is the Marketplace.
+"""``ha_get_hacs_info`` on Core's Marketplace: what each read action sends,
+what it returns, and how the store's refusals reach the caller.
 
-Core 2026.11 removes the ``hacs/*`` WebSocket commands and serves
-``marketplace/*`` instead; the tools must pick whichever answers and keep
-the store's own data (categories, repository fields, refusals) intact.
+The Marketplace is Core's own, set up on a real ``hass`` (``_hacs_marketplace``).
 """
 
-from contextlib import contextmanager
-from unittest.mock import AsyncMock, MagicMock, patch
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from homeassistant.components.marketplace.enums import DisabledReason, MarketplaceStage
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
+    HomeAssistantClient,
     HomeAssistantCommandError,
-    HomeAssistantCommandTimeout,
+    HomeAssistantConnectionError,
 )
-from ha_mcp.tools.hacs_backend import StoreApi, detect_store_api
-from ha_mcp.tools.hacs_registration import wait_for_repo_registration
+from ha_mcp.client.websocket_client import (
+    DEFAULT_COMMAND_WAIT_TIMEOUT,
+    HomeAssistantWebSocketClient,
+)
 from ha_mcp.tools.tools_hacs import HacsTools
 
-MARKETPLACE = StoreApi(
-    "marketplace",
-    {
-        "categories": ["integration", "plugin", "template", "theme"],
-        "warning_accepted": True,
-        "github_connected": False,
-    },
+from ._client_spies import sent_commands
+from ._hacs_actions_core import add_connected_marketplace, serve_card, serve_repository
+from ._hacs_marketplace import (
+    CARD_ID,
+    MAIN,
+    MAIN_ID,
+    MIRROR_ID,
+    add_marketplace,
+    pooled_socket,
+    sent_with,
+    serve_removed,
+    set_up_marketplace,
+    store_commands,
+    store_critical,
+    stored,
+    suggestions,
 )
+from ._held_command import held_command
+from ._tool_errors import error_body, rejected_call_body
+from ._tools_addons_core import outwait, timers
 
-
-async def _identity_timezone(_client, data):
-    return data
-
-
-def _ws(*replies):
-    ws = AsyncMock()
-    ws.send_command = AsyncMock(side_effect=list(replies))
-    return ws
-
-
-def _ok(result):
-    return {"success": True, "result": result}
-
-
-@contextmanager
-def _on_marketplace(ws):
-    with (
-        patch(
-            "ha_mcp.tools.tools_hacs.detect_store_api",
-            new=AsyncMock(return_value=MARKETPLACE),
-        ),
-        patch(
-            "ha_mcp.client.websocket_client.get_websocket_client",
-            new=AsyncMock(return_value=ws),
-        ),
-        patch("ha_mcp.tools.tools_hacs.add_timezone_metadata", new=_identity_timezone),
-    ):
-        yield
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+CARD = "piitaya/lovelace-mushroom"
+YOUTUBE_ID = "555000111"
+REPOSITORIES = {
+    CARD_ID: stored(CARD, "plugin", installed="v4.0.0"),
+    MAIN_ID: stored(MAIN, "integration"),
+    MIRROR_ID: stored(
+        "homeassistant-ai/ha-mcp-integration",
+        "integration",
+        installed="v9.1.0",
+        domain="ha_mcp_tools",
+    ),
+    YOUTUBE_ID: stored("someone/youtube", "integration", domain="youtube"),
+}
+INFO = "marketplace/info"
+LIST = "marketplace/repositories/list"
+REPO_INFO = "marketplace/repository/info"
+RELEASES = "marketplace/repository/releases"
 
 
 @pytest.fixture
-def tools():
-    return HacsTools(MagicMock())
+async def socket(core_client: HomeAssistantClient) -> HomeAssistantWebSocketClient:
+    return await pooled_socket(core_client)
 
 
-class TestDetectStoreApi:
-    async def test_core_2026_11_is_served_by_the_marketplace(self):
-        ws = _ws(_ok({"categories": ["integration"], "warning_accepted": False}))
-        api = await detect_store_api(ws)
-        assert api.is_marketplace
-        assert api.info["warning_accepted"] is False
-        ws.send_command.assert_awaited_once_with("marketplace/info")
+@pytest.fixture
+def tools(core_client: HomeAssistantClient) -> HacsTools:
+    return HacsTools(core_client)
 
-    async def test_older_core_falls_back_to_the_hacs_integration(self):
-        ws = _ws(
-            HomeAssistantCommandError(
-                "Command failed: Unknown command.", "unknown_command"
-            ),
-            _ok({"categories": ["integration", "appdaemon"]}),
+
+@pytest.fixture
+async def marketplace(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    aioclient_mock: AiohttpClientMocker,
+    hass_storage: dict[str, Any],
+) -> AsyncIterator[MockConfigEntry]:
+    entry = await set_up_marketplace(hass, aioclient_mock, hass_storage, REPOSITORIES)
+    yield entry
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _rows(socket: HomeAssistantWebSocketClient) -> list[dict[str, Any]]:
+    """The store's own list, as Core sends it."""
+    listed = await socket.send_command(LIST)
+    rows: list[dict[str, Any]] = listed["result"]
+    return rows
+
+
+class TestWithoutTheMarketplace:
+    async def test_a_core_without_the_marketplace_is_a_missing_component(
+        self, tools: HacsTools
+    ) -> None:
+        """With the Marketplace not loaded, Core has no ``marketplace/*``
+        command; nothing falls back to the HACS integration."""
+        body = await rejected_call_body(tools.ha_get_hacs_info(action="search"))
+        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert body["ha_error_code"] == "unknown_command"
+        assert any("why the Marketplace is not loaded" in s for s in suggestions(body))
+
+    async def test_an_unloaded_marketplace_keeps_cores_answer(
+        self,
+        hass: HomeAssistant,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        assert await hass.config_entries.async_unload(marketplace.entry_id)
+        body = await rejected_call_body(tools.ha_get_hacs_info(action="search"))
+        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        assert body["ha_error_code"] == "not_loaded"
+        assert body["translation_key"] == "not_loaded"
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await socket.send_command(INFO)
+        assert body["error"]["message"] == str(refused.value)
+
+
+class TestSearch:
+    async def test_rows_their_order_and_store_status_are_the_stores_own(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        result = await tools.ha_get_hacs_info(action="search", max_results=100)
+
+        assert result["data"]["results"] == await _rows(socket)
+        info = await socket.send_command(INFO)
+        assert result["data"]["store"] == info["result"]
+
+    async def test_every_word_of_the_query_must_match_somewhere_in_the_row(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+    ) -> None:
+        entry = await set_up_marketplace(
+            hass,
+            aioclient_mock,
+            hass_storage,
+            {
+                "1": stored(
+                    "o/a", "plugin", description="Mushroom tiles", topics=["card"]
+                ),
+                "2": stored("o/b", "plugin", description="Mushroom tiles"),
+                "3": stored("o/c", "plugin", authors=["@MushroomFan"], topics=["Card"]),
+            },
         )
-        api = await detect_store_api(ws)
-        assert not api.is_marketplace
-        assert api.command("install") == "hacs/repository/download"
-
-    async def test_unloaded_marketplace_is_not_reported_as_missing_hacs(self):
-        ws = _ws(HomeAssistantCommandError("not loaded", "not_loaded"))
-        with pytest.raises(ToolError) as excinfo:
-            await detect_store_api(ws)
-        assert "COMPONENT_NOT_INSTALLED" in str(excinfo.value)
-        assert "Marketplace" in str(excinfo.value)
-        ws.send_command.assert_awaited_once()
-
-    async def test_neither_store_names_both_options(self):
-        unknown = HomeAssistantCommandError("Unknown command.", "unknown_command")
-        ws = _ws(unknown, unknown)
-        with pytest.raises(ToolError) as excinfo:
-            await detect_store_api(ws)
-        assert "COMPONENT_NOT_INSTALLED" in str(excinfo.value)
-        assert "2026.11" in str(excinfo.value)
-
-
-class TestMarketplaceCommands:
-    async def test_download_installs_through_the_marketplace(self, tools):
-        ws = _ws(_ok(None))
-        with _on_marketplace(ws):
-            await tools.ha_manage_hacs(
-                action="download", repository_id="123", version="v2.0.0"
-            )
-        ws.send_command.assert_awaited_once()
-        args, kwargs = ws.send_command.await_args
-        assert args == ("marketplace/repository/install",)
-        assert kwargs["repository"] == "123"
-        assert kwargs["version"] == "v2.0.0"
-
-    async def test_remove_uninstalls_through_the_marketplace(self, tools):
-        ws = _ws(_ok({"installed": True, "full_name": "o/r"}), _ok(None))
-        with _on_marketplace(ws):
-            await tools.ha_manage_hacs(action="remove", repository_id="123")
-        assert ws.send_command.await_args_list[1].args == (
-            "marketplace/repository/uninstall",
-        )
-
-    async def test_unaccepted_warning_tells_the_user_where_to_accept_it(self, tools):
-        ws = _ws(
-            HomeAssistantCommandError(
-                "Command failed: Open the Marketplace and read the warning first",
-                "warning_not_accepted",
-            )
-        )
-        with _on_marketplace(ws), pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(action="download", repository_id="123")
-        text = str(excinfo.value)
-        assert "read the warning first" in text
-        assert "first-run warning" in text
-        # The server's own user (Supervisor for the app) is not the one who
-        # accepted in the UI and may be one nobody can log in as (#2971).
-        assert "action='accept_warning'" in text
-        assert "confirm=True" in text
-
-    async def test_github_gate_is_not_mistaken_for_a_connection_failure(self, tools):
-        ws = _ws(
-            HomeAssistantCommandError(
-                "Command failed: Connect a GitHub account to the Marketplace first",
-                "github_not_connected",
-            )
-        )
-        with _on_marketplace(ws), pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(
-                action="add_repository", repository="o/r", category="integration"
-            )
-        text = str(excinfo.value)
-        assert "CONNECTION_FAILED" not in text
-        assert "Connect GitHub" in text
-
-    async def test_category_is_checked_against_the_store_list(self, tools):
-        ws = _ws()
-        with _on_marketplace(ws), pytest.raises(ToolError) as excinfo:
-            await tools.ha_get_hacs_info(action="search", category="appdaemon")
-        text = str(excinfo.value)
-        assert "VALIDATION_INVALID_PARAMETER" in text
-        assert "template" in text
-        ws.send_command.assert_not_awaited()
-
-    async def test_category_case_is_the_stores_to_fold(self, tools):
-        # Core lower-cases it on add; a capitalised one must not be refused.
-        ws = _ws(_ok([]))
-        with _on_marketplace(ws):
-            await tools.ha_get_hacs_info(action="search", category="Integration")
-        assert ws.send_command.await_args.kwargs["categories"] == ["integration"]
-
-    async def test_built_in_replacement_names_the_confirmation(self, tools):
-        ws = _ws(
-            HomeAssistantCommandError(
-                "Command failed: o/youtube replaces the built-in youtube "
-                "integration, confirm that before installing it",
-                "replaces_built_in",
-            )
-        )
-        with _on_marketplace(ws), pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(action="download", repository_id="123")
-        text = str(excinfo.value)
-        assert "confirm_replace_built_in=True" in text
-        assert "Verify the target entity" not in text
-
-    @pytest.mark.parametrize("store", [MARKETPLACE, StoreApi("hacs")])
-    async def test_confirmed_replacement_reaches_only_the_marketplace(
-        self, tools, store
-    ):
-        ws = _ws(_ok(None))
-        with (
-            _on_marketplace(ws),
-            patch(
-                "ha_mcp.tools.tools_hacs.detect_store_api",
-                new=AsyncMock(return_value=store),
-            ),
-        ):
-            await tools.ha_manage_hacs(
-                action="download", repository_id="123", confirm_replace_built_in=True
-            )
-        kwargs = ws.send_command.await_args.kwargs
-        assert ("confirm_replace_built_in" in kwargs) is store.is_marketplace
-
-    async def test_lovelace_alias_reaches_the_store_as_plugin(self, tools):
-        ws = _ws(_ok([]))
-        with _on_marketplace(ws):
-            await tools.ha_get_hacs_info(action="search", category="lovelace")
-        assert ws.send_command.await_args.kwargs["categories"] == ["plugin"]
-
-
-UNACCEPTED = StoreApi("marketplace", {**MARKETPLACE.info, "warning_accepted": False})
-
-
-class TestAcceptWarning:
-    """Core 2026.11 keeps the first-run warning per user; the server's user
-    accepts it once the person confirms they read it (#2970, #2971)."""
-
-    @contextmanager
-    def _store(self, ws, store):
-        with (
-            _on_marketplace(ws),
-            patch(
-                "ha_mcp.tools.tools_hacs.detect_store_api",
-                new=AsyncMock(return_value=store),
-            ),
-        ):
-            yield
-
-    async def test_confirmed_accept_reaches_the_marketplace(self, tools):
-        ws = _ws(_ok(None))
-        with self._store(ws, UNACCEPTED):
-            result = await tools.ha_manage_hacs(action="accept_warning", confirm=True)
-        ws.send_command.assert_awaited_once_with("marketplace/warning/accept")
-        assert result["success"] is True
-        assert result["warning_accepted"] is True
-
-    @pytest.mark.parametrize("confirm", [None, False])
-    async def test_unconfirmed_accept_asks_for_the_users_word(self, tools, confirm):
-        ws = _ws()
-        with self._store(ws, UNACCEPTED), pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(action="accept_warning", confirm=confirm)
-        text = str(excinfo.value)
-        assert "VALIDATION" in text
-        assert "confirm=True" in text
-        ws.send_command.assert_not_awaited()
-
-    async def test_already_accepted_sends_nothing(self, tools):
-        ws = _ws()
-        with self._store(ws, MARKETPLACE):
-            result = await tools.ha_manage_hacs(action="accept_warning", confirm=True)
-        ws.send_command.assert_not_awaited()
-        assert result["success"] is True
-        assert result["warning_accepted"] is True
-
-    async def test_hacs_has_no_warning_to_accept(self, tools):
-        ws = _ws()
-        with self._store(ws, StoreApi("hacs")), pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(action="accept_warning", confirm=True)
-        assert "Marketplace" in str(excinfo.value)
-        ws.send_command.assert_not_awaited()
-
-    async def test_repository_parameters_do_not_apply(self, tools):
-        with pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(
-                action="accept_warning", confirm=True, repository_id="123"
-            )
-        assert "repository_id" in str(excinfo.value)
-
-    async def test_confirm_does_not_apply_to_other_actions(self, tools):
-        with pytest.raises(ToolError) as excinfo:
-            await tools.ha_manage_hacs(
-                action="download", repository_id="123", confirm=True
-            )
-        assert "confirm" in str(excinfo.value)
-
-
-class TestNativeFieldsReachTheCaller:
-    async def test_search_rows_and_store_status_are_the_stores_own(self, tools):
-        row = {
-            "id": "1",
-            "name": "Card",
-            "full_name": "o/card",
-            "category": "plugin",
-            "installed": True,
-            "can_install": True,
-            "local_path": "/config/www/community/card",
-        }
-        ws = _ws(_ok([row]))
-        with _on_marketplace(ws):
-            result = await tools.ha_get_hacs_info(action="search", installed_only=True)
-        assert result["results"] == [row]
-        assert result["store"]["api"] == "marketplace"
-        assert result["store"]["github_connected"] is False
-
-    async def test_info_keeps_every_field_and_the_readme(self, tools):
-        detail = {"id": "1", "additional_info": "# README", "replaces_built_in": None}
-        ws = _ws(_ok(detail))
-        with _on_marketplace(ws):
-            result = await tools.ha_get_hacs_info(action="info", repository_id="1")
-        assert result["additional_info"] == "# README"
-        assert "replaces_built_in" in result
-        assert "readme_note" in result
-
-    async def test_a_slow_releases_fetch_leaves_the_info_and_warns(self, tools):
-        # The releases command reaches GitHub; timing out must not cost the
-        # repository info, and the warning sits beside data, not inside it.
-        ws = _ws(
-            _ok({"id": "1", "full_name": "o/r", "pending_upgrade": False}),
-            HomeAssistantCommandTimeout("timed out"),
-        )
-        with (
-            patch(
-                "ha_mcp.tools.tools_hacs.detect_store_api",
-                new=AsyncMock(return_value=MARKETPLACE),
-            ),
-            patch(
-                "ha_mcp.client.websocket_client.get_websocket_client",
-                new=AsyncMock(return_value=ws),
-            ),
-            patch(
-                "ha_mcp.tools.response_helpers.fetch_ha_timezone",
-                new=AsyncMock(return_value=("UTC", False)),
-            ),
-        ):
-            out = await tools.ha_get_hacs_info(
-                action="info", repository_id="1", include_releases=True
-            )
-        assert out["data"]["full_name"] == "o/r"
-        assert "warnings" not in out["data"]
-        assert out["warnings"] == ["Releases unavailable: timed out"]
-        assert ws.send_command.await_args_list[1].kwargs["_wait_timeout"] == 60.0
-
-    async def test_release_notes_come_from_the_update_entity(self, tools):
-        detail = {
-            "id": "1",
-            "pending_upgrade": True,
-            "update_entity_id": "update.card_update",
-        }
-        releases = [{"tag": "v2", "prerelease": False}]
-        ws = _ws(_ok(detail), _ok(releases), _ok("## v2\nFixes"))
-        with _on_marketplace(ws):
+        try:
             result = await tools.ha_get_hacs_info(
-                action="info", repository_id="1", include_releases=True
+                action="search", query="CARD mushroom"
             )
-        assert result["github_releases"] == releases
-        assert result["release_notes"] == "## v2\nFixes"
-        assert ws.send_command.await_args_list[2].args == ("update/release_notes",)
-        assert (
-            ws.send_command.await_args_list[2].kwargs["entity_id"]
-            == "update.card_update"
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+
+        assert sorted(r["full_name"] for r in result["data"]["results"]) == [
+            "o/a",
+            "o/c",
+        ]
+
+    @pytest.mark.parametrize(
+        ("status", "expected"),
+        [
+            # The other installed rows wait for an update: not their status.
+            (["installed"], {"o/current"}),
+            ("new", {"o/fresh"}),
+        ],
+    )
+    async def test_the_status_filter_takes_the_rows_with_that_status(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+        status: list[str] | str,
+        expected: set[str],
+    ) -> None:
+        entry = await set_up_marketplace(
+            hass,
+            aioclient_mock,
+            hass_storage,
+            {
+                **REPOSITORIES,
+                "8": stored(
+                    "o/current",
+                    "plugin",
+                    installed="v1.0.0",
+                    last_version="v1.0.0",
+                    releases=True,
+                ),
+                "9": stored("o/fresh", "integration", new=True),
+            },
+        )
+        try:
+            statuses = {r["full_name"]: r["status"] for r in await _rows(socket)}
+            result = await tools.ha_get_hacs_info(action="search", status=status)
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+
+        assert statuses[CARD] == "pending-upgrade"
+        assert {r["full_name"] for r in result["data"]["results"]} == expected
+
+    async def test_installed_only_leaves_out_what_is_not_installed(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        rows = await _rows(socket)
+        installed = {r["full_name"] for r in rows if r["installed"]}
+        assert installed
+        assert len(installed) < len(rows)
+
+        result = await tools.ha_get_hacs_info(
+            action="search", installed_only=True, max_results=100
+        )
+
+        assert {r["full_name"] for r in result["data"]["results"]} == installed
+
+    @pytest.mark.parametrize(
+        ("repositories", "status"),
+        [
+            # Seen live: an underscore for Core's hyphen matched nothing and
+            # the empty page said nothing about why.
+            (REPOSITORIES, "pending_upgrade"),
+            # Installed, and waiting for an update.
+            ({MIRROR_ID: REPOSITORIES[MIRROR_ID]}, "installed"),
+        ],
+        ids=["underscore", "installed-awaiting-update"],
+    )
+    async def test_a_status_no_row_carries_is_named_with_the_lists_statuses(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+        repositories: dict[str, dict[str, Any]],
+        status: str,
+    ) -> None:
+        entry = await set_up_marketplace(
+            hass, aioclient_mock, hass_storage, repositories
+        )
+        try:
+            result = await tools.ha_get_hacs_info(action="search", status=[status])
+            statuses = {row["status"] for row in await _rows(socket)}
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+
+        assert status not in statuses
+        assert result["data"]["total_matches"] == 0
+        [warning] = result["warnings"]
+        assert status in warning
+        assert all(listed in warning for listed in statuses)
+
+    @pytest.mark.parametrize(
+        ("source", "everything"), [("custom", True), ("catalog", False)]
+    )
+    async def test_the_source_filter_reads_the_rows_custom_flag(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+        source: str,
+        everything: bool,
+    ) -> None:
+        """Offline, no row comes from the catalog: every stored one is custom."""
+        rows = await _rows(socket)
+        assert all(row["custom"] for row in rows)
+        result = await tools.ha_get_hacs_info(
+            action="search", source=source, max_results=100
+        )
+        assert result["data"]["total_matches"] == (len(rows) if everything else 0)
+
+    @pytest.mark.parametrize(
+        ("category", "native"),
+        [
+            # Core matches the list's categories as given; a capitalised one
+            # must still find the store's own.
+            ("Integration", "integration"),
+            # HA-MCP's older name for dashboard cards.
+            ("lovelace", "plugin"),
+        ],
+    )
+    async def test_a_category_reaches_the_store_in_its_own_name(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+        category: str,
+        native: str,
+    ) -> None:
+        with sent_commands(socket) as spy:
+            result = await tools.ha_get_hacs_info(action="search", category=category)
+        [sent] = sent_with(spy, LIST)
+        assert sent["categories"] == [native]
+        assert result["data"]["results"]
+        assert {row["category"] for row in result["data"]["results"]} == {native}
+        assert "warnings" not in result
+
+    async def test_a_category_the_store_lacks_is_named_with_its_categories(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        result = await tools.ha_get_hacs_info(action="search", category="appdaemon")
+        assert result["data"]["results"] == []
+        info = await socket.send_command(INFO)
+        [warning] = result["warnings"]
+        assert "appdaemon" in warning
+        assert all(category in warning for category in info["result"]["categories"])
+
+    @pytest.mark.parametrize("state", ["rate_limit", "startup"])
+    async def test_a_marketplace_not_running_says_its_list_may_be_incomplete(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        state: str,
+    ) -> None:
+        """Disabled, or still starting, Core's list may lack catalog
+        repositories: no match is not "not there", and a missing one is not
+        one to add."""
+        manager = marketplace.runtime_data
+        if state == "rate_limit":
+            manager.disable(DisabledReason.RATE_LIMIT)
+        else:
+            manager.set_stage(MarketplaceStage.STARTUP)
+
+        found = await tools.ha_get_hacs_info(action="search", query="catalog-only")
+        missing = await rejected_call_body(
+            tools.ha_get_hacs_info(action="info", repository_id="someone/catalog-only")
+        )
+
+        assert found["data"]["total_matches"] == 0
+        assert any(state in w for w in found["warnings"])
+        assert missing["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert state in missing["error"]["message"]
+        assert not any("add_repository" in s for s in suggestions(missing))
+
+    async def test_a_page_says_where_the_next_one_starts(
+        self, marketplace: MockConfigEntry, tools: HacsTools
+    ) -> None:
+        first = (await tools.ha_get_hacs_info(action="search", max_results=3))["data"]
+        last = (await tools.ha_get_hacs_info(action="search", max_results=3, offset=3))[
+            "data"
+        ]
+
+        assert (first["count"], first["has_more"], first["next_offset"]) == (3, True, 3)
+        assert (last["count"], last["has_more"], last["next_offset"]) == (
+            1,
+            False,
+            None,
+        )
+        assert {r["id"] for r in first["results"]}.isdisjoint(
+            r["id"] for r in last["results"]
         )
 
 
-async def test_marketplace_registration_is_one_list_lookup():
-    # The Marketplace registers a repository before its add command answers,
-    # so no subscription or wait is needed to find it.
-    ws = AsyncMock()
-    ws.send_command = AsyncMock(
-        return_value=_ok([{"id": "9", "full_name": "Owner/Repo"}])
-    )
-    ws.subscribe_command = AsyncMock()
-    repo = await wait_for_repo_registration(
-        ws, "owner/repo", timeout=10.0, api=MARKETPLACE
-    )
-    assert repo == {"id": "9", "full_name": "Owner/Repo"}
-    ws.subscribe_command.assert_not_awaited()
-    ws.send_command.assert_awaited_once_with("marketplace/repositories/list")
+class TestInfo:
+    async def test_a_numeric_id_is_read_without_a_lookup(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        with sent_commands(socket) as spy:
+            result = await tools.ha_get_hacs_info(action="info", repository_id=CARD_ID)
+
+        assert store_commands(spy) == [REPO_INFO]
+        assert result["data"]["full_name"] == CARD
+
+    async def test_an_owner_repo_name_is_looked_up_in_one_list(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        """Core takes only the id; the name is matched case-insensitively."""
+        with sent_commands(socket) as spy:
+            result = await tools.ha_get_hacs_info(
+                action="info", repository_id=CARD.upper()
+            )
+
+        assert store_commands(spy) == [LIST, REPO_INFO]
+        assert [s["repository_id"] for s in sent_with(spy, REPO_INFO)] == [CARD_ID]
+        assert result["data"]["full_name"] == CARD
+        # The id the writes answer with, not the name the caller passed.
+        assert result["data"]["repository_id"] == CARD_ID
+
+    async def test_the_read_waits_githubs_budget(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        """Core reads a repository it has not read since it started from
+        GitHub before it answers."""
+        with sent_commands(socket) as spy:
+            await tools.ha_get_hacs_info(action="info", repository_id=CARD_ID)
+        [sent] = sent_with(spy, REPO_INFO)
+        assert sent["_wait_timeout"] > DEFAULT_COMMAND_WAIT_TIMEOUT
+
+    async def test_an_unknown_id_keeps_the_stores_answer_as_not_found(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        body = await rejected_call_body(
+            tools.ha_get_hacs_info(action="info", repository_id="999999")
+        )
+        with pytest.raises(HomeAssistantCommandError) as refused:
+            await socket.send_command(REPO_INFO, repository_id="999999")
+        assert body["error"]["message"] == str(refused.value)
+        assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert body["ha_error_code"] == "repository_not_found"
+        assert body["translation_placeholders"] == {"repository": "999999"}
+
+    async def test_an_unknown_name_points_at_search(
+        self, marketplace: MockConfigEntry, tools: HacsTools
+    ) -> None:
+        body = await rejected_call_body(
+            tools.ha_get_hacs_info(action="info", repository_id="nobody/missing")
+        )
+        assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+        assert any("action='search'" in s for s in suggestions(body))
+
+    async def test_every_field_and_the_readme_note_reach_the_caller(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        result = await tools.ha_get_hacs_info(action="info", repository_id=CARD_ID)
+
+        native = await socket.send_command(REPO_INFO, repository_id=CARD_ID)
+        data = result["data"]
+        assert {k: data[k] for k in native["result"]} == native["result"]
+        assert "readme_note" in data
+
+    async def test_a_failed_releases_read_leaves_the_info_and_warns(
+        self,
+        marketplace: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        """The releases command reaches GitHub; its failure must not cost the
+        repository info, and the warning sits beside data, not inside it."""
+        with sent_commands(socket) as spy:
+            out = await tools.ha_get_hacs_info(
+                action="info", repository_id=CARD_ID, include_releases=True
+            )
+        assert out["data"]["full_name"] == CARD
+        assert "warnings" not in out["data"]
+        assert any(w.startswith("Releases unavailable: ") for w in out["warnings"])
+        # GitHub is slower than a local command: the read waits longer.
+        [sent] = sent_with(spy, RELEASES)
+        assert sent["_wait_timeout"] > DEFAULT_COMMAND_WAIT_TIMEOUT
+
+    async def test_an_unanswered_releases_read_warns(
+        self, hass: HomeAssistant, marketplace: MockConfigEntry, tools: HacsTools
+    ) -> None:
+        before = timers(hass)
+        async with held_command(hass, RELEASES) as releases:
+            call = asyncio.create_task(
+                tools.ha_get_hacs_info(
+                    action="info", repository_id=CARD_ID, include_releases=True
+                )
+            )
+            # The info read before it waits as long; it has its answer by now.
+            await releases.reached_by(call)
+            await outwait(hass, 59, 60, before)
+            await asyncio.wait([call])
+        out = call.result()
+        assert out["data"]["full_name"] == CARD
+        assert "github_releases" not in out["data"]
+        assert "Releases unavailable: Command timeout" in out["warnings"]
+
+    async def test_release_notes_come_from_the_update_entity(
+        self,
+        hass: HomeAssistant,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+    ) -> None:
+        """A pending upgrade's info carries the notes as text, as the update
+        entity shows them; Core 2026.12 wraps them in an object."""
+        serve_repository(
+            aioclient_mock,
+            CARD,
+            int(CARD_ID),
+            ("lovelace-mushroom.js",),
+            releases=("v2.0.0", "v1.0.0"),
+        )
+        entry = add_connected_marketplace(
+            hass,
+            aioclient_mock,
+            hass_storage,
+            {
+                CARD_ID: stored(
+                    CARD,
+                    "plugin",
+                    installed="v1.0.0",
+                    last_version="v2.0.0",
+                    releases=True,
+                )
+            },
+        )
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        try:
+            await hass.async_block_till_done()
+            out = await tools.ha_get_hacs_info(
+                action="info", repository_id=CARD_ID, include_releases=True
+            )
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+        data = out["data"]
+        assert data["pending_upgrade"] is True
+        assert "Release notes for v2.0.0" in data["release_notes"]
+        assert "release_notes_messages" not in data
+
+    async def test_the_page_warning_of_long_release_notes_is_a_top_level_warning(
+        self,
+        hass: HomeAssistant,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+        tools: HacsTools,
+    ) -> None:
+        """#3301: the warning that the update entity's notes are one page of
+        them reaches the result's top-level warnings."""
+        changelog = (_REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        serve_repository(
+            aioclient_mock,
+            CARD,
+            int(CARD_ID),
+            ("lovelace-mushroom.js",),
+            releases=("v2.0.0", "v1.0.0"),
+            notes={"v2.0.0": changelog},
+        )
+        entry = add_connected_marketplace(
+            hass,
+            aioclient_mock,
+            hass_storage,
+            {
+                CARD_ID: stored(
+                    CARD,
+                    "plugin",
+                    installed="v1.0.0",
+                    last_version="v2.0.0",
+                    releases=True,
+                )
+            },
+        )
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        try:
+            await hass.async_block_till_done()
+            out = await tools.ha_get_hacs_info(
+                action="info", repository_id=CARD_ID, include_releases=True
+            )
+        finally:
+            await hass.config_entries.async_unload(entry.entry_id)
+        assert [w for w in out["warnings"] if "release_notes" in w]
+
+
+REMOVED = [
+    {"repository": "gone/card", "removal_type": "blacklist", "reason": "Malware"},
+    {"repository": "gone/tiles", "removal_type": "removal"},
+    {"repository": "gone/sensor", "removal_type": "archived", "link": "https://x"},
+]
+
+
+class TestRemovedAndCritical:
+    @pytest.fixture
+    async def catalog(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        aioclient_mock: AiohttpClientMocker,
+        hass_storage: dict[str, Any],
+    ) -> AsyncIterator[MockConfigEntry]:
+        """The catalog's removed feed answers; one critical removal is stored."""
+        serve_removed(aioclient_mock, REMOVED)
+        store_critical(
+            hass_storage,
+            [
+                {
+                    "repository": "bad/actor",
+                    "reason": "Steals tokens",
+                    "link": "https://example.invalid/bad",
+                    "acknowledged": False,
+                }
+            ],
+        )
+        entry = add_marketplace(hass, aioclient_mock, hass_storage, REPOSITORIES)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        yield entry
+        await hass.config_entries.async_unload(entry.entry_id)
+
+    async def test_removed_rows_are_the_stores_filtered_and_paged(
+        self,
+        catalog: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        native = (await socket.send_command("marketplace/repositories/removed"))[
+            "result"
+        ]
+        assert len(native) == len(REMOVED)
+
+        everything = await tools.ha_get_hacs_info(action="removed", max_results=100)
+        matched = await tools.ha_get_hacs_info(action="removed", query="MALWARE")
+        paged = await tools.ha_get_hacs_info(action="removed", max_results=2)
+
+        assert everything["data"]["results"] == native
+        assert [r["repository"] for r in matched["data"]["results"]] == ["gone/card"]
+        assert (paged["data"]["count"], paged["data"]["next_offset"]) == (2, 2)
+
+    async def test_critical_rows_are_the_stores(
+        self,
+        catalog: MockConfigEntry,
+        tools: HacsTools,
+        socket: HomeAssistantWebSocketClient,
+    ) -> None:
+        result = await tools.ha_get_hacs_info(action="critical")
+        native = await socket.send_command("marketplace/critical/list")
+        assert result["data"]["results"] == native["result"]
+        assert result["data"]["count"] == 1
+
+
+async def test_detect_names_the_categories_a_repository_fits(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    aioclient_mock: AiohttpClientMocker,
+    hass_storage: dict[str, Any],
+    tools: HacsTools,
+    socket: HomeAssistantWebSocketClient,
+) -> None:
+    serve_card(aioclient_mock, "owner/my-card", 777)
+    entry = add_connected_marketplace(hass, aioclient_mock, hass_storage, {})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    try:
+        await socket.send_command("marketplace/warning/accept")
+        with sent_commands(socket) as spy:
+            result = await tools.ha_get_hacs_info(
+                action="detect", repository="https://github.com/owner/my-card"
+            )
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)
+
+    assert result["data"]["categories"] == ["plugin"]
+    [sent] = sent_with(spy, "marketplace/repositories/detect")
+    assert sent["_wait_timeout"] > DEFAULT_COMMAND_WAIT_TIMEOUT
+
+
+async def test_a_lost_connection_names_the_tool_and_action(
+    marketplace: MockConfigEntry,
+    tools: HacsTools,
+    socket: HomeAssistantWebSocketClient,
+) -> None:
+    with (
+        patch.object(
+            socket,
+            "send_command",
+            AsyncMock(side_effect=HomeAssistantConnectionError("Connection lost")),
+        ),
+        pytest.raises(ToolError) as excinfo,
+    ):
+        await tools.ha_get_hacs_info(action="search")
+    body = error_body(excinfo)
+    assert body["tool"] == "ha_get_hacs_info"
+    assert body["action"] == "search"

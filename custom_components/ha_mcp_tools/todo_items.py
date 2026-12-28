@@ -19,15 +19,14 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+
+from .component_command import ComponentCommand
 from .helper_collections import _INVALID_ERRORS
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-WS_TODO_ITEM = "ha_mcp_tools/todo_item"
-# Advertised by websocket_api's info; the server's todo tools and todo
-# backups use it and fall back to Core's todo services over WebSocket.
-CAPABILITY = "todo_item"
 _SERVICES = {"add": "add_item", "update": "update_item", "remove": "remove_item"}
 _NEEDS = {"resolve": "refs", "remove": "refs", "update": "uid", "add": "data"}
 
@@ -45,13 +44,11 @@ class _Refused(Exception):
 
 
 def _core() -> SimpleNamespace | None:
-    """Core's todo parts this bridge uses, or None on a Core without them."""
-    try:
-        from homeassistant.components.todo import const, entity, services
-        from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-        from homeassistant.helpers import config_validation as cv
-    except ImportError:
-        return None
+    """Core's todo parts this bridge uses, or None on a Core missing one."""
+    from homeassistant.components.todo import const, entity, services
+    from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+    from homeassistant.helpers import config_validation as cv
+
     core = SimpleNamespace(
         component_key=getattr(const, "DATA_COMPONENT", None),
         domain=getattr(const, "DOMAIN", None),
@@ -77,7 +74,8 @@ def _core() -> SimpleNamespace | None:
 
 def _row(core: SimpleNamespace, item: Any) -> dict[str, Any]:
     # The row shape Core's todo/item/list answers with.
-    return dataclasses.asdict(item, dict_factory=core.items_factory)
+    row: dict[str, Any] = dataclasses.asdict(item, dict_factory=core.items_factory)
+    return row
 
 
 def _due(core: SimpleNamespace, value: str | None, current: Any) -> dict[str, Any]:
@@ -219,31 +217,19 @@ async def async_todo_item(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     return {"success": True, "items": [_row(core, i) if i else None for i in found]}
 
 
-def command_specs(vol: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) row websocket_api registers."""
-
-    async def prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return {"result": await async_todo_item(hass, msg)}
-
-    def do_todo_item(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
-
-    return [
-        (
-            {
-                vol.Required("type"): WS_TODO_ITEM,
-                vol.Required("entity_id"): str,
-                vol.Required("action"): vol.In(tuple(_NEEDS)),
-                vol.Optional("refs"): [str],
-                vol.Optional("uid"): str,
-                vol.Optional("data"): dict,
-                vol.Optional("due"): vol.Any(str, None),
-                # update only: move the item below this uid, or to the top for None
-                vol.Optional("previous_uid"): vol.Any(str, None),
-            },
-            do_todo_item,
-            prep,
-        )
-    ]
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="todo_item",
+        schema={
+            vol.Required("entity_id"): str,
+            vol.Required("action"): vol.In(tuple(_NEEDS)),
+            vol.Optional("refs"): [str],
+            vol.Optional("uid"): str,
+            vol.Optional("data"): dict,
+            vol.Optional("due"): vol.Any(str, None),
+            # update only: move the item below this uid, or to the top for None
+            vol.Optional("previous_uid"): vol.Any(str, None),
+        },
+        handler=async_todo_item,
+    ),
+)

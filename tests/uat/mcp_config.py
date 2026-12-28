@@ -78,8 +78,7 @@ def _build_mcp_env(
     # Override with --mcp-env LOG_LEVEL=INFO when debugging the server.
     # A fresh config dir keeps the developer's ~/.ha-mcp tool pins and
     # settings out of the results; --mcp-env HA_MCP_CONFIG_DIR=... opts in.
-    # The backup dir is pinned too: the server otherwise keeps using a
-    # populated ~/.local/share/ha_mcp/backups.
+    # The backup dir is pinned with it.
     config_dir = tempfile.mkdtemp(prefix="ha-mcp-bat-")
     atexit.register(shutil.rmtree, config_dir, ignore_errors=True)
     env = {

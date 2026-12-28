@@ -2,8 +2,11 @@
 
 Every function returns ``None`` when the component cannot serve the request
 and the caller should use Core's WebSocket commands instead. A write falls back
-only when it provably never ran: the capability is absent, the command was not
+only when it provably never ran: the component is absent or outdated, the command was not
 sent, Core answered ``unknown_command``, or the component found no collection.
+That fallback runs when no component answers or with
+``legacy_component_fallback`` on; by default an outdated or failing component
+is the tool's error (``component_failed``).
 """
 
 from __future__ import annotations
@@ -13,32 +16,36 @@ import time
 import weakref
 from typing import Any, NoReturn
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import (
-    HomeAssistantAPIError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantError,
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
 )
-from .config_helpers.listing import listed_items
-from .helpers import raise_tool_error
+from .config_helpers.listing import listed_items, yaml_helper_hint
+from .core_refusals import failure_text, raise_core_refusal
+from .helpers import exception_to_structured_error, raise_tool_error
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
 WS_HELPER_SCHEMAS = "ha_mcp_tools/helper_schemas"
 WS_HELPER_ITEM = "ha_mcp_tools/helper_item"
 WS_HELPER_WRITE = "ha_mcp_tools/helper_write"
-HELPER_CAPABILITIES = ("helper_schemas", "helper_item", "helper_write")
 
-# Core's schemas change only with a Core upgrade, which restarts the WS session.
+# The inventory can change on a new connection or when Core loads a collection.
 _SCHEMA_TTL_S = 300.0
-_SCHEMA_CACHE: weakref.WeakKeyDictionary[Any, tuple[float, dict[str, Any]]] = (
+_SCHEMA_CACHE: weakref.WeakKeyDictionary[Any, tuple[float, object, dict[str, Any]]] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -48,7 +55,7 @@ async def _component_ws(client: Any) -> Any | None:
     if not getattr(client, "base_url", None) or not getattr(client, "token", None):
         return None
     caps = await get_component_caps(client)
-    if not all(component_supports(caps, name) for name in HELPER_CAPABILITIES):
+    if not component_supports(caps):
         return None
     return await get_websocket_client(
         url=client.base_url,
@@ -58,34 +65,88 @@ async def _component_ws(client: Any) -> Any | None:
 
 
 async def _read(client: Any, command: str, **kwargs: Any) -> dict[str, Any] | None:
-    """Send a read command; any failure means "use the legacy path"."""
+    """Send a read command; ``None`` without the component. A failure is
+    ``component_failed``: the tool's error, unless legacy_component_fallback is on."""
     try:
         ws = await _component_ws(client)
         if ws is None:
             return None
         raw = await ws.send_command(command, **kwargs)
-    except Exception as exc:
+    except ToolError:
+        raise
+    except Exception as exc:  # noqa: BLE001
         if is_unknown_command(exc):
             invalidate_caps(client)
-        logger.warning(
-            "%s failed; using Core's commands: %r", command, exc, exc_info=True
-        )
+        component_failed(command, f"not answered: {exc!r}", exc)
         return None
     result = raw.get("result") if isinstance(raw, dict) else None
-    return result if isinstance(result, dict) else None
+    if isinstance(result, dict):
+        return result
+    component_failed(command, "malformed result")
+    return None
 
 
 async def fetch_helper_schemas(client: Any) -> dict[str, Any] | None:
     """Core's ``{helper_type: {"create": [...], "update": [...]}}`` field lists."""
-    cached = _SCHEMA_CACHE.get(client)
-    if cached is not None and time.monotonic() - cached[0] < _SCHEMA_TTL_S:
-        return cached[1]
-    result = await _read(client, WS_HELPER_SCHEMAS)
-    types = result.get("types") if result else None
-    if not isinstance(types, dict):
+    try:
+        caps = await get_component_caps(client)
+    except HomeAssistantCommandNotSent as exc:
+        exception_to_structured_error(
+            exc, context={"component_path": WS_HELPER_SCHEMAS}
+        )
+    if not component_supports(caps):
         return None
-    _SCHEMA_CACHE[client] = (time.monotonic(), types)
+    cached = _SCHEMA_CACHE.get(client)
+    if (
+        cached is not None
+        and cached[1] is caps
+        and time.monotonic() - cached[0] < _SCHEMA_TTL_S
+    ):
+        return cached[2]
+    result = await _read(client, WS_HELPER_SCHEMAS)
+    if result is None:
+        return None
+    types = result.get("types")
+    if not isinstance(types, dict):
+        component_failed(WS_HELPER_SCHEMAS, "no types")
+        return None
+    _SCHEMA_CACHE[client] = (time.monotonic(), caps, types)
     return types
+
+
+# Storage collections with tools of their own (tools_zones.py), which the helper
+# tools leave to them.
+_OWN_TOOLS = frozenset({"zone"})
+
+
+@no_component_only
+def _legacy_storage_types() -> frozenset[str]:
+    from ..storage_helper_types import SIMPLE_HELPER_TYPES
+
+    return SIMPLE_HELPER_TYPES
+
+
+async def storage_helper_types(client: Any) -> frozenset[str]:
+    """The collections the helper tools manage, including an authoritative empty
+    set."""
+    schemas = await fetch_helper_schemas(client)
+    types = _legacy_storage_types() if schemas is None else frozenset(schemas)
+    return types - _OWN_TOOLS
+
+
+async def stored_collection_types(client: Any) -> frozenset[str]:
+    """The collections this server's tools manage."""
+    return await storage_helper_types(client) | _OWN_TOOLS
+
+
+def removal_call(kind: str, item_id: str) -> str:
+    """The call that removes the item ``item_id`` of the collection ``kind``."""
+    if kind in _OWN_TOOLS:
+        return f"ha_remove_{kind}({item_id!r})"
+    return (
+        f"ha_remove_helpers_integrations(helper_type={kind!r}, "
+        f"target={item_id!r}, confirm=True)"
+    )
 
 
 async def read_helper_item(
@@ -95,12 +156,20 @@ async def read_helper_item(
     entity_id: str | None = None,
     item_id: str | None = None,
 ) -> dict[str, Any] | None:
-    """The stored item and its id; ``None`` lets the legacy path read (and report)."""
+    """The component's answer: the stored item and its id, or its
+    ``{"success": False, "error": {"code": "not_found", ...}}``; ``None`` only
+    when no component answers, for the legacy path to read."""
     target = {"item_id": item_id} if item_id is not None else {"entity_id": entity_id}
     result = await _read(client, WS_HELPER_ITEM, helper_type=helper_type, **target)
-    if not result or result.get("success") is not True:
-        return None
-    return result
+    if result is None or result.get("success") is True or _not_found(result):
+        return result
+    component_failed(WS_HELPER_ITEM, "invalid helper item reply", result)
+    return None
+
+
+def _not_found(result: dict[str, Any]) -> bool:
+    error = result.get("error")
+    return isinstance(error, dict) and error.get("code") == "not_found"
 
 
 async def read_stored_helper_item(
@@ -114,8 +183,9 @@ async def read_stored_helper_item(
     resolves it: a bare id is a storage id, and only ``<type>.<name>`` is read
     as the entity_id in the registry.
 
-    A bare id the component does not find is not stored. A failed read returns
-    ``None`` (the legacy path resolves again) instead.
+    A bare id the component does not find is not stored, and neither is an
+    entity_id it does not find. ``None`` only when no component answers (the
+    legacy path resolves again).
     """
     result = await _read(
         client, WS_HELPER_ITEM, helper_type=helper_type, item_id=helper_id
@@ -124,12 +194,26 @@ async def read_stored_helper_item(
         return None
     if result.get("success") is True:
         return result
-    error = result.get("error")
-    if not (isinstance(error, dict) and error.get("code") == "not_found"):
+    if not _not_found(result):
+        component_failed(WS_HELPER_ITEM, "invalid helper item reply", result)
         return None
     if not helper_id.startswith(f"{helper_type}."):
         raise_not_stored(helper_type, helper_id, name)
-    return await read_helper_item(client, helper_type, entity_id=entity_id)
+    by_entity = await read_helper_item(client, helper_type, entity_id=entity_id)
+    if by_entity is not None and _not_found(by_entity):
+        hint = await yaml_helper_hint(client, entity_id)
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.ENTITY_NOT_FOUND,
+                f"No stored {helper_type} has the entity_id '{entity_id}'",
+                context={"helper_type": helper_type, "target": helper_id},
+                suggestions=hint
+                or [
+                    f"Find it with ha_config_list_helpers(helper_type='{helper_type}')"
+                ],
+            )
+        )
+    return by_entity
 
 
 def _raise_outcome_unknown(
@@ -141,8 +225,10 @@ def _raise_outcome_unknown(
             f"The {helper_type} {action} was sent but its outcome is unknown: {exc}",
             context={"helper_type": helper_type, "write_outcome_unknown": True},
             suggestions=[
-                "Check with ha_config_list_helpers before retrying, so a create "
-                "is not repeated"
+                (
+                    "Check with ha_config_list_helpers before retrying, so the "
+                    "change is not repeated"
+                )
             ],
         )
     )
@@ -158,6 +244,7 @@ def _write_outcome(
         return result
     error = result.get("error") or {}
     if error.get("code") == "unavailable":
+        component_failed(WS_HELPER_WRITE, "collection unavailable", result)
         return None
     code = (
         ErrorCode.CONFIG_NOT_FOUND
@@ -187,8 +274,11 @@ async def write_helper_item(
     """Create/update a stored item plus its registry fields in one in-process call."""
     try:
         ws = await _component_ws(client)
-    except Exception:
+    except ToolError:
+        raise
+    except Exception as exc:
         logger.warning("Component helper_write unavailable", exc_info=True)
+        component_failed(WS_HELPER_WRITE, f"not sent: {exc!r}", exc)
         return None
     if ws is None:
         return None
@@ -203,12 +293,14 @@ async def write_helper_item(
         kwargs["registry"] = registry
     try:
         raw = await ws.send_command(WS_HELPER_WRITE, **kwargs)
-    except HomeAssistantCommandNotSent:
+    except HomeAssistantCommandNotSent as exc:
+        component_failed(WS_HELPER_WRITE, f"not sent: {exc}", exc)
         return None
     except Exception as exc:  # noqa: BLE001 - ends in a tool error
-        # Cancellation propagates; only a definitive unknown_command falls back.
+        # Cancellation propagates; only unknown_command proves nothing was written.
         if is_unknown_command(exc):
             invalidate_caps(client)
+            component_failed(WS_HELPER_WRITE, f"refused: {exc!r}", exc)
             return None
         _raise_outcome_unknown(helper_type, action, exc)
     return _write_outcome(
@@ -245,21 +337,15 @@ def native_result(
 
 async def _platform_entities(client: Any, platform: str) -> list[dict[str, Any]]:
     """The platform's registry entries; a failed read raises, never reads as none."""
-    listed = await client.send_websocket_message(
-        {"type": "config/entity_registry/list"}
-    )
-    if not listed.get("success"):
-        raise HomeAssistantAPIError(
-            f"entity registry read failed: {listed.get('error', 'Unknown error')}"
-        )
-    return [e for e in listed.get("result") or [] if e.get("platform") == platform]
+    rows = await client.run_ws_command({"type": "config/entity_registry/list"})
+    return [row for row in rows if row["platform"] == platform]
 
 
 async def registry_entity_id(
     client: Any, platform: str, item_id: str | None
 ) -> str | None:
     """The entity_id of a stored item's entity: the registry entry on ``platform``
-    whose unique_id is the item's ID. A tag's, zone's or person's entity_id
+    whose unique_id is the item's ID. A tag's or person's entity_id
     follows its name, and a renamed entity keeps its unique_id, so only the
     registry knows it."""
     if not item_id:
@@ -289,17 +375,15 @@ async def stored_helper_target(
     storage id, so a failed registry read only leaves the entity unnamed. A
     failed list read is an error rather than reading as no stored helper.
     """
-    listed = await client.send_websocket_message({"type": f"{helper_type}/list"})
-    if not listed.get("success"):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                f"Failed to fetch {helper_type} config list: "
-                f"{listed.get('error', 'Unknown error')}",
-                context={"helper_type": helper_type, "target": target},
-            )
+    try:
+        listed = await client.run_ws_command({"type": f"{helper_type}/list"})
+    except HomeAssistantCommandError as refusal:
+        raise_core_refusal(
+            f"Failed to fetch {helper_type} config list",
+            refusal,
+            {"helper_type": helper_type, "target": target},
         )
-    stored = listed_items(listed.get("result"))
+    stored = listed_items(listed)
     if not any(str(item.get("id")) == target for item in stored):
         if target.startswith(f"{helper_type}."):
             return None
@@ -307,7 +391,8 @@ async def stored_helper_target(
     try:
         entity = await registry_entity_id(client, helper_type, target)
     except (HomeAssistantError, OSError, TimeoutError) as err:
-        return target, None, f"the entity registry could not be read ({err})"
+        why = failure_text(err)
+        return target, None, f"the entity registry could not be read ({why})"
     reason = None if entity else f"the {helper_type} has no entity in the registry"
     return target, entity, reason
 
@@ -317,8 +402,10 @@ def raise_not_stored(
 ) -> NoReturn:
     """A bare id names a stored item only, never an entity by its name."""
     suggestions = [
-        f"Find its id or entity_id with "
-        f"ha_config_list_helpers(helper_type='{helper_type}')"
+        (
+            f"Find its id or entity_id with "
+            f"ha_config_list_helpers(helper_type='{helper_type}')"
+        )
     ]
     if name:
         suggestions.append(
@@ -335,18 +422,3 @@ def raise_not_stored(
             suggestions=suggestions,
         )
     )
-
-
-def removal_reply(
-    response: dict[str, Any], entity: str | None, reason: str | None
-) -> dict[str, Any]:
-    """A removal's reply without a guessed entity, saying why it has none."""
-    if entity is None:
-        response["message"] = (
-            f"Successfully deleted {response['helper_type']}: {response['target']}."
-        )
-        response.setdefault("warnings", []).append(
-            f"{response['helper_type']} {response['target']} was deleted, but "
-            f"{reason}, so its entity is not named and the removal was not waited on."
-        )
-    return response

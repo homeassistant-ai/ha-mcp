@@ -16,6 +16,7 @@ import anyio
 
 from ..client.rest_client import HomeAssistantAdminRequiredError
 from .approval_queue import PendingApproval
+from .evaluator import matched_rule_payload
 from .model import Rule
 
 if TYPE_CHECKING:
@@ -85,7 +86,7 @@ def build_requested_payload(
     to read an argument in full.
 
     ``matched_rule`` is present exactly when a rule gated this call. The
-    policy's two fail-safes (``evaluator.evaluate``) gate a call without a
+    policy's three fail-safes (``evaluator.evaluate``) gate a call without a
     matching rule, and under an allow list a call is gated because no rule
     approved it; then there is none to name.
     """
@@ -96,7 +97,7 @@ def build_requested_payload(
         "created_at": entry.created_at.isoformat(),
     }
     if single_use:
-        # A dynamic-selector request is bound to the one call that created
+        # A dynamic-target request is bound to the one call that created
         # it and dies when that call stops waiting, which is sooner than
         # its TTL: announcing ``expires_at`` here would promise minutes
         # where there are seconds. ``_raise_pending_error`` omits the
@@ -105,10 +106,7 @@ def build_requested_payload(
     else:
         payload["expires_at"] = entry.expires_at.isoformat()
     if rule is not None:
-        payload["matched_rule"] = {
-            "tool_name": rule.tool_name,
-            "when": [p.model_dump(mode="json") for p in rule.when],
-        }
+        payload["matched_rule"] = matched_rule_payload(rule, mode="json")
     return payload
 
 

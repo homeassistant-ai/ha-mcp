@@ -27,22 +27,18 @@ _LOGGER = logging.getLogger(__name__)
 # the language is unreadable or the catalog cannot be loaded, the form still
 # renders, in English, exactly as it did before.
 #
-# Kept identical to ``strings.json``'s ``common`` block, keys and values —
-# asserted by ``test_common_fallbacks_mirror_strings_json`` in
-# tests/src/unit/test_config_flow.py, because a fallback that has drifted
-# from the source shows different English than every catalog.
+# Every sentence of ``strings.json``'s ``common`` block must render through
+# this fallback unchanged, because a fallback that has drifted from the source
+# shows different English than every catalog;
+# ``test_every_common_sentence_has_a_scenario_that_shows_it`` and
+# ``test_failed_lookup_shows_the_strings_json_english`` in
+# tests/src/unit/test_config_flow_options_text.py check that.
 _COMMON_FALLBACKS: dict[str, str] = {
     "panel_hint": (
         "Open the [HA-MCP settings panel](/ha-mcp) for tool management and "
         "server settings."
     ),
-    "version_line": (
-        "Component {component_version} - Server ha-mcp {server_version} ({source})"
-    ),
-    "server_source_paired": "installed with this component release",
-    "server_source_override": "pip requirement override",
-    "version_unknown": "unknown",
-    "version_not_installed": "not installed yet",
+    "component_version_line": "Component {component_version}",
     "tools_module_installed": (
         "Beta/advanced file & YAML tools module (optional): Installed"
     ),
@@ -65,12 +61,14 @@ _COMMON_FALLBACKS: dict[str, str] = {
     ),
     "connect_direct_access": "Direct access from the Home Assistant machine: {url}",
     "connect_remote_url": "Remote connect URL: {url}",
-    "connect_local_lan": 'Local/LAN (when Network access is "Local network"): {url}',
+    "network_access_loopback": "This machine only (loopback)",
+    "network_access_lan": "Local network",
+    "connect_local_lan": 'Local/LAN (when Network access is "{option}"): {url}',
     "oauth_select_legacy_mode": (
         "For clients that don't support modern OAuth, change the mode to "
         "legacy OAuth to generate an ID and secret. If you have trouble "
-        'connecting when set to "Sign in with Home Assistant", then we '
-        'recommend switching to "Secret webhook URL" to test your '
+        'connecting when set to "{sign_in_mode}", then we '
+        'recommend switching to "{secret_url_mode}" to test your '
         "connection first before trying legacy OAuth."
     ),
     "oauth_creds_pending": (
@@ -80,13 +78,18 @@ _COMMON_FALLBACKS: dict[str, str] = {
         "Legacy OAuth is not serving these yet — restart Home Assistant "
         "when it asks you to, to activate them."
     ),
+    # Labels of the sign-in dropdown, for the sentence that names them.
+    "selector.server_webhook_auth.options.ha_auth": (
+        "Sign in with Home Assistant (OAuth)"
+    ),
+    "selector.server_webhook_auth.options.none": "Secret webhook URL",
 }
 
 
 def _fill(common: dict[str, str], key: str, /, **values: str) -> str:
     """Return the ``common`` string ``key`` with ``values`` substituted.
 
-    Placeholder parity is asserted in tests/src/unit/test_locale_parity.py, but
+    Placeholder parity is asserted in tests/src/unit/ci/test_locale_parity.py, but
     a catalog is data: one malformed brace, or a placeholder the parity check
     cannot see (``{component_version.major}`` reads as no placeholder at all),
     would otherwise take the whole options form down. The English source is a
@@ -149,17 +152,17 @@ def _sentence_prefix(sentence: str, language: str, english: str) -> str:
     return f"{sentence} "
 
 
-async def _fetch_common_translations(
-    hass: HomeAssistant, language: str
+async def _fetch_translations(
+    hass: HomeAssistant, language: str, category: str
 ) -> dict[str, str]:
-    """core ``async_get_translations(hass, language, "common")``; test seam.
+    """core ``async_get_translations(hass, language, category)``; test seam.
 
     Mirrors the seam in ``websocket_api.services`` so the lookup can be replaced in
     tests without reaching into Home Assistant's translation machinery.
     """
     from homeassistant.helpers.translation import async_get_translations
 
-    result = await async_get_translations(hass, language, "common", {DOMAIN})
+    result = await async_get_translations(hass, language, category, {DOMAIN})
     # Any Mapping, not just dict: core returns a plain dict today, but the
     # mirrored seam in ``websocket_api.services`` accepts a Mapping, and narrowing it
     # here would silently discard a whole catalog on a core-internal change.
@@ -168,8 +171,9 @@ async def _fetch_common_translations(
     # Discarding a whole catalog is the same pure-English outcome as a failed
     # load, so it gets the same visibility; the type is the only useful clue.
     _LOGGER.warning(
-        "Ignoring the %s common translations: expected a Mapping, got %s",
+        "Ignoring the %s %s translations: expected a Mapping, got %s",
         language,
+        category,
         type(result).__name__,
     )
     return {}
@@ -177,6 +181,9 @@ async def _fetch_common_translations(
 
 async def _common_strings(hass: HomeAssistant | None) -> tuple[dict[str, str], str]:
     """Return the ``common`` catalog and the language it was fetched for.
+
+    The dropdown labels those sentences name come along under their
+    ``selector.…`` key.
 
     ``hass.config.language`` is the instance-wide language, not the profile
     language of the administrator who opened the form — an options flow is
@@ -201,7 +208,8 @@ async def _common_strings(hass: HomeAssistant | None) -> tuple[dict[str, str], s
         return strings, "en"
     language = configured
     try:
-        loaded = await _fetch_common_translations(hass, language)
+        loaded = await _fetch_translations(hass, language, "common")
+        labels = await _fetch_translations(hass, language, "selector")
     except Exception as err:
         # Warning, not debug: this is a degradation an administrator can see
         # in the form (English paragraphs inside a translated page) and the
@@ -242,4 +250,8 @@ async def _common_strings(hass: HomeAssistant | None) -> tuple[dict[str, str], s
             prefix,
         )
     strings.update(translated)
+    prefix = f"component.{DOMAIN}."
+    strings.update(
+        {key.removeprefix(prefix): label for key, label in labels.items() if label}
+    )
     return strings, language

@@ -9,7 +9,8 @@ misleading ``ENTITY_NOT_FOUND``, because the entity plainly exists.
 Its ``id``-less sibling is the same case reached the other way: HA core makes
 ``id`` optional and maps it straight to the entity's unique_id, so without one
 there is no registry entry to resolve, only a state-machine entity. Both arms
-run here because the classification takes a different route for each.
+run here because the classification takes a different route for each. With the
+component, the get tool returns either scene as Core loaded it.
 
 Why an e2e test earns its keep here: the tool-layer unit tests inject
 ``SceneStorageConfigNotFoundError`` directly, so a wiring break between the
@@ -24,6 +25,7 @@ which only runs on the testcontainer backends, so these tests skip elsewhere.
 """
 
 import logging
+from typing import Any
 
 import pytest
 
@@ -32,6 +34,7 @@ from ..._conftest_seed import (
     E2E_YAML_PACKAGE_SCENE_IDLESS_ENTITY_ID,
 )
 from ...utilities.assertions import safe_call_tool
+from ...utilities.topology import component_surface_available
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -61,11 +64,18 @@ _SCENE_ARMS = [
 ]
 
 
+def _assert_loaded(data: dict[str, Any]) -> None:
+    assert data.get("success") is True, data
+    assert data["source"]["editable"] is False, data
+    assert data["config"]["entities"], data
+    assert "config_hash" not in data, data
+
+
 class TestYamlPackageSceneNotStorage:
-    """A YAML-package scene surfaces CONFIG_NOT_FOUND, not a missing-entity 404."""
+    """A YAML-package scene is never a missing-entity 404 nor written over."""
 
     @pytest.mark.parametrize("scene_id", _SCENE_ARMS)
-    async def test_get_yaml_package_scene_maps_to_config_not_found(
+    async def test_get_yaml_package_scene_is_loaded_config_or_not_found(
         self, ha_container_with_fresh_config, mcp_client, scene_id
     ):
         _require_seeded_backend(ha_container_with_fresh_config)
@@ -76,6 +86,9 @@ class TestYamlPackageSceneNotStorage:
             {"scene_id": scene_id},
         )
 
+        if component_surface_available():
+            _assert_loaded(data)
+            return
         assert data.get("success") is False, (
             f"a YAML-package scene has no editable storage config; get should "
             f"fail with CONFIG_NOT_FOUND, got: {data}"
@@ -119,13 +132,16 @@ class TestYamlPackageSceneNotStorage:
         assert err.get("code") == "CONFIG_NOT_FOUND", err
 
         # The error alone does not prove nothing was written: read back through
-        # the config API. A shadow entry in the managed store would make this
-        # succeed, so the same CONFIG_NOT_FOUND is the actual no-write evidence.
+        # the get tool. A shadow entry in the managed store would come back as an
+        # editable config, so its absence is the actual no-write evidence.
         after = await safe_call_tool(
             mcp_client,
             "ha_config_get_scene",
             {"scene_id": scene_id},
         )
+        if component_surface_available():
+            _assert_loaded(after)
+            return
         assert after.get("success") is False, (
             f"the rejected set still created a managed scenes.yaml entry: {after}"
         )

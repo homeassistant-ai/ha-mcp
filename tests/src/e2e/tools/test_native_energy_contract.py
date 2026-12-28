@@ -5,11 +5,13 @@ from typing import Any
 import pytest
 
 from ha_mcp._vendor.fastmcp import Client
+from ha_mcp.tools.component_advice import COMPONENT_VIA_MARKETPLACE
 
 from ..utilities.assertions import MCPAssertions, assert_mcp_success
 from ..utilities.topology import component_surface_available
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "source",
@@ -72,6 +74,7 @@ async def test_core_supported_last_reset_is_readable(mcp_client: Client) -> None
     assert all("last_reset" in row for row in rows)
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_explicit_units_change_values_without_using_default_unit_label(
     mcp_client: Client,
@@ -106,6 +109,7 @@ async def test_explicit_units_change_values_without_using_default_unit_label(
         assert small["unit_source"] == large["unit_source"] == "unknown"
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_energy_schema_exposes_native_battery_fields(mcp_client: Client) -> None:
     raw = assert_mcp_success(
@@ -148,12 +152,13 @@ async def test_core_parameter_errors_retain_validation_classification(
                 "period": "hour",
                 **options,
             },
-            expected_error="parameters",
         )
     assert failure["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
+    assert failure["ha_error_code"] == "invalid_format"
     assert "state_class" not in str(failure["error"]["suggestions"])
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 @pytest.mark.parametrize("fields", [None, ["entities"]])
 async def test_history_schema_does_not_warn_when_core_describes_it_completely(
@@ -179,3 +184,29 @@ async def test_history_schema_does_not_warn_when_core_describes_it_completely(
         )
     else:
         assert contract["status"] == "unavailable"
+
+
+@pytest.mark.component_topology
+@pytest.mark.asyncio
+async def test_energy_suggestions_come_from_the_frontend_through_the_component(
+    mcp_client: Client,
+) -> None:
+    """From Core 2026.12 the component runs the installed frontend's
+    suggestions and names whose dismissals they reflect. Without the
+    component the read reports that suggestions are unavailable."""
+    raw = assert_mcp_success(
+        await mcp_client.call_tool(
+            "ha_manage_energy_prefs", {"mode": "get", "include_suggestions": True}
+        )
+    )
+    result = raw.get("data", raw)
+    suggestions = result["energy_suggestions"]
+    assert "config" in result
+    if not component_surface_available():
+        assert suggestions["status"] == "unavailable"
+        assert COMPONENT_VIA_MARKETPLACE in suggestions["reason"]
+        return
+    assert suggestions["editors"]["device"]["stat"] == "stat_consumption"
+    # The recorder seed gives the energy meters sum statistics.
+    assert suggestions["suggestions"]
+    assert suggestions["dismissed_by"]

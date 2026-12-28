@@ -9,20 +9,24 @@ Transport order (best first), all fetching from Home Assistant's own code:
 
 1. ``ha_mcp_tools/logbook_events`` — Core's own ``EventProcessor`` run in the
    live HA process through the component (see
-   ``docs/agents/native-core-contracts.md``), when the capability is
-   advertised. Rows carry Core's names and ISO ``when``.
+   ``docs/agents/native-core-contracts.md``), when the component answers.
+   Rows carry Core's names and ISO ``when``.
+   Every read is a bounded recorder page.
 2. ``/api/logbook`` — Core's REST view, the component-absent fallback for
-   requests it can serve (no device filter).
-3. ``logbook/get_events`` — Core's WebSocket command, only for ``device_id``
-   requests without the component (the only transport with a device filter).
+   requests it can serve (no device filter, no action calls).
+3. ``logbook/get_events`` and ``logbook/get_action_calls`` — Core's WebSocket
+   commands, for ``device_id`` requests and action calls without the component.
+
+The two native reads load their whole window, so HA-MCP refuses them past 24
+hours.
 """
 
-import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..client.exceptions import HomeAssistantResponseTooLarge
 from ..client.rest_client import (
     HomeAssistantAuthError,
     HomeAssistantCommandError,
@@ -30,31 +34,35 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
+from .component_advice import component_remedy, component_unusable_warning
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
     is_unknown_command,
+    raise_malformed_reply,
 )
+from .core_refusals import raise_core_refusal
 from .helpers import exception_to_structured_error, raise_tool_error
-from .log_common import _coerce_limit, _compact_logbook_entries
-from .response_helpers import add_timezone_metadata
+from .log_common import _coerce_limit
+from .logbook_cursor import (
+    LogbookCursor,
+    fill_logbook_page,
+)
+from .response_helpers import add_timezone_metadata, require_ha_timezone
 
-logger = logging.getLogger(__name__)
-
-# The component command serving Core's own logbook processor in-process, and
-# the capability that gates it.
+# The component command serving Core's own logbook processor in-process.
 LOGBOOK_EVENTS_COMMAND = "ha_mcp_tools/logbook_events"
-LOGBOOK_EVENTS_CAPABILITY = "logbook_events"
 
 
 def _wrapped_timeout(exc: BaseException) -> bool:
     """True when ``exc`` is (or wraps) a WebSocket command timeout.
 
-    ``HomeAssistantClient.send_websocket_message`` funnels every no-answer
+    ``HomeAssistantClient.run_ws_command`` funnels every no-answer
     outcome — including ``HomeAssistantCommandTimeout`` — into
     ``HomeAssistantConnectionError`` and re-raises the timeout as its cause
-    (``_NO_ANSWER_ERRORS`` in ``rest_client``), so a timeout must be detected
+    (``NO_ANSWER_ERRORS`` in ``client.exceptions``), so a timeout must be detected
     through the chain. The direct ``except HomeAssistantCommandTimeout``
     branches stay for callers/mocks that raise it untranslated.
     """
@@ -72,28 +80,19 @@ class LogbookLogSourceMixin:
     _client: Any
 
     @staticmethod
-    def _coerce_logbook_params(
-        hours_back: int,
-        limit: int | None,
-        offset: int,
-    ) -> tuple[int, int, int]:
-        effective_limit = _coerce_limit(limit)
-        return hours_back, effective_limit, offset
-
-    @staticmethod
     def _build_pagination_hint(
         offset_int: int,
         effective_limit: int,
         total_entries: int,
         paginated_entries: Any,
-        hours_back_int: int,
+        window: str,
         end_time: str | None,
         entity_id: str | None,
         device_id: str | None,
         context_id: str | None,
         search: str | None,
-        compact_bool: bool,
         order: Literal["newest", "oldest"] = "newest",
+        action_calls: bool = False,
     ) -> str:
         """Build reproducible pagination hint string for logbook results.
 
@@ -102,10 +101,12 @@ class LogbookLogSourceMixin:
         """
         next_offset = offset_int + effective_limit
         param_parts = [
-            f"hours_back={hours_back_int}",
+            window,
             f"limit={effective_limit}",
             f"offset={next_offset}",
         ]
+        if action_calls:
+            param_parts.append("action_calls=True")
         if entity_id:
             param_parts.append(f"entity_id={entity_id!r}")
         if device_id:
@@ -116,8 +117,6 @@ class LogbookLogSourceMixin:
             param_parts.append(f"end_time={end_time!r}")
         if search:
             param_parts.append(f"search={search!r}")
-        if not compact_bool:
-            param_parts.append("compact=False")
         if order != "newest":
             param_parts.append(f"order={order!r}")
         param_str = ", ".join(param_parts)
@@ -143,9 +142,15 @@ class LogbookLogSourceMixin:
                 for e in response
                 if isinstance(e, dict)
                 and (
-                    search_lower in str(e.get("name", "")).lower()
-                    or search_lower in str(e.get("message", "")).lower()
-                    or search_lower in str(e.get("entity_id", "")).lower()
+                    search_lower
+                    in f"{e.get('name') or ''} {e.get('message') or ''}".strip().lower()
+                    or search_lower in str(e.get("entity_id") or "").lower()
+                    # An action-call row has neither; its action is domain.service.
+                    or (
+                        "service" in e
+                        and search_lower
+                        in f"{e.get('domain') or ''}.{e.get('service') or ''}".lower()
+                    )
                 )
             ]
             filters_applied["search"] = search
@@ -209,7 +214,7 @@ class LogbookLogSourceMixin:
                 + "logs for the traceback",
             ]
         return [
-            "Try reducing 'hours_back' parameter (e.g., from 24 to 1 hour)",
+            "Try a smaller hours_back, or a closer start_time and end_time",
             "Add a specific 'entity_id' filter to narrow down results",
         ]
 
@@ -220,32 +225,13 @@ class LogbookLogSourceMixin:
             return []
         return [item.strip() for item in value.split(",") if item.strip()]
 
-    async def _fetch_logbook_events(
+    def _scope(
         self,
-        *,
-        start_time: str,
-        end_time: str,
         entity_id: str | None,
         device_id: str | None,
         context_id: str | None,
-    ) -> tuple[Any, str]:
-        """Fetch events over Home Assistant's own transports, best first.
-
-        1. ``ha_mcp_tools/logbook_events`` — Core's own ``EventProcessor`` run
-           in the live Home Assistant process, when the component advertises
-           it. Rows already carry Core's names and ISO ``when``.
-        2. ``/api/logbook`` — Core's REST view; same processor flags, no
-           device filter.
-        3. ``logbook/get_events`` — Core's WebSocket command; the only
-           transport with a device filter, but its rows use epoch-second
-           ``when`` and carry no names.
-
-        Filters are normalized once here so every transport sees the same
-        items: a CSV of blanks (``", "``) is invalid input, never an
-        unrestricted query.
-
-        Returns ``(response, transport)``.
-        """
+        action_calls: bool,
+    ) -> dict[str, Any]:
         entity_ids = self._split_logbook_filter(entity_id)
         device_ids = self._split_logbook_filter(device_id)
         for label, raw, ids in (
@@ -258,17 +244,11 @@ class LogbookLogSourceMixin:
                         ErrorCode.VALIDATION_INVALID_PARAMETER,
                         f"'{label}' contains no {label.split('_')[0]} IDs",
                         context={label: raw},
-                        suggestions=[
-                            "Pass comma-separated IDs, e.g. 'light.kitchen,light.hall'"
-                        ],
+                        suggestions=["Pass comma-separated IDs"],
                     )
                 )
 
-        command: dict[str, Any] = {
-            "type": "logbook/get_events",
-            "start_time": start_time,
-            "end_time": end_time,
-        }
+        command: dict[str, Any] = {}
         if entity_ids:
             command["entity_ids"] = entity_ids
         if device_ids:
@@ -276,106 +256,117 @@ class LogbookLogSourceMixin:
         if context_id:
             command["context_id"] = context_id
 
-        response = await self._fetch_logbook_component(command)
-        if response is not None:
-            return response, "component"
+        if action_calls:
+            command["action_calls"] = True
+        return command
 
-        if device_ids:
-            # REST has no device filter; only the WebSocket command can serve
-            # this request.
-            return await self._fetch_logbook_websocket(command), "websocket"
-
+    async def _native_rows(self, command: dict[str, Any]) -> tuple[Any, str]:
+        native = dict(command)
+        action_calls = native.pop("action_calls", False)
+        if action_calls or native.get("device_ids"):
+            native["type"] = (
+                "logbook/get_action_calls" if action_calls else "logbook/get_events"
+            )
+            return await self._fetch_logbook_websocket(native), "websocket"
         rest = await self._client.get_logbook(
-            entity_id=",".join(entity_ids) if entity_ids else None,
-            start_time=start_time,
-            end_time=end_time,
-            context_id=context_id,
+            entity_id=",".join(command.get("entity_ids", [])) or None,
+            start_time=command["start_time"],
+            end_time=command["end_time"],
+            context_id=command.get("context_id"),
         )
+        if rest is None:
+            # get_logbook answers None only for a reply that was not a row
+            # list; an empty logbook is a real list, so this is a failure.
+            # Core's ``/logbook`` always answers a list, so this guards a
+            # non-conforming responder and no test can produce it.
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    "The REST logbook reply was not a row list.",
+                    context={"source": "logbook", "transport": "rest"},
+                    suggestions=[
+                        "Retry the request; the REST logbook endpoint answered "
+                        + "with an unexpected payload",
+                        "Check the Home Assistant logs if it keeps happening",
+                    ],
+                )
+            )
         return rest, "rest"
 
     async def _fetch_logbook_component(
-        self, command: dict[str, Any]
-    ) -> list[Any] | None:
-        """Run the component's Core-processor command, or ``None`` to fall back.
+        self, command: dict[str, Any], page: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Read one page through the component, or ``None`` to fall back.
 
-        ``None`` means the component is absent, downgraded (``unknown_command``
-        drops the cached capability) or the transport gave no answer: no
-        connection, or one that dropped before the reply. Core's own rejections
-        surface unchanged; a timeout (the recorder query still runs inside Home
-        Assistant) surfaces instead of falling back, and so does a token
-        rejected on the command itself. A token already rejected on the
-        capability probe falls back.
+        A failed page must never be repeated as a whole-window read.
         """
         caps = await get_component_caps(self._client)
-        if not component_supports(caps, LOGBOOK_EVENTS_CAPABILITY):
+        if not component_supports(caps):
             return None
-        message = {**command, "type": LOGBOOK_EVENTS_COMMAND}
+        message = {**command, "type": LOGBOOK_EVENTS_COMMAND, "page": page}
         try:
-            response = await self._client.send_websocket_message(message)
+            result = await self._client.run_ws_command(message)
         except HomeAssistantCommandTimeout:
-            self._raise_logbook_timeout(command["start_time"], command["end_time"])
+            self._raise_logbook_timeout(
+                command["start_time"], command.get("end_time") or ""
+            )
         except HomeAssistantConnectionError as exc:
-            if _wrapped_timeout(exc):
-                self._raise_logbook_timeout(command["start_time"], command["end_time"])
-            if isinstance(exc.__cause__, HomeAssistantAuthError):
-                # The fallbacks would resend the rejected token.
-                exception_to_structured_error(exc)
+            self._raise_if_logbook_read_failed(exc, command)
+            exception_to_structured_error(exc)
+        except HomeAssistantCommandError as refusal:
+            if is_unknown_command(refusal):
+                invalidate_caps(self._client)
+                component_failed(LOGBOOK_EVENTS_COMMAND, "unknown command", refusal)
+                return None
+            self._raise_logbook_rejection(refusal, LOGBOOK_EVENTS_COMMAND)
+            component_failed(LOGBOOK_EVENTS_COMMAND, "read refused", refusal)
             return None
-        except HomeAssistantCommandError as exc:
-            if not is_unknown_command(exc):
-                raise
-            # Older component without the command: stop routing to it.
-            invalidate_caps(self._client)
-            return None
-
-        if isinstance(response, dict) and response.get("success"):
-            # The command's result is Core's own row list (its result message
-            # wraps ``EventProcessor.get_events()`` output directly).
-            result = response.get("result")
-            return result if isinstance(result, list) else None
-
-        self._raise_logbook_rejection(response, LOGBOOK_EVENTS_COMMAND)
-        if (
-            isinstance(response, dict)
-            and response.get("error_code") == "unknown_command"
-        ):
-            # Older component without the command: stop routing to it.
-            invalidate_caps(self._client)
-        return None
+        if not isinstance(result, dict) or not isinstance(result.get("entries"), list):
+            raise_malformed_reply(LOGBOOK_EVENTS_COMMAND, "invalid page")
+        return result
 
     async def _fetch_logbook_websocket(self, command: dict[str, Any]) -> list[Any]:
-        """Core's ``logbook/get_events`` — the device-filter fallback."""
+        """Core's own WebSocket read, for a device filter or action calls."""
         try:
-            response = await self._client.send_websocket_message(command)
+            entries: list[Any] = await self._client.run_ws_command(command)
         except HomeAssistantCommandTimeout:
-            self._raise_logbook_timeout(command["start_time"], command["end_time"])
+            self._raise_logbook_timeout(
+                command["start_time"], command.get("end_time") or ""
+            )
         except HomeAssistantConnectionError as exc:
-            if _wrapped_timeout(exc):
-                self._raise_logbook_timeout(command["start_time"], command["end_time"])
+            self._raise_if_logbook_read_failed(exc, command)
             if isinstance(exc.__cause__, HomeAssistantAuthError):
                 # A token rejected on connect is not a WebSocket outage.
                 exception_to_structured_error(
                     exc, context={"device_ids": command.get("device_ids")}
                 )
-            self._raise_logbook_ws_required(command.get("device_ids"), reason=str(exc))
-        except HomeAssistantCommandError as exc:
-            if not is_unknown_command(exc):
-                raise
-            self._raise_logbook_ws_required(command.get("device_ids"))
+            self._raise_logbook_ws_required(command, reason=str(exc))
+        except HomeAssistantCommandError as refusal:
+            self._raise_logbook_rejection(refusal, command["type"])
+            # No REST fallback exists here, so a refusal that check lets
+            # through (``unknown_command`` when Core's logbook is not set up)
+            # must surface instead of being reported as an empty logbook.
+            self._raise_logbook_ws_required(command, reason=str(refusal))
+        return entries
 
-        if isinstance(response, dict) and response.get("success"):
-            result = response.get("result")
-            return result if isinstance(result, list) else []
-        self._raise_logbook_rejection(response, "logbook/get_events")
-        # No REST device fallback exists after this point, so a tolerated
-        # soft failure (``unknown_command`` on an old Core, or a code-less
-        # proxy envelope such as a post-connect 403) must surface instead of
-        # being reported as an empty logbook.
-        reason = response.get("error") if isinstance(response, dict) else None
-        return self._raise_logbook_ws_required(
-            command.get("device_ids"),
-            reason=str(reason) if reason else None,
-        )
+    def _raise_if_logbook_read_failed(
+        self, exc: HomeAssistantConnectionError, command: dict[str, Any]
+    ) -> None:
+        if _wrapped_timeout(exc):
+            self._raise_logbook_timeout(
+                command["start_time"], command.get("end_time") or ""
+            )
+        if isinstance(exc, HomeAssistantResponseTooLarge):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    "The WebSocket closed because a response was too large. "
+                    "The Logbook query was not repeated.",
+                    suggestions=[
+                        "Narrow the time window or filter by a specific entity or device"
+                    ],
+                )
+            )
 
     def _raise_logbook_timeout(self, start_time: str, end_time: str) -> NoReturn:
         """Surface a query timeout; never re-run it on a fallback transport.
@@ -392,18 +383,19 @@ class LogbookLogSourceMixin:
                 context={"start_time": start_time, "end_time": end_time},
                 suggestions=[
                     "Retry the request",
-                    "Reduce hours_back or filter by entity_id",
+                    "Narrow the time window or filter by entity_id",
                 ],
             )
         )
 
     def _raise_logbook_ws_required(
-        self, device_ids: Any, *, reason: str | None = None
+        self, command: dict[str, Any], *, reason: str | None = None
     ) -> NoReturn:
-        """The device filter needs the WebSocket transport, which is down."""
+        """Surface an unavailable native WebSocket-only read."""
+        action_calls = command["type"] == "logbook/get_action_calls"
         message = (
-            "The device_id filter requires Home Assistant's WebSocket API, "
-            "which is unavailable."
+            f"{'Action calls need' if action_calls else 'The device_id filter requires'} "
+            "Home Assistant's WebSocket API, which is unavailable."
         )
         if reason:
             message = f"{message} Last error: {reason}"
@@ -411,53 +403,51 @@ class LogbookLogSourceMixin:
             create_error_response(
                 ErrorCode.CONNECTION_FAILED,
                 message,
-                context={"device_ids": device_ids},
+                context={
+                    "command": command["type"],
+                    "device_ids": command.get("device_ids"),
+                },
                 suggestions=[
                     "Check the Home Assistant WebSocket connection",
-                    "Filter by entity_id instead",
+                    *([] if action_calls else ["Filter by entity_id instead"]),
                 ],
             )
         )
 
-    def _raise_logbook_rejection(self, response: Any, command: str) -> None:
+    def _raise_logbook_rejection(
+        self, refusal: HomeAssistantCommandError, command: str
+    ) -> None:
         """Surface Core's own rejection unless it means "unknown command".
 
-        ``send_websocket_message`` reports Home Assistant's own failures as a
-        soft envelope carrying Core's code; only an unknown command (older
-        Core/component) or a code-less transport envelope (for example a proxy
-        403) may fall back. Any other rejection is authoritative and reaches
-        the caller unchanged.
+        Only an unknown command (Core's logbook not set up) or a refusal
+        without a code may fall back. Any other rejection is authoritative and
+        reaches the caller unchanged.
         """
-        error_code = response.get("error_code") if isinstance(response, dict) else None
-        if error_code == "invalid_format":
+        if not refusal.code or refusal.code == "unknown_command":
+            return
+        suggestions: list[str] | None = None
+        if refusal.code == "invalid_format":
             # The bridge schema runs Core's own entity-id validator, so a
             # malformed request comes back as HA's format error instead of a
             # handler traceback.
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    str(response.get("error") or "Invalid logbook request"),
-                    context={"error_code": error_code},
-                    suggestions=[
-                        "Check that 'entity_id' uses 'domain.object_id' form, "
-                        "e.g. 'light.kitchen'"
-                    ],
-                )
-            )
-        if error_code and error_code != "unknown_command":
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    str(response.get("error") or f"{command} failed"),
-                    context={"error_code": error_code},
-                )
-            )
+            suggestions = [
+                "Action calls take a time window and no other filter"
+                if command == "logbook/get_action_calls"
+                else "Check that 'entity_id' uses 'domain.object_id' form, "
+                "e.g. 'light.kitchen'"
+            ]
+        elif refusal.code == "unknown_error":
+            suggestions = [
+                "Home Assistant's log has the cause: ha_get_logs(source='error_log')",
+                "Pass context_id without entity_id or device_id",
+            ]
+        raise_core_refusal(f"{command} failed", refusal, suggestions=suggestions)
 
     @staticmethod
     def _normalize_logbook_events(events: Any, transport: str) -> Any:
         """Normalize the WebSocket fallback rows onto the REST-shaped contract.
 
-        ``logbook/get_events`` returns ``when`` as epoch seconds and omits the
+        Core's WebSocket reads return ``when`` as epoch seconds; get_events omits the
         ``name`` field on state rows. The component command and REST both
         return Core's REST shape (ISO ``when``, names from Core's own
         ``EventProcessor``), so they pass through untouched; only the
@@ -479,151 +469,302 @@ class LogbookLogSourceMixin:
             normalized.append(row)
         return normalized
 
+    async def _required_component_page(
+        self, command: dict[str, Any], page: dict[str, Any]
+    ) -> dict[str, Any]:
+        response = await self._fetch_logbook_component(command, page)
+        if not isinstance(response, dict):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.SERVICE_CALL_FAILED,
+                    "The component serving this Logbook page is unavailable.",
+                )
+            )
+        return response
+
+    async def _native_page(
+        self, command: dict[str, Any], request: dict[str, Any], span: timedelta
+    ) -> dict[str, Any]:
+        # HA-MCP policy: native transports materialize the entire time window.
+        if span > timedelta(hours=24):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    "HA-MCP limits native Logbook reads to 24 hours; the "
+                    "ha_mcp_tools component serves longer windows. "
+                    + component_remedy(),
+                    suggestions=[
+                        "Read a longer span in 24-hour steps by moving end_time back"
+                    ],
+                )
+            )
+        rows, transport = await self._native_rows(command)
+        rows = self._normalize_logbook_events(rows, transport)
+        rows, _ = self._filter_logbook_by_search(rows, request.get("search"))
+        selected, total, _ = self._paginate_logbook_entries(
+            rows, request["skip"], request["limit"], request["order"]
+        )
+        caps = await get_component_caps(self._client)
+        label = "WebSocket" if transport == "websocket" else "REST"
+        warnings = [
+            component_unusable_warning(
+                caps, f"the {label} Logbook read loaded its whole window"
+            )
+        ]
+        if transport == "websocket" and any(
+            "state" in row and not row.get("name") for row in selected
+        ):
+            warnings.append("State rows from the WebSocket fallback carry no 'name'.")
+        return {
+            "entries": selected,
+            "total": total,
+            "legacy": True,
+            "warnings": warnings,
+        }
+
+    async def _format_logbook_page(
+        self,
+        request: dict[str, Any],
+        cursor: LogbookCursor | None,
+        offset: int,
+        start: datetime,
+        end: datetime,
+        order: Literal["oldest", "newest"],
+        search: str | None,
+        limit: int,
+        scope: dict[str, Any],
+        fixed_start: bool,
+    ) -> dict[str, Any]:
+        command = {
+            **scope,
+            "start_time": start.isoformat(),
+            "end_time": end.isoformat(),
+        }
+        open_window = cursor.open_at_count if cursor else end > datetime.now(UTC)
+        before = cursor.seen if cursor else 0
+        first = await (
+            self._required_component_page if cursor else self._fetch_logbook_component
+        )(command, request)
+        if isinstance(first, dict):
+            page = await fill_logbook_page(
+                self._required_component_page, command, request, first, cursor
+            )
+        else:
+            page = await self._native_page(command, request, end - start)
+        total = page["total"]
+        entries = page["entries"]
+        after = page.get("after")
+        position = max(
+            offset, before + page.get("matched", len(entries)) - len(entries)
+        )
+        more = (
+            position + len(entries) < total
+            if page.get("legacy")
+            else after is not None
+            and (open_window or total is None or position + len(entries) < total)
+        )
+        hours = (end - start) // timedelta(hours=1)
+        data: dict[str, Any] = {
+            "success": True,
+            "source": "logbook",
+            "entries": entries,
+            "period": self._period(start, end, fixed_start),
+            "start_time": start.isoformat(),
+            "end_time": end.isoformat(),
+            "entity_filter": ",".join(scope.get("entity_ids", [])) or None,
+            "context_filter": scope.get("context_id"),
+            "device_filter": ",".join(scope.get("device_ids", [])) or None,
+            "total_entries": total,
+            "returned_entries": len(entries),
+            "limit": limit,
+            "offset": position,
+            "order": order,
+            "has_more": more,
+        }
+        if total is None:
+            data["total_entries_lower_bound"] = page["lower_bound"]
+        if search:
+            data["filters_applied"] = {"search": search}
+        if page.get("legacy"):
+            data["warnings"] = page["warnings"]
+            if more:
+                data["next_offset"] = position + len(entries)
+                data["pagination_hint"] = self._build_pagination_hint(
+                    position,
+                    limit,
+                    total,
+                    entries,
+                    f"start_time={start.isoformat()!r}"
+                    if fixed_start
+                    else f"hours_back={hours}",
+                    end.isoformat(),
+                    data["entity_filter"],
+                    data["device_filter"],
+                    data["context_filter"],
+                    search,
+                    order,
+                    bool(scope.get("action_calls")),
+                )
+        elif more and after is not None:
+            data["next_offset"] = LogbookCursor(
+                scope=scope,
+                lower_bound=page["lower_bound"],
+                hours_back=max(hours, 1),
+                start=start if fixed_start else None,
+                total=total,
+                end=end,
+                order=order,
+                search=search,
+                after=after,
+                seen=before + page["matched"],
+                skip=page["skip"],
+                open_at_count=open_window,
+            ).token()
+            data["pagination_hint"] = (
+                "Pass next_offset as offset with the same filters and order to continue this Logbook window."
+            )
+            if len(entries) < limit:
+                data["pagination_hint"] = (
+                    "HA-MCP's per-call page cap was reached before this page filled. "
+                    + data["pagination_hint"]
+                )
+        return await add_timezone_metadata(self._client, data)
+
+    @staticmethod
+    def _period(start: datetime, end: datetime, fixed_start: bool) -> str:
+        if fixed_start:
+            return f"{start.isoformat()} to {end.isoformat()}"
+        return (
+            f"{(end - start) // timedelta(hours=1)} hours back from {end.isoformat()}"
+        )
+
+    async def _logbook_time(self, value: str, name: str) -> datetime:
+        try:
+            when = datetime.fromisoformat(value)
+        except ValueError:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    f"Invalid {name} '{value}': not an ISO 8601 timestamp",
+                    suggestions=[f"Use ISO format, e.g. {name}='2026-08-28T01:00:00Z'"],
+                )
+            )
+        if when.tzinfo is None:
+            zone = await require_ha_timezone(
+                self._client,
+                needed_for="a Logbook time without an offset needs",
+                workaround=f"Pass {name} with an explicit UTC offset",
+            )
+            when = when.replace(tzinfo=zone).astimezone(UTC)
+        return when
+
+    async def _logbook_start(
+        self,
+        cursor: LogbookCursor | None,
+        start_time: str | None,
+        hours_back: int | None,
+        end: datetime,
+    ) -> tuple[datetime, bool]:
+        """The window's start, and whether ``start_time`` set it."""
+        fixed = cursor.start if cursor else None
+        window: tuple[datetime, bool] | None = None
+        if start_time and hours_back is None:
+            start = await self._logbook_time(start_time, "start_time")
+            if start < end and (cursor is None or fixed == start):
+                window = start, True
+        elif not start_time and fixed and hours_back is None:
+            window = fixed, True
+        elif not start_time and not fixed:
+            hours = hours_back or (cursor.hours_back if cursor else 1)
+            if cursor is None or hours == cursor.hours_back:
+                window = end - timedelta(hours=hours), False
+        if window is None:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    "A Logbook window takes start_time or hours_back, not both, with "
+                    "start_time before end_time; a Logbook cursor continues the same window.",
+                )
+            )
+        return window
+
+    async def _logbook_page_request(
+        self,
+        offset: int | str,
+        end_time: str | None,
+        order: Literal["newest", "oldest"],
+        search: str | None,
+        limit: int,
+        scope: dict[str, Any],
+    ) -> tuple[LogbookCursor | None, datetime, dict[str, Any]]:
+        cursor = LogbookCursor.parse(offset) if isinstance(offset, str) else None
+        end = cursor.end if cursor else datetime.now(UTC)
+        if end_time:
+            end = await self._logbook_time(end_time, "end_time")
+        if cursor and not cursor.continues(scope, order, search, end):
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.VALIDATION_INVALID_PARAMETER,
+                    "Use this Logbook cursor with the same window, filters and order.",
+                )
+            )
+        page: dict[str, Any] = {
+            "order": order,
+            "limit": limit,
+            "skip": cursor.skip if cursor else offset,
+        }
+        if cursor:
+            page["after"] = list(cursor.after)
+        if search:
+            page["search"] = search
+        return cursor, end, page
+
     async def _get_logbook(
         self,
-        hours_back: int = 1,
+        hours_back: int | None = None,
         entity_id: str | None = None,
         device_id: str | None = None,
         context_id: str | None = None,
         end_time: str | None = None,
         limit: int | None = None,
-        offset: int = 0,
+        offset: int | str = 0,
         search: str | None = None,
         compact: bool = True,
+        action_calls: bool = False,
         order: Literal["newest", "oldest"] = "newest",
+        start_time: str | None = None,
     ) -> dict[str, Any]:
         """Fetch logbook entries with search and pagination."""
-        hours_back_int, effective_limit, offset_int = self._coerce_logbook_params(
-            hours_back, limit, offset
+        effective_limit = _coerce_limit(limit)
+
+        scope = self._scope(entity_id, device_id, context_id, action_calls)
+        cursor, end_dt, page = await self._logbook_page_request(
+            offset, end_time, order, search, effective_limit, scope
         )
-
-        if context_id and (entity_id or device_id):
-            # Core's EventProcessor asserts on this combination and REST
-            # rejects it with a 400; fail early with the structured shape.
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.VALIDATION_INVALID_PARAMETER,
-                    "context_id cannot be combined with entity_id or device_id",
-                    context={
-                        "entity_id": entity_id,
-                        "device_id": device_id,
-                        "context_id": context_id,
-                    },
-                    suggestions=[
-                        "Use context_id alone to trace what caused an event",
-                        "Use entity_id or device_id alone for entity/device events",
-                    ],
-                )
-            )
-
-        if end_time:
-            try:
-                end_dt = datetime.fromisoformat(end_time.replace("Z", "+00:00"))
-            except ValueError:
-                # Outside the fetch try-block below, so without this guard the
-                # raw ValueError would bypass the structured ToolError shape.
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_INVALID_PARAMETER,
-                        f"Invalid end_time '{end_time}': not an ISO 8601 timestamp",
-                        suggestions=[
-                            "Use ISO format, e.g. end_time='2026-08-28T01:00:00Z'"
-                        ],
-                    )
-                )
-        else:
-            end_dt = datetime.now(UTC)
-
-        start_dt = end_dt - timedelta(hours=hours_back_int)
-        start_timestamp = start_dt.isoformat()
-
+        start_dt, fixed_start = await self._logbook_start(
+            cursor, start_time, hours_back, end_dt
+        )
+        numeric_offset = offset if isinstance(offset, int) else 0
         try:
-            response, transport = await self._fetch_logbook_events(
-                start_time=start_timestamp,
-                end_time=end_dt.isoformat(),
-                entity_id=entity_id,
-                device_id=device_id,
-                context_id=context_id,
+            return await self._format_logbook_page(
+                page,
+                cursor,
+                numeric_offset,
+                start_dt,
+                end_dt,
+                order,
+                search,
+                effective_limit,
+                scope,
+                fixed_start,
             )
-
-            response = self._normalize_logbook_events(response, transport)
-            missing_names = (
-                transport == "websocket"
-                and isinstance(response, list)
-                and any(
-                    isinstance(row, dict) and "state" in row and not row.get("name")
-                    for row in response
-                )
-            )
-            transport_warnings = (
-                [
-                    "State rows from the WebSocket fallback carry no 'name'; "
-                    "the ha_mcp_tools component supplies Core-resolved names."
-                ]
-                if missing_names
-                else []
-            )
-
-            response, filters_applied = self._filter_logbook_by_search(response, search)
-
-            paginated_entries, total_entries, has_more = self._paginate_logbook_entries(
-                response, offset_int, effective_limit, order
-            )
-
-            # In compact mode, strip entries to essential fields only.
-            # This prevents full attribute dictionaries from exhausting
-            # the LLM context window during debugging workflows.
-            if compact and isinstance(paginated_entries, list):
-                paginated_entries = _compact_logbook_entries(paginated_entries)
-
-            logbook_data: dict[str, Any] = {
-                "success": True,
-                "source": "logbook",
-                "entries": paginated_entries,
-                "period": f"{hours_back_int} hours back from {end_dt.isoformat()}",
-                "start_time": start_timestamp,
-                "end_time": end_dt.isoformat(),
-                "entity_filter": entity_id,
-                "device_filter": device_id,
-                "context_filter": context_id,
-                "total_entries": total_entries,
-                "returned_entries": len(paginated_entries)
-                if isinstance(paginated_entries, list)
-                else 1,
-                "limit": effective_limit,
-                "offset": offset_int,
-                "order": order,
-                "has_more": has_more,
-            }
-            if filters_applied:
-                logbook_data["filters_applied"] = filters_applied
-            if has_more:
-                logbook_data["pagination_hint"] = self._build_pagination_hint(
-                    offset_int,
-                    effective_limit,
-                    total_entries,
-                    paginated_entries,
-                    hours_back_int,
-                    end_dt.isoformat(),
-                    entity_id,
-                    device_id,
-                    context_id,
-                    search,
-                    compact,
-                    order,
-                )
-
-            if transport_warnings:
-                logbook_data["warnings"] = transport_warnings
-            return await add_timezone_metadata(self._client, logbook_data)
-
         except ToolError:
             raise
         except Exception as e:
             exception_to_structured_error(
                 e,
                 context={
-                    "period": f"{hours_back_int} hours back from {end_dt.isoformat()}",
+                    "period": self._period(start_dt, end_dt, fixed_start),
                 },
                 suggestions=self._logbook_error_suggestions(e),
             )

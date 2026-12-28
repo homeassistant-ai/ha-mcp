@@ -125,7 +125,9 @@ async def test_custom_template_core_skips_is_flagged(
             {"path": f"{stem}.jinja", "content": "{% macro x() %}{% endmacro %}"},
         )
 
-    assert "*.jinja" in skipped["warnings"][0]
-    assert "post_action" not in skipped
-    assert loaded["reload_service"] == "homeassistant.reload_custom_templates"
-    assert loaded["post_action"] == "reload_performed"
+    for result in (skipped, loaded):
+        assert result["reload_service"] == "homeassistant.reload_custom_templates"
+        assert result["post_action"] == "reload_performed"
+    # Core's template loader holds only the .jinja file after the reload.
+    assert f"{stem.split('/', 1)[1]}.txt" in skipped["warnings"][0]
+    assert "warnings" not in loaded

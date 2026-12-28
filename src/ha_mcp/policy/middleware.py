@@ -22,11 +22,14 @@ from ..renamed_tools import current_tool_name
 from ..tool_dispatch import CALL_PROXY_META_TOOLS, is_approval_management_call
 from ..tools.helpers import raise_tool_error, safe_progress
 from .approval_queue import ApprovalQueue, PendingApproval, compute_args_hash
+from .assist_calls import ASSIST_TOOL, as_given, as_sent
 from .evaluator import (
     Verdict,
     evaluate,
     find_matching_rule,
-    has_dynamic_selector_targets,
+    has_unresolved_scene_members,
+    has_unseen_targets,
+    matched_rule_payload,
     normalize_stringified_containers,
 )
 from .events import emit_approval_requested
@@ -43,12 +46,34 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# How often a held call looks whether policies were switched off meanwhile. Also
+# the heartbeat interval, which keeps a client from timing the call out.
+SWITCH_CHECK_SECONDS = 5
+
 PROXY_META_TOOLS = CALL_PROXY_META_TOOLS | {"ha_search_tools"}
 
 
 def _passes_ungated(name: str, args: dict[str, Any]) -> bool:
     """Calls that must bypass gating: proxy meta-tools + queue management."""
     return name in PROXY_META_TOOLS or is_approval_management_call(name, args)
+
+
+async def _declared_arguments(
+    context: MiddlewareContext, name: str, policy: Policy
+) -> frozenset[str] | None:
+    """The tool's parameter names when a rule is scoped to it, else None."""
+    if policy.rule_effect != "require_approval":
+        return None  # only a require-approval list reads it
+    ctx = getattr(context, "fastmcp_context", None)
+    if ctx is None or not any(rule.tool_name == name for rule in policy.rules):
+        return None
+    try:
+        tool = await ctx.fastmcp.get_tool(name)
+    except Exception:  # noqa: BLE001  # an unknown tool fails in call_next
+        return None
+    if tool is None:
+        return None
+    return frozenset((tool.parameters or {}).get("properties", {}))
 
 
 class PolicyMiddleware(Middleware):
@@ -59,11 +84,14 @@ class PolicyMiddleware(Middleware):
         *,
         policy_provider: Callable[[], Policy],
         queue: ApprovalQueue,
+        is_enabled: Callable[[], bool] = lambda: True,
         wait_seconds: int | None = None,
         get_client: Callable[[], HomeAssistantClient] | None = None,
         ensure_decisions_listener: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         """Gate tool calls against ``policy_provider``'s policy.
+
+        ``is_enabled`` is asked on every call; while it says no, calls pass.
 
         ``get_client`` supplies the Home Assistant REST client used to
         announce a pending approval on the event bus. Without it the gate
@@ -77,6 +105,8 @@ class PolicyMiddleware(Middleware):
         """
         self._policy_provider = policy_provider
         self._queue = queue
+        self._is_enabled = is_enabled
+        self._was_on = is_enabled()
         self._wait_override = wait_seconds
         self._get_client = get_client
         self._ensure_decisions_listener = ensure_decisions_listener
@@ -93,13 +123,16 @@ class PolicyMiddleware(Middleware):
         approval itself is consumed exactly once
         (``PendingApproval.claim``): a second waiter woken by the same
         decision gets its own pending row instead of riding the first
-        call's click. A dynamic selector call
-        (``has_dynamic_selector_targets``) never shares or reuses another
+        call's click. A dynamic call (``has_unseen_targets`` or
+        ``has_unresolved_scene_members``) never shares or reuses another
         call's pending entry, and is never reissued on TTL eviction: see
         the inline comments above the ``existing =``, ``pending =``, and
         eviction-reissue assignments below for why binding it to this one
         invocation is a correctness requirement, not just extra caution.
         """
+        if not self._switched_on():
+            self._end_if_refused(context)
+            return await call_next(context)
         try:
             # Hoist sync file read off the event loop — a slow FS shouldn't
             # pause the fastmcp request handler's task.
@@ -117,8 +150,10 @@ class PolicyMiddleware(Middleware):
                     f"Tool security policy file is corrupt or invalid: {e}. "
                     "Edit or delete tool_policy.json and reload.",
                     suggestions=[
-                        "Open the Tool Security Policies tab in the web UI "
-                        "to view/repair the policy.",
+                        (
+                            "Open the Tool Security Policies tab in the web UI "
+                            "to view/repair the policy."
+                        ),
                     ],
                 )
             )
@@ -131,10 +166,10 @@ class PolicyMiddleware(Middleware):
         # through (under an allow list it would gate an approved call).
         name = current_tool_name(context.message.name)
         # Normalize stringified JSON containers (a client like Claude Desktop
-        # stdio can send a nested parameter, e.g. `selector`, as a JSON
+        # stdio can send a nested parameter, e.g. `target`, as a JSON
         # string rather than an object) before any evaluation/hashing below
         # — the tool's own Pydantic coercion happens only later, inside
-        # call_next, which is too late for a predicate path or the selector
+        # call_next, which is too late for a predicate path or the
         # fail-safe to see the real structure. This only affects the local
         # copy used for gating; `context` itself is untouched, so the actual
         # tool call still receives the client's original wire shape.
@@ -143,8 +178,8 @@ class PolicyMiddleware(Middleware):
         except RecursionError:
             # Fail-closed for the same reason the corrupt-policy branch
             # above is: silently evaluating (and hashing) unnormalized args
-            # would let a rule scoped to a nested selector-inspectable field
-            # (e.g. args.selector.domain) never match, and the call would
+            # would let a rule scoped to a nested field
+            # (e.g. args.target.area_id) never match, and the call would
             # ALLOW. Reachable only via genuinely deep real nesting in the
             # caller's own args (a stringified container decoding into deep
             # nesting cannot reach this -- see the docstring), so this is
@@ -174,12 +209,50 @@ class PolicyMiddleware(Middleware):
         resumed = ApprovalContinuation.resume(
             context, self._queue, name, args_hash, policy
         )
-        if evaluate(name, args, policy) != Verdict.REQUIRE_APPROVAL:
+        if (
+            name == ASSIST_TOOL
+            and self._get_client is not None
+            and any(rule.tool_name in ("*", name) for rule in policy.rules)
+        ):
+            args = await as_given(self._get_client(), args)
+        declared = await _declared_arguments(context, name, policy)
+        if evaluate(name, args, policy, declared) != Verdict.REQUIRE_APPROVAL:
             return await call_next(context)
 
         return await self._gate_approval(
-            context, call_next, policy, name, args, args_hash, resumed
+            context, call_next, policy, name, args, args_hash, resumed, declared
         )
+
+    def _switched_on(self) -> bool:
+        """Read the switch, logging each change this gate sees."""
+        on = self._is_enabled()
+        if on != self._was_on:
+            logger.info(
+                "Tool Security Policies are now switched %s", "on" if on else "off"
+            )
+        self._was_on = on
+        return on
+
+    def _released(self, pending: PendingApproval) -> bool:
+        """Whether policies were switched off while this call waited."""
+        if pending.decision != "pending" or self._switched_on():
+            return False
+        self._queue.remove(pending.token)
+        return True
+
+    def _end_if_refused(self, context: MiddlewareContext) -> None:
+        """Switching policies off releases a held call, not one the user refused."""
+        name = current_tool_name(context.message.name)
+        pending = ApprovalContinuation.open_entry(context, self._queue, name)
+        if pending is None:
+            return
+        answer = approval_answer(context)
+        if answer == "decline":
+            # Before the row goes: every call still waiting on it is refused too.
+            self._queue.deny(pending.token)
+        self._queue.remove(pending.token)
+        if pending.decision == "denied" or answer in ("decline", "cancel"):
+            self._raise_denied_error()
 
     async def _gate_approval(
         self,
@@ -190,13 +263,21 @@ class PolicyMiddleware(Middleware):
         args: dict[str, Any],
         args_hash: str,
         resumed: tuple[ApprovalContinuation, PendingApproval] | None,
+        declared: frozenset[str] | None,
     ) -> Any:
         """Wait on one approval, returning a continuation only while it is pending."""
-        rule = find_matching_rule(name, args, policy)
-        dynamic_targets = has_dynamic_selector_targets(name, args)
+        rule = find_matching_rule(name, args, policy, declared)
+        # A capture_devices scene call is single-use like an area target: its
+        # device entities are read inside the tool, after this gate. A
+        # capture_entities call names its entities, and the states it captures
+        # are as unseen by the first approval as by a remembered one.
+        dynamic_targets = has_unseen_targets(
+            name, args
+        ) or has_unresolved_scene_members(name, args)
         remember_minutes = (
             0 if dynamic_targets else rule.remember_minutes if rule else 0
         )
+        args = as_sent(args)  # what the approver is shown
         # An allow list has no remember window (find_matching_rule returns no
         # rule for it, so remember_minutes is 0). A remembered entry is then
         # left over from a require-approval list: a call left pending there
@@ -214,7 +295,7 @@ class PolicyMiddleware(Middleware):
         ):
             return await call_next(context)
 
-        # A dynamic selector call must never consume an entry it did not
+        # A dynamic call must never consume an entry it did not
         # itself create and is not itself still waiting on. Two reachable
         # ways an unguarded lookup here breaks the "approve once, dispatch
         # once, against fresh topology" invariant: (1) a race -- decide()
@@ -288,26 +369,27 @@ class PolicyMiddleware(Middleware):
             else wait,
         )
 
-        if pending.decision == "approved":
-            if self._claim_approval(
+        if self._released(pending) or (
+            pending.decision == "approved"
+            and self._claim_approval(
                 pending,
                 name,
                 args_hash,
                 reads_remembered=reads_remembered and resumed is None,
                 remember_minutes=remember_minutes,
-            ):
-                return await call_next(context)
-            # Another waiter on this shared entry consumed the approval
-            # first. This call has none of its own, so it must not ride
-            # that click: mint a fresh row and tell the caller to get it
-            # approved. Its wait budget is already spent, so it does not
-            # wait again here -- re-waiting would also let a steady
-            # stream of identical calls starve one another.
-            pending = await self._new_pending(
-                name, args_hash, args, policy=policy, dynamic_targets=dynamic_targets
             )
-            await self._announce(pending, rule, dynamic_targets=dynamic_targets)
-            self._raise_pending_error(pending, rule, dynamic_targets=dynamic_targets)
+        ):
+            return await call_next(context)
+        if pending.decision == "approved":
+            await self._end_lost_claim(
+                pending,
+                rule,
+                name=name,
+                args_hash=args_hash,
+                args=args,
+                policy=policy,
+                dynamic_targets=dynamic_targets,
+            )
         if pending.decision == "denied":
             self._queue.remove(pending.token)
             self._raise_denied_error()
@@ -508,7 +590,7 @@ class PolicyMiddleware(Middleware):
     ) -> bool:
         """Act on an entry this call did not create. True means dispatch now.
 
-        A dynamic selector call must never consume an entry it did not
+        A dynamic call must never consume an entry it did not
         itself create and is not itself still waiting on, so it skips this
         lookup entirely -- see the creator-only binding rationale above the
         call site in ``on_call_tool``.
@@ -559,13 +641,13 @@ class PolicyMiddleware(Middleware):
         is why it has to be re-checked here rather than relied upon.
 
         A call that skips that gate (``reads_remembered`` is false for a
-        dynamic selector call and for every call under an allow list) must
-        not consult the cache here either. Under an allow list an entry left
-        over from a require-approval list can be live. For a dynamic
-        selector call no reachable case arms one today
-        (``has_dynamic_selector_targets`` is a pure function of the name and
-        args that also produce ``args_hash``, so static and dynamic calls
-        cannot collide on one key), but the guard keeps this branch
+        dynamic call and for every call under an allow list) must not
+        consult the cache here either. Under an allow list an entry left
+        over from a require-approval list can be live. For a dynamic call
+        no reachable case arms one today (``has_unseen_targets``
+        and ``has_unresolved_scene_members`` are pure functions of the name
+        and args that also produce ``args_hash``, so static and dynamic
+        calls cannot collide on one key), but the guard keeps this branch
         degrading the same direction as the defensive claim check in
         ``_resolve_already_decided``: toward an extra prompt, never toward a
         dispatch the caller was not entitled to.
@@ -577,6 +659,37 @@ class PolicyMiddleware(Middleware):
         if not reads_remembered:
             return False
         return self._queue.is_remembered(name, args_hash)
+
+    async def _end_lost_claim(
+        self,
+        pending: PendingApproval,
+        rule: Rule | None,
+        *,
+        name: str,
+        args_hash: str,
+        args: dict[str, Any],
+        policy: Policy,
+        dynamic_targets: bool,
+    ) -> NoReturn:
+        """End a call whose shared entry's approval another waiter consumed.
+
+        This call has none of its own, so it must not ride that click: mint a
+        fresh row and tell the caller to get it approved. Its wait budget is
+        already spent, so it does not wait again here -- re-waiting would also
+        let a steady stream of identical calls starve one another. Only a
+        resume of the same single-use request shares a dynamic entry, and no
+        call could ever claim a new one, so that call ends with no new row,
+        told that the other resume used the approval.
+        """
+        if dynamic_targets:
+            self._raise_pending_error(
+                pending, rule, dynamic_targets=True, used_elsewhere=True
+            )
+        pending = await self._new_pending(
+            name, args_hash, args, policy=policy, dynamic_targets=False
+        )
+        await self._announce(pending, rule)
+        self._raise_pending_error(pending, rule)
 
     async def _new_pending(
         self,
@@ -594,11 +707,12 @@ class PolicyMiddleware(Middleware):
         sees one approval row. Sharing the row is safe; sharing the
         *decision* is not, which is what ``_claim_approval`` enforces.
 
-        Dynamic selector calls must NOT share a pending entry at all: two
-        concurrent identical calls can still resolve to different (or
-        overlapping) target sets by the time each one dispatches, so
-        folding them onto one approval would let a single click authorize
-        a broader effect than the user saw. Skip the sharing and always
+        Dynamic calls (a target or template Home Assistant works out while
+        the call runs, scene device capture) must NOT share a
+        pending entry at all: two concurrent identical calls can still
+        resolve to different (or overlapping) target sets by the time each
+        one dispatches, so folding them onto one approval would let a single
+        click authorize a broader effect than the user saw. Skip the sharing and always
         mint a fresh entry.
         """
         if dynamic_targets:
@@ -688,7 +802,11 @@ class PolicyMiddleware(Middleware):
         wait_seconds: float,
     ) -> None:
         deadline = anyio.current_time() + wait_seconds
-        while anyio.current_time() < deadline and pending.decision == "pending":
+        while (
+            anyio.current_time() < deadline
+            and pending.decision == "pending"
+            and self._is_enabled()
+        ):
             ctx = getattr(context, "fastmcp_context", None)
             await safe_progress(
                 ctx,
@@ -703,7 +821,7 @@ class PolicyMiddleware(Middleware):
             remaining = deadline - anyio.current_time()
             if remaining <= 0:
                 break
-            with anyio.move_on_after(min(15, remaining)):
+            with anyio.move_on_after(min(SWITCH_CHECK_SECONDS, remaining)):
                 await pending.wait()
 
     @staticmethod
@@ -725,56 +843,73 @@ class PolicyMiddleware(Middleware):
         *,
         dynamic_targets: bool = False,
         dismissed: bool = False,
+        used_elsewhere: bool = False,
     ) -> NoReturn:
         """Raise the structured USER_APPROVAL_REQUIRED error for one pending entry.
 
         ``dynamic_targets`` switches both the message and suggestions: a
-        dynamic selector entry is bound to the single invocation that
+        dynamic entry is bound to the single invocation that
         created it (see the creator-only binding in ``on_call_tool``), was
         already removed from the queue by the caller just before this
         raises (nothing else could ever consume it), and can never be
         picked up by a later re-call -- so its wording must not promise the
         normal "re-call after the user approves" recovery path the
         non-dynamic case uses, and must not describe a still-open approval
-        window. It ends either after ``_wait_for_decision`` returned with no
-        decision (the window closed) or, with ``dismissed``, when the user
-        dismissed the approval form, and the message says which.
+        window. It ends after ``_wait_for_decision`` returned with no
+        decision (the window closed), with ``dismissed`` when the user
+        dismissed the approval form, or with ``used_elsewhere`` when another
+        resume of the same request used its approval, and the message says
+        which. Only that last one warns against re-calling: the approved action
+        runs through the other call.
         """
         context: dict[str, Any] = {"token": pending.token}
         # Surface the matched rule so users (and the LLM) can tell at a
         # glance WHY the call was gated. Critical for "I added a
         # specific condition but every call is still gated" diagnostics.
         if rule is not None:
-            context["matched_rule"] = {
-                "tool_name": rule.tool_name,
-                "when": [p.model_dump() for p in rule.when],
-            }
+            context["matched_rule"] = matched_rule_payload(rule)
         if dynamic_targets:
             # No expires_in_seconds here: the caller already removed this
             # entry from the queue before raising, so there is no live
             # countdown left to report -- a number here would read as
             # "there's still time", exactly the false impression this
             # message must not give.
-            ended = (
-                "the approval form for this call was dismissed"
-                if dismissed
-                else "this call's wait window has now closed"
-            )
+            if used_elsewhere:
+                ended = (
+                    "another resume of this request used its approval: that "
+                    "call runs the tool and returns its result, this one does not"
+                )
+                next_step = recall = (
+                    "Do not re-call this tool for the same effect: the other "
+                    "resume runs it, and a re-call asks the user to approve "
+                    "the same action a second time."
+                )
+            else:
+                ended = (
+                    "the approval form for this call was dismissed"
+                    if dismissed
+                    else "this call's wait window has now closed"
+                )
+                next_step = (
+                    "Re-call this tool to create a brand-new, independent request."
+                )
+                recall = (
+                    "Re-call this tool with the same arguments to create a new "
+                    "pending request, then have the user approve THAT one "
+                    "while the new call is still waiting on it."
+                )
             message = (
                 "User approval required, and this specific request has "
                 "already ended: it was single-use, bound to this one "
                 f"call only, and {ended}. "
                 "The token above has already been removed and no longer "
                 "exists -- there is nothing left to approve for this call. "
-                "Re-call this tool to create a brand-new, independent "
-                "request."
+                f"{next_step}"
             )
             suggestions = [
                 "Do not tell the user to approve the token above -- it no "
                 + "longer exists and there is nothing left to approve.",
-                "Re-call this tool with the same arguments to create a new "
-                + "pending request, then have the user approve THAT one "
-                + "while the new call is still waiting on it.",
+                recall,
             ]
         else:
             message = (

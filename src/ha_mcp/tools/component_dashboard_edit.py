@@ -1,4 +1,4 @@
-"""Capability-negotiated dashboard writes with no retry after a sent command."""
+"""Dashboard writes through the component, with no retry after a sent command."""
 
 from __future__ import annotations
 
@@ -6,9 +6,12 @@ import asyncio
 import logging
 from typing import Any, NoReturn
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
 from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandNotSent
 from ..client.websocket_client import get_websocket_client
 from .component_api import (
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
@@ -67,8 +70,7 @@ def _validate_edit_result(
     """An incomplete response cannot establish whether the write happened."""
     if not isinstance(raw, dict):
         _raise_malformed_reply(url_path, action, ["envelope"])
-    if raw.get("success") is not True:
-        _raise_malformed_reply(url_path, action, ["envelope.success"])
+
     result = raw.get("result")
     if not isinstance(result, dict):
         _raise_malformed_reply(url_path, action, ["result"])
@@ -96,7 +98,8 @@ def _validate_edit_result(
 def _handle_command_failure(
     exc: BaseException, client: Any, url_path: str | None, action: str
 ) -> None:
-    """Only a missing command allows fallback; other failures terminate the edit."""
+    """Return for a missing command, which the caller hands to
+    ``component_failed``; every other failure ends the edit here."""
     if isinstance(exc, HomeAssistantCommandNotSent):
         raise_dashboard_edit_error(url_path, "write_not_sent", str(exc), False, action)
     if isinstance(exc, Exception) and is_unknown_command(exc):
@@ -127,12 +130,17 @@ async def edit_dashboard_via_component(
     expected_hash: str | None = None,
     config: dict[str, Any] | None = None,
     patch: list[dict[str, Any]] | None = None,
+    take_control: bool = False,
 ) -> dict[str, Any] | None:
-    """Return an authoritative edit result, or None for an unavailable command.
+    """Return an authoritative edit result, or None when no component answers.
 
-    Legacy fallback requires confirmed absence of a compatible capability or
-    HA's definitive unknown_command. Never use the REST client's retrying
-    WebSocket bridge for a native write.
+    ``take_control`` lets a config without a strategy replace a strategy
+    dashboard's, which the component otherwise refuses with the frontend's
+    own "Take control" notice.
+
+    An outdated component or HA's definitive unknown_command is the tool's error
+    (``component_failed``), and None only with ``legacy_component_fallback`` on.
+    Never use the REST client's retrying WebSocket bridge for a native write.
     ``action`` labels local error responses only; it is not a command argument.
     """
     # Clients without connection credentials cannot probe the component.
@@ -140,13 +148,15 @@ async def edit_dashboard_via_component(
         return None
     try:
         caps = await get_component_caps(client, strict=True)
-        if not component_supports(caps, "dashboard_edit"):
+        if not component_supports(caps):
             return None
         ws = await get_websocket_client(
             url=client.base_url,
             token=client.token,
             verify_ssl=getattr(client, "verify_ssl", None),
         )
+    except ToolError:
+        raise
     except Exception as exc:
         _LOGGER.warning(
             "Unable to prepare the dashboard edit connection", exc_info=True
@@ -160,12 +170,15 @@ async def edit_dashboard_via_component(
         kwargs["config"] = config
     if patch is not None:
         kwargs["patch"] = patch
+    if take_control:
+        kwargs["take_control"] = True
     try:
         raw = await ws.send_command(WS_DASHBOARD_EDIT, **kwargs)
     except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001
         # Pre-dispatch cancellation still propagates; after dispatch it cannot
         # establish whether Core saved unless an explicit rejection says so.
         _handle_command_failure(exc, client, url_path, action)
+        component_failed(WS_DASHBOARD_EDIT, f"refused: {exc!r}", exc)
         return None
     return _validate_edit_result(
         raw, url_path, action, hash_supplied=expected_hash is not None

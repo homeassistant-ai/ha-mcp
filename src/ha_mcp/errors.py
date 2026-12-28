@@ -37,12 +37,10 @@ class ErrorCode(StrEnum):
     # Connection errors
     CONNECTION_FAILED = "CONNECTION_FAILED"
     CONNECTION_TIMEOUT = "CONNECTION_TIMEOUT"
-    WEBSOCKET_DISCONNECTED = "WEBSOCKET_DISCONNECTED"
     WEBSOCKET_NOT_AUTHENTICATED = "WEBSOCKET_NOT_AUTHENTICATED"
 
     # Authentication errors
     AUTH_INVALID_TOKEN = "AUTH_INVALID_TOKEN"
-    AUTH_EXPIRED = "AUTH_EXPIRED"
     AUTH_INSUFFICIENT_PERMISSIONS = "AUTH_INSUFFICIENT_PERMISSIONS"
 
     # Entity errors
@@ -89,6 +87,16 @@ class ErrorCode(StrEnum):
 
     # Component errors
     COMPONENT_NOT_INSTALLED = "COMPONENT_NOT_INSTALLED"
+    # The installed component failed a command, or the embedded server could
+    # not run a path that serves installs without it.
+    COMPONENT_COMMAND_FAILED = "COMPONENT_COMMAND_FAILED"
+    # Core has the entry but has not registered the commands yet.
+    COMPONENT_STARTING = "COMPONENT_STARTING"
+    COMPONENT_SETUP_FAILED = "COMPONENT_SETUP_FAILED"
+    # Safe and recovery mode load no custom integration.
+    COMPONENT_NOT_LOADED = "COMPONENT_NOT_LOADED"
+    # The component answers but is not the server's version.
+    COMPONENT_OUTDATED = "COMPONENT_OUTDATED"
 
     # Code-mode sandbox errors. The sandbox is a separate execution
     # context; runtime failures inside it map cleanly to one of these
@@ -119,7 +127,7 @@ class ErrorCode(StrEnum):
     # because the server-wide Read Only Mode toggle is on.
     READ_ONLY_MODE = "READ_ONLY_MODE"
 
-    # Strict mandatory best-practices gate (#1779). A gated write tool was
+    # Strict mandatory best-practices gate (#1779). A gated tool was
     # blocked because strict mode is effective and the call did not carry
     # the acknowledgment key published only in the best-practices skill
     # content. Fail-closed: nothing was changed.
@@ -144,18 +152,13 @@ class ErrorCode(StrEnum):
 DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
     ErrorCode.CONNECTION_FAILED: [
         "Check if Home Assistant is running and accessible",
-        "Verify the HOMEASSISTANT_URL environment variable is correct",
+        "If HOMEASSISTANT_URL is set, verify it is correct",
         "Check network connectivity to Home Assistant",
     ],
     ErrorCode.CONNECTION_TIMEOUT: [
         "Home Assistant may be overloaded or slow to respond",
         "Check network latency to Home Assistant",
         "Try increasing the timeout value if available",
-    ],
-    ErrorCode.WEBSOCKET_DISCONNECTED: [
-        "WebSocket connection was lost",
-        "Check Home Assistant logs for errors",
-        "The operation may need to be retried",
     ],
     ErrorCode.WEBSOCKET_NOT_AUTHENTICATED: [
         "WebSocket connection is not authenticated",
@@ -167,14 +170,10 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
         "Generate a new long-lived access token in Home Assistant",
         "Check token has not been revoked",
     ],
-    ErrorCode.AUTH_EXPIRED: [
-        "The access token has expired",
-        "Generate a new long-lived access token in Home Assistant",
-    ],
     ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS: [
-        "The access token does not have sufficient permissions",
-        "Check token permissions in Home Assistant",
-        "Create a new token with required permissions",
+        "The token's user may lack the rights this needs",
+        "Check that user's role in Home Assistant",
+        "Use a token created by an administrator",
     ],
     ErrorCode.ENTITY_NOT_FOUND: [
         "Use ha_search() to find correct entity ID",
@@ -241,7 +240,7 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
     ErrorCode.TIMEOUT_OPERATION: [
         "The operation took too long to complete",
         "Home Assistant may be under heavy load",
-        "Try the operation again",
+        "Check whether it took effect before trying again",
     ],
     ErrorCode.INTERNAL_ERROR: [
         "An internal error occurred",
@@ -250,10 +249,20 @@ DEFAULT_SUGGESTIONS: dict[ErrorCode, list[str]] = {
     ],
     ErrorCode.COMPONENT_NOT_INSTALLED: [
         (
-            "Install the required custom component via HACS (the Marketplace on "
-            "Home Assistant 2026.11+)"
+            'If the ha_mcp_tools component is installed, enable its "HA-MCP File '
+            '& YAML Tools" entry, or add that entry if it is missing'
         ),
-        "Restart Home Assistant after installation",
+        (
+            "If not, install it via the Marketplace and restart Home Assistant. "
+            "Then add that entry"
+        ),
+    ],
+    ErrorCode.COMPONENT_OUTDATED: [
+        "Update the ha_mcp_tools component via the Marketplace",
+        "Restart Home Assistant after the update",
+    ],
+    ErrorCode.COMPONENT_COMMAND_FAILED: [
+        "Report this issue with ha_report_issue if it persists",
     ],
 }
 
@@ -384,7 +393,6 @@ _ADDON_AUTH_INVALID_SUGGESTIONS: list[str] = [
 def create_auth_error(
     message: str,
     details: str | None = None,
-    expired: bool = False,
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create an authentication error response.
@@ -392,26 +400,25 @@ def create_auth_error(
     On a Home Assistant add-on install (Supervisor-managed) the token is the
     Supervisor token rather than a user-editable HOMEASSISTANT_TOKEN, so the
     default token-centric suggestions don't apply. Substitute add-on-specific
-    guidance for an invalid token in that case (see issue #1694). Expired-token
-    errors keep the default guidance — token expiry is not the Supervisor-token
-    failure mode this swap targets.
+    guidance in that case (see issue #1694).
     """
-    code = ErrorCode.AUTH_EXPIRED if expired else ErrorCode.AUTH_INVALID_TOKEN
+    # Lazy import keeps this low-level module free of an import-time
+    # dependency on ._version; is_running_in_addon reads SUPERVISOR_TOKEN
+    # live so it reflects the current environment.
+    from ._version import is_embedded, is_running_in_addon
 
     suggestions: list[str] | None = None
-    if code is ErrorCode.AUTH_INVALID_TOKEN:
-        # Lazy import keeps this low-level module free of an import-time
-        # dependency on ._version; is_running_in_addon reads SUPERVISOR_TOKEN
-        # live so it reflects the current environment.
-        from ._version import is_embedded, is_running_in_addon
-
-        if is_embedded():
-            suggestions = _EMBEDDED_AUTH_INVALID_SUGGESTIONS
-        elif is_running_in_addon():
-            suggestions = _ADDON_AUTH_INVALID_SUGGESTIONS
+    if is_embedded():
+        suggestions = _EMBEDDED_AUTH_INVALID_SUGGESTIONS
+    elif is_running_in_addon():
+        suggestions = _ADDON_AUTH_INVALID_SUGGESTIONS
 
     return create_error_response(
-        code, message, details, suggestions=suggestions, context=context
+        ErrorCode.AUTH_INVALID_TOKEN,
+        message,
+        details,
+        suggestions=suggestions,
+        context=context,
     )
 
 
@@ -431,9 +438,9 @@ def create_entity_not_found_error(
 def create_entity_unavailable_after_dispatch_error(entity_id: str) -> dict[str, Any]:
     """Create an ENTITY_UNAVAILABLE error for a target whose command already dispatched.
 
-    Distinct from a bare "unavailable" report: by the time this fires, the
-    confirmation wait has already lapsed, which only happens AFTER the
-    service call reached Home Assistant. The caller must not read this as
+    Distinct from a bare "unavailable" report: this fires only AFTER the service
+    call reached Home Assistant, once the confirmation wait has lapsed or, for a
+    scene, once Home Assistant left it out. The caller must not read this as
     "the command never went out" and blindly retry a non-idempotent service
     (e.g. ``toggle``) — that would double-apply a write that may have already
     landed. ``context["dispatched"]`` makes that explicit for a caller that
@@ -444,8 +451,8 @@ def create_entity_unavailable_after_dispatch_error(entity_id: str) -> dict[str, 
         f"Entity '{entity_id}' exists but is currently unavailable",
         details=(
             f"The service call for '{entity_id}' was already dispatched to Home "
-            "Assistant -- it may have taken effect even though the entity's "
-            "state could not be confirmed within the timeout."
+            "Assistant, which skips an entity it cannot reach. If the entity "
+            "became unavailable only after that, the call may have taken effect."
         ),
         suggestions=[
             "The command was already sent -- check the entity's current state "

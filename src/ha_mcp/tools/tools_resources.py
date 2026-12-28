@@ -23,35 +23,35 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import HomeAssistantCommandError, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
+from .core_refusals import failure_text, refusal_code
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    read_or_warn,
     register_tool_methods,
     validate_identifier_not_empty,
-    ws_failure_code,
 )
 from .resource_codec import (
     _DATA_URI_MIME,
     _MAX_CONTENT_BUDGET,
     MAX_CONTENT_SIZE,
-    _check_ws_error,
     _data_uri_for,
     _decode_inline_content,
     _is_data_url,
     _is_preview_of,
     _looks_like_preview,
     _process_resource_list,
-    _summarize_resources,
     content_sha256,
+    summarize_resources,
 )
 from .resource_patch import (
     MAX_EDITS,
     ResourceEdit,
-    ResourceLookupError,
     apply_resource_edits,
     check_config_hash,
     find_resource,
@@ -90,7 +90,7 @@ _LEGACY_MIGRATION_HINT = (
 # as a Lovelace module, creating orphaned, unreachable HA entities (see #1072).
 # Map: top-level key → the ha-mcp tool that creates that kind of config without
 # YAML (None where only YAML configuration can).
-_HA_CONFIG_YAML_MARKERS: dict[str, str | None] = {
+HA_CONFIG_YAML_MARKERS: dict[str, str | None] = {
     "automation": "ha_config_set_automation",
     "script": "ha_config_set_script",
     "scene": "ha_config_set_scene",
@@ -144,7 +144,7 @@ def _detect_ha_config_yaml(content: str) -> str | None:
         break
     if not first_line:
         return None
-    for domain in _HA_CONFIG_YAML_MARKERS:
+    for domain in HA_CONFIG_YAML_MARKERS:
         prefix = f"{domain}:"
         if first_line == prefix:
             # Block-form `automation:` exactly — unambiguous.
@@ -158,6 +158,10 @@ def _detect_ha_config_yaml(content: str) -> str | None:
             if sep in (" ", "\t", "|", ">", "-", "[", "{", "#"):
                 return domain
     return None
+
+
+# Read apart so a test can swap in a command Core refuses.
+RESOURCE_MODE_COMMAND: dict[str, Any] = {"type": "lovelace/info"}
 
 
 class ResourceTools:
@@ -226,23 +230,14 @@ class ResourceTools:
         - List with full content: ha_config_list_dashboard_resources(include_content=True)
         - Verify an edit by hash: ha_config_list_dashboard_resources(include_hash=True)
 
-        Home Assistant 2026.6+ exposes resource management in the UI by default;
+        Home Assistant exposes resource management in the UI by default;
         API access works regardless of UI availability.
         """
         try:
-            result = await self._client.send_websocket_message(
-                {"type": "lovelace/resources"}
-            )
+            result = await self._client.run_ws_command({"type": "lovelace/resources"})
+            resources = result if isinstance(result, list) else []
 
-            # Handle WebSocket response format
-            if isinstance(result, dict) and "result" in result:
-                resources = result["result"]
-            elif isinstance(result, list):
-                resources = result
-            else:
-                resources = []
-
-            by_type_counts, inline_count, decoded_by_index = _summarize_resources(
+            by_type_counts, inline_count, decoded_by_index = summarize_resources(
                 resources, offset, offset + limit
             )
 
@@ -272,11 +267,14 @@ class ResourceTools:
                 )
             if any(r.get("_legacy_worker") for r in paginated):
                 response["migration_hint"] = _LEGACY_MIGRATION_HINT
-            resource_mode = await self._resource_mode()
+            warnings: list[str] = []
+            resource_mode = await self._resource_mode(warnings)
             if resource_mode:
                 response["resource_mode"] = resource_mode
                 if resource_mode == "yaml":
                     response["note"] = _YAML_MODE_MESSAGE
+            if warnings:
+                response["warnings"] = warnings
             return response
         except ToolError:
             raise
@@ -369,12 +367,13 @@ class ResourceTools:
           a file and use url='/local/...' on such a deployment. (HA itself ships
           no CSP.)
         - url: External resource URL — /local/... (/config/www/; Marketplace
-          cards: /local/community/...), /hacsfiles/... (HACS cards) or
-          https://... (CDN). Supports all types: 'module', 'js', 'css', 'html'.
+          cards: /local/community/...), /hacsfiles/... (the older path
+          for the same folder) or https://... (CDN). Supports all types:
+          'module', 'js', 'css', 'html'.
 
         EXAMPLES:
         - Inline: ha_config_set_dashboard_resource(content="class MyCard extends HTMLElement { ... } customElements.define('my-card', MyCard);", resource_type="module")
-        - Store cards need no call: in storage mode HACS and the Marketplace register the resource on install (adding it again duplicates it); with YAML-mode resources, list it under lovelace: resources: in configuration.yaml instead.
+        - Store cards need no call: in storage mode the Marketplace registers the resource on install (adding it again duplicates it); with YAML-mode resources, list it under lovelace: resources: in configuration.yaml instead.
         - Update: ha_config_set_dashboard_resource(url="/local/my-card-v2.js", resource_type="module", resource_id="abc123")
         - Patch: ha_config_set_dashboard_resource(resource_id="abc123", edits=[{"old": "color: red", "new": "color: blue"}], config_hash="<_config_hash from the list>")
 
@@ -460,7 +459,7 @@ class ResourceTools:
         self, detected_yaml: str, resource_type: str
     ) -> NoReturn:
         """Raise the structured error for HA-config YAML misrouted as inline resource content."""
-        right_tool = _HA_CONFIG_YAML_MARKERS[detected_yaml]
+        right_tool = HA_CONFIG_YAML_MARKERS[detected_yaml]
         if right_tool:
             first = f"For `{detected_yaml}:` configuration, use {right_tool} instead"
         else:
@@ -553,14 +552,11 @@ class ResourceTools:
 
         try:
             result, action = await self._upsert_resource(
-                resource_id, resource_url, resource_type
+                resource_id,
+                resource_url,
+                resource_type,
+                {"resource_id": resource_id},
             )
-
-            if _check_ws_error(result):
-                await self._raise_write_error(
-                    result, {"action": action, "resource_id": resource_id}
-                )
-
             new_resource_id = _extract_resource_id(result, resource_id)
             _require_created_resource_id(new_resource_id, action)
 
@@ -702,10 +698,8 @@ class ResourceTools:
 
         try:
             found = await find_resource(self._client, resource_id)
-        except ResourceLookupError as e:
-            _unverifiable(e.detail)
-        except Exception as e:  # noqa: BLE001
-            _unverifiable(f"listing the resources failed: {e}")
+        except HomeAssistantError as e:
+            _unverifiable(f"listing the resources failed: {failure_text(e)}")
         if found is None:
             return
         stored = found[1]
@@ -733,14 +727,11 @@ class ResourceTools:
         """Create or update an external URL dashboard resource."""
         try:
             result, action = await self._upsert_resource(
-                resource_id, url, resource_type
+                resource_id,
+                url,
+                resource_type,
+                {"resource_id": resource_id, "url": url},
             )
-
-            if _check_ws_error(result):
-                await self._raise_write_error(
-                    result, {"action": action, "resource_id": resource_id, "url": url}
-                )
-
             new_resource_id = _extract_resource_id(result, resource_id)
             _require_created_resource_id(new_resource_id, action)
 
@@ -772,25 +763,30 @@ class ResourceTools:
             # Unreachable (exception_to_structured_error is NoReturn).
             raise
 
-    async def _resource_mode(self) -> str | None:
-        """Core's lovelace ``resource_mode`` ('storage'/'yaml'), None if unreadable."""
+    async def _resource_mode(self, warnings: list[str] | None = None) -> str | None:
+        """Core's lovelace ``resource_mode`` ('storage'/'yaml'), None if unreadable;
+        a failed read is added to ``warnings`` when the caller passes them."""
         try:
-            result = await self._client.send_websocket_message(
-                {"type": "lovelace/info"}
+            info = await read_or_warn(
+                self._client.run_ws_command(RESOURCE_MODE_COMMAND),
+                None,
+                [] if warnings is None else warnings,
+                "Lovelace's resource mode",
             )
         except Exception as e:  # noqa: BLE001
             logger.warning(f"Could not read lovelace/info: {e}")
             return None
-        info = result.get("result") if isinstance(result, dict) else None
         mode = info.get("resource_mode") if isinstance(info, dict) else None
         return mode if isinstance(mode, str) else None
 
     async def _raise_write_error(
-        self, result: Any, context: dict[str, Any]
+        self, refusal: HomeAssistantCommandError, context: dict[str, Any]
     ) -> NoReturn:
         """Raise Core's rejection of a resource write, routed on Core's error code."""
-        error_msg = str(_check_ws_error(result))
-        code = result.get("error_code") if isinstance(result, dict) else None
+        error_msg = str(refusal)
+        code = refusal.code
+        if code:
+            context = {**context, "ha_error_code": code}
         resource_id = context.get("resource_id")
         if code == "not_found" and resource_id:
             raise_tool_error(
@@ -812,18 +808,18 @@ class ResourceTools:
                     details=error_msg,
                     context={**context, "resource_mode": "yaml"},
                     suggestions=[
-                        "Edit lovelace: resources: in configuration.yaml, then run "
-                        "the lovelace.reload_resources action"
+                        (
+                            "Edit lovelace: resources: in configuration.yaml, then run "
+                            "the lovelace.reload_resources action"
+                        )
                     ],
                 )
             )
         raise_tool_error(
             create_error_response(
-                ws_failure_code(result)
-                if isinstance(result, dict)
-                else ErrorCode.SERVICE_CALL_FAILED,
+                refusal_code(refusal),
                 error_msg,
-                context={**context, "ha_error_code": code} if code else context,
+                context=context,
             )
         )
 
@@ -832,31 +828,30 @@ class ResourceTools:
         resource_id: str | None,
         url: str | None,
         resource_type: _RESOURCE_TYPE,
+        context: dict[str, Any],
     ) -> tuple[dict[str, Any], str]:
-        """Create or update a lovelace resource. Returns (result, action).
+        """Create or update a lovelace resource. Returns (stored item, action);
+        Core's refusal is raised with ``context``.
 
         Callers validate ``resource_id`` first: None creates, anything else
         updates.
         """
+        fields = {"url": url, "res_type": resource_type}
         if resource_id is not None:
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "lovelace/resources/update",
-                    "resource_id": resource_id,
-                    "url": url,
-                    "res_type": resource_type,
-                }
-            )
-            return result, "updated"
+            action = "updated"
+            message = {
+                "type": "lovelace/resources/update",
+                "resource_id": resource_id,
+                **fields,
+            }
         else:
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "lovelace/resources/create",
-                    "url": url,
-                    "res_type": resource_type,
-                }
-            )
-            return result, "created"
+            action = "created"
+            message = {"type": "lovelace/resources/create", **fields}
+        try:
+            stored = await self._client.run_ws_command(message)
+        except HomeAssistantCommandError as refusal:
+            await self._raise_write_error(refusal, {"action": action, **context})
+        return stored, action
 
     @tool(
         name="ha_config_delete_dashboard_resource",
@@ -902,16 +897,16 @@ class ResourceTools:
                 ],
                 context={"action": "delete"},
             )
-            result = await self._client.send_websocket_message(
-                {
-                    "type": "lovelace/resources/delete",
-                    "resource_id": resource_id,
-                }
-            )
-
-            if _check_ws_error(result):
+            try:
+                await self._client.run_ws_command(
+                    {
+                        "type": "lovelace/resources/delete",
+                        "resource_id": resource_id,
+                    }
+                )
+            except HomeAssistantCommandError as refusal:
                 await self._raise_write_error(
-                    result, {"action": "delete", "resource_id": resource_id}
+                    refusal, {"action": "delete", "resource_id": resource_id}
                 )
 
             logger.info(f"Dashboard resource deleted: id={resource_id}")
@@ -938,29 +933,27 @@ def register_resources_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     register_tool_methods(mcp, ResourceTools(client))
 
 
-def _extract_resource_id(result: Any, fallback_id: str | None) -> str | None:
-    """Extract resource ID from a WebSocket result.
+def _extract_resource_id(stored: Any, fallback_id: str | None) -> str | None:
+    """Extract the resource ID from the item Home Assistant stored.
 
     On the create path ``fallback_id`` is None, so a response without an id
     would yield ``resource_id: None`` alongside ``success: True`` — leaving
     the caller no handle to update or delete what it just created. Callers
     guard that with ``_require_created_resource_id``.
     """
-    resource_info = result.get("result") if isinstance(result, dict) else result
-    if isinstance(resource_info, dict):
-        return resource_info.get("id", fallback_id)
+    if isinstance(stored, dict):
+        return stored.get("id", fallback_id)
     return fallback_id
 
 
-def _stored_content_hash(result: Any) -> str | None:
+def _stored_content_hash(stored: Any) -> str | None:
     """Hash the content Home Assistant stored, decoded from the write's result.
 
     ``lovelace/resources/create`` and ``/update`` return the stored item;
     hashing its URL rather than the string sent keeps the hash tied to what
     HA holds. None when the result carries no decodable inline URL.
     """
-    item = result.get("result") if isinstance(result, dict) else None
-    url = item.get("url") if isinstance(item, dict) else None
+    url = stored.get("url") if isinstance(stored, dict) else None
     decoded = _decode_inline_content(url) if isinstance(url, str) else None
     return content_sha256(decoded[0]) if decoded else None
 

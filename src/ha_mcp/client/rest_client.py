@@ -6,43 +6,70 @@ import asyncio
 import json
 import logging
 import os
-import ssl
 import time
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import Any, NoReturn, cast
+from urllib.parse import quote
 
 import httpx
 
 from .._vendor.websockets.exceptions import WebSocketException
 from .._version import get_supervisor_base_url, is_running_in_addon
 from ..config import get_global_settings
+from ..error_wording import service_call_unauthorized
 from .admin_routes import is_admin_only_route
 from .error_log_journald import (
     JournaldPage,
     container_page,
     first_cursor,
     journald_page,
-    range_header,
 )
+from .exceptions import (
+    HomeAssistantAdminRequiredError as HomeAssistantAdminRequiredError,
+)
+from .exceptions import (
+    HomeAssistantAPIError as HomeAssistantAPIError,
+)
+from .exceptions import (
+    HomeAssistantAuthError as HomeAssistantAuthError,
+)
+from .exceptions import (
+    HomeAssistantCommandError as HomeAssistantCommandError,
+)
+from .exceptions import (
+    HomeAssistantCommandNotSent as HomeAssistantCommandNotSent,
+)
+from .exceptions import (
+    HomeAssistantCommandTimeout as HomeAssistantCommandTimeout,
+)
+from .exceptions import (
+    HomeAssistantConnectionError as HomeAssistantConnectionError,
+)
+from .exceptions import (
+    HomeAssistantError as HomeAssistantError,
+)
+from .exceptions import SceneIdNotAnEntityError
 from .models import ErrorLogPage
+from .service_identifiers import service_rest_path
 from .supervisor_client import make_supervisor_httpx_client
-
-
-def _is_ssl_error(exc: BaseException) -> bool:
-    """True if ``exc`` (or anything in its cause chain) is an SSL error.
-
-    httpx wraps ``ssl.SSLError`` inside ``httpx.ConnectError``; the only
-    reliable check is to walk ``__cause__`` / ``__context__``.
-    """
-    cur: BaseException | None = exc
-    while cur is not None:
-        if isinstance(cur, ssl.SSLError):
-            return True
-        cur = cur.__cause__ or cur.__context__
-    return False
-
+from .tls_notice import log_unverified_tls
+from .transport_errors import is_ssl_error, redirect_refusal
+from .ws_command import send_ws_command
 
 logger = logging.getLogger(__name__)
+
+# The exceptions other modules import from here.
+__all__ = [
+    "HomeAssistantAdminRequiredError",
+    "HomeAssistantAPIError",
+    "HomeAssistantAuthError",
+    "HomeAssistantClient",
+    "HomeAssistantCommandError",
+    "HomeAssistantCommandNotSent",
+    "HomeAssistantCommandTimeout",
+    "HomeAssistantConnectionError",
+    "HomeAssistantError",
+]
 
 # Transient gateway statuses from a reverse proxy / Supervisor ingress — HA Core
 # restarting or briefly overloaded behind it. Retried for SAFE METHODS ONLY.
@@ -79,98 +106,39 @@ _ADMIN_ONLY_401_MESSAGE = (
 )
 
 
-class HomeAssistantError(Exception):
-    """Base exception for Home Assistant API errors."""
-
-
-class HomeAssistantConnectionError(HomeAssistantError):
-    """Connection error to Home Assistant."""
-
-
-class HomeAssistantCommandNotSent(HomeAssistantConnectionError):
-    """A WS command that provably never left the process.
-
-    Raised by ``HomeAssistantWebSocketClient.send_command``'s entry guard (socket not
-    authenticated) and by ``send_websocket_message`` when no attempt obtained a client
-    (raised from the acquisition error, so a rejected token survives as ``__cause__``).
-    A subclass of ``HomeAssistantConnectionError``, so broad handlers are unaffected,
-    yet a write consumer can catch it FIRST: the write provably never happened, so a
-    legacy first fire cannot double-apply. Check ``__cause__`` before such a fallback:
-    resending a rejected token over REST adds a 401 toward Home Assistant's IP ban. A
-    ``send_json_message`` failure is NOT this type: ``websocket.send()`` raising does
-    not prove the frame was untransmitted (bytes may already be on the socket when the
-    close surfaces), so send_command re-raises the original exception and the consumer
-    treats it as ambiguous. A post-send socket close (mid-await) likewise raises a plain
-    ``HomeAssistantConnectionError`` (the close handler sets it on the pending future),
-    so type alone distinguishes never-sent from sent-then-dropped/ambiguous.
-    """
-
-
-class HomeAssistantAuthError(HomeAssistantError):
-    """Authentication error with Home Assistant.
-
-    Sibling of ``HomeAssistantAPIError`` (not a subclass). The codebase has
-    18 ``except HomeAssistantAPIError`` sites (ws_waiters polling,
-    tools_integrations registry lookups, etc.) that deliberately rely on
-    auth errors NOT matching so they can propagate to a paired
-    ``except (HomeAssistantConnectionError, HomeAssistantAuthError): raise``
-    block. Subclassing AuthError under APIError silently swallowed those
-    auth errors as part of the local "this entity is not registered yet"
-    polling logic. Sites that specifically need to catch both must list
-    them explicitly (see ``_get_supervisor_log`` and
-    ``_get_system_service_log`` in ``log_sources_supervisor.py``).
-    """
-
-
-class HomeAssistantAdminRequiredError(HomeAssistantAuthError):
-    """An admin-only request refused because the token's user is not an admin.
-
-    A REST request is refused locally, never sent: Home Assistant would answer
-    401 and count it toward its IP ban (#2546). A service call is refused by
-    Home Assistant over WebSocket, where a refusal is not counted.
-    """
-
-
-class HomeAssistantAPIError(HomeAssistantError):
-    """API error from Home Assistant."""
-
-    def __init__(
-        self,
-        message: str,
-        status_code: int | None = None,
-        response_data: dict[str, Any] | None = None,
-    ):
-        super().__init__(message)
-        self.status_code = status_code
-        self.response_data = response_data
-
-
 @dataclass(frozen=True)
 class SceneResolution:
     """Outcome of resolving a scene identifier via the entity registry.
 
-    ``registry_hit`` records whether ``config/entity_registry/get`` returned a
-    usable ``unique_id`` - i.e. the entity actually EXISTS. It is the signal that
-    separates a genuinely-missing scene from one that exists but is not editable
-    through HA's scene config API (a Hue/vendor scene, or a raw-YAML scene): both
-    resolve fine yet 404 on ``config/scene/config/{id}``, because that endpoint is
-    backed only by the managed ``scenes.yaml`` (issue #1971). ``platform`` carries
-    the registry entry's integration domain (``"hue"``, ``"homeassistant"``, …)
-    for error-message enrichment only - it never drives the classification, since
-    a raw-YAML scene is ``platform="homeassistant"`` yet still 404s.
+    ``registry_hit``: the storage key came from the registry entry of the scene's
+    own entity, so the entity EXISTS (a bare id that won as a storage key carries
+    False). It tells a missing scene from one HA's scene config API cannot edit
+    (a Hue/vendor or raw-YAML scene: both 404 on ``config/scene/config/{id}``,
+    which reads only ``scenes.yaml``, #1971). ``platform``, the entry's
+    integration domain, only enriches messages: a raw-YAML scene is
+    ``"homeassistant"`` yet still 404s. ``entity_id``: the entity the component's
+    ``entity_lookup`` named (None on the registry path); ``disabled``: whether
+    it is disabled; ``leftover``: the component named only entries Core no
+    longer loads, ``scene.<id>`` among them (a removed YAML scene);
+    ``id_unchecked``: a bare id that fell back to itself, no component answer
+    checking it (none, no reply, no ``loaded``).
     """
 
     storage_key: str
     registry_hit: bool
     platform: str | None
+    entity_id: str | None = None
+    disabled: bool = False
+    leftover: bool = False
+    id_unchecked: bool = False
 
 
 class SceneStorageConfigNotFoundError(HomeAssistantAPIError):
     """A scene entity resolved in the registry, but ``config/scene/config/{id}``
     (backed by ``scenes.yaml``) has no matching entry.
 
-    The entity EXISTS; it is simply not an editable Home Assistant storage scene
-    (Hue/vendor scene, or a raw-YAML scene). Raised instead of a bare 404 so the
+    The entity EXISTS (``disabled``: only as a registry entry); it is simply not
+    an editable Home Assistant storage scene (Hue/vendor or raw-YAML). Raised instead of a bare 404 so the
     tools layer can surface ``CONFIG_NOT_FOUND`` rather than the misleading
     ``ENTITY_NOT_FOUND``/``RESOURCE_NOT_FOUND`` (issue #1971). Subclasses
     ``HomeAssistantAPIError`` so existing ``except HomeAssistantAPIError`` sites
@@ -183,150 +151,16 @@ class SceneStorageConfigNotFoundError(HomeAssistantAPIError):
         *,
         platform: str | None = None,
         storage_key: str | None = None,
+        disabled: bool = False,
     ):
         self.scene_id = scene_id
         self.platform = platform
         self.storage_key = storage_key
+        self.disabled = disabled
         msg = f"Scene not found in editable storage: {scene_id}"
         if storage_key and storage_key != scene_id:
             msg += f" (resolved storage key: {storage_key})"
         super().__init__(msg, status_code=404)
-
-
-class HomeAssistantCommandError(HomeAssistantError):
-    """WebSocket command returned success=False.
-
-    Raised by ``WebSocketClient.send_command`` when Home Assistant responds
-    with ``{type: "result", success: False}``. Used as a type marker in
-    ``_classify_exception``'s match dispatch; classification then falls
-    through to ``_classify_by_message`` for pattern matching on the
-    error message.
-
-    ``code`` carries HA's structured WebSocket error code (the ``code`` field
-    of the response ``error`` object — e.g. ``"unknown_command"``,
-    ``"invalid_format"``) when available, so routing decisions can key off the
-    stable code rather than pattern-matching the human-readable message. It
-    defaults to ``None`` for exceptions raised without a code (older raise
-    sites, string error payloads, or direct construction in tests), which
-    keeps the single-positional-argument constructor backward-compatible.
-    """
-
-    def __init__(self, message: str, code: str | None = None):
-        super().__init__(message)
-        self.code = code
-
-
-class HomeAssistantCommandTimeout(HomeAssistantError):
-    """WebSocket ``send_command`` timed out waiting for HA's response.
-
-    Sibling of ``HomeAssistantCommandError`` (not a subclass) so existing
-    ``except HomeAssistantCommandError`` sites — including the match
-    dispatch in ``helpers._classify_exception`` — keep their original
-    semantics. Callers that specifically want to handle our 30s WS
-    round-trip timeout (e.g. short-lived waiter cleanup that should
-    swallow a timeout instead of masking the real wait result) catch
-    this type directly. Replaces a bare ``Exception("Command timeout")``
-    string-match pattern (#1382 Patch76 review).
-    """
-
-
-# Exception classes that are evidence no answer came back from Home Assistant,
-# as opposed to Home Assistant answering with a rejection. ``OSError`` covers
-# ``ConnectionResetError``; ``WebSocketException`` covers the
-# ``ConnectionClosed`` family that ``send_command`` re-raises unwrapped;
-# ``HomeAssistantCommandTimeout`` covers a socket that is still open but has
-# stopped answering, which leaves a caller just as blind as a closed one.
-_NO_ANSWER_ERRORS = (
-    HomeAssistantConnectionError,
-    HomeAssistantCommandTimeout,
-    OSError,
-    WebSocketException,
-)
-
-RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS = (
-    "No template result from Home Assistant. With report_errors=false Home "
-    "Assistant does not report a failed render (it only writes the error to "
-    "its own log), so the template most likely failed. Retry with "
-    "report_errors=true to get the error."
-)
-
-
-def _is_typed_template_error(error: str) -> bool:
-    """True for ``"UndefinedError: ..."``-style messages that name the class."""
-    name = error.partition(": ")[0]
-    return name.isidentifier() and name.endswith(("Error", "Exception"))
-
-
-def _pick_render_error(first: str, queue: asyncio.Queue[dict[str, Any]]) -> str:
-    """Choose the clearest of the ERROR events already queued after ``first``.
-
-    One failure can arrive as several events: an undefined attribute is
-    reported once bare (``'dict object' has no attribute 'split'``) and once
-    with its class (``UndefinedError: ...``). The class-named one is kept.
-    """
-    candidates = [first]
-    while True:
-        try:
-            event = queue.get_nowait().get("event") or {}
-        except (asyncio.QueueEmpty, asyncio.QueueShutDown):
-            break
-        error = event.get("error")
-        if event.get("level") == "ERROR" and isinstance(error, str):
-            candidates.append(error)
-    return next((e for e in candidates if _is_typed_template_error(e)), first)
-
-
-async def _read_render_verdict(
-    queue: asyncio.Queue[dict[str, Any]],
-    template: Any,
-    wait: float,
-    report_errors: bool,
-) -> dict[str, Any]:
-    """Read ``render_template`` events up to the render's verdict."""
-    warnings: list[str] = []
-    try:
-        async with asyncio.timeout(wait):
-            while True:
-                event = (await queue.get()).get("event") or {}
-                if "result" in event:
-                    response: dict[str, Any] = {
-                        "success": True,
-                        "result": event["result"],
-                        "template": template,
-                        "listeners": event.get("listeners", {}),
-                    }
-                    break
-                error = event.get("error")
-                if not isinstance(error, str):
-                    logger.debug("render_template: unrecognised event %r", event)
-                    continue
-                if event.get("level") == "ERROR":
-                    response = {
-                        "success": False,
-                        "error": _pick_render_error(error, queue),
-                        "template": template,
-                    }
-                    break
-                if error not in warnings:
-                    warnings.append(error)
-    except TimeoutError:
-        response = {
-            "success": False,
-            "error": (
-                "Event timeout - template result not received"
-                if report_errors
-                else RENDER_NO_VERDICT_WITHOUT_REPORT_ERRORS
-            ),
-            "no_verdict": True,
-            "template": template,
-        }
-    except asyncio.QueueShutDown as e:
-        raise HomeAssistantConnectionError(
-            "WebSocket connection to Home Assistant closed while rendering the template"
-        ) from e
-    if warnings:
-        response["warnings"] = warnings
-    return response
 
 
 class HomeAssistantClient:
@@ -371,12 +205,7 @@ class HomeAssistantClient:
             self.verify_ssl = verify_ssl
 
         if not self.verify_ssl:
-            logger.warning(
-                "TLS verification disabled for Home Assistant REST client "
-                "(HA_VERIFY_SSL=false). Connections to %s will accept "
-                "self-signed and mismatched certificates.",
-                self.base_url,
-            )
+            log_unverified_tls(logger, "Home Assistant REST client", self.base_url)
 
         # Create HTTP client with authentication headers
         self.httpx_client = httpx.AsyncClient(
@@ -406,7 +235,7 @@ class HomeAssistantClient:
 
         logger.info(f"Initialized Home Assistant client for {self.base_url}")
 
-    async def __aenter__(self) -> "HomeAssistantClient":
+    async def __aenter__(self) -> HomeAssistantClient:
         """Async context manager entry."""
         return self
 
@@ -455,7 +284,7 @@ class HomeAssistantClient:
             HomeAssistantAuthError: 401 response.
             HomeAssistantAPIError: Non-2xx response (with status_code and
                 response_data set from JSON body when possible).
-            HomeAssistantConnectionError: Network, timeout, or transport error.
+            HomeAssistantConnectionError: Network, timeout, transport or redirect.
         """
         backoff = 0.5
         for attempt in range(1, _MAX_REQUEST_ATTEMPTS + 1):
@@ -468,6 +297,9 @@ class HomeAssistantClient:
                         if is_admin_only_route(method, endpoint)
                         else "Invalid authentication token"
                     )
+
+                if 300 <= response.status_code < 400:
+                    raise redirect_refusal(self.base_url, response)
 
                 if response.status_code >= 400:
                     message, error_data = self._error_message_from_response(response)
@@ -495,7 +327,7 @@ class HomeAssistantClient:
                 return response
 
             except httpx.ConnectError as e:
-                if _is_ssl_error(e) and self.verify_ssl:
+                if is_ssl_error(e) and self.verify_ssl:
                     raise HomeAssistantConnectionError(
                         f"TLS verification failed for {self.base_url}: {e}. "
                         "If this is a self-signed certificate or hostname "
@@ -505,7 +337,7 @@ class HomeAssistantClient:
                     f"Failed to connect to Home Assistant: {e}"
                 ) from e
             except httpx.TimeoutException as e:
-                raise HomeAssistantConnectionError(f"Request timeout: {e}") from e
+                raise HomeAssistantConnectionError(f"Request timeout: {e!r}") from e
             except httpx.HTTPError as e:
                 raise HomeAssistantConnectionError(f"HTTP error: {e}") from e
 
@@ -652,8 +484,8 @@ class HomeAssistantClient:
         Silently returning ``[]`` here would let a genuine fetch failure
         masquerade as "this instance has zero entities", which no real,
         running Home Assistant instance produces; callers that need to
-        verify something against the live entity set (e.g. a bulk-control
-        safety check) would otherwise treat that failure as "verified,
+        verify something against the live entity set (e.g. a safety
+        check) would otherwise treat that failure as "verified,
         nothing to worry about" instead of "could not verify".
         """
         logger.debug("Fetching all entity states")
@@ -676,7 +508,7 @@ class HomeAssistantClient:
             Entity state data
         """
         logger.debug(f"Fetching state for entity: {entity_id}")
-        return await self._request("GET", f"/states/{entity_id}")
+        return await self._request("GET", self.state_path(entity_id))
 
     async def call_service(
         self,
@@ -685,15 +517,13 @@ class HomeAssistantClient:
         data: dict[str, Any] | None = None,
         return_response: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any]:
-        """
-        Call Home Assistant service.
+        """Call a Home Assistant service.
 
         Args:
             domain: Service domain (e.g., 'light', 'climate')
             service: Service name (e.g., 'turn_on', 'set_temperature')
             data: Optional service data
-            return_response: If True, returns the service response data (for services
-                           that support SupportsResponse.ONLY or SupportsResponse.OPTIONAL)
+            return_response: Request response data from a service that supports it.
 
         Returns:
             Service response data - list of affected states normally, or dict with
@@ -736,7 +566,6 @@ class HomeAssistantClient:
         A 401 means Home Assistant refused before running the service, so the
         WebSocket retry cannot apply it twice.
         """
-        # Build query params for return_response
         params = {}
         if return_response:
             params["return_response"] = "true"
@@ -744,7 +573,7 @@ class HomeAssistantClient:
         try:
             result = await self._request(
                 "POST",
-                f"/services/{domain}/{service}",
+                service_rest_path(domain, service),
                 json=payload,
                 params=params if params else None,
             )
@@ -755,11 +584,9 @@ class HomeAssistantClient:
                 domain, service, payload, return_response
             )
 
-        # When return_response is True, HA returns a dict with service_response key
+        # Core's {changed_states, service_response} envelope, or ``{}`` (non-JSON).
         if return_response:
-            if isinstance(result, dict):
-                return result
-            return {"service_response": result}
+            return result
 
         # Normal behavior: return list of affected states
         if isinstance(result, list):
@@ -780,36 +607,34 @@ class HomeAssistantClient:
         ``http.ban`` counts; over WebSocket the refusal is only an error
         (#2546). WebSocket reports no changed states, so that list is empty.
         """
-        reply = await self.send_websocket_message(
-            {
-                "type": "call_service",
-                "domain": domain,
-                "service": service,
-                "service_data": payload,
-                "return_response": return_response,
-            }
-        )
-        if not reply.get("success"):
-            error = str(reply.get("error", "Service call failed"))
-            if error.removeprefix("Command failed: ") == "Unauthorized":
+        try:
+            result = await self.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": domain,
+                    "service": service,
+                    "service_data": payload,
+                    "return_response": return_response,
+                }
+            )
+        except HomeAssistantCommandError as refusal:
+            if service_call_unauthorized(refusal.code, str(refusal)):
                 raise HomeAssistantAdminRequiredError(
                     f"Service {domain}.{service} is admin-only in Home Assistant "
                     "and this token's user is not an administrator"
-                )
-            raise HomeAssistantAPIError(
-                f"API error: 400 - {error}",
-                status_code=400,
-                response_data={"message": error},
-            )
+                ) from refusal
+            raise
         if return_response:
-            result = reply.get("result") or {}
-            return {"changed_states": [], "service_response": result.get("response")}
+            return {
+                "changed_states": [],
+                "service_response": (result or {}).get("response"),
+            }
         return []
 
-    async def get_services(self) -> dict[str, Any]:
+    async def get_services(self) -> list[dict[str, Any]]:
         """Get all available services."""
         logger.debug("Fetching available services")
-        return await self._request("GET", "/services")
+        return cast("list[dict[str, Any]]", await self._request("GET", "/services"))
 
     async def get_logbook(
         self,
@@ -817,7 +642,7 @@ class HomeAssistantClient:
         start_time: str | None = None,
         end_time: str | None = None,
         context_id: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, Any]] | None:
         """
         Get logbook entries.
 
@@ -828,7 +653,7 @@ class HomeAssistantClient:
             context_id: Optional context ID filter - used as query parameter
 
         Returns:
-            Logbook entries
+            Logbook entries, or None when the reply was not a row list.
         """
         logger.debug(
             f"Fetching logbook entries for entity: {entity_id}, start: {start_time}, end: {end_time}, context: {context_id}"
@@ -852,8 +677,7 @@ class HomeAssistantClient:
         result = await self._request("GET", endpoint, params=params)
         if isinstance(result, list):
             return result
-        else:
-            return []
+        return None
 
     async def fire_event(
         self, event_type: str, data: dict[str, Any] | None = None
@@ -872,23 +696,6 @@ class HomeAssistantClient:
 
         payload = data or {}
         return await self._request("POST", f"/events/{event_type}", json=payload)
-
-    async def render_template(self, template: str) -> str:
-        """
-        Render Home Assistant template.
-
-        Args:
-            template: Template string
-
-        Returns:
-            Rendered template
-        """
-        logger.debug("Rendering template")
-
-        payload = {"template": template}
-        response = await self._request("POST", "/template", json=payload)
-        result = response.get("result")
-        return str(result) if result is not None else ""
 
     async def check_config(self) -> dict[str, Any]:
         """Check Home Assistant configuration."""
@@ -948,7 +755,7 @@ class HomeAssistantClient:
           ``APIErrorLog`` view (``api/__init__.py:89-90``) never registers.
           The hassio proxy reaches the same underlying log stream.
         - **External client → Container/pip HA** (neither of the above):
-          keep the historical ``/api/error_log`` proxy path.
+          the whole-file ``/api/error_log``.
 
         The two Supervisor-backed branches express the window as a journald
         ``Range`` header, either anchored on the newest entry (integer
@@ -994,14 +801,13 @@ class HomeAssistantClient:
 
                 if isinstance(offset, str):
                     raise HomeAssistantAPIError(
-                        "Cursor-token paging needs a Supervisor-backed install; "
-                        "the container /api/error_log endpoint has no cursor"
+                        "A cursor token cannot be continued without the HA-MCP "
+                        "component on this install; start a new read without the token"
                     )
-                logger.debug("Fetching error log via HA Core proxy (Container/pip)")
-                raw_response = await self._raw_request(
+                response = await self._raw_request(
                     "GET", "/error_log", headers={"Accept": "text/plain"}
                 )
-                return container_page(raw_response.text, window, offset)
+                return container_page(response.text, window, offset)
         except TimeoutError as e:
             raise HomeAssistantConnectionError(
                 f"Timeout fetching the error log after {self.timeout}s: "
@@ -1075,9 +881,9 @@ class HomeAssistantClient:
         Branch on ``is_running_in_addon()``, which requires a truthy
         ``SUPERVISOR_TOKEN`` and excludes ``HA_MCP_EMBEDDED``: inside the app
         (add-on) container goes directly to the Supervisor
-        REST API at ``http://supervisor/addons/{slug}/logs`` with the
-        Supervisor token. The HA Core proxy at
-        ``/api/hassio/addons/{slug}/logs`` rejects this token+path combination
+        REST API at ``http://supervisor/addons/{slug}/logs`` (over the app's
+        socket when it has one). The HA Core proxy at
+        ``/api/hassio/addons/{slug}/logs`` rejects an app's request for this path
         on current HA Core releases (see #1116) — the direct path bypasses
         HA Core entirely and is the documented Supervisor contract.
 
@@ -1165,7 +971,6 @@ class HomeAssistantClient:
         self,
         path: str,
         lines: int | None = None,
-        offset: int | None = None,
     ) -> str:
         """Fetch ``text/plain`` logs from a Supervisor REST endpoint.
 
@@ -1176,23 +981,16 @@ class HomeAssistantClient:
           multicast}) for system-service logs
 
         ``lines`` maps to the endpoint's ``?lines=`` journald-window query
-        param; omitted → Supervisor's 100-line default window. Adding
-        ``offset`` switches the same window to a ``Range: entries=`` header
-        (see ``_journald_range_header``), which is the only form that can
-        address an older window. The two forms are mutually exclusive on the
-        wire — Supervisor tests ``if "lines" in request.query`` first and
-        ignores a ``Range`` header whenever that query param is present — so
-        the offset form sends the window in the header and no query param,
-        rather than a pair that could contradict each other.
+        param; omitted → Supervisor's 100-line default window.
 
         Bypasses ``HomeAssistantClient.httpx_client`` because that client targets
         Home Assistant Core through ``http://supervisor/core/api``, while logs
-        belong to Supervisor at ``http://supervisor``. Plain HTTP here is the
-        platform contract, not a downgrade: Supervisor serves its API over
-        HTTP only (no TLS endpoint or IPC socket exists), on the internal
-        ``hassio`` docker network whose isolation is the boundary protecting
-        the token — see SECURITY.md § "Local network is the trusted zone". Both clients use the same
-        ``SUPERVISOR_TOKEN``; the Core proxy requires ``homeassistant_api``, while
+        belong to Supervisor at ``http://supervisor``. The request goes over
+        the app's Supervisor socket when Supervisor gave it one, otherwise over
+        plain HTTP on the internal ``hassio`` docker network — see
+        SECURITY.md § "Local network is the trusted zone". Over TCP both
+        clients use the same ``SUPERVISOR_TOKEN``; the Core proxy requires
+        ``homeassistant_api``, while
         system-service and arbitrary app-log paths require ``hassio_api`` and
         ``hassio_role: manager``. The recognized-app-token exception is
         ``/addons/self/logs``.
@@ -1213,25 +1011,23 @@ class HomeAssistantClient:
         params: dict[str, Any] = {"no_colors": "true"}
         if lines is not None:
             params["lines"] = lines
-        if offset is not None:
-            # An offset window with no size asked for falls back to the
-            # smallest one the Range syntax can express.
-            size = lines if lines is not None else MIN_LOG_WINDOW_LINES
-            headers["Range"] = range_header(size, offset)
-            params.pop("lines", None)
         logger.debug(
-            "Fetching %s/%s/logs via Supervisor direct (%s)",
+            "Fetching %s/%s/logs via Supervisor direct (lines=%s)",
             get_supervisor_base_url(),
             path,
-            f"range={headers['Range']}" if offset is not None else f"lines={lines}",
+            lines,
         )
         response = await self._supervisor_logs_response(path, headers, params)
         return response.text
 
     async def _supervisor_logs_response(
-        self, path: str, headers: dict[str, str], params: dict[str, Any]
+        self,
+        path: str,
+        headers: dict[str, str],
+        params: dict[str, Any],
+        selection: str = "",
     ) -> httpx.Response:
-        """Send one Supervisor ``/logs`` request and map its failures.
+        """Send one Supervisor ``/logs<selection>`` request and map its failures.
 
         Split from ``_supervisor_logs_get`` so the error-log route can read
         Supervisor's ``X-First-Cursor`` while plain-text callers keep the body.
@@ -1246,7 +1042,7 @@ class HomeAssistantClient:
                 f"Supervisor token absent at call time for /{path}/logs "
                 "(addon-mode gate fired but SUPERVISOR_TOKEN env var not set)"
             )
-        relative_path = f"/{path}/logs"
+        relative_path = f"/{path}/logs{selection}"
 
         try:
             async with asyncio.timeout(self.timeout):
@@ -1327,23 +1123,20 @@ class HomeAssistantClient:
     ) -> str:
         """Fetch HA system-service logs.
 
-        ``service`` must be one of the six Supervisor-managed services:
-        ``supervisor``, ``host``, ``core``, ``dns``, ``audio``, ``multicast``.
-        Caller is responsible for validating ``service``; this helper performs
-        no validation, and unsupported paths are rejected by the selected
-        direct-Supervisor or Core-proxy route.
+        ``service`` is a Supervisor-managed service, such as ``supervisor``,
+        ``host`` or ``core``. This helper performs no validation: the selected
+        direct-Supervisor or Core-proxy route rejects a name it does not serve.
 
         Branch on ``is_running_in_addon()`` — mirror of ``get_addon_logs``:
         inside the app (add-on) container goes directly to Supervisor at
-        ``http://supervisor/{service}/logs`` with the Supervisor token
-        (``hassio_api`` and ``hassio_role: manager`` required). On non-app
+        ``http://supervisor/{service}/logs``, over the app's socket when it has
+        one (``hassio_api`` and ``hassio_role: manager`` required). On non-app
         installs (Docker
         without Supervisor, pip pointing at a normal HA URL),
         falls back to the HA Core proxy at ``/api/hassio/{service}/logs``.
 
         HA Core's hassio proxy accepts ``/cli`` and ``/observer`` too, but
-        Supervisor serves no log route for either, so those always 404; the
-        six slugs here are the ones with a real ``/<slug>/logs`` route.
+        Supervisor serves no log route for either, so those always 404.
         """
         if is_running_in_addon():
             return await self._supervisor_logs_get(service, lines=lines)
@@ -1389,16 +1182,15 @@ class HomeAssistantClient:
         if not identifier.startswith("automation."):
             return identifier
         try:
-            entry = await self.send_websocket_message(
-                {"type": "config/entity_registry/get", "entity_id": identifier}
+            entry = await self.run_ws_command(
+                {"type": "config/entity_registry/get", "entity_id": identifier},
+                expected_error_codes=frozenset({"not_found"}),
             )
-        except HomeAssistantConnectionError as e:
+        except (HomeAssistantConnectionError, HomeAssistantCommandError) as e:
             logger.debug(f"Registry lookup for {identifier} failed: {e}")
-            entry = {}
-        if entry.get("success"):
-            unique_id = (entry.get("result") or {}).get("unique_id")
-            if unique_id:
-                return str(unique_id)
+            entry = None
+        if unique_id := (entry or {}).get("unique_id"):
+            return str(unique_id)
         try:
             state = await self.get_entity_state(identifier)
         except HomeAssistantAPIError as e:
@@ -1433,7 +1225,7 @@ class HomeAssistantClient:
 
         try:
             response = await self._request(
-                "GET", f"/config/automation/config/{unique_id}"
+                "GET", self.config_path("automation", unique_id)
             )
             return response
         except HomeAssistantAPIError as e:
@@ -1509,23 +1301,16 @@ class HomeAssistantClient:
 
         try:
             response = await self._request(
-                "POST", f"/config/automation/config/{unique_id}", json=config
+                "POST", self.config_path("automation", unique_id), json=config
             )
-
-            actual_entity_id = None
-            entity_not_verified = False
-            if wait_for_entity:
-                actual_entity_id = await self._poll_for_automation_entity(unique_id)
-                if not actual_entity_id:
-                    entity_not_verified = True
 
             result: dict[str, Any] = {
                 "unique_id": unique_id,
-                "entity_id": actual_entity_id,
+                "entity_id": None,
                 "result": response.get("result", "ok"),
             }
-            if entity_not_verified:
-                result["entity_not_verified"] = True
+            if wait_for_entity:
+                result.update(await self._poll_for_automation_entity(unique_id))
             return result
         except HomeAssistantAPIError as e:
             if e.status_code == 400:
@@ -1536,25 +1321,19 @@ class HomeAssistantClient:
                 ) from e
             raise
 
-    # Upper-bound budget for the WS-driven discovery wait (and its REST
-    # fallback). Preserves the 6s ceiling PR #1384 tuned for the legacy
-    # cadence loop; the WS path resolves in <1s on the happy path because
-    # ``state_changed`` fires as soon as HA hydrates the new entity. The
-    # cadence tuple itself is gone — uniform polling at ``poll_interval``
-    # is fine when the WS happy path is the primary route. #1389's
-    # cadence-measurement instrumentation also retired with the loop;
-    # the WS waiter logs `time.monotonic()` elapsed via its own debug
-    # line at ``ws_waiters._ws_wait_for_condition``.
-    _POLL_BUDGET_S: float = 6.0
+    # Upper bound of the discovery wait, the 6s PR #1384 tuned; it normally
+    # resolves in <1s, because ``state_changed`` fires as soon as Core has the
+    # new entity.
+    POLL_BUDGET_S: float = 6.0
 
-    async def _poll_for_automation_entity(self, unique_id: str) -> str | None:
-        """Discover the entity_id assigned to a newly created automation.
+    async def _poll_for_automation_entity(self, unique_id: str) -> dict[str, Any]:
+        """What the wait for a newly stored automation's entity found, as fields
+        of the write's result: its ``entity_id``; or none, with
+        ``entity_not_verified``, and ``entity_check_error`` when the wait got no
+        answer. It never raises for that: the automation is stored.
 
-        Delegates to ``wait_for_automation_entity_by_unique_id`` which uses
-        a ``state_changed`` WebSocket subscription filtered on
-        ``new_state.attributes.id == unique_id`` and falls back to REST
-        polling of ``get_states()`` when the WebSocket is unavailable.
-        See #1152 / #1395 for context.
+        ``wait_for_automation_entity_by_unique_id`` watches ``state_changed``
+        events for ``new_state.attributes.id == unique_id``. See #1152 / #1395.
         """
         # Local import: ``ws_waiters`` imports from ``rest_client`` for
         # the typed-error classes, so a module-level import here would be
@@ -1563,24 +1342,19 @@ class HomeAssistantClient:
 
         try:
             entity_id = await wait_for_automation_entity_by_unique_id(
-                self, unique_id, timeout=self._POLL_BUDGET_S
+                self, unique_id, timeout=self.POLL_BUDGET_S
             )
         except HomeAssistantError as e:
             # Narrow catch: programming bugs (TypeError/KeyError/etc.) propagate.
-            # Mirrors test-side _POLLING_TRANSIENT_ERRORS in
-            # tests/src/e2e/utilities/wait_helpers.py and styleguide §
-            # "Exception Handling in Test Polling Loops".
             logger.warning(
                 f"Failed to discover entity_id for unique_id {unique_id}: {e}",
                 exc_info=True,
             )
-            return None
-
-        if entity_id is not None:
-            logger.debug(
-                f"Found actual entity_id for unique_id {unique_id}: {entity_id}"
-            )
-        return entity_id
+            return {"entity_not_verified": True, "entity_check_error": e}
+        if entity_id is None:
+            return {"entity_not_verified": True}
+        logger.debug(f"Found actual entity_id for unique_id {unique_id}: {entity_id}")
+        return {"entity_id": entity_id}
 
     async def delete_automation_config(self, identifier: str) -> dict[str, Any]:
         """
@@ -1600,7 +1374,7 @@ class HomeAssistantClient:
 
         try:
             response = await self._request(
-                "DELETE", f"/config/automation/config/{unique_id}"
+                "DELETE", self.config_path("automation", unique_id)
             )
             return {
                 "identifier": identifier,
@@ -1609,11 +1383,7 @@ class HomeAssistantClient:
                 "operation": "deleted",
             }
         except HomeAssistantAPIError as e:
-            # Core's DELETE answers a missing id with 400, not 404.
-            if (
-                e.status_code == 400
-                and (e.response_data or {}).get("message") == "Resource not found"
-            ):
+            if e.config_not_found:
                 raise HomeAssistantAPIError(
                     f"Automation not found: {identifier} (unique_id: {unique_id})",
                     status_code=404,
@@ -1777,17 +1547,12 @@ class HomeAssistantClient:
         subentry_type: str,
         *,
         subentry_id: str | None = None,
-        show_advanced_options: bool | None = None,
     ) -> dict[str, Any]:
         """Start a config subentry create or reconfigure flow."""
-        # HA 2026.6+ treats show_advanced_options as a no-op; keep passing it
-        # for older HA versions until the server-side property is removed.
         # HA requires the handler as [parent_entry_id, subentry_type].
         payload: dict[str, Any] = {"handler": [entry_id, subentry_type]}
         if subentry_id is not None:
             payload["subentry_id"] = subentry_id
-        if show_advanced_options is not None:
-            payload["show_advanced_options"] = show_advanced_options
 
         logger.debug(
             "Starting config subentry flow for entry %s and type %s",
@@ -1818,21 +1583,21 @@ class HomeAssistantClient:
             "DELETE", f"/config/config_entries/subentries/flow/{flow_id}"
         )
 
-    async def list_config_subentries(self, entry_id: str) -> dict[str, Any]:
+    async def list_config_subentries(self, entry_id: str) -> list[dict[str, Any]]:
         """List subentries for a config entry."""
-        logger.debug("Listing config subentries for entry: %s", entry_id)
-        return await self.send_websocket_message(
+        rows: list[dict[str, Any]] = await self.run_ws_command(
             {"type": "config_entries/subentries/list", "entry_id": entry_id}
         )
+        return rows
 
     async def delete_config_subentry(
         self,
         entry_id: str,
         subentry_id: str,
-    ) -> dict[str, Any]:
+    ) -> None:
         """Delete a config subentry."""
         logger.debug("Deleting config subentry %s for entry %s", subentry_id, entry_id)
-        return await self.send_websocket_message(
+        await self.run_ws_command(
             {
                 "type": "config_entries/subentries/delete",
                 "entry_id": entry_id,
@@ -1840,42 +1605,16 @@ class HomeAssistantClient:
             }
         )
 
-    async def list_config_entries(self) -> list[dict[str, Any]]:
-        """List all config entries from Home Assistant."""
-        logger.debug("Listing Home Assistant config entries")
-        entries: Any = await self._request("GET", "/config/config_entries/entry")
+    async def list_config_entries(self, **params: str) -> list[dict[str, Any]]:
+        """List Home Assistant's config entries; ``params`` are Core's filters."""
+        path = "/config/config_entries/entry"
+        entries: Any = await self._request("GET", path, params=params or None)
         if not isinstance(entries, list):
             raise HomeAssistantAPIError(
                 "Unexpected response format from config entries API",
                 status_code=500,
             )
         return [dict(entry) for entry in entries if isinstance(entry, dict)]
-
-    async def _list_registry(self, ws_type: str, label: str) -> list[dict[str, Any]]:
-        """Read a registry list, raising rather than returning a partial one.
-
-        Callers use "empty" to mean the entry genuinely has nothing registered,
-        so a malformed response must never degrade to [].
-        """
-        response = await self.send_websocket_message({"type": ws_type})
-        result: Any = response.get("result") if isinstance(response, dict) else None
-        if not isinstance(result, list) or not all(
-            isinstance(item, dict) for item in result
-        ):
-            detail = response.get("error") if isinstance(response, dict) else response
-            raise HomeAssistantAPIError(
-                f"Unexpected response from {label} registry API: {detail!r}",
-                status_code=500,
-            )
-        return [dict(item) for item in result]
-
-    async def list_entity_registry(self) -> list[dict[str, Any]]:
-        """List Home Assistant's entity registry through the official WebSocket API."""
-        return await self._list_registry("config/entity_registry/list", "entity")
-
-    async def list_device_registry(self) -> list[dict[str, Any]]:
-        """List Home Assistant's device registry through the official WebSocket API."""
-        return await self._list_registry("config/device_registry/list", "device")
 
     async def get_config_entry(self, entry_id: str) -> dict[str, Any]:
         """Get one config entry; see :mod:`.config_entry_read` for the routes.
@@ -1886,7 +1625,7 @@ class HomeAssistantClient:
             entry's connection settings and credentials are not in it.
 
         Raises:
-            HomeAssistantAPIError: 404 if not found; Core's other errors
+            HomeAssistantAPIError: with status 404 only when it is not found.
         """
         from .config_entry_read import read_config_entry
 
@@ -1912,273 +1651,64 @@ class HomeAssistantClient:
         logger.debug(f"Deleting config entry: {entry_id}")
         return await self._request("DELETE", f"/config/config_entries/entry/{entry_id}")
 
-    async def send_websocket_message(
+    async def run_ws_command(
         self,
         message: dict[str, Any],
         *,
         expected_error_codes: frozenset[str] = frozenset(),
-    ) -> dict[str, Any]:
-        """Send message via WebSocket and wait for response.
+        listen: float | None = None,
+    ) -> Any:
+        """Send a WebSocket command and return the ``result`` Core answers with.
 
-        A Home Assistant error whose code is in ``expected_error_codes`` is an
-        answer the caller handles, so it is logged at debug, not error.
-
-        Uses a per-client WebSocket connection keyed to the client's own
-        credentials (base_url + token). This ensures OAuth mode uses the
-        real HA credentials from the token claims, not the global sentinel
-        settings.
+        Core's refusal raises ``HomeAssistantCommandError`` with its code;
+        see ``ws_command.send_ws_command``, also for ``listen``.
         """
-        from .websocket_client import get_websocket_client
+        return await send_ws_command(
+            self, message, expected_error_codes=expected_error_codes, listen=listen
+        )
 
-        max_retries = 2
-        retry_delay = 0.5  # seconds
-        # Whether an earlier attempt got past acquisition, so may have sent.
-        sent_before = False
-
-        for attempt in range(max_retries):
-            # Whether the failure happened before a usable connection existed.
-            acquiring = True
-            try:
-                # Use per-client WebSocket keyed to this client's credentials
-                # (verify_ssl included so a verify_ssl=False client never
-                # shares a default-verification pooled connection).
-                ws_client = await get_websocket_client(
-                    url=self.base_url,
-                    token=self.token,
-                    verify_ssl=self.verify_ssl,
-                )
-                acquiring = False
-
-                # render_template is a subscription; see _handle_render_template.
-                if message.get("type") == "render_template":
-                    return await self._handle_render_template(ws_client, message)
-
-                # Extract command type and parameters for other commands
-                message_copy = message.copy()
-                command_type = message_copy.pop("type")
-                result = await ws_client.send_command(command_type, **message_copy)
-
-                return result
-
-            except Exception as e:
-                error_str = str(e)
-                is_403 = "403" in error_str and "Forbidden" in error_str
-
-                # Transient 403 (rate limiting / reverse proxy throttling): retry
-                # before deciding anything, since the next attempt may succeed.
-                if is_403 and attempt < max_retries - 1:
-                    logger.warning(
-                        f"WebSocket 403 error (attempt {attempt + 1}/{max_retries}), "
-                        f"retrying after {retry_delay}s: {error_str}"
-                    )
-                    await asyncio.sleep(retry_delay)
-                    sent_before = sent_before or not acquiring
-                    continue
-
-                # Phase first, type second. Failing before a client exists is
-                # transport evidence whatever was raised: an auth failure or the
-                # pool-lock guard's bare ``Exception`` is no no-answer class.
-                # Past acquisition only those classes count (``send_command``
-                # re-raises the original ``ConnectionClosed`` /
-                # ``ConnectionResetError`` to keep writes at-most-once); anything
-                # else is Home Assistant's own answer or a local bug.
-                if acquiring or isinstance(e, _NO_ANSWER_ERRORS):
-                    # One error channel for "no answer came back" (#1947): the
-                    # caller decides the policy. Callers that legitimately continue
-                    # on a missing answer catch this and say in ``warnings`` what
-                    # they skipped; callers whose output would read as a negative
-                    # finding let it propagate.
-                    logger.error(
-                        f"WebSocket transport failed ({message.get('type')}): {e}"
-                    )
-                    if acquiring and not sent_before:
-                        # No attempt obtained a client, so nothing was sent.
-                        raise HomeAssistantCommandNotSent(error_str) from e
-                    if isinstance(e, HomeAssistantConnectionError) and not (
-                        sent_before and isinstance(e, HomeAssistantCommandNotSent)
-                    ):
-                        # Re-raised unchanged so subtypes and the traceback
-                        # survive; not "never sent" once an attempt may have sent.
-                        raise
-                    raise HomeAssistantConnectionError(error_str) from e
-
-                # Deliberate asymmetry (#1966 review item 8): a 403 that
-                # exhausts its retries DURING acquisition is transport death -
-                # no client was ever obtained - so it raises and loses the
-                # reverse-proxy suggestions below. The 403 text survives in the
-                # message, and returning a soft envelope there instead would
-                # put a blocked transport back on the degrade path this change
-                # exists to close. Past acquisition the socket is alive and HA
-                # (or a proxy) answered, so the tailored suggestions apply.
-                if is_403:
-                    logger.error(
-                        f"WebSocket 403 error after {max_retries} attempts: {error_str}"
-                    )
-                    return {
-                        "success": False,
-                        "error": f"WebSocket request blocked (403 Forbidden): {error_str}",
-                        "error_code": getattr(e, "code", None),
-                        "suggestions": [
-                            "This may be caused by a reverse proxy or security filter",
-                            "Try simplifying the request (e.g., shorter templates, fewer parameters)",
-                            "If using complex templates, try breaking them into smaller parts",
-                            "Check if your Home Assistant is behind a reverse proxy with security rules",
-                        ],
-                    }
-
-                # Name the command in the log line: a bare "Command failed:
-                # Unknown command." is undiagnosable from a user's log
-                # (issue #1889 took a live reproduction to attribute).
-                code = getattr(e, "code", None)
-                logger.log(
-                    logging.DEBUG if code in expected_error_codes else logging.ERROR,
-                    f"WebSocket message failed ({message.get('type')}): {e}",
-                )
-                # Preserve HA's structured error code (e.g. ``not_found``) so callers
-                # can distinguish HA's authoritative verdict from a transient failure
-                # instead of only seeing the stringified message.
-                return {
-                    "success": False,
-                    "error": str(e),
-                    "error_code": getattr(e, "code", None),
-                }
-
-        # Unreachable: every attempt either returns, raises, or ``continue``s,
-        # and the last attempt cannot ``continue`` (the 403 branch guards on
-        # ``attempt < max_retries - 1``). Assert rather than return a
-        # contextless failure envelope that would read as a soft error.
-        raise AssertionError("send_websocket_message loop exited without a result")
-
-    async def _handle_render_template(
-        self, ws_client: Any, message: dict[str, Any]
+    async def collect_ws_command(
+        self, message: dict[str, Any], listen: float
     ) -> dict[str, Any]:
-        """Render a template, keeping the errors and warnings HA reports.
-
-        ``render_template`` opens a subscription. With ``report_errors`` HA sends
-        each template error or warning as an ``{"error", "level"}`` event,
-        possibly before the result frame (#2522). The first ERROR event or
-        ``{"result", "listeners"}`` event is the render's verdict; WARNING
-        events seen before it are returned in ``warnings`` whatever the
-        outcome. Without ``report_errors`` HA only logs a failed render and
-        never sends a verdict, so the wait runs out (``no_verdict``). The
-        subscription is released in every case, or HA keeps re-rendering the
-        template on every relevant state change for the life of the socket.
-        """
-        template = message.get("template")
-        template_timeout = message.get("timeout", 3)
-        report_errors = message.get("report_errors", True)
-        params: dict[str, Any] = {
-            "template": template,
-            "timeout": template_timeout,
-            "report_errors": report_errors,
-        }
-        if message.get("strict"):
-            params["strict"] = True
-        if message.get("variables") is not None:
-            params["variables"] = message["variables"]
-
-        try:
-            sub_id, queue = await ws_client.subscribe_command(
-                "render_template", wait_timeout=template_timeout + 2, **params
-            )
-        except HomeAssistantCommandError as e:
-            # A rejection of the command itself: the render exceeded its
-            # timeout, or the template/variables failed HA's schema.
-            return {
-                "success": False,
-                "error": str(e).removeprefix(
-                    "subscribe_command('render_template') failed: "
-                ),
-                "error_code": e.code,
-                "template": template,
-            }
-        except TimeoutError:
-            # Template-level, not transport-level: the wait budget here is the
-            # caller's own ``timeout`` (default 3s) plus two seconds, and a
-            # template that is merely slow to render leaves the socket healthy.
-            # Deliberately NOT treated as a dead transport, unlike the 30s
-            # round-trip ``HomeAssistantCommandTimeout`` in ``send_command``.
-            return {
-                "success": False,
-                "error": "Event timeout - template result not received",
-                "no_verdict": True,
-                "template": template,
-            }
-        except Exception as e:
-            if isinstance(e, _NO_ANSWER_ERRORS):
-                # Let the caller's classification decide. Returning an envelope
-                # here would route a transport death around the fail-loud policy
-                # in ``send_websocket_message`` — the very swallow this branch
-                # used to hide (#1947).
-                raise
-            # Neither Home Assistant's answer nor a dead transport: a fault on
-            # this side. Flagged so the tool does not present it as an error
-            # in the caller's template.
-            logger.exception("render_template failed on the client side")
-            return {
-                "success": False,
-                "error": str(e),
-                "client_error": True,
-                "template": template,
-            }
-
-        try:
-            return await _read_render_verdict(
-                queue, template, template_timeout + 2, report_errors
-            )
-        finally:
-            await ws_client.release_subscription(sub_id)
+        """Core's ``result`` beside the ``events`` of ``listen`` seconds; see
+        ``ws_command.send_ws_command``."""
+        collected: dict[str, Any] = await self.run_ws_command(message, listen=listen)
+        return collected
 
     async def _resolve_script_id(self, identifier: str) -> str:
-        """
-        Resolve a script identifier to its storage key via the entity registry.
+        """Resolve a script identifier to its storage key.
 
-        Scripts may be renamed in the HA UI, changing the entity_id but keeping
-        the original storage key. This method looks up the entity registry via
-        WebSocket to find the actual storage key (unique_id).
-
-        Unlike automations (which expose their storage key in state attributes),
-        scripts require a WebSocket entity registry lookup.
-
-        Args:
-            identifier: Script ID (with or without 'script.' prefix)
-
-        Returns:
-            The storage key for the configuration API
+        A UI rename changes the entity_id but keeps the storage key, which the
+        registry holds as the entity's ``unique_id``. ``script.<x>`` names that
+        entity, or key ``<x>`` when the registry names none; a failed lookup of
+        it raises (:meth:`_registry_entry`). A bare id that is itself a
+        storage key names that script, not another one whose entity is
+        ``script.<id>``: the config is read when the registry key of
+        ``script.<id>`` differs from the bare id, and a failure of that read
+        other than a 404 propagates.
         """
         bare_id = identifier.removeprefix("script.")
-        entity_id = f"script.{bare_id}"
-        try:
-            result = await self.send_websocket_message(
-                {"type": "config/entity_registry/get", "entity_id": entity_id}
-            )
-            if result.get("success") is not False:
-                unique_id = result.get("result", {}).get("unique_id")
-                if unique_id:
-                    if unique_id != bare_id:
-                        logger.debug(
-                            f"Resolved script entity_id {entity_id} to storage key {unique_id}"
-                        )
-                    return str(unique_id)
-        except HomeAssistantConnectionError:
-            # A dead transport must not become a silent guess: the fallback
-            # below assumes the storage key equals the bare entity_id, which is
-            # exactly what a UI rename breaks. Guessing it on a write path
-            # writes a NEW object under the wrong key instead of updating the
-            # renamed one, so let the caller fail loud (#1947).
-            raise
-        except Exception:
-            logger.debug(
-                f"Entity registry lookup failed for {entity_id}, using bare id: {bare_id}",
-                exc_info=True,  # Log full traceback for better debugging
-            )
+        unique_id = (await self._registry_entry("script", identifier) or {}).get(
+            "unique_id"
+        )
+        qualified = identifier != bare_id
+        # Another key only from script.<bare_id>'s entry: the script tools'
+        # entity_registration.script_entity_id and post_write_entity rely on it.
+        if unique_id and (
+            qualified
+            or unique_id == bare_id
+            or not await self._config_exists("script", bare_id)
+        ):
+            return str(unique_id)
         return bare_id
 
-    async def get_script_config(self, script_id: str) -> dict[str, Any]:
-        """Get Home Assistant script configuration by script_id."""
-        resolved_id = await self._resolve_script_id(script_id)
+    async def get_script_config(
+        self, script_id: str, resolved_id: str | None = None
+    ) -> dict[str, Any]:
+        """A script's config by script_id; ``resolved_id`` is a known key."""
+        resolved_id = resolved_id or await self._resolve_script_id(script_id)
         try:
-            endpoint = f"config/script/config/{resolved_id}"
+            endpoint = self.config_path("script", resolved_id)
             response = await self._request("GET", endpoint)
 
             return {"success": True, "script_id": resolved_id, "config": response}
@@ -2202,9 +1732,9 @@ class HomeAssistantClient:
     ) -> dict[str, Any]:
         """Create or update Home Assistant script configuration.
 
-        ``resolved_id``, when provided, is the already-resolved storage key used
-        as the write target (the caller ran :meth:`_resolve_script_id`),
-        skipping the redundant entity-registry lookup. ``script_id`` stays the
+        ``resolved_id``, when provided, is the storage key written under,
+        unresolved: a key the caller resolved with :meth:`_resolve_script_id`,
+        or a bare key that must not be resolved (a backup restore). ``script_id`` stays the
         CALLER's identifier and is used only to default a missing ``alias`` — a
         renamed script (whose storage key differs from the entity slug the
         caller passed) keeps its caller-facing name rather than resetting the
@@ -2216,20 +1746,13 @@ class HomeAssistantClient:
             else await self._resolve_script_id(script_id)
         )
         try:
-            endpoint = f"config/script/config/{write_id}"
+            endpoint = self.config_path("script", write_id)
 
             # Default a missing alias from the CALLER's ``script_id`` (not
             # ``write_id``) so a renamed script's user-visible name is preserved
             # instead of being reset to the storage key.
             if "alias" not in config:
-                config["alias"] = script_id
-
-            # Validate that either sequence or use_blueprint is present
-            if "sequence" not in config and "use_blueprint" not in config:
-                raise ValueError(
-                    "Script configuration must include either 'sequence' (regular scripts) "
-                    "or 'use_blueprint' (blueprint-based scripts)"
-                )
+                config["alias"] = script_id.removeprefix("script.")
 
             response = await self._request("POST", endpoint, json=config)
 
@@ -2237,17 +1760,17 @@ class HomeAssistantClient:
                 "success": True,
                 "script_id": write_id,
                 "result": response.get("result", "ok"),
-                "operation": "created" if response.get("result") == "ok" else "updated",
             }
         except Exception as e:
             logger.error(f"Failed to upsert script config for {script_id}: {e}")
             raise
 
     async def delete_script_config(self, script_id: str) -> dict[str, Any]:
-        """Delete Home Assistant script configuration."""
-        resolved_id = await self._resolve_script_id(script_id)
+        """A bare id is deleted under that key unresolved; script.<x> resolves."""
+        bare = not script_id.startswith("script.")
+        resolved_id = script_id if bare else await self._resolve_script_id(script_id)
         try:
-            endpoint = f"config/script/config/{resolved_id}"
+            endpoint = self.config_path("script", resolved_id)
             response = await self._request("DELETE", endpoint)
 
             return {
@@ -2257,92 +1780,121 @@ class HomeAssistantClient:
                 "operation": "deleted",
             }
         except HomeAssistantAPIError as e:
-            if e.status_code == 404:
+            if e.config_not_found:
                 msg = f"Script not found: {script_id}"
                 if resolved_id != script_id:
                     msg += f" (resolved storage key: {resolved_id})"
                 raise HomeAssistantAPIError(msg, status_code=404) from e
-            elif e.status_code == 405:
-                raise HomeAssistantAPIError(
-                    f"Cannot delete script '{script_id}': The HTTP DELETE method is blocked. "
-                    f"This typically occurs when running ha-mcp as a Home Assistant add-on, because "
-                    f"the Supervisor ingress proxy only allows GET and POST requests. "
-                    f"It may also occur if the script is defined in YAML configuration files. "
-                    f"WORKAROUNDS: "
-                    f"(1) Use ha-mcp via pip, Docker, or as an external MCP server instead of the add-on. "
-                    f"(2) Use a long-lived access token to connect directly to Home Assistant's API. "
-                    f"(3) If the script is YAML-defined, edit the configuration file directly. "
-                    f"(4) As a fallback, disable the script and rename it with a 'DELETE_' prefix "
-                    f"(e.g., 'DELETE_{script_id}') so you can identify and manually delete it later "
-                    f"via the Home Assistant UI (Settings > Automations & Scenes > Scripts).",
-                    status_code=405,
-                ) from e
             raise
 
     async def _resolve_scene(self, identifier: str) -> SceneResolution:
         """Resolve a scene identifier to its storage key AND registry metadata.
 
-        Backs :meth:`resolve_scene_id`. Returns the storage key together with
-        ``registry_hit`` (did the entity actually resolve?) and ``platform`` - the
-        two signals a bare storage key throws away. Callers that hit a config-API
-        404 need ``registry_hit`` to tell "entity missing" from "entity exists but
-        has no editable storage config", and ``platform`` to name the owning
-        integration in the resulting error (issue #1971).
-
-        Args:
-            identifier: Scene ID (with or without ``scene.`` prefix)
-
-        Returns:
-            A :class:`SceneResolution`. On any lookup failure it falls back to the
-            bare id with ``registry_hit=False`` - a write path must not treat the
-            guessed bare id as a confirmed resolve.
+        Backs :meth:`resolve_scene_id`. With the component, a bare id first
+        names the scene Core registered under it, loaded or disabled, wherever
+        its YAML defines it; an entry Core no longer loads (a removed YAML
+        scene) names nothing. Then a bare id that is a storage key wins over
+        another scene whose entity is ``scene.<id>``, else names that scene;
+        ``scene.<id>`` raises SceneIdNotAnEntityError when no such entity exists
+        but key ``<id>`` holds a scene. Otherwise the registry decides; a
+        failed registry or config read raises.
         """
+        # Local import: component_config_reads imports this module.
+        from ..tools.component_config_reads import scenes_with_id
+
         bare_id = identifier.removeprefix("scene.")
-        entity_id = f"scene.{bare_id}"
+        qualified = identifier != bare_id
+        rows = None if qualified else await scenes_with_id(self, bare_id)
+        for row in rows or []:
+            disabled = bool(row.get("disabled_by"))
+            if row["loaded"] or disabled:
+                return SceneResolution(
+                    bare_id, True, "homeassistant", row["entity_id"], disabled
+                )
+        own = f"scene.{bare_id}".lower()  # Core keeps entity_ids lowercase
+        if any(row["entity_id"] == own for row in rows or []):
+            return SceneResolution(bare_id, False, None, leftover=True)
+        entry = await self._registry_entry("scene", identifier)
+        unchecked = not qualified and rows is None
+        fallback = SceneResolution(bare_id, False, None, id_unchecked=unchecked)
+        if entry and entry.get("unique_id"):
+            key, platform = str(entry["unique_id"]), entry.get("platform")
+            disabled = bool(entry.get("disabled_by"))
+            registered = SceneResolution(key, True, platform, disabled=disabled)
+            if qualified or key == bare_id:
+                return registered
+            stored = await self._config_exists("scene", bare_id)
+            return fallback if stored else registered
+        if qualified and entry is None and await self._config_exists("scene", bare_id):
+            raise SceneIdNotAnEntityError(identifier, bare_id)
+        return fallback
+
+    async def _registry_entry(
+        self, domain: str, identifier: str
+    ) -> dict[str, Any] | None:
+        """The registry entry of ``<domain>.<id>``, None when the registry has
+        none or Core refuses ``<domain>.<id>`` as an entity_id.
+
+        Any other failure is no answer, and a guess could reach another object:
+        it raises, except for a bare id that is a storage key, which names that
+        object anyway. A dead transport propagates too, so a renamed object's
+        update is not written under a guessed key (#1947).
+        """
+        bare_id = identifier.removeprefix(f"{domain}.")
+        entity_id = f"{domain}.{bare_id}"
+        answers = frozenset({"not_found", "invalid_format"})
         try:
-            result = await self.send_websocket_message(
-                {"type": "config/entity_registry/get", "entity_id": entity_id}
+            entry: dict[str, Any] | None = await self.run_ws_command(
+                {"type": "config/entity_registry/get", "entity_id": entity_id},
+                expected_error_codes=answers,
             )
-            if result.get("success") is not False:
-                entry = result.get("result") or {}
-                unique_id = entry.get("unique_id")
-                if unique_id:
-                    if unique_id != bare_id:
-                        logger.debug(
-                            f"Resolved scene entity_id {entity_id} to storage key {unique_id}"
-                        )
-                    return SceneResolution(
-                        storage_key=str(unique_id),
-                        registry_hit=True,
-                        platform=entry.get("platform"),
-                    )
-        except HomeAssistantConnectionError:
-            # A dead transport must not become a silent guess: the fallback
-            # below assumes the storage key equals the bare entity_id, which is
-            # exactly what a UI rename breaks. Guessing it on a write path
-            # writes a NEW object under the wrong key instead of updating the
-            # renamed one, so let the caller fail loud (#1947).
+        except HomeAssistantCommandError as refusal:
+            if refusal.code in answers or (
+                identifier == bare_id and await self._config_exists(domain, bare_id)
+            ):
+                return None
+            raise refusal.reworded(
+                f"Could not look up {entity_id}: {refusal}"
+            ) from refusal
+        return entry or {}
+
+    @staticmethod
+    def path_segment(value: str) -> str:
+        """``value`` as one path segment, so a caller's id reaches no other endpoint:
+        every reserved character encoded (``/``, ``?`` and ``#`` among them), and a
+        bare ``.`` or ``..`` too, which the HTTP client resolves as a dot segment."""
+        if value in (".", ".."):
+            return value.replace(".", "%2E")
+        return quote(value, safe="")
+
+    @staticmethod
+    def state_path(entity_id: str) -> str:
+        """Core's state API path for ``entity_id``, kept to one segment."""
+        return f"states/{HomeAssistantClient.path_segment(entity_id)}"
+
+    @staticmethod
+    def config_path(domain: str, key: str) -> str:
+        """Core's config API path for ``key``, kept to one segment."""
+        return f"config/{domain}/config/{HomeAssistantClient.path_segment(key)}"
+
+    async def _config_exists(self, domain: str, storage_key: str) -> bool:
+        """Whether Core's config API holds a ``domain`` config under ``storage_key``."""
+        try:
+            await self._request("GET", self.config_path(domain, storage_key))
+        except HomeAssistantAPIError as e:
+            if e.status_code == 404:
+                return False
             raise
-        except Exception:
-            logger.debug(
-                f"Entity registry lookup failed for {entity_id}, using bare id: {bare_id}",
-                exc_info=True,
-            )
-        return SceneResolution(storage_key=bare_id, registry_hit=False, platform=None)
+        return True
 
     async def resolve_scene_id(self, identifier: str) -> str:
         """
-        Resolve a scene identifier to its storage key via the entity registry.
+        Resolve a scene identifier to its storage key (:meth:`_resolve_scene`).
 
         Scenes may be renamed in the HA UI, changing the entity_id but keeping
-        the original storage key. Like :meth:`_resolve_script_id`, this returns
-        the bare storage key and needs a WebSocket entity registry lookup because
-        the state attributes do not surface it; the parity ends there, since the
-        underlying :meth:`_resolve_scene` additionally carries registry metadata
-        (``registry_hit``/``platform``) that the script resolver has no analogue for.
-
-        Thin wrapper over :meth:`_resolve_scene` for callers that only need the
-        storage key (e.g. the write path); the read/delete paths use the richer
+        the original storage key; the registry also holds a scene that has no
+        state (a disabled one). Thin wrapper for callers that only need the
+        key (e.g. the write path); the read/delete paths use the richer
         :class:`SceneResolution` directly.
 
         Args:
@@ -2354,21 +1906,16 @@ class HomeAssistantClient:
         return (await self._resolve_scene(identifier)).storage_key
 
     async def _scene_state_exists(self, storage_key: str) -> bool:
-        """Return True if ``scene.<storage_key>`` exists in the state machine.
-
-        An ``id``-less YAML scene has no registry ``unique_id`` (so
-        ``registry_hit`` is False) yet still registers a state-machine entity.
-        This one-shot existence check separates that real-but-not-storage scene
-        from a genuinely-absent one after a config-API 404 (issue #1971). A 404
-        here is a clean "absent"; a transport failure propagates (fail loud).
-        """
+        """Whether ``scene.<storage_key>`` has a state: an ``id``-less YAML scene
+        has one but no registry entry (#1971). A 404 is False; another failure
+        raises."""
         try:
             await self.get_entity_state(f"scene.{storage_key}")
-            return True
         except HomeAssistantAPIError as e:
             if e.status_code == 404:
                 return False
             raise
+        return True
 
     async def _raise_scene_config_404(
         self,
@@ -2378,23 +1925,21 @@ class HomeAssistantClient:
     ) -> NoReturn:
         """Translate a scene config-API 404 into the right exception.
 
-        When the registry resolve succeeded (``registry_hit``), the entity exists
-        and the 404 means "no editable storage config" → raise
-        :class:`SceneStorageConfigNotFoundError` carrying the platform. On a
-        registry miss the entity may still be an ``id``-less YAML scene, which has
-        no registry ``unique_id`` yet exists in the state machine: a state hit
-        upgrades the 404 to the same not-storage-scene case with ``platform=None``
-        (issue #1971). Only a state miss too is the historic genuinely-absent bare
-        404. The state check is skipped when ``resolution`` is None (the internal
-        ``_resolved`` re-fetch fast path, where a 404 is a genuine disappearance).
-        Always raises.
+        A ``registry_hit``, or a state (:meth:`_scene_state_exists`) on a miss
+        that is no ``leftover``, is a scene without editable storage config
+        (:class:`SceneStorageConfigNotFoundError`, issue #1971); else the 404 is
+        a missing scene. ``resolution`` None (the ``_resolved`` re-fetch) skips
+        the state check: a 404 there is a disappearance.
         """
         if resolution is not None:
             if resolution.registry_hit:
                 raise SceneStorageConfigNotFoundError(
-                    scene_id, platform=resolution.platform, storage_key=resolved_id
+                    resolution.entity_id or scene_id,
+                    platform=resolution.platform,
+                    storage_key=resolved_id,
+                    disabled=resolution.disabled,
                 )
-            if await self._scene_state_exists(resolved_id):
+            if not resolution.leftover and await self._scene_state_exists(resolved_id):
                 raise SceneStorageConfigNotFoundError(
                     scene_id, platform=None, storage_key=resolved_id
                 )
@@ -2434,7 +1979,7 @@ class HomeAssistantClient:
             resolution = await self._resolve_scene(scene_id)
             resolved_id = resolution.storage_key
         try:
-            endpoint = f"config/scene/config/{resolved_id}"
+            endpoint = self.config_path("scene", resolved_id)
             response = await self._request("GET", endpoint)
 
             return {"success": True, "scene_id": resolved_id, "config": response}
@@ -2469,7 +2014,7 @@ class HomeAssistantClient:
             else await self.resolve_scene_id(scene_id)
         )
         try:
-            endpoint = f"config/scene/config/{write_id}"
+            endpoint = self.config_path("scene", write_id)
 
             # Default a name when missing from the CALLER's ``scene_id`` (not
             # ``write_id``) — mirrors the script upsert behaviour so a bare
@@ -2480,14 +2025,6 @@ class HomeAssistantClient:
             # form would rename the scene and change its entity_id on a plain update.
             if "name" not in config:
                 config["name"] = scene_id.removeprefix("scene.")
-
-            # Validate required field. ``entities`` is a dict keyed by entity_id,
-            # not a list — distinct from script ``sequence`` and automation ``action``.
-            if "entities" not in config:
-                raise ValueError(
-                    "Scene configuration must include an 'entities' field "
-                    "(a dict keyed by entity_id)"
-                )
 
             response = await self._request("POST", endpoint, json=config)
 
@@ -2518,7 +2055,8 @@ class HomeAssistantClient:
         the full outcome through - the endpoint uses its ``storage_key`` while
         ``scene_id`` stays the caller's slug for messages, and its ``registry_hit``
         drives the config-404 classification (issue #1971) with no extra lookup.
-        Otherwise the id is resolved here.
+        Otherwise the id is resolved here: a bare id can reach another key, which
+        ``ha_config_remove_scene`` refuses before it calls.
         """
         if resolution is not None:
             resolved_id = resolution.storage_key
@@ -2526,7 +2064,7 @@ class HomeAssistantClient:
             resolution = await self._resolve_scene(scene_id)
             resolved_id = resolution.storage_key
         try:
-            endpoint = f"config/scene/config/{resolved_id}"
+            endpoint = self.config_path("scene", resolved_id)
             response = await self._request("DELETE", endpoint)
 
             return {
@@ -2536,21 +2074,6 @@ class HomeAssistantClient:
                 "operation": "deleted",
             }
         except HomeAssistantAPIError as e:
-            if e.status_code == 404:
+            if e.config_not_found:
                 await self._raise_scene_config_404(scene_id, resolved_id, resolution)
-            elif e.status_code == 405:
-                raise HomeAssistantAPIError(
-                    f"Cannot delete scene '{scene_id}': The HTTP DELETE method is blocked. "
-                    f"This typically occurs when running ha-mcp as a Home Assistant add-on, because "
-                    f"the Supervisor ingress proxy only allows GET and POST requests. "
-                    f"It may also occur if the scene is defined in YAML configuration files. "
-                    f"WORKAROUNDS: "
-                    f"(1) Use ha-mcp via pip, Docker, or as an external MCP server instead of the add-on. "
-                    f"(2) Use a long-lived access token to connect directly to Home Assistant's API. "
-                    f"(3) If the scene is YAML-defined, edit the configuration file directly. "
-                    f"(4) As a fallback, rename the scene with a 'DELETE_' prefix "
-                    f"(e.g., 'DELETE_{scene_id}') so you can identify and manually delete it later "
-                    f"via the Home Assistant UI (Settings > Automations & Scenes > Scenes).",
-                    status_code=405,
-                ) from e
             raise

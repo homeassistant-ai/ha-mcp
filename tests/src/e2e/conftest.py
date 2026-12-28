@@ -22,6 +22,7 @@ import http.server
 import logging
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -50,6 +51,7 @@ from haos_runtime import (
 )
 
 from ha_mcp._vendor.fastmcp import Client
+from ha_mcp._vendor.fastmcp.skills.client import SkillsClientExtension
 from ha_mcp.client import HomeAssistantClient
 from ha_mcp.config import get_global_settings
 from ha_mcp.server import HomeAssistantSmartMCPServer
@@ -80,6 +82,14 @@ from ._conftest_testcontainer import (
     _reset_ha_in_process_caches,
     _wait_for_testcontainer_ready,
 )
+from ._conftest_topology import (
+    e2e_topology as e2e_topology,
+)
+from ._conftest_topology import (
+    pytest_configure,  # noqa: F401 (pytest hook)
+    pytest_generate_tests,  # noqa: F401 (pytest hook)
+    pytest_xdist_make_scheduler,  # noqa: F401 (pytest hook)
+)
 
 # Import test utilities
 from .utilities.assertions import parse_mcp_result
@@ -95,6 +105,28 @@ from test_constants import TEST_TOKEN
 # Configure logging for tests
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_sessionstart(session: pytest.Session) -> None:
+    """Build the checkout once before workers stage it in a VM or container."""
+    if hasattr(session.config, "workerinput") or session.config.option.collectonly:
+        return
+    if os.environ.get("HAOS_TEST_IMAGE_PATH") or not os.environ.get(
+        "HA_MCP_TEST_COMPONENT"
+    ):
+        root = Path(__file__).resolve().parents[3]
+        subprocess.run(
+            [
+                sys.executable,
+                "scripts/bundle_component.py",
+                "--check",
+                "--archives",
+                "build",
+            ],
+            cwd=root,
+            check=True,
+        )
 
 
 @pytest.fixture(scope="session")
@@ -113,8 +145,11 @@ def _blueprint_http_server():
     assets_dir = Path(__file__).parent.parent.parent / "assets" / "blueprints"
     assets_dir.mkdir(parents=True, exist_ok=True)
 
-    handler = partial(http.server.SimpleHTTPRequestHandler, directory=str(assets_dir))
-    handler.log_message = lambda *args: None  # type: ignore[method-assign]
+    class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    handler = partial(_QuietHandler, directory=str(assets_dir))
     srv = http.server.HTTPServer(("0.0.0.0", 0), handler)
     port = srv.server_address[1]
     t = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -143,10 +178,9 @@ def in_process_data_dir(
     The container and HAOS external lanes run the server inside pytest, and
     without this every write tool adds an auto-backup snapshot, usage-log line
     and other files to the developer's ``~/.ha-mcp``. The backup dir is pinned
-    too because an existing ``~/.local/share/ha_mcp/backups`` wins over the data
-    dir. Remote and stdio lanes set their own environment.
+    with it. Remote and stdio lanes set their own environment.
     """
-    from ha_mcp.config import _reset_global_settings
+    from ha_mcp.config import reset_global_settings
     from ha_mcp.utils.data_paths import get_data_dir
 
     config_dir = tmp_path_factory.mktemp("in-process-config")
@@ -154,12 +188,12 @@ def in_process_data_dir(
         mp.setenv("HA_MCP_CONFIG_DIR", str(config_dir))
         mp.setenv("HAMCP_BACKUP_DIR", str(config_dir / "backups"))
         get_data_dir.cache_clear()
-        _reset_global_settings()
+        reset_global_settings()
         try:
             yield config_dir
         finally:
             get_data_dir.cache_clear()
-            _reset_global_settings()
+            reset_global_settings()
 
 
 @pytest.fixture(scope="session")
@@ -179,7 +213,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
         inaddon = is_haos_inaddon_mode()
         haos_embedded = is_haos_embedded_mode()
         haos_stdio = is_haos_stdio_mode()
-        image_path = _prepare_haos_image(
+        image_path, token_error = _prepare_haos_image(
             base_image_path, inaddon, haos_embedded, haos_stdio
         )
         with boot_haos_qemu(image_path) as base_url:
@@ -221,6 +255,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
                     # to match the container embedded backend's key so mcp_client's
                     # HTTP-transport branch is shared.
                     "embedded_webhook_url": embedded_webhook_url,
+                    "embedded_token_error": token_error,
                 }
             finally:
                 _dump_haos_session_logs(base_url, token, inaddon)
@@ -242,8 +277,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
     logger.info("🐳 Creating Home Assistant container with testcontainers...")
 
     # Embedded backend (#1527): install the in-process MCP server integration
-    # into this same testcontainer and drive it over its ingress webhook. The
-    # wheel name is captured here and consumed by the entrypoint preinstall below.
+    # into this same testcontainer and drive it over its ingress webhook.
     embedded = _is_embedded_backend_selected()
     # The staged config can hold an injected GITHUB_TOKEN (see
     # ``_prepare_testcontainer_config``), and staging itself can fail partway.
@@ -253,11 +287,9 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
     # Assistant, so the bind mount is released before the directory goes away.
     temp_dir = Path(tempfile.mkdtemp(prefix="ha_e2e_test_"))
     request.addfinalizer(partial(shutil.rmtree, temp_dir, ignore_errors=True))
-    config_path, local_blueprint, embedded_wheel_name = _prepare_testcontainer_config(
-        embedded, temp_dir
-    )
+    config_path, local_blueprint = _prepare_testcontainer_config(embedded, temp_dir)
 
-    container = _build_ha_testcontainer(config_path, embedded, embedded_wheel_name)
+    container = _build_ha_testcontainer(config_path, embedded)
 
     with container:
         # Readiness-gate budgets for the testcontainer path. Defined at
@@ -380,6 +412,7 @@ def ha_container_with_fresh_config(request, in_process_data_dir):  # noqa: PLR09
 @pytest.fixture(scope="session")
 async def ha_client(
     ha_container_with_fresh_config,
+    e2e_topology,
 ) -> AsyncGenerator[HomeAssistantClient]:
     """Create Home Assistant client connected to the container or HAOS QEMU."""
     container_info = ha_container_with_fresh_config
@@ -409,6 +442,7 @@ async def ha_client(
 @pytest.fixture(scope="session")
 async def mcp_server(
     ha_container_with_fresh_config,
+    e2e_topology,
 ) -> AsyncGenerator[HomeAssistantSmartMCPServer | None]:
     """Create MCP server instance connected to the container or HAOS QEMU.
 
@@ -451,12 +485,12 @@ async def mcp_server(
     )
 
     yield server
-    # Server cleanup handled by server.close()
+    await client.close()
 
 
 @pytest.fixture(scope="session")
 async def mcp_client(
-    ha_container_with_fresh_config, mcp_server, haos_stdio_config_dir
+    ha_container_with_fresh_config, mcp_server, haos_stdio_config_dir, e2e_topology
 ) -> AsyncGenerator[Client]:
     """Create FastMCP client — in-memory for in-process server, HTTP otherwise.
 
@@ -507,17 +541,22 @@ async def mcp_client(
             raise RuntimeError(missing_msg)
         logger.info(f"🔗 FastMCP client connecting (HTTP) to {server_url}")
         transport = StreamableHttpTransport(url=server_url)
-        client = Client(transport)
+        client = _mcp_client(transport)
         async with client:
             logger.debug("🔗 FastMCP client connected (HTTP transport, %s)", backend)
             yield client
         return
 
     # Default path: in-memory transport.
-    client = Client(mcp_server.mcp)
+    client = _mcp_client(mcp_server.mcp)
     async with client:
         logger.debug("🔗 FastMCP client connected (in-memory transport)")
         yield client
+
+
+def _mcp_client(transport: Any) -> Client:
+    """A client declaring the extensions a current MCP client declares."""
+    return Client(transport, extensions=[SkillsClientExtension()])
 
 
 def _stdio_env(container_info: dict[str, Any], config_dir: Path) -> dict[str, str]:
@@ -534,8 +573,6 @@ def _stdio_env(container_info: dict[str, Any], config_dir: Path) -> dict[str, st
         "HAMCP_ENV_FILE": os.environ.get("HAMCP_ENV_FILE", "tests/.env.test"),
         "PATH": os.environ.get("PATH", ""),
         "HOME": os.environ.get("HOME", ""),
-        # Fail quickly against a disposable HA if connection setup is broken.
-        "HA_MAX_RETRIES": "1",
         # Unset also enables the sidecar; spell this out because stdio visibility
         # E2E requires the web settings endpoint to participate in the sequence.
         "HA_MCP_DISABLE_SETTINGS_UI": "false",
@@ -569,7 +606,7 @@ def _stdio_client(container_info: dict[str, Any], config_dir: Path) -> Client:
         # The fixture owns process lifetime and must run lifespan cancellation.
         keep_alive=False,
     )
-    return Client(transport)
+    return _mcp_client(transport)
 
 
 async def _retire_stdio_sidecar(config_dir: Path) -> None:

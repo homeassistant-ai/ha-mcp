@@ -21,6 +21,9 @@ uv run hamcp-test-env --no-interactive
 
 ### Direct pytest
 
+Besides Docker, an E2E session needs a host that can run Home Assistant Core:
+see the [test commands](../docs/agents/development.md#test-commands).
+
 ```bash
 # All E2E tests (parallel — 2 workers)
 uv run pytest tests/src/e2e/ -n2 --dist loadscope -v
@@ -31,7 +34,14 @@ uv run pytest tests/src/e2e/ -n2 --dist loadscope -v -m "not slow"
 # Specific categories
 uv run pytest tests/src/e2e/basic/ -v               # Basic connectivity
 uv run pytest tests/src/e2e/workflows/automation/ -v # Automation tests
+
+# Combined topology: general coverage without tools, then relevant tests after
+# installing the component/tools entry in each worker's existing HA instance.
+E2E_COMBINE_TOPOLOGIES=1 uv run pytest tests/src/e2e/ -n2 --dist loadscope -v
 ```
+
+See [combined PR lanes](AGENTS.md#combined-pr-lanes-e2e_combine_topologies1)
+for phase selection and the manual-only no-tools and stdio runs.
 
 ### Manual Branch Testing
 
@@ -49,8 +59,8 @@ uvx --from git+https://github.com/homeassistant-ai/ha-mcp.git@branchname ha-mcp-
 Replace `branchname` with the branch you want to exercise (for example,
 `feature/manual-test-instructions`). If you are working from a fork, swap
 `homeassistant-ai` with your GitHub username to target your repository in both
-commands. When using these commands, adapt the corresponding `uvx` setup in
-[README.md → Other install methods](../README.md#other-install-methods)
+commands. When using these commands, adapt the corresponding `uvx` setup from the
+[Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/?method=uvx)
 so your environment variables and client configuration match the guidance in the
 main installation instructions. This ensures your manual testing matches the
 code under review.

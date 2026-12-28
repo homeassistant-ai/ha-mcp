@@ -1,398 +1,239 @@
-"""Unit tests for saved-tools file persistence (CODE_MODE_SAVED_TOOLS_PATH).
+"""Custom-tool persistence through registration and the actual MCP tool.
 
-Covers the helpers in ``ha_mcp.tools.tools_code`` that load and save the
-custom-tool dictionary to disk:
-
-* ``_load_saved_tools`` — empty path / missing file / malformed JSON /
-  malformed entries / cap enforcement / round-trip with ``_save_saved_tools``.
-* ``_save_saved_tools`` — atomic temp+rename, parent-dir creation,
-  schema-versioned payload, no-op on empty path.
-
-These are pure functions over a JSON file path; testing them at the unit
-level avoids the cost of standing up the full E2E fixture for what is
-essentially file-I/O behaviour.
+Files are operator-owned input. Loading, saving, recovery and size limits are
+observed through the same tool calls an agent uses, with Core's real client.
 """
 
 import json
 from pathlib import Path
 
-from ha_mcp.tools import tools_code
+import pytest
+
+from ha_mcp._vendor.fastmcp import FastMCP
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import get_global_settings, reset_global_settings
+from ha_mcp.tools.tools_code import register_code_tools
+from ha_mcp.utils.data_paths import get_data_dir
 
 
-class TestLoadSavedTools:
-    def test_empty_path_returns_empty(self):
-        """An empty path string disables persistence — return {}."""
-        assert tools_code._load_saved_tools("") == {}
+@pytest.fixture
+def start(core_client: HomeAssistantClient, monkeypatch, tmp_path):
+    settings = get_global_settings()
+    monkeypatch.setattr(settings, "enable_beta_features", True)
+    monkeypatch.setattr(settings, "enable_code_mode", True)
 
-    def test_missing_file_returns_empty(self, tmp_path: Path):
-        """First-run case: the file doesn't exist yet."""
-        path = tmp_path / "saved.json"
-        assert tools_code._load_saved_tools(str(path)) == {}
+    def build(path):
+        monkeypatch.setattr(settings, "code_mode_saved_tools_path", str(path))
+        mcp = FastMCP("saved-tool-persistence")
+        register_code_tools(mcp, core_client)
+        return mcp
 
-    def test_malformed_json_returns_empty(self, tmp_path: Path):
-        """Corrupt JSON must not crash; just log and start empty."""
-        path = tmp_path / "saved.json"
-        path.write_text("{this is not json", encoding="utf-8")
-        assert tools_code._load_saved_tools(str(path)) == {}
-
-    def test_top_level_not_dict_returns_empty(self, tmp_path: Path):
-        path = tmp_path / "saved.json"
-        path.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
-        assert tools_code._load_saved_tools(str(path)) == {}
-
-    def test_filters_invalid_name(self, tmp_path: Path):
-        """Names that don't match _SAVE_NAME_PATTERN are dropped."""
-        path = tmp_path / "saved.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "saved_tools": {
-                        "valid_name": {"code": "1+1", "justification": "ok"},
-                        "../bad": {"code": "x", "justification": "x"},
-                        "1leading_digit": {"code": "x", "justification": "x"},
-                        "with space": {"code": "x", "justification": "x"},
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        loaded = tools_code._load_saved_tools(str(path))
-        assert set(loaded.keys()) == {"valid_name"}
-
-    def test_filters_invalid_entry_shape(self, tmp_path: Path):
-        """Entries that aren't dict-with-code are dropped."""
-        path = tmp_path / "saved.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "saved_tools": {
-                        "valid": {"code": "1", "justification": ""},
-                        "no_code": {"justification": "x"},
-                        "code_not_str": {"code": 42, "justification": "x"},
-                        "empty_code": {"code": "", "justification": "x"},
-                        "not_a_dict": "raw string",
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        loaded = tools_code._load_saved_tools(str(path))
-        assert set(loaded.keys()) == {"valid"}
-
-    def test_normalizes_missing_justification(self, tmp_path: Path):
-        """Justification defaults to empty string if missing/non-string."""
-        path = tmp_path / "saved.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "version": 1,
-                    "saved_tools": {
-                        "tool_a": {"code": "1"},
-                        "tool_b": {"code": "1", "justification": 123},
-                    },
-                }
-            ),
-            encoding="utf-8",
-        )
-        loaded = tools_code._load_saved_tools(str(path))
-        assert loaded["tool_a"]["justification"] == ""
-        assert loaded["tool_b"]["justification"] == ""
-
-    def test_caps_at_max_saved_tools(self, tmp_path: Path):
-        """A file with more than _MAX_SAVED_TOOLS entries is truncated."""
-        path = tmp_path / "saved.json"
-        big = {
-            f"tool_{i:04d}": {"code": "1", "justification": ""}
-            for i in range(tools_code._MAX_SAVED_TOOLS + 50)
-        }
-        path.write_text(
-            json.dumps({"version": 1, "saved_tools": big}), encoding="utf-8"
-        )
-        loaded = tools_code._load_saved_tools(str(path))
-        assert len(loaded) == tools_code._MAX_SAVED_TOOLS
+    # Registration with a missing file clears the process-wide cache and any
+    # previous failed-load state without reaching into the module's globals.
+    build(tmp_path / "initial-empty.json")
+    yield build
+    build(tmp_path / "final-empty.json")
 
 
-class TestSaveSavedTools:
-    def test_empty_path_is_noop(self, tmp_path: Path):
-        """Empty path string disables persistence — should not write anything."""
-        # Confirm by listing the dir before/after.
-        before = sorted(p.name for p in tmp_path.iterdir())
-        tools_code._save_saved_tools("", {"foo": {"code": "1", "justification": ""}})
-        after = sorted(p.name for p in tmp_path.iterdir())
-        assert before == after
-
-    def test_writes_versioned_payload(self, tmp_path: Path):
-        """Payload includes schema version, timestamp, and tools dict."""
-        path = tmp_path / "saved.json"
-        tools = {"foo": {"code": "1+1", "justification": "test"}}
-        tools_code._save_saved_tools(str(path), tools)
-
-        assert path.exists()
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        assert payload["version"] == tools_code._SAVED_TOOLS_SCHEMA_VERSION
-        assert "saved_at" in payload
-        assert payload["saved_tools"] == tools
-
-    def test_creates_parent_directory(self, tmp_path: Path):
-        """Path with non-existent parent dir gets created."""
-        path = tmp_path / "subdir" / "nested" / "saved.json"
-        tools_code._save_saved_tools(
-            str(path), {"foo": {"code": "1", "justification": ""}}
-        )
-        assert path.exists()
-
-    def test_roundtrip(self, tmp_path: Path):
-        """save → load returns the same tools."""
-        path = tmp_path / "saved.json"
-        tools = {
-            "tool_a": {
-                "code": "await api_get('/states')",
-                "justification": "list states",
-            },
-            "tool_b": {"code": "1 + 1", "justification": "math"},
-        }
-        tools_code._save_saved_tools(str(path), tools)
-        loaded = tools_code._load_saved_tools(str(path))
-        assert loaded == tools
-
-    def test_overwrites_existing_file_atomically(self, tmp_path: Path):
-        """Second save replaces the first atomically (no .tmp leftover)."""
-        path = tmp_path / "saved.json"
-        tools_code._save_saved_tools(
-            str(path), {"v1": {"code": "1", "justification": ""}}
-        )
-        tools_code._save_saved_tools(
-            str(path), {"v2": {"code": "2", "justification": ""}}
-        )
-
-        loaded = tools_code._load_saved_tools(str(path))
-        assert set(loaded.keys()) == {"v2"}
-
-        # No leftover .tmp files in the parent.
-        leftovers = [p for p in path.parent.iterdir() if p.suffix == ".tmp"]
-        assert leftovers == [], f"Atomic write left .tmp files: {leftovers}"
-
-    def test_returns_true_on_success(self, tmp_path: Path):
-        """_save_saved_tools returns True when the write succeeded."""
-        path = tmp_path / "saved.json"
-        assert (
-            tools_code._save_saved_tools(
-                str(path), {"foo": {"code": "1", "justification": ""}}
-            )
-            is True
-        )
-
-    def test_returns_true_when_path_unset(self):
-        """Empty path means persistence is disabled — that's not a failure."""
-        assert (
-            tools_code._save_saved_tools(
-                "", {"foo": {"code": "1", "justification": ""}}
-            )
-            is True
-        )
+async def _call(mcp, **arguments):
+    result = await mcp.call_tool("ha_manage_custom_tool", arguments)
+    assert result.structured_content is not None
+    assert result.structured_content["success"] is True
+    return result.structured_content["data"]
 
 
-class TestSchemaVersionGuard:
-    """``_load_saved_tools`` refuses to interpret files with an unfamiliar
-    schema version, instead of silently treating them as v1 and possibly
-    mangling a future-version shape.
+async def _save(mcp, name="example", code="1 + 1", justification="test persistence"):
+    return await _call(mcp, code=code, justification=justification, save_as=name)
+
+
+def _write(path, entries, **metadata):
+    path.write_text(json.dumps({"version": 1, "saved_tools": entries, **metadata}))
+
+
+@pytest.mark.parametrize("contents", [None, "{not JSON", "[1, 2, 3]"])
+async def test_missing_or_malformed_file_starts_with_empty_catalog(
+    start, tmp_path, contents
+):
+    path = tmp_path / "saved.json"
+    if contents is not None:
+        path.write_text(contents)
+    assert (await _call(start(path), list_saved=True))["saved_tools"] == {}
+
+
+async def test_invalid_names_and_entry_shapes_never_enter_catalog(start, tmp_path):
+    path = tmp_path / "saved.json"
+    _write(
+        path,
+        {
+            "valid": {"code": "1", "justification": "valid"},
+            "../bad": {"code": "1"},
+            "1leading_digit": {"code": "1"},
+            "with space": {"code": "1"},
+            "no_code": {"justification": "x"},
+            "code_not_str": {"code": 42},
+            "empty_code": {"code": ""},
+            "not_a_dict": "raw string",
+        },
+    )
+    tools = (await _call(start(path), list_saved=True))["saved_tools"]
+    assert tools == {"valid": {"code": "1", "justification": "valid"}}
+
+
+async def test_missing_or_non_string_justification_is_normalized(start, tmp_path):
+    path = tmp_path / "saved.json"
+    _write(path, {"a": {"code": "1"}, "b": {"code": "2", "justification": 123}})
+    tools = (await _call(start(path), list_saved=True))["saved_tools"]
+    assert tools == {
+        "a": {"code": "1", "justification": ""},
+        "b": {"code": "2", "justification": ""},
+    }
+
+
+async def test_saved_tools_survive_restart_and_overwrite_atomically(start, tmp_path):
+    path = tmp_path / "new" / "nested" / "saved.json"
+    mcp = start(path)
+    saved = await _save(mcp, "first", "1 + 1")
+    assert saved["saved_as"] == "first"
+    payload = json.loads(path.read_text())
+    assert payload["version"] == 1
+    assert payload["saved_at"]
+    assert payload["saved_tools"]["first"]["code"] == "1 + 1"
+    mcp = start(path)
+    assert (await _call(mcp, run_saved="first"))["result"] == 2
+    await _save(mcp, "second", "2 + 2", "added later")
+    await _save(mcp, "first", "3 + 3", "updated")
+    reloaded = start(path)
+    tools = (await _call(reloaded, list_saved=True))["saved_tools"]
+    assert set(tools) == {"first", "second"}
+    assert tools["second"]["justification"] == "added later"
+    assert (await _call(reloaded, run_saved="first"))["result"] == 6
+    assert not list(path.parent.glob("*.tmp"))
+
+
+async def test_empty_path_keeps_tools_in_memory_and_warns_without_writing(
+    start, tmp_path
+):
+    before = sorted(tmp_path.rglob("*"))
+    mcp = start("")
+    assert (await _call(mcp, list_saved=True))["saved_tools"] == {}
+    saved = await _save(mcp)
+    assert saved["saved_as"] == "example"
+    assert "memory only" in saved["save_warning"]
+    assert (await _call(mcp, run_saved="example"))["result"] == 2
+    assert sorted(tmp_path.rglob("*")) == before
+
+
+@pytest.mark.parametrize("version", [None, 2147483647])
+async def test_unfamiliar_schema_is_not_overwritten(start, tmp_path, version):
+    path = tmp_path / "saved.json"
+    original: dict[str, object] = {"saved_tools": {"keep_me": {"code": "1"}}}
+    if version is not None:
+        original["version"] = version
+    path.write_text(json.dumps(original))
+    before = path.read_bytes()
+    mcp = start(path)
+    assert (await _call(mcp, list_saved=True))["saved_tools"] == {}
+    result = await _save(mcp)
+    assert result["saved_as"] is None
+    assert "rolled back" in result["save_warning"]
+    assert path.read_bytes() == before
+    assert (await _call(mcp, list_saved=True))["saved_tools"] == {}
+
+
+async def test_successful_reload_recovers_after_failed_load(start, tmp_path):
+    path = tmp_path / "saved.json"
+    _write(path, {}, version=2147483647)
+    mcp = start(path)
+    assert (await _save(mcp))["saved_as"] is None
+    _write(path, {})
+    recovered = start(path)
+    assert (await _save(recovered))["saved_as"] == "example"
+    assert (await _call(start(path), run_saved="example"))["result"] == 2
+
+
+async def test_unreadable_file_is_preserved_on_attempted_save(
+    start, tmp_path, monkeypatch
+):
+    path = tmp_path / "saved.json"
+    _write(path, {"keep_me": {"code": "1"}})
+    original = path.read_bytes()
+    read_text = Path.read_text
+
+    def read(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError("saved-tools volume unavailable")
+        return read_text(self, *args, **kwargs)
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr(Path, "read_text", read)
+        mcp = start(path)
+    assert (await _save(mcp))["saved_as"] is None
+    assert path.read_bytes() == original
+
+
+async def test_load_caps_large_files_and_tool_rejects_growth_at_the_cap(
+    start, tmp_path
+):
+    path = tmp_path / "saved.json"
+    entries = {f"tool_{i:04d}": {"code": "1"} for i in range(1000)}
+    _write(path, entries)
+    mcp = start(path)
+    listed = (await _call(mcp, list_saved=True))["saved_tools"]
+    assert len(listed) == 256
+    with pytest.raises(ToolError, match="cache is full"):
+        await _save(mcp, "overflow")
+    # Replacing one existing entry is still allowed at capacity.
+    first = next(iter(listed))
+    assert (await _save(mcp, first, "2 + 2"))["saved_as"] == first
+    assert len((await _call(start(path), list_saved=True))["saved_tools"]) == len(
+        listed
+    )
+
+
+@pytest.fixture
+def boot_embedded(core_client: HomeAssistantClient, embedded, monkeypatch, tmp_path):
+    """Start the in-process server's custom tool, optionally with a saved-tools path."""
+    monkeypatch.setenv("ENABLE_BETA_FEATURES", "true")
+    monkeypatch.setenv("ENABLE_CODE_MODE", "true")
+
+    def boot(saved_tools_path=None):
+        if saved_tools_path is None:
+            monkeypatch.delenv("CODE_MODE_SAVED_TOOLS_PATH", raising=False)
+        else:
+            monkeypatch.setenv("CODE_MODE_SAVED_TOOLS_PATH", str(saved_tools_path))
+        reset_global_settings()
+        mcp = FastMCP("embedded-saved-tools")
+        register_code_tools(mcp, core_client)
+        return mcp
+
+    yield boot
+    boot(tmp_path / "final-empty.json")
+
+
+async def test_embedded_server_keeps_saved_tools_across_restart(
+    boot_embedded, tmp_path
+):
+    """The in-process server keeps saved tools when Home Assistant restarts.
+
+    It has no saved-tools path option of its own, so without a default every
+    tool an agent saved is gone after a restart (#3359).
     """
-
-    def test_unknown_version_returns_empty(self, tmp_path: Path):
-        path = tmp_path / "saved.json"
-        path.write_text(
-            json.dumps(
-                {
-                    "version": tools_code._SAVED_TOOLS_SCHEMA_VERSION + 1,
-                    "saved_tools": {"future_tool": {"code": "1", "justification": ""}},
-                }
-            ),
-            encoding="utf-8",
-        )
-        assert tools_code._load_saved_tools(str(path)) == {}
-
-    def test_unknown_version_sets_load_failed_flag(self, tmp_path: Path):
-        """And persistence must be suppressed so we don't overwrite the
-        unfamiliar file with our v1 shape."""
-        path = tmp_path / "saved.json"
-        path.write_text(
-            json.dumps({"version": 99, "saved_tools": {}}), encoding="utf-8"
-        )
-        tools_code._load_saved_tools(str(path))
-        try:
-            assert tools_code._saved_tools_load_failed is True
-            # _save_saved_tools refuses to write while the flag is set.
-            ok = tools_code._save_saved_tools(
-                str(path), {"foo": {"code": "1", "justification": ""}}
-            )
-            assert ok is False
-            # File on disk must still have the original v99 content,
-            # NOT the v1 payload _save_saved_tools would have written.
-            roundtrip = json.loads(path.read_text(encoding="utf-8"))
-            assert roundtrip["version"] == 99
-        finally:
-            tools_code._saved_tools_load_failed = False
-
-    def test_missing_version_field_returns_empty(self, tmp_path: Path):
-        """A file without a top-level ``version`` field is also refused
-        (we can't know what shape it's promising).
-        """
-        path = tmp_path / "saved.json"
-        path.write_text(
-            json.dumps({"saved_tools": {"x": {"code": "1"}}}), encoding="utf-8"
-        )
-        try:
-            assert tools_code._load_saved_tools(str(path)) == {}
-            assert tools_code._saved_tools_load_failed is True
-        finally:
-            tools_code._saved_tools_load_failed = False
+    saved = await _save(boot_embedded())
+    assert saved["saved_as"] == "example"
+    assert "save_warning" not in saved
+    assert (get_data_dir() / "saved_tools.json").exists()
+    # A process that read another file has none of the tools in memory, as
+    # after a restart.
+    boot_embedded(tmp_path / "other-process.json")
+    assert (await _call(boot_embedded(), run_saved="example"))["result"] == 2
 
 
-class TestLoadFailedFlag:
-    """The module-level ``_saved_tools_load_failed`` flag exists so that a
-    transient I/O failure on load doesn't cascade into "next save wipes
-    out the unreadable file with empty content."
-    """
-
-    def test_successful_load_clears_flag(self, tmp_path: Path):
-        """Successful load must clear any previous failure state so a
-        fresh hydration cycle starts clean.
-        """
-        tools_code._saved_tools_load_failed = True
-        try:
-            path = tmp_path / "saved.json"
-            path.write_text(
-                json.dumps(
-                    {
-                        "version": tools_code._SAVED_TOOLS_SCHEMA_VERSION,
-                        "saved_tools": {},
-                    }
-                ),
-                encoding="utf-8",
-            )
-            tools_code._load_saved_tools(str(path))
-            assert tools_code._saved_tools_load_failed is False
-        finally:
-            tools_code._saved_tools_load_failed = False
-
-    def test_save_skipped_while_flag_set(self, tmp_path: Path):
-        """When the flag is set, _save_saved_tools returns False without
-        touching disk.
-        """
-        path = tmp_path / "saved.json"
-        # Pre-populate so we can confirm it's NOT overwritten.
-        original = {
-            "version": tools_code._SAVED_TOOLS_SCHEMA_VERSION,
-            "saved_tools": {"keep_me": {"code": "1", "justification": ""}},
-        }
-        path.write_text(json.dumps(original), encoding="utf-8")
-        original_mtime = path.stat().st_mtime
-
-        tools_code._saved_tools_load_failed = True
-        try:
-            ok = tools_code._save_saved_tools(
-                str(path), {"different": {"code": "2", "justification": ""}}
-            )
-            assert ok is False
-            # File must be untouched.
-            assert path.stat().st_mtime == original_mtime
-            assert json.loads(path.read_text(encoding="utf-8")) == original
-        finally:
-            tools_code._saved_tools_load_failed = False
-
-
-class TestHydrationRoundTrip:
-    """The whole point of persistence: a tool saved in one session must
-    appear after a fresh hydration. This is the smoke test that proves
-    ``_load_saved_tools`` and ``_save_saved_tools`` are wired up to the
-    same on-disk format.
-    """
-
-    def test_save_then_reload(self, tmp_path: Path):
-        path = tmp_path / "saved.json"
-        first = {
-            "movie_mode": {
-                "code": 'await call_tool("ha_call_service", {"domain": "scene", "service": "turn_on", "entity_id": "scene.movie"})',
-                "justification": "Scene shortcut",
-            },
-            "all_off": {
-                "code": 'await call_tool("ha_call_service", {"domain": "light", "service": "turn_off", "entity_id": "all"})',
-                "justification": "Bedtime",
-            },
-        }
-        assert tools_code._save_saved_tools(str(path), first) is True
-
-        # Simulate a fresh process by clearing/reloading.
-        loaded = tools_code._load_saved_tools(str(path))
-        assert loaded == first
-
-    def test_load_then_save_then_reload_with_modification(self, tmp_path: Path):
-        """Realistic LLM lifecycle: load existing tools, add a new one,
-        persist the merged set, and verify it survives the next load."""
-        path = tmp_path / "saved.json"
-        tools_code._save_saved_tools(
-            str(path),
-            {"a": {"code": "1", "justification": "first"}},
-        )
-        loaded = tools_code._load_saved_tools(str(path))
-        loaded["b"] = {"code": "2", "justification": "added later"}
-        tools_code._save_saved_tools(str(path), loaded)
-
-        roundtrip = tools_code._load_saved_tools(str(path))
-        assert set(roundtrip.keys()) == {"a", "b"}
-        assert roundtrip["b"]["justification"] == "added later"
-
-
-class TestSaveCapEnforcement:
-    """``ha_manage_custom_tool`` rejects ``save_as`` once
-    ``_saved_tools`` holds ``_MAX_SAVED_TOOLS`` entries. This proves the
-    cap is enforced at the registration site and can't be silently
-    flipped by a future change.
-
-    The full ToolError raise lives inside the FastMCP-decorated
-    ``ha_manage_custom_tool`` closure, which can't be exercised without
-    booting the MCP server. The cheaper unit-level coverage verifies the
-    underlying ``_save_saved_tools`` round-trip stops before exceeding
-    ``_MAX_SAVED_TOOLS`` — the load-side cap, which is the more
-    consequential one (a hostile or runaway file shouldn't be able to
-    blow up memory at startup).
-    """
-
-    def test_load_truncates_oversize_file(self, tmp_path: Path):
-        path = tmp_path / "saved.json"
-        big = {
-            f"tool_{i:04d}": {"code": "1", "justification": ""}
-            for i in range(tools_code._MAX_SAVED_TOOLS + 200)
-        }
-        path.write_text(
-            json.dumps(
-                {"version": tools_code._SAVED_TOOLS_SCHEMA_VERSION, "saved_tools": big}
-            ),
-            encoding="utf-8",
-        )
-        loaded = tools_code._load_saved_tools(str(path))
-        assert len(loaded) == tools_code._MAX_SAVED_TOOLS, (
-            f"Load must cap at {tools_code._MAX_SAVED_TOOLS}, got {len(loaded)}"
-        )
-
-    def test_save_does_not_self_cap(self, tmp_path: Path):
-        """``_save_saved_tools`` itself does not enforce the cap — the
-        registration-site code (``ha_manage_custom_tool``) is the only
-        guard for the upper boundary. This test pins that contract: a
-        caller passing ``_MAX_SAVED_TOOLS + 1`` entries gets the full
-        write. If a maintainer wants the cap enforced lower in the
-        stack, they should change this test deliberately, not in
-        passing.
-        """
-        path = tmp_path / "saved.json"
-        oversized = {
-            f"tool_{i:04d}": {"code": "1", "justification": ""}
-            for i in range(tools_code._MAX_SAVED_TOOLS + 5)
-        }
-        assert tools_code._save_saved_tools(str(path), oversized) is True
-        # The on-disk file has all of them; the load-side cap then
-        # truncates back to _MAX_SAVED_TOOLS as covered above.
-        roundtrip = json.loads(path.read_text(encoding="utf-8"))
-        assert len(roundtrip["saved_tools"]) == tools_code._MAX_SAVED_TOOLS + 5
+async def test_embedded_server_writes_saved_tools_to_a_path_the_operator_set(
+    boot_embedded, tmp_path
+):
+    """An explicit saved-tools path wins over the in-process server's default."""
+    chosen = tmp_path / "chosen.json"
+    await _save(boot_embedded(chosen))
+    assert "example" in json.loads(chosen.read_text())["saved_tools"]
+    assert not (get_data_dir() / "saved_tools.json").exists()

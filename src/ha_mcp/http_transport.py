@@ -56,14 +56,15 @@ class _DiagnosticLogLevel:
     lock: Lock = field(default_factory=Lock)
 
 
+_DIAGNOSTIC_LEVEL = _DiagnosticLogLevel()
+
+
 @contextmanager
 def _diagnostic_logging() -> Iterator[None]:
     """Temporarily enable diagnostic records without changing other loggers."""
-    # Logger objects survive embedded-server module purges. Keep ownership on
-    # this logger so a retiring worker cannot reset its replacement's level.
-    state: _DiagnosticLogLevel = vars(logger).setdefault(
-        "_ha_mcp_http_diagnostics_level", _DiagnosticLogLevel()
-    )
+    # The user count keeps a retiring worker from resetting its replacement's
+    # level.
+    state = _DIAGNOSTIC_LEVEL
     with state.lock:
         if state.users == 0:
             state.previous_level = logger.level
@@ -89,6 +90,13 @@ class HttpTransportFastMCP(FastMCP):
     Keep FastMCP's arguments untouched when the options are off, including any
     existing FASTMCP_JSON_RESPONSE setting. Stdio does not use this method.
     """
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        # ha-mcp publishes nothing on this stream; ``refresh_client_tool_list``
+        # answers on the call instead. A client holding the stream open only
+        # notices a restart sooner and gives up before the server is back.
+        fastmcp.settings.enable_subscriptions_listen = False
+        super().__init__(*args, **kwargs)
 
     def http_app(self, *args: Any, **kwargs: Any) -> StarletteWithLifespan:
         """Build the app with endpoint selectors and optional transport experiments."""

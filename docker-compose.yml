@@ -53,4 +53,4 @@ volumes:
 # 4. Connect your MCP client to the ha-mcp container
 #
 # Get a Home Assistant token:
-# Profile → Long-Lived Access Tokens → Create Token
+# Profile → Security → Long-Lived Access Tokens → Create Token

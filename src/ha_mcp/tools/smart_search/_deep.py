@@ -7,10 +7,12 @@ from typing import Any
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ...client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantAPIError
-from ...errors import get_error_code, get_error_message
-from ..component_api import component_supports, get_component_caps
-from ..dashboard_read_errors import CONFIG_NOT_FOUND_CODE, NO_STORED_CONFIG_MESSAGES
+from ...client.rest_client import (
+    NON_ADMIN_TOKEN_WARNING,
+    HomeAssistantAPIError,
+    HomeAssistantCommandError,
+)
+from ..dashboard_read_errors import no_stored_config
 from ..helpers import exception_to_structured_error, safe_progress
 from ..tools_config_dashboards import (
     _dashboards_via_component,
@@ -23,20 +25,20 @@ from ._config import (
     INDIVIDUAL_FETCH_BATCH_SIZE,
     SCRIPT_CONFIG_TIME_BUDGET,
 )
-from ._fetch import (
+from ._flow_helpers import FlowHelperSearchMixin
+from ._scenes import SceneSearchMixin
+from .fetch import (
     http_500_diagnosis_hint,
     is_timeout_error,
     record_first_failure,
 )
-from ._flow_helpers import FlowHelperSearchMixin
-from ._graph import (
+from .graph import (
     GraphResult,
     _graph_applies,
     _graph_partial_reasons,
     _merge_graph_hits,
     fetch_related_buckets,
 )
-from ._scenes import SceneSearchMixin
 
 logger = logging.getLogger(__name__)
 
@@ -55,40 +57,14 @@ async def _scrub_results_for_enforce(
     (single memoized config load) unless enforce mode is active. Lazy import so
     the visibility package is only touched at call time, not module import.
     """
-    from ...visibility.enforcement import active_hidden_regex, scrub_records
+    from ...visibility.enforcement import active_hidden_matcher, scrub_records
 
-    enforce_regex = await active_hidden_regex(client)
-    if enforce_regex is None:
+    enforce_matcher = await active_hidden_matcher(client, results)
+    if enforce_matcher is None:
         return
     for category, items in results.items():
         if items:
-            results[category] = scrub_records(items, enforce_regex)
-
-
-def _is_no_stored_config(resp: dict[str, Any]) -> bool:
-    """True when a failed ``lovelace/config`` envelope means the dashboard
-    has no stored config — an auto-generated dashboard that was never taken
-    control of — which is a clean no-match for a config scan rather than a
-    backend failure (issue #2008).
-
-    HA reports the ``config_not_found`` code for two distinct causes
-    (``homeassistant/components/lovelace/websocket.py``, ``_handle_errors``):
-    no stored config ("No config found.") and an unresolvable url_path
-    ("Unknown config specified: ..."), e.g. a dashboard deleted between the
-    registry-list snapshot and this fetch. Only the former is a clean skip,
-    so the message is matched too; the latter stays a counted failure.
-
-    ``send_websocket_message`` normalizes command failures to a flat envelope
-    (code top-level as ``error_code``, message as the ``error`` string); the
-    nested ``error.code``/``error.message`` shape is accepted defensively via
-    the canonical :func:`get_error_code` / :func:`get_error_message`
-    extractors, matching ``dashboard_screenshot/paths.py``'s detection of the
-    same HA error.
-    """
-    code = resp.get("error_code") or get_error_code(resp)
-    if code != CONFIG_NOT_FOUND_CODE:
-        return False
-    return get_error_message(resp) in NO_STORED_CONFIG_MESSAGES
+            results[category] = scrub_records(items, enforce_matcher)
 
 
 async def _phase_finished(
@@ -154,11 +130,8 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 ha_search orchestrator when both search branches run; ``None``
                 means fetch here.
             prefetched_registry: Pre-fetched ``config/entity_registry/list``
-                response threaded to the scene registry walk *and* the helper
-                name-staleness map. ``None`` means the scene walk fetches it
-                itself; the helper branch degrades to storage-name matching
-                (it never fetches the registry on its own — see
-                ``_deep_search_helpers``). The orchestrator only hands one down
+                rows for the scene registry walk; ``None`` means the walk
+                fetches them itself. The orchestrator only hands them down
                 when both the entity and config-body branches run, so direct
                 ``deep_search`` callers get ``None`` here.
 
@@ -337,7 +310,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     exact_match,
                     semaphore,
                     include_config,
-                    prefetched_registry=prefetched_registry,
                 )
                 phase_done = await _phase_finished(
                     ctx,
@@ -350,7 +322,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 (
                     results["dashboards"],
                     dashboard_failed,
-                ) = await self._search_dashboards_surface(
+                ) = await self.search_dashboards_surface(
                     query_lower,
                     exact_match,
                     semaphore,
@@ -499,10 +471,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         configs: dict[str, dict[str, Any]] = {}
 
         # Attempt C: parallel per-id REST calls under a wall-clock budget
-        skipped_count = 0
-        failed_count = 0
-        yaml_skipped_count = 0
-        timeout_count = 0
         # One representative summary — ``record_first_failure`` (which holds
         # the guard) keeps the first ``failed``-class exception, upgrading
         # once to the first HTTP 500 so a fast-failing outlier can't suppress
@@ -516,9 +484,9 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             uid: str,
         ) -> tuple[str, dict[str, Any] | None, str | None]:
             try:
+                path = self.client.config_path("automation", uid)
                 config = await asyncio.wait_for(
-                    self.client._request("GET", f"/config/automation/config/{uid}"),
-                    timeout=INDIVIDUAL_CONFIG_TIMEOUT,
+                    self.client._request("GET", path), timeout=self.config_timeout
                 )
                 return (uid, config, None)
             except HomeAssistantAPIError as e:
@@ -543,18 +511,18 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 # timeout while still perfectly healthy (#1784).
                 logger.debug(
                     f"Automation individual config fetch ({uid}) timed "
-                    f"out after {INDIVIDUAL_CONFIG_TIMEOUT}s."
+                    f"out after {self.config_timeout}s."
                 )
                 return (uid, None, "timeout")
             except Exception as e:  # noqa: BLE001
                 if is_timeout_error(e):
-                    # The REST client's own httpx timeout (HA_TIMEOUT)
+                    # The client's own timeout (httpx or WebSocket wait)
                     # fired first and arrived wrapped in a
                     # HomeAssistantConnectionError — still a timeout,
                     # not a failure. See is_timeout_error.
                     logger.debug(
                         f"Automation individual config fetch ({uid}) "
-                        f"timed out (client-side HTTP timeout): {e}"
+                        f"timed out (client-side timeout): {e}"
                     )
                     return (uid, None, "timeout")
                 logger.debug(f"Automation individual config fetch ({uid}) failed: {e}")
@@ -628,24 +596,21 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             e for e in all_entities if e.get("entity_id", "").startswith("script.")
         ]
 
+        storage_keys: dict[str, str] = {}
         # Phase 1: Score all scripts by name (instant)
         scored: list[tuple[str, str, str | None, int]] = []
         for entity in script_entities:
             entity_id = entity.get("entity_id", "")
             friendly_name = entity.get("attributes", {}).get("friendly_name", entity_id)
-            script_id = entity_id.replace("script.", "")
             name_score = self.fuzzy_searcher._calculate_entity_score(
                 entity_id, friendly_name, "script", query_lower
             )
-            scored.append((entity_id, friendly_name, script_id, name_score))
+            # Fetched by entity_id: a bare slug can be another script's key.
+            scored.append((entity_id, friendly_name, entity_id, name_score))
 
         configs: dict[str, dict[str, Any]] = {}
 
         # Attempt C: parallel individual fetch with budget (see #879)
-        skipped_count = 0
-        failed_count = 0
-        yaml_skipped_count = 0
-        timeout_count = 0
         # One representative summary — ``record_first_failure`` (which holds
         # the guard) keeps the first ``failed``-class exception, upgrading
         # once to the first HTTP 500 so a fast-failing outlier can't suppress
@@ -661,8 +626,9 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             try:
                 config_resp = await asyncio.wait_for(
                     self.client.get_script_config(sid),
-                    timeout=INDIVIDUAL_CONFIG_TIMEOUT,
+                    timeout=self.config_timeout,
                 )
+                storage_keys[sid] = config_resp.get("script_id") or sid
                 return (sid, config_resp.get("config", {}), None)
             except HomeAssistantAPIError as e:
                 if e.status_code == 404:
@@ -683,16 +649,16 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 # batch concurrency, distinct from a real failure (#1784).
                 logger.debug(
                     f"Script individual config fetch ({sid}) timed out "
-                    f"after {INDIVIDUAL_CONFIG_TIMEOUT}s."
+                    f"after {self.config_timeout}s."
                 )
                 return (sid, None, "timeout")
             except Exception as e:  # noqa: BLE001
                 if is_timeout_error(e):
-                    # Client-side HTTP timeout arrived wrapped; still a
+                    # Client-side timeout arrived wrapped; still a
                     # timeout. See _fetch_automation_config.
                     logger.debug(
                         f"Script individual config fetch ({sid}) timed "
-                        f"out (client-side HTTP timeout): {e}"
+                        f"out (client-side timeout): {e}"
                     )
                     return (sid, None, "timeout")
                 logger.debug(f"Script individual config fetch ({sid}) failed: {e}")
@@ -713,10 +679,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             else SCRIPT_CONFIG_TIME_BUDGET,
             "Script",
             "scripts",
-            deprioritize={
-                entity_id.removeprefix("script.")
-                for entity_id in graph_entity_ids or ()
-            },
+            deprioritize=set(graph_entity_ids or ()),
         )
         configs.update(fetched_configs)
 
@@ -724,7 +687,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         matches = [
             {
                 "entity_id": m["entity_id"],
-                "script_id": m["key"],
+                "script_id": storage_keys.get(m["key"], m["key"]),
                 "friendly_name": m["friendly_name"],
                 "score": m["score"],
                 "match_in_name": m["match_in_name"],
@@ -745,122 +708,45 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             failed_errors[0] if failed_errors else None,
         )
 
-    @staticmethod
-    def _build_helper_registry_map(
-        prefetched_registry: Any,
-        helper_types: set[str],
-    ) -> dict[str, tuple[str, str | None]]:
-        """Map each input_* helper's storage ``unique_id`` to current ``(entity_id, name)``.
-
-        Derived from the entity-registry snapshot the ha_search orchestrator
-        already fetched — never fetched here, so the helper branch adds no
-        request (see ``_deep_search_helpers``). A UI rename updates only the
-        entity registry, so this lets helper scoring match a helper's CURRENT
-        entity_id and name while the ``<type>/list`` storage record still
-        carries its creation-time slug/name (issue #1794). For a storage helper
-        the registry ``unique_id`` equals the ``<type>/list`` record ``id`` and
-        ``platform`` equals the helper domain (e.g. ``input_boolean``); the
-        current name is the registry ``name`` (user override) falling back to
-        ``original_name`` — left ``None`` when both are absent so the caller
-        keeps the storage name. Entries with no usable ``unique_id`` /
-        ``entity_id``, a non-input_* platform, or a non-dict shape are skipped.
-
-        Returns ``{}`` when no snapshot was handed down (direct ``deep_search``
-        callers) or the snapshot is a soft failure — the caller then degrades
-        to storage-name-only matching.
-        """
-        if not (
-            isinstance(prefetched_registry, dict) and prefetched_registry.get("success")
-        ):
-            return {}
-        out: dict[str, tuple[str, str | None]] = {}
-        for entry in prefetched_registry.get("result") or []:
-            if not isinstance(entry, dict):
-                continue
-            if entry.get("platform") not in helper_types:
-                continue
-            uid = entry.get("unique_id")
-            entity_id = entry.get("entity_id")
-            if not uid or not entity_id:
-                continue
-            current_name = entry.get("name") or entry.get("original_name")
-            out[uid] = (entity_id, current_name)
-        return out
-
-    async def _search_helper_type(
+    async def search_helper_type(
         self,
         helper_type: str,
         query_lower: str,
         exact_match: bool,
         semaphore: asyncio.Semaphore,
-        *,
-        registry_by_uid: dict[str, tuple[str, str | None]] | None = None,
     ) -> tuple[list[dict[str, Any]], bool]:
         """Fetch one input_* helper type via WS list and return query matches.
 
         Returns ``(matches, failed)``. ``failed`` is True when the
-        ``<type>/list`` backend was unreachable (raised) or returned a
-        non-success response — distinct from a successful empty match set.
-        A soft ``{"success": False}`` is a backend failure, not a "no
-        helpers" signal, so it must surface as ``partial`` rather than be
-        swallowed to an empty list: otherwise the caller cannot tell a real
-        zero-match from a partial backend outage (helpers run on every
+        ``<type>/list`` read raised: Core refused it or did not answer. That
+        is not a "no helpers" signal, so it must surface as ``partial`` rather
+        than be swallowed to an empty list: otherwise the caller cannot tell a
+        real zero-match from a partial backend outage (helpers run on every
         default ``ha_search`` call).
 
-        ``registry_by_uid`` maps a helper's storage ``unique_id`` to its
-        CURRENT ``(entity_id, name)`` from the entity registry (built by
-        ``_deep_search_helpers`` from the orchestrator's registry snapshot). A
-        UI rename updates only the registry, so the ``<type>/list`` record
-        still carries the creation-time entity_id slug and name (issue #1794);
-        when the map has an entry we score and emit the current values so a
-        search for the renamed name/entity_id matches. The storage name is
-        still scored (and the storage body still searched below), so config
-        references and un-renamed helpers never regress. ``None`` (direct
-        ``deep_search`` callers with no snapshot) degrades to the storage
-        values — today's behaviour.
+        A helper renamed in the entity registry is found by its stored name
+        and id only; the component's search knows the current ones.
         """
-        registry_by_uid = registry_by_uid or {}
         async with semaphore:
             try:
-                resp = await self.client.send_websocket_message(
+                helpers = await self.client.run_ws_command(
                     {"type": f"{helper_type}/list"}
                 )
-                # A soft failure (``{"success": False, "error": ...}``) does not
-                # raise; match that documented shape explicitly so it surfaces
-                # as a backend failure instead of a clean zero-match.
-                if isinstance(resp, dict) and resp.get("success") is False:
-                    logger.debug(f"{helper_type}/list returned non-success: {resp!r}")
-                    return [], True
 
                 matches: list[dict[str, Any]] = []
-                for helper in resp.get("result", []):
+                for helper in helpers:
                     helper_id = helper.get("id", "")
-                    storage_name = helper.get("name", helper_id)
-                    # Prefer the registry's CURRENT entity_id + name after a UI
-                    # rename; fall back to the storage-derived values when this
-                    # helper isn't in the snapshot (or no snapshot was handed
-                    # down at all).
-                    reg_entity_id, reg_name = registry_by_uid.get(
-                        helper_id, (None, None)
-                    )
-                    entity_id = reg_entity_id or f"{helper_type}.{helper_id}"
-                    display_name = reg_name or storage_name
-
-                    # Score the query against every name the helper answers to —
-                    # its current (registry) name and its storage name — so
-                    # neither the rename nor the pre-rename value can hide it.
-                    name_match_score = max(
-                        self.fuzzy_searcher._calculate_entity_score(
-                            entity_id, candidate, helper_type, query_lower
-                        )
-                        for candidate in {display_name, storage_name}
+                    name = helper.get("name", helper_id)
+                    entity_id = f"{helper_type}.{helper_id}"
+                    name_match_score = self.fuzzy_searcher._calculate_entity_score(
+                        entity_id, name, helper_type, query_lower
                     )
                     config_match_score = self._search_in_dict(
                         helper, query_lower, exact_match
                     )
                     total_score, threshold, match_in_name = self._score_deep_match(
                         entity_id,
-                        display_name,
+                        name,
                         name_match_score,
                         config_match_score,
                         query_lower,
@@ -872,7 +758,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                             {
                                 "entity_id": entity_id,
                                 "helper_type": helper_type,
-                                "name": display_name,
+                                "name": name,
                                 "score": total_score,
                                 "match_in_name": match_in_name,
                                 "match_in_config": config_match_score >= threshold,
@@ -895,8 +781,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         exact_match: bool,
         semaphore: asyncio.Semaphore,
         include_config: bool,
-        *,
-        prefetched_registry: Any = None,
     ) -> tuple[list[dict[str, Any]], int, int]:
         """Deep-search helpers: parallel input_* WS lists plus flow-based helpers.
 
@@ -915,14 +799,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         every default ``ha_search`` call, so silent gaps here mean the caller
         cannot tell "no helpers match" from "helper backend partially down" —
         surfaced via ``partial: True``.
-
-        ``prefetched_registry`` is the orchestrator's already-fetched
-        ``config/entity_registry/list`` response, reused (never re-fetched
-        here — this path adds no request) to map each input_* helper's storage
-        ``unique_id`` to its CURRENT entity_id + name so a UI rename doesn't
-        hide the helper from a search for its new name (#1794). ``None`` on the
-        direct ``deep_search`` path yields an empty map and
-        storage-name-only matching.
         """
         helper_types = [
             "input_boolean",
@@ -933,20 +809,15 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             "input_button",
         ]
 
-        registry_by_uid = self._build_helper_registry_map(
-            prefetched_registry, set(helper_types)
-        )
-
         results: list[dict[str, Any]] = []
         failed_type_count = 0
         type_results = await asyncio.gather(
             *[
-                self._search_helper_type(
+                self.search_helper_type(
                     ht,
                     query_lower,
                     exact_match,
                     semaphore,
-                    registry_by_uid=registry_by_uid,
                 )
                 for ht in helper_types
             ],
@@ -981,7 +852,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         failed_type_count += flow_failed_count
         return results, failed_type_count, unsearched
 
-    async def _search_dashboards_surface(
+    async def search_dashboards_surface(
         self,
         query_lower: str,
         exact_match: bool,
@@ -1020,14 +891,12 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         load raised — surfaced as the same ``dashboard(s) not scanned``
         partial the legacy scan reports). A config-less auto-generated
         dashboard is skipped in-process (nothing to scan), consistent with
-        :func:`_is_no_stored_config`.
+        :func:`no_stored_config`.
 
-        ``None`` ⇒ run the legacy per-dashboard walk instead: the component
-        lacks the ``dashboards_doc_search`` capability (older components
-        emit only the card-scoped ``matches``, which would silently narrow
-        coverage), any ``_dashboards_via_component`` fallback (capability
-        miss / command error / lovelace unavailable), an empty query, a
-        malformed ``document_matches`` — or a non-zero ``yaml_skipped``.
+        ``None`` ⇒ run the legacy per-dashboard walk instead: any
+        ``_dashboards_via_component`` fallback (no component, or a failing one
+        with ``legacy_component_fallback`` on), Lovelace not set up, an empty
+        query — or a non-zero ``yaml_skipped``.
         The component never reads YAML-mode dashboard bodies, but the legacy
         walk this path replaces does (``lovelace/config`` loads them, and the
         fuzzy / ``include_config`` routes still read the same resolved
@@ -1039,9 +908,6 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         follow-up on issue #2008).
         """
         if not query_lower:
-            return None
-        caps = await get_component_caps(self.client)
-        if not component_supports(caps, "dashboards_doc_search"):
             return None
         result = await _dashboards_via_component(
             self.client, "search", query=query_lower
@@ -1083,7 +949,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
             }
         return list(records.values()), failed
 
-    async def _search_one_dashboard(
+    async def search_one_dashboard(
         self,
         url_path: str,
         title: str,
@@ -1094,14 +960,14 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         """Search a single dashboard's config for the query.
 
         Returns ``(matches, failed)``. ``failed`` is True when the
-        ``lovelace/config`` fetch raised, returned a non-success response, or
-        returned a non-dict shape (a backend failure for this dashboard) —
-        distinct from a successful no-match. Surfacing it lets
+        ``lovelace/config`` fetch raised or returned a non-dict shape (a
+        backend failure for this dashboard) — distinct from a successful
+        no-match. Surfacing it lets
         ``ha_search(search_types=["dashboard"])`` report ``partial`` instead
         of a complete-looking empty result.
 
-        The no-stored-config envelope (``config_not_found`` + "No config
-        found.", see :func:`_is_no_stored_config`) is the deliberate
+        The no-stored-config refusal (``config_not_found`` + "No config
+        found.", see :func:`no_stored_config`) is the deliberate
         exception: an auto-generated dashboard (strategy-backed, never taken
         control of) has nothing to scan, so it reads as a clean no-match.
         Counting it as failed made every dashboard search on a stock install
@@ -1114,31 +980,10 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                 get_data: dict[str, Any] = {"type": "lovelace/config"}
                 if url_path != "default":
                     get_data["url_path"] = url_path
-                resp = await asyncio.wait_for(
-                    self.client.send_websocket_message(get_data),
-                    timeout=INDIVIDUAL_CONFIG_TIMEOUT,
+                config = await asyncio.wait_for(
+                    self.client.run_ws_command(get_data),
+                    timeout=self.config_timeout,
                 )
-                # A soft failure does NOT raise: send_websocket_message returns
-                # {"success": False, "error": ...} on a 403-after-retries or a
-                # command error. Without this guard that error envelope is a
-                # dict, so it passes the isinstance check below and gets
-                # searched as if it were a config — reporting a clean no-match
-                # for what is really a backend failure (the same class the
-                # scene registry walk handles). Match the documented failure
-                # shape explicitly (``success is False``) so a missing-success
-                # raw response still falls through to the ``result`` fallback.
-                if isinstance(resp, dict) and resp.get("success") is False:
-                    if _is_no_stored_config(resp):
-                        logger.debug(
-                            f"Dashboard has no stored config ({url_path}); "
-                            "auto-generated — nothing to scan"
-                        )
-                        return [], False
-                    logger.debug(
-                        f"Dashboard config returned non-success ({url_path}): {resp!r}"
-                    )
-                    return [], True
-                config = resp.get("result", resp) if isinstance(resp, dict) else resp
                 if not isinstance(config, dict):
                     logger.debug(
                         f"Dashboard config non-dict shape ({url_path}): "
@@ -1160,6 +1005,15 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                         }
                     ], False
                 return [], False
+            except HomeAssistantCommandError as refusal:
+                if no_stored_config(refusal):
+                    logger.debug(
+                        f"Dashboard has no stored config ({url_path}); "
+                        "auto-generated — nothing to scan"
+                    )
+                    return [], False
+                logger.debug(f"Dashboard config refused ({url_path}): {refusal}")
+                return [], True
             except Exception as e:  # noqa: BLE001
                 logger.debug(f"Dashboard search failed ({url_path}): {e}")
                 return [], True
@@ -1173,23 +1027,24 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
         """Deep-search storage-mode dashboards plus the default dashboard.
 
         Returns ``(results, failed_count)``. ``failed_count`` counts each
-        dashboard surface that failed *without* raising: the registry-list
-        fetch returning ``None`` (unexpected/failed shape — previously
-        swallowed by ``or []``) plus each per-dashboard ``lovelace/config``
-        fetch that raised or returned a non-dict. Routed through
+        dashboard surface that failed: the registry-list fetch Core refused
+        plus each per-dashboard ``lovelace/config`` fetch that raised or
+        returned a non-dict. Routed through
         ``_apply_per_type_partial_flag`` so a failed dashboard backend
         surfaces as ``partial`` instead of a complete-looking empty result.
         The outer ``except`` still re-raises a catastrophic gather failure to
         deep_search's handler.
         """
         try:
-            dashboard_entries = await fetch_dashboards_list(self.client)
-            # ``None`` = the list fetch hit an unexpected/failed shape
-            # (``fetch_dashboards_list`` logs a warning and returns None). The
-            # old ``or []`` collapsed that to a clean empty result; count it
-            # so the caller sees ``partial`` rather than a silent zero.
-            list_failed = dashboard_entries is None
-            dashboard_entries = dashboard_entries or []
+            # A refused list still leaves the default dashboard to search;
+            # count it so the caller sees ``partial`` rather than a silent zero.
+            list_failed = False
+            dashboard_entries: list[dict[str, Any]] = []
+            try:
+                dashboard_entries = await fetch_dashboards_list(self.client)
+            except HomeAssistantCommandError as refusal:
+                logger.warning("The dashboards list was refused: %s", refusal)
+                list_failed = True
 
             dashboards_to_search: list[tuple[str, str]] = [
                 ("default", "Default Dashboard")
@@ -1202,7 +1057,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
 
             dash_results = await asyncio.gather(
                 *[
-                    self._search_one_dashboard(
+                    self.search_one_dashboard(
                         url_path, title, query_lower, exact_match, semaphore
                     )
                     for url_path, title in dashboards_to_search
@@ -1464,14 +1319,14 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     "is not exhaustive. Pass `config_time_budget=` on "
                     "`ha_search` to raise the per-call limit (or, for the "
                     f"default, set {budget_env} or the matching field in "
-                    "the web Settings UI's Advanced section). That trades "
+                    "the web Settings UI's Server Settings tab). That trades "
                     "latency for completeness rather than removing the cost: "
                     "Home Assistant serializes these per-id config reads, so "
                     "the ceiling is its throughput, and on a large instance "
                     "the budget needed can exceed what a caller will wait "
-                    "for. Install or update the HA-MCP integration; when its "
-                    "in-process search routing is available, it reads the loaded "
-                    "config without these per-id fetches."
+                    "for. If the HA-MCP integration is missing, install it. "
+                    "Its in-process search reads loaded config without these "
+                    "per-id fetches when available."
                 )
             if failed:
                 # Name ONE representative error inline when the fetch path
@@ -1511,7 +1366,7 @@ class DeepSearchMixin(SceneSearchMixin, FlowHelperSearchMixin):
                     "match status is unknown; this result is not exhaustive. "
                     "Lower HAMCP_INDIVIDUAL_FETCH_BATCH_SIZE and/or raise "
                     "HAMCP_INDIVIDUAL_CONFIG_TIMEOUT (or the matching fields "
-                    "in the web Settings UI's Advanced section)."
+                    "in the web Settings UI's Server Settings tab)."
                 )
         reasons.extend(
             _graph_partial_reasons(

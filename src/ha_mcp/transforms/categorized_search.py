@@ -23,7 +23,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -34,13 +34,15 @@ from ha_mcp._vendor.fastmcp.tools import Tool
 from ha_mcp._vendor.mcp.types import ToolAnnotations
 
 from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response
+from ..instance_identifier import canonical_tool_name, expose_tool_name
+from ..mcp_client_context import refresh_client_tool_list
 from ..renamed_tools import (
-    adapt_retired_arguments,
     add_stale_list_warning,
     current_tool_name,
 )
 from ..server_tool_text import SKILL_TOOL_NAME
 from ..tool_catalog import tool_search_active
+from ..tools.renamed_tool_middleware import adapt_retired_call
 from .compact_params import compact_params, summary
 from .write_tool_note import DESKTOP_APPROVAL_NOTE
 
@@ -310,8 +312,9 @@ def _admits(
     one hard boundary — it carries ``readOnlyHint`` — so it admits only a
     call the read-only predicate approves. The write and delete proxies both
     carry ``destructiveHint`` and run the whole tool: its delete actions are
-    not statically enumerable (``ha_manage_radio`` and ``ha_manage_updates``
-    take a free-form ``action``), so neither proxy pretends to carve them out.
+    not statically enumerable (``ha_manage_radio`` takes a free-form
+    ``command``, ``ha_manage_updates`` a free-form ``action``), so neither
+    proxy pretends to carve them out.
     """
     if category == "read":
         return name in transform._read_tools or (
@@ -410,7 +413,7 @@ def _coerce_proxy_arguments(
                     code=ErrorCode.VALIDATION_INVALID_JSON,
                     message=f"'arguments' is a string but not valid JSON: {e}",
                     suggestions=[
-                        "Pass 'arguments' as an object, not a JSON string.",
+                        "Pass 'arguments' as an object, or as valid JSON.",
                     ],
                     context={"proxy_used": proxy_name, "tool_name": name},
                 )
@@ -463,9 +466,7 @@ def _raise_wrong_category_error(
             create_error_response(
                 code=ErrorCode.VALIDATION_INVALID_PARAMETER,
                 message=f"Tool '{name}' is a {actual_category} tool. Use {correct_proxy} instead of {proxy_name}.",
-                suggestions=[
-                    f"Use '{correct_proxy}' for {actual_category} operations."
-                ],
+                suggestions=[f"Call {correct_proxy} with the same arguments"],
                 context={
                     "tool_name": name,
                     "proxy_used": proxy_name,
@@ -504,6 +505,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
         call_write_name: str = "ha_call_write_tool",
         call_delete_name: str = "ha_call_delete_tool",
         enable_code_mode: bool = False,
+        get_client: Callable[[], Any] | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(
@@ -530,6 +532,9 @@ class CategorizedSearchTransform(BM25SearchTransform):
         # running code mode; server.py flips this on when
         # ``settings.enable_code_mode`` is True.
         self._enable_code_mode = enable_code_mode
+        # Core judges a name a retired signature carried and the current one
+        # drops (``adapt_retired_call``).
+        self._get_client = get_client
 
         # Category caches rebuilt when the catalog hash changes,
         # matching BM25SearchTransform's staleness detection pattern.
@@ -538,6 +543,20 @@ class CategorizedSearchTransform(BM25SearchTransform):
         self._delete_tools: set[str] = set()
         self._last_catalog_hash: str = ""
         self._cache_lock = asyncio.Lock()
+
+    @staticmethod
+    def _canonical_tools(tools: Sequence[Tool]) -> list[Tool]:
+        """Catalog tools under canonical names, whatever the outer transform exposed."""
+        return [
+            tool
+            if canonical_tool_name(tool.name) == tool.name
+            else tool.model_copy(update={"name": canonical_tool_name(tool.name)})
+            for tool in tools
+        ]
+
+    async def _get_visible_tools(self, ctx: Context) -> Sequence[Tool]:
+        tools = self._canonical_tools(await self.get_tool_catalog(ctx))
+        return [tool for tool in tools if tool.name not in self._always_visible]
 
     @staticmethod
     def _catalog_hash(tools: Sequence[Tool]) -> str:
@@ -560,7 +579,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
         if self._enable_code_mode:
             catalog = await self._get_visible_tools(ctx)
         else:
-            catalog = await self.get_tool_catalog(ctx)
+            catalog = self._canonical_tools(await self.get_tool_catalog(ctx))
         current_hash = self._catalog_hash(catalog)
         if current_hash == self._last_catalog_hash:
             return
@@ -598,7 +617,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
             Returns compact matches ranked by relevance; pass ``tools`` to
             get the full definitions of named tools.
             """
-            catalog = await transform.get_tool_catalog(ctx)
+            catalog = transform._canonical_tools(await transform.get_tool_catalog(ctx))
             if tools:
                 return await transform._render_full(catalog, tools, ctx)
             if not query.strip():
@@ -669,11 +688,12 @@ class CategorizedSearchTransform(BM25SearchTransform):
     def _pinned_stub(tool: Tool) -> dict[str, Any]:
         # The client already holds this tool's full definition — repeating a
         # 5-9KB schema here is what overflows small context windows (#2576).
+        exposed = expose_tool_name(tool.name)
         return {
-            "name": tool.name,
+            "name": exposed,
             "pinned": True,
             "execute_via": (
-                f"{tool.name} is already in your tool list — "
+                f"{exposed} is already in your tool list — "
                 "call it directly with the schema you have; "
                 "no search or proxy needed."
             ),
@@ -685,8 +705,8 @@ class CategorizedSearchTransform(BM25SearchTransform):
             self._pinned_stub(tool)
             if tool.name in self._always_visible
             else {
-                "name": tool.name,
-                "description": summary(tool.description),
+                "name": expose_tool_name(tool.name),
+                "description": summary(tool.description) or "",
                 "params": compact_params(tool.parameters),
                 "execute_via": self._execute_via_hint(tool),
             }
@@ -705,6 +725,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
         is an error.
         """
         by_name = {tool.name: tool for tool in catalog}
+        names = [canonical_tool_name(name) for name in names]
         hidden = await self._read_only_hidden(names, by_name, ctx)
         results: list[dict[str, Any]] = []
         found = 0
@@ -730,6 +751,7 @@ class CategorizedSearchTransform(BM25SearchTransform):
                 data = tool.to_mcp_tool().model_dump(
                     mode="json", exclude_none=True, by_alias=True
                 )
+                data["name"] = expose_tool_name(tool.name)
                 data["execute_via"] = self._execute_via_hint(tool)
                 results.append(data)
         if not found:
@@ -796,18 +818,17 @@ class CategorizedSearchTransform(BM25SearchTransform):
             # reaches RenamedToolAliasMiddleware — resolve the name here too,
             # and the alias covers both call shapes.
             requested = name
-            name = current_tool_name(name)
+            canonical = canonical_tool_name(name)
+            name = current_tool_name(canonical)
             # The middleware only sees the resolved name on the re-dispatch,
-            # so the stale-list warning for a retired one is added here.
-            renames = [(requested, name)] if name != requested else []
+            # so the notice and warning for a retired one are sent here.
+            # An instance prefix is not a rename: compare the canonical name.
+            renames = [(requested, name)] if name != canonical else []
 
             # Tolerate `arguments` passed as a JSON string — small models
             # sometimes serialize it before sending. Parse once up front so
             # downstream logic can assume a dict (or None).
             arguments = _coerce_proxy_arguments(arguments, proxy_name, name)
-            # A retired name folded into an action-dispatched tool (#2329)
-            # needs the action its old signature never carried.
-            arguments = adapt_retired_arguments(requested, arguments)
 
             # Detect and unwrap double-wrapped arguments where the LLM
             # accidentally nested name/arguments inside the arguments param
@@ -832,11 +853,11 @@ class CategorizedSearchTransform(BM25SearchTransform):
                 # inner name for the same reason the outer one is resolved
                 # above, or the alias covers one envelope shape and not the
                 # other.
-                requested_inner = arguments["name"]
+                requested_inner = canonical_tool_name(arguments["name"])
                 inner_name = current_tool_name(requested_inner)
                 if inner_name in all_known:
                     if inner_name != requested_inner:
-                        renames.append((requested_inner, inner_name))
+                        renames.append((arguments["name"], inner_name))
                     logger.warning(
                         "Detected double-wrapped proxy call for '%s' via %s"
                         " — unwrapping",
@@ -845,16 +866,27 @@ class CategorizedSearchTransform(BM25SearchTransform):
                     )
                     name = inner_name
                     # The nested payload gets the same treatment as the outer
-                    # one: a JSON string is parsed, a scalar or list is
+                    # one: a JSON string is parsed, and a scalar or list is
                     # refused with the same structured error rather than
                     # reaching the adapter, whose dict() would raise a bare
-                    # ValueError, and a retired inner name gets its action.
+                    # ValueError.
                     nested = _coerce_proxy_arguments(
                         arguments.get("arguments"), proxy_name, inner_name
                     )
                     if nested is not None and not isinstance(nested, dict):
                         _raise_non_object_arguments(nested, proxy_name, inner_name)
-                    arguments = adapt_retired_arguments(requested_inner, nested or {})
+                    requested, arguments = requested_inner, nested or {}
+
+            if renames:
+                await refresh_client_tool_list(ctx)
+            # A retired name folded into an action-dispatched tool (#2329)
+            # needs the action its old signature never carried, and Core
+            # judges a name the current tool drops. When the call was
+            # double-wrapped, the outer name is a proxy name, which is never
+            # retired, so only the unwrapped name needs adapting.
+            arguments = await adapt_retired_call(
+                requested, arguments, transform._get_client
+            )
 
             if not _admits(transform, category, name, arguments):
                 _raise_wrong_category_error(name, transform, proxy_name)

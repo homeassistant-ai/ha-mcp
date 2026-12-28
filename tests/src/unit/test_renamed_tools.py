@@ -12,19 +12,36 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import patch
+from typing import Any
 
+import pytest
+
+from ha_mcp.config import Settings
 from ha_mcp.llm_exposure import effective_llm_api_exposed
-from ha_mcp.policy.evaluator import find_matching_rule
+from ha_mcp.policy.evaluator import Verdict, evaluate, find_matching_rule
+from ha_mcp.policy.model import Policy
 from ha_mcp.policy.persistence import load_policy
 from ha_mcp.renamed_tools import (
     RENAMED_TOOLS,
+    SETTINGS_NOT_INHERITED,
     adapt_retired_arguments,
     current_tool_name,
     rename_retired_keys,
 )
-from ha_mcp.settings_ui._persistence import env_pinned_tools, load_tool_config
+from ha_mcp.settings_ui import env_pinned_tools, load_tool_config
+from ha_mcp.utils.data_paths import get_data_dir
+
+
+@pytest.fixture
+def config_path() -> Path:
+    """Where the settings UI keeps ``tool_config.json`` (this test's own
+    config directory, which the unit conftest sets)."""
+    return get_data_dir() / "tool_config.json"
+
+
+def env(disabled: str, pinned: str) -> Settings:
+    """Settings as read from ``DISABLED_TOOLS`` and ``PINNED_TOOLS``."""
+    return Settings(_env_file=None, DISABLED_TOOLS=disabled, PINNED_TOOLS=pinned)
 
 
 class TestRenameMapping:
@@ -52,21 +69,55 @@ class TestRenameMapping:
 
 class TestStoredToolConfig:
     def test_a_disabled_tool_stays_disabled_through_the_rename(
-        self, tmp_path: Path
+        self, config_path: Path
     ) -> None:
-        config_path = tmp_path / "tool_config.json"
         config_path.write_text(
             json.dumps({"tools": {"ha_manage_addon": "disabled"}}), encoding="utf-8"
         )
 
-        with patch(
-            "ha_mcp.settings_ui._persistence._get_config_path", return_value=config_path
-        ):
-            loaded = load_tool_config()
+        loaded = load_tool_config()
 
         assert loaded["tools"] == {"ha_manage_app": "disabled"}
 
-    def test_an_llm_api_override_follows_the_rename(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        ("stored", "exposed"),
+        [
+            ({"ha_dev_manage_server": True}, False),
+            ({"ha_dev_manage_settings": True}, False),
+            ({"ha_dev_manage_server": True, "ha_dev_manage_settings": True}, True),
+            ({"ha_dev_manage_mcp_server": True}, True),
+        ],
+    )
+    def test_an_llm_api_opt_in_for_one_half_does_not_expose_the_merged_tool(
+        self, config_path: Path, stored: dict[str, bool], exposed: bool
+    ) -> None:
+        """Developer tools are hidden by default. Exposing the one that restarts
+        the server never offered a conversation agent its settings."""
+        config_path.write_text(json.dumps({"llm_api": stored}), encoding="utf-8")
+
+        overrides = load_tool_config()["llm_api"]
+
+        name = "ha_dev_manage_mcp_server"
+        assert effective_llm_api_exposed(name, [], overrides) is exposed
+
+    @pytest.mark.parametrize("retired", sorted(SETTINGS_NOT_INHERITED))
+    def test_a_disabled_batch_tool_does_not_disable_ha_call_service(
+        self, config_path: Path, retired: str
+    ) -> None:
+        """Both were on offer side by side, so disabling one said nothing about
+        the other; the update must not take ha_call_service away."""
+        config_path.write_text(
+            json.dumps({"tools": {retired: "disabled"}, "llm_api": {retired: False}}),
+            encoding="utf-8",
+        )
+
+        loaded = load_tool_config()
+
+        assert loaded["tools"] == {}
+        assert loaded["llm_api"] == {}
+        assert env_pinned_tools(Settings(disabled_tools=retired)) == {}
+
+    def test_an_llm_api_override_follows_the_rename(self, config_path: Path) -> None:
         """The second name-keyed map in the same file, and the riskier one.
 
         ``ha_manage_app`` is exposed to conversation agents by default, so an
@@ -74,30 +125,23 @@ class TestStoredToolConfig:
         install/uninstall/restart to a voice assistant, and the next Tools-tab
         save writes the map back without the record.
         """
-        config_path = tmp_path / "tool_config.json"
         config_path.write_text(
             json.dumps({"llm_api": {"ha_manage_addon": False}}), encoding="utf-8"
         )
 
-        with patch(
-            "ha_mcp.settings_ui._persistence._get_config_path", return_value=config_path
-        ):
-            loaded = load_tool_config()
+        loaded = load_tool_config()
 
         assert loaded["llm_api"] == {"ha_manage_app": False}
         assert not effective_llm_api_exposed("ha_manage_app", [], loaded["llm_api"])
 
     def test_an_env_pin_follows_the_rename(self) -> None:
-        settings = SimpleNamespace(
-            disabled_tools="ha_manage_addon", pinned_tools="ha_get_addon"
-        )
-
-        assert env_pinned_tools(settings) == {
+        assert env_pinned_tools(env("ha_manage_addon", "ha_get_addon")) == {
             "ha_manage_app": "disabled",
             "ha_get_app": "pinned",
         }
 
-    def test_the_seeds_tie_rule_survives_the_rename(self, tmp_path: Path) -> None:
+    @pytest.mark.usefixtures("config_path")
+    def test_the_seeds_tie_rule_survives_the_rename(self) -> None:
         """A retired name on one env var and the current one on the other.
 
         The seed's documented rule is that PINNED_TOOLS wins a tie only where
@@ -105,25 +149,15 @@ class TestStoredToolConfig:
         has to leave the tool disabled — losing that is how a write tool the
         user switched off comes back on.
         """
-        with patch(
-            "ha_mcp.settings_ui._persistence._get_config_path",
-            return_value=tmp_path / "tool_config.json",
-        ):
-            config = load_tool_config(
-                SimpleNamespace(
-                    disabled_tools="ha_manage_addon", pinned_tools="ha_manage_app"
-                )
-            )
+        config = load_tool_config(env("ha_manage_addon", "ha_manage_app"))
 
         assert config["tools"] == {"ha_manage_app": "disabled"}
 
     def test_the_env_tie_rule_still_applies_to_one_name_in_both_vars(self) -> None:
         """PINNED_TOOLS wins when the SAME tool is named in both vars."""
-        settings = SimpleNamespace(
-            disabled_tools="ha_manage_app", pinned_tools="ha_manage_app"
-        )
-
-        assert env_pinned_tools(settings) == {"ha_manage_app": "pinned"}
+        assert env_pinned_tools(env("ha_manage_app", "ha_manage_app")) == {
+            "ha_manage_app": "pinned"
+        }
 
     def test_two_retired_names_colliding_keep_the_restriction(self) -> None:
         """A disabled half must not come back enabled via its pinned sibling.
@@ -133,11 +167,9 @@ class TestStoredToolConfig:
         a consolidation collision here would hand the operator back an enabled
         write-capable tool they had explicitly disabled.
         """
-        settings = SimpleNamespace(
-            disabled_tools="ha_manage_addon", pinned_tools="ha_manage_app"
-        )
-
-        assert env_pinned_tools(settings) == {"ha_manage_app": "disabled"}
+        assert env_pinned_tools(env("ha_manage_addon", "ha_manage_app")) == {
+            "ha_manage_app": "disabled"
+        }
 
     def test_a_repeated_pinned_alias_cannot_undo_the_restriction(self) -> None:
         """Naming the disabled spelling in PINNED_TOOLS too must not free the
@@ -147,10 +179,7 @@ class TestStoredToolConfig:
         "pinned" in place, so the second alias then merged against "pinned"
         instead of "disabled" and the restriction vanished.
         """
-        settings = SimpleNamespace(
-            disabled_tools="ha_get_blueprint",
-            pinned_tools="ha_get_blueprint,ha_import_blueprint",
-        )
+        settings = env("ha_get_blueprint", "ha_get_blueprint,ha_import_blueprint")
 
         assert env_pinned_tools(settings) == {"ha_manage_blueprints": "pinned"}
 
@@ -158,44 +187,90 @@ class TestStoredToolConfig:
         self,
     ) -> None:
         """Order must not matter either: the disabled spelling is not pinned."""
-        settings = SimpleNamespace(
-            disabled_tools="ha_import_blueprint",
-            pinned_tools="ha_get_blueprint",
-        )
-
-        assert env_pinned_tools(settings) == {"ha_manage_blueprints": "disabled"}
+        assert env_pinned_tools(env("ha_import_blueprint", "ha_get_blueprint")) == {
+            "ha_manage_blueprints": "disabled"
+        }
 
     def test_a_disabled_blueprint_alias_survives_a_pinned_sibling(self) -> None:
         """The pair this PR consolidates, through the same path."""
-        settings = SimpleNamespace(
-            disabled_tools="ha_get_blueprint", pinned_tools="ha_import_blueprint"
-        )
+        assert env_pinned_tools(env("ha_get_blueprint", "ha_import_blueprint")) == {
+            "ha_manage_blueprints": "disabled"
+        }
 
-        assert env_pinned_tools(settings) == {"ha_manage_blueprints": "disabled"}
+
+def _loaded(data_dir: Path, document: dict[str, Any]) -> Policy:
+    """``document`` as the server reads it from ``tool_policy.json``."""
+    (data_dir / "tool_policy.json").write_text(json.dumps(document), encoding="utf-8")
+    return load_policy(data_dir)
 
 
 class TestStoredPolicy:
     def test_a_rule_naming_a_retired_tool_gates_the_current_one(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps(
-                {
-                    "rules": [
-                        {"tool_name": "ha_manage_addon"},
-                        {"tool_name": "ha_call_service"},
-                    ]
-                }
-            ),
-            encoding="utf-8",
+        policy = _loaded(
+            tmp_path,
+            {
+                "rules": [
+                    {"tool_name": "ha_manage_addon"},
+                    {"tool_name": "ha_call_service"},
+                ]
+            },
         )
-
-        policy = load_policy(tmp_path)
 
         assert [rule.tool_name for rule in policy.rules] == [
             "ha_manage_app",
             "ha_call_service",
         ]
+
+    @pytest.mark.parametrize(
+        ("rule", "approved", "asks"),
+        [
+            ("ha_dev_manage_server", "restart", "set"),
+            ("ha_dev_manage_settings", "set", "restart"),
+            ("ha_import_blueprint", "import", "delete"),
+        ],
+    )
+    def test_an_allow_rule_approves_only_what_the_retired_tool_did(
+        self, tmp_path: Path, rule: str, approved: str, asks: str
+    ) -> None:
+        policy = _loaded(
+            tmp_path, {"rule_effect": "allow", "rules": [{"tool_name": rule}]}
+        )
+
+        name = current_tool_name(rule)
+        assert evaluate(name, {"action": approved}, policy) is Verdict.ALLOW
+        assert evaluate(name, {"action": asks}, policy) is Verdict.REQUIRE_APPROVAL
+
+    def test_an_approved_batch_tool_does_not_approve_ha_call_service(
+        self, tmp_path: Path
+    ) -> None:
+        """It could switch devices; ha_call_service also sends raw commands."""
+        document = {"rule_effect": "allow", "rules": [{"tool_name": "ha_bulk_control"}]}
+
+        policy = _loaded(tmp_path, document)
+
+        call = {"domain": "light", "service": "turn_on"}
+        assert evaluate("ha_call_service", call, policy) is Verdict.REQUIRE_APPROVAL
+
+    def test_a_gate_on_the_batch_tools_rows_holds_every_call_and_says_so(
+        self, tmp_path: Path
+    ) -> None:
+        """The rows are gone, so the rule could never match again."""
+        when = {"path": "args.operations.*.entity_id", "op": "eq", "value": "lock.a"}
+        policy = _loaded(
+            tmp_path, {"rules": [{"tool_name": "ha_bulk_control", "when": [when]}]}
+        )
+
+        call = {"domain": "light", "service": "turn_on"}
+        rule = find_matching_rule("ha_call_service", call, policy, list(call))
+        assert getattr(rule, "retired_argument", None) == "operations"
+
+    def test_a_gate_on_one_half_covers_the_merged_tool(self, tmp_path: Path) -> None:
+        policy = _loaded(tmp_path, {"rules": [{"tool_name": "ha_dev_manage_server"}]})
+
+        name = "ha_dev_manage_mcp_server"
+        assert find_matching_rule(name, {"action": "set"}, policy) is not None
 
     def test_a_rule_authored_on_the_current_name_supplies_remember_minutes(
         self, tmp_path: Path
@@ -207,19 +282,15 @@ class TestStoredPolicy:
         tool as it is called today has to come first; an inherited one would
         otherwise silently supply the approval-memory duration.
         """
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps(
-                {
-                    "rules": [
-                        {"tool_name": "ha_manage_addon", "remember_minutes": 60},
-                        {"tool_name": "ha_manage_app", "remember_minutes": 0},
-                    ]
-                }
-            ),
-            encoding="utf-8",
+        policy = _loaded(
+            tmp_path,
+            {
+                "rules": [
+                    {"tool_name": "ha_manage_addon", "remember_minutes": 60},
+                    {"tool_name": "ha_manage_app", "remember_minutes": 0},
+                ]
+            },
         )
-
-        policy = load_policy(tmp_path)
 
         assert [rule.tool_name for rule in policy.rules] == [
             "ha_manage_app",
@@ -228,6 +299,61 @@ class TestStoredPolicy:
         first = find_matching_rule("ha_manage_app", {}, policy)
         assert first is not None and first.remember_minutes == 0
 
+    @pytest.mark.parametrize(
+        ("rules", "call", "minutes"),
+        [
+            pytest.param(
+                [{"tool_name": "ha_dev_manage_server", "remember_minutes": 60}],
+                {"action": "restart"},
+                60,
+                id="its_own_window",
+            ),
+            pytest.param(
+                [
+                    {"tool_name": "ha_dev_manage_server", "remember_minutes": 60},
+                    {"tool_name": "ha_dev_manage_settings"},
+                ],
+                {"action": "set"},
+                0,
+                id="the_other_half_always_asked",
+            ),
+            pytest.param(
+                [
+                    {"tool_name": "ha_dev_manage_server", "remember_minutes": 60},
+                    {"tool_name": "*"},
+                ],
+                {"action": "set"},
+                0,
+                id="a_wildcard_always_asked",
+            ),
+            pytest.param(
+                [
+                    {
+                        "tool_name": "ha_manage_addon",
+                        "when": [{"path": "args.slug", "op": "eq", "value": "x"}],
+                        "remember_minutes": 60,
+                    },
+                    {"tool_name": "ha_manage_addon"},
+                ],
+                {"slug": "x"},
+                60,
+                id="a_plain_rename_keeps_the_stored_order",
+            ),
+        ],
+    )
+    def test_a_fold_remembers_no_approval_longer_than_before(
+        self,
+        tmp_path: Path,
+        rules: list[dict[str, Any]],
+        call: dict[str, Any],
+        minutes: int,
+    ) -> None:
+        policy = _loaded(tmp_path, {"rules": rules})
+
+        name = current_tool_name(rules[0]["tool_name"])
+        first = find_matching_rule(name, call, policy)
+        assert first is not None and first.remember_minutes == minutes
+
     def test_an_inherited_rule_alone_keeps_its_position(self, tmp_path: Path) -> None:
         """Only a same-tool rule displaces an inherited one.
 
@@ -235,19 +361,15 @@ class TestStoredPolicy:
         when it comes first, so sinking every inherited rule to the end would
         hand a tool that only ever had one rule to the wildcard behind it.
         """
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps(
-                {
-                    "rules": [
-                        {"tool_name": "ha_manage_addon", "remember_minutes": 60},
-                        {"tool_name": "*", "remember_minutes": 5},
-                    ]
-                }
-            ),
-            encoding="utf-8",
+        policy = _loaded(
+            tmp_path,
+            {
+                "rules": [
+                    {"tool_name": "ha_manage_addon", "remember_minutes": 60},
+                    {"tool_name": "*", "remember_minutes": 5},
+                ]
+            },
         )
-
-        policy = load_policy(tmp_path)
 
         assert [rule.tool_name for rule in policy.rules] == ["ha_manage_app", "*"]
         first = find_matching_rule("ha_manage_app", {}, policy)
@@ -256,11 +378,7 @@ class TestStoredPolicy:
     def test_a_policy_without_retired_names_is_returned_as_is(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "tool_policy.json").write_text(
-            json.dumps({"rules": [{"tool_name": "ha_call_service"}]}), encoding="utf-8"
-        )
-
-        policy = load_policy(tmp_path)
+        policy = _loaded(tmp_path, {"rules": [{"tool_name": "ha_call_service"}]})
 
         assert [rule.tool_name for rule in policy.rules] == ["ha_call_service"]
         assert not set(RENAMED_TOOLS) & {rule.tool_name for rule in policy.rules}
@@ -292,9 +410,8 @@ class TestBlueprintConsolidation:
         assert states == {"ha_manage_blueprints": "disabled"}
 
     def test_a_disabled_retired_blueprint_tool_disables_the_merged_one(
-        self, tmp_path: Path
+        self, config_path: Path
     ) -> None:
-        config_path = tmp_path / "tool_config.json"
         config_path.write_text(
             json.dumps(
                 {
@@ -307,12 +424,7 @@ class TestBlueprintConsolidation:
             ),
             encoding="utf-8",
         )
-        with patch(
-            "ha_mcp.settings_ui._persistence._get_config_path", return_value=config_path
-        ):
-            config = load_tool_config(
-                SimpleNamespace(disabled_tools="", pinned_tools="")
-            )
+        config = load_tool_config(env("", ""))
 
         assert config["tools"] == {"ha_manage_blueprints": "disabled"}
         assert config["llm_api"] == {"ha_manage_blueprints": False}
@@ -330,6 +442,19 @@ class TestBlueprintConsolidation:
         assert adapt_retired_arguments(
             "ha_import_blueprint", {"url": "https://example.com/bp.yaml"}
         ) == {"action": "import", "url": "https://example.com/bp.yaml"}
+
+    def test_entity_exposure_arguments_map_onto_ha_get_entity(self) -> None:
+        """The assistant filter becomes exposed_to only for the listing; with
+        an entity_id the adapter drops it, after adapt_retired_call had Core
+        check the name."""
+        assert adapt_retired_arguments(
+            "ha_get_entity_exposure", {"assistant": "cloud.alexa"}
+        ) == {"exposed_to": "cloud.alexa"}
+        assert adapt_retired_arguments(
+            "ha_get_entity_exposure",
+            {"entity_id": "light.lamp", "assistant": "cloud.alexa"},
+        ) == {"entity_id": "light.lamp"}
+        assert adapt_retired_arguments("ha_get_entity_exposure", {}) == {}
 
     def test_an_explicit_action_survives_the_adapter(self) -> None:
         """The docstring promises it, and the dict spread is what delivers it.

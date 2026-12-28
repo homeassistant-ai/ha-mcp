@@ -147,6 +147,7 @@ class TestScriptCaptureRestore:
                     "ha_config_set_script",
                     {
                         "script_id": script_id,
+                        "force_replace": True,
                         "config": {
                             "alias": f"E2E Backup Script {script_id} edited",
                             "sequence": [{"service": "homeassistant.no_op"}],
@@ -222,6 +223,7 @@ class TestSceneCaptureRestore:
                     "ha_config_set_scene",
                     {
                         "scene_id": scene_id,
+                        "force_replace": True,
                         "config": {
                             "name": f"E2E Backup Scene {scene_id} edited",
                             "entities": {},

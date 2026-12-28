@@ -6,6 +6,7 @@ on:
     paths:
       - 'src/ha_mcp/tools/**'
       - 'scripts/extract_tools.py'
+      - 'hacs.json'
   # Allow a manual resync against the current master tip — e.g. to recover
   # after a push race dropped a sync commit — without having to land an
   # unrelated tool change just to re-trigger.
@@ -43,7 +44,7 @@ jobs:
     steps:
     - name: Generate GitHub App token
       id: app-token
-      uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
       with:
         app-id: ${{ secrets.RELEASE_APP_ID }}
         private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
@@ -71,7 +72,8 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
-        git add site/src/data/tools.json README.md homeassistant-addon/DOCS.md
+        # Every tracked file the generator rewrote: the job changes nothing else.
+        git add --update
         if git diff --staged --quiet; then
           echo "No tool-doc changes to sync."
           exit 0

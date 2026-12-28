@@ -14,13 +14,16 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..client.rest_client import (
-    HomeAssistantAuthError,
+    HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
 from .coercion import JSON_STRING_COERCION
+from .component_advice import rest_last_reported_warning
+from .component_api import ask_component, component_failed
+from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     get_entity_state_or_none,
@@ -28,11 +31,11 @@ from .helpers import (
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
-    ws_failure_code,
 )
+from .no_component import no_component_only
 from .response_helpers import build_pagination_metadata
 from .tool_hints import read_only_hints, write_hints
-from .ws_waiters import verify_entity_removed, wait_for_entity_registered
+from .ws_waiters import verify_entity_registered, verify_entity_removed
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +43,19 @@ _OBJECT_ID_DESCRIPTION = (
     "Group identifier: a lowercase slug without the 'group.' prefix "
     "(e.g., 'living_room_lights')"
 )
+
+
+def _auto(state: dict[str, Any]) -> bool:
+    """Core's ``auto`` attribute of a group's state, which Core sets only on a
+    group group.set created."""
+    return bool((state.get("attributes") or {}).get("auto"))
+
+
+@no_component_only
+async def _rest_states(client: Any) -> list[dict[str, Any]]:
+    """Core's REST states, whose last_reported can lag."""
+    states: list[dict[str, Any]] = await client.get_states()
+    return states
 
 
 class GroupTools:
@@ -55,7 +71,7 @@ class GroupTools:
         its text; the REST endpoint answers it with a bare 400."""
         object_id = service_data["object_id"]
         try:
-            result = await self._client.send_websocket_message(
+            await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": "group",
@@ -65,6 +81,25 @@ class GroupTools:
             )
         except HomeAssistantCommandNotSent:
             raise
+        except HomeAssistantCommandError as refusal:
+            code: ErrorCode | None = None
+            suggestions: list[str] | None = None
+            if refusal.code == "not_found":
+                # Core's call_service answers not_found only for an unknown service.
+                code = ErrorCode.SERVICE_NOT_FOUND
+                suggestions = ["The group integration may not be loaded"]
+            elif refusal.code == "invalid_format" and object_id.startswith("group."):
+                # Core's slug hint ("try group_x") names a different group.
+                suggestions = [
+                    f"Drop the 'group.' prefix: object_id={object_id.removeprefix('group.')!r}"
+                ]
+            raise_core_refusal(
+                f"group.{service} failed",
+                refusal,
+                {"object_id": object_id},
+                suggestions,
+                code=code,
+            )
         except HomeAssistantConnectionError as e:
             raise_tool_error(
                 create_error_response(
@@ -75,31 +110,6 @@ class GroupTools:
                     suggestions=["Check with ha_config_list_groups() before retrying"],
                 )
             )
-        if result.get("success"):
-            return
-        error = str(result.get("error", "Unknown error")).removeprefix(
-            "Command failed: "
-        )
-        error_code = result.get("error_code")
-        code = ws_failure_code(result)
-        suggestions: list[str] | None = None
-        if error_code == "not_found":
-            # Core's call_service answers not_found only for an unknown service.
-            code = ErrorCode.SERVICE_NOT_FOUND
-            suggestions = ["The group integration is not loaded in Home Assistant"]
-        elif error_code == "invalid_format" and object_id.startswith("group."):
-            # Core's slug hint ("try group_x") names a different group.
-            suggestions = [
-                f"Drop the 'group.' prefix: object_id={object_id.removeprefix('group.')!r}"
-            ]
-        raise_tool_error(
-            create_error_response(
-                code,
-                f"group.{service} failed: {error}",
-                context={"object_id": object_id},
-                suggestions=suggestions,
-            )
-        )
 
     @tool(
         name="ha_config_list_groups",
@@ -136,12 +146,29 @@ class GroupTools:
         members as `entity_ids`, and its object_id. `auto` is true for a group
         created by ha_config_set_group (group.set) and false for a YAML group.
         Core does not expose a group's all/any mode.
+        Without the ha_mcp_tools component, `last_reported` comes from Core's
+        REST API, can lag the live time, and the reply says so.
 
         EXAMPLE: ha_config_list_groups(offset=100)
         """
         try:
-            # Get all entity states and filter for groups
-            states = await self._client.get_states()
+            # The component's snapshot carries the live last_reported; Core's
+            # REST states can hold an older one (home-assistant/core#181392).
+            snapshot = await ask_component(
+                self._client,
+                "system_snapshot",
+                include_config_entries=False,
+                include_entities=False,
+                include_states=True,
+            )
+            states = snapshot.get("states") if snapshot else None
+            if snapshot is not None and not isinstance(states, list):
+                component_failed(
+                    "ha_mcp_tools/system_snapshot", "answered without a states list"
+                )
+            live = isinstance(states, list)
+            if not isinstance(states, list):
+                states = await _rest_states(self._client)
 
             groups = []
             for state in states:
@@ -182,8 +209,15 @@ class GroupTools:
                     total_count, offset, limit, len(paginated_groups)
                 ),
                 "message": f"Found {total_count} group(s)",
+                **(
+                    {"warnings": [rest_last_reported_warning(self._client)]}
+                    if groups and not live
+                    else {}
+                ),
             }
 
+        except ToolError:
+            raise
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error listing groups: {e}")
             exception_to_structured_error(
@@ -281,7 +315,10 @@ class GroupTools:
         not a restart.
 
         Core creates group.<object_id> when it does not exist (members from entities or
-        add_entities) and updates it otherwise. entities, add_entities, and remove_entities
+        add_entities) and updates it otherwise. An update returns the group's `auto`
+        attribute from before the write, as ha_config_list_groups reports it; it is
+        false for a YAML group, and group.reload rebuilds a YAML group without this
+        change. entities, add_entities, and remove_entities
         are mutually exclusive.
 
         EXAMPLES:
@@ -324,28 +361,15 @@ class GroupTools:
             result: dict[str, Any] = {}
             if existing is None and remove_entities is not None:
                 result["warnings"] = [
-                    f"{entity_id} did not exist, so Core created it without "
-                    "members; remove_entities had nothing to remove."
+                    (
+                        f"{entity_id} did not exist, so Core created it without "
+                        "members; remove_entities had nothing to remove."
+                    )
                 ]
-            if existing is not None and not existing.get("attributes", {}).get("auto"):
-                result["warnings"] = [
-                    f"{entity_id} is defined in YAML: group.reload and a restart "
-                    "rebuild it from YAML and drop this change."
-                ]
+            if existing is not None:
+                result["auto"] = _auto(existing)
             if wait:
-                try:
-                    registered = await wait_for_entity_registered(
-                        self._client, entity_id
-                    )
-                    if not registered:
-                        result.setdefault("warnings", []).append(
-                            f"Group {action_word} but {entity_id} not yet queryable. "
-                            "It may take a moment to become available."
-                        )
-                except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-                    result.setdefault("warnings", []).append(
-                        f"Group {action_word} but verification failed: {e}"
-                    )
+                await verify_entity_registered(self._client, entity_id, result)
 
             return {
                 "success": True,
@@ -408,7 +432,8 @@ class GroupTools:
         **WARNING:**
         - Removing a group used in automations may cause those automations to fail.
         - Groups defined in YAML can be removed at runtime but come back on group.reload
-          or a restart.
+          or a restart. The result's `auto` is Core's, as ha_config_list_groups reports
+          it: false for such a group.
         - This only removes old-style groups, not platform-specific groups.
         """
         try:
@@ -431,19 +456,16 @@ class GroupTools:
                         f"Group '{entity_id}' not found",
                         context={"entity_id": entity_id},
                         suggestions=[
-                            "Use ha_config_list_groups() to find the object_id "
-                            "(without the 'group.' prefix)"
+                            (
+                                "Use ha_config_list_groups() to find the object_id "
+                                "(without the 'group.' prefix)"
+                            )
                         ],
                     )
                 )
             await self._call_group_service("remove", {"object_id": object_id})
 
-            result: dict[str, Any] = {}
-            if not existing.get("attributes", {}).get("auto"):
-                result["warnings"] = [
-                    f"{entity_id} is defined in YAML: group.reload and a restart "
-                    "bring it back."
-                ]
+            result: dict[str, Any] = {"auto": _auto(existing)}
             if wait:
                 await verify_entity_removed(self._client, entity_id, result)
 

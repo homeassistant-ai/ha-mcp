@@ -10,26 +10,29 @@ File I/O for the three JSON files the settings UI owns in the data dir:
 - ``backup_settings.json`` — the standalone-mode auto-backup override
   (``_load_backup_settings_override`` / ``_save_backup_settings_override``).
 
-``_atomic_write_json`` is the shared tmp-then-rename writer, and
-``_get_override_file_lock`` serialises the feature-flag/advanced-settings
-read-modify-write. Leaf module (no imports from the settings_ui package)
+``_atomic_write_json`` re-exports the dependency-light shared tmp-then-rename
+writer so the embedded component and server use the same implementation.
+Leaf module (no imports from the settings_ui package)
 so the handler families and ``__init__`` can depend on it without cycles.
 """
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import json
 import logging
-import os
-import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..config import get_global_settings
+from ..instance_identifier import canonical_config_tool_name
 from ..llm_exposure import LLM_API_CONFIG_KEY
-from ..renamed_tools import current_tool_name, rename_retired_keys
+from ..renamed_tools import (
+    RENAMED_TOOLS,
+    granted_to_every_folded_name,
+    rename_retired_keys,
+    settings_tool_name,
+)
+from ..runtime_config import atomic_write_json as _atomic_write_json
 from ..utils.data_paths import get_data_dir
 
 if TYPE_CHECKING:
@@ -130,13 +133,13 @@ def _seed_tool_config_from_env(settings: Settings) -> dict[str, str]:
     disabled_raw = getattr(settings, "disabled_tools", "")
     if disabled_raw:
         for raw_name in disabled_raw.split(","):
-            name = current_tool_name(raw_name.strip())
+            name = settings_tool_name(canonical_config_tool_name(raw_name.strip()))
             if name:
                 tools[name] = "disabled"
     pinned_raw = getattr(settings, "pinned_tools", "")
     if pinned_raw:
         for raw_name in pinned_raw.split(","):
-            name = current_tool_name(raw_name.strip())
+            name = settings_tool_name(canonical_config_tool_name(raw_name.strip()))
             if name and name not in tools:
                 tools[name] = "pinned"
     return tools
@@ -151,13 +154,6 @@ def _more_restrictive_tool_state(first: Any, second: Any) -> Any:
     rank_first = _TOOL_STATE_RANK.get(first, len(_TOOL_STATE_RANK))
     rank_second = _TOOL_STATE_RANK.get(second, len(_TOOL_STATE_RANK))
     return second if rank_second < rank_first else first
-
-
-def _more_restrictive_exposure(first: Any, second: Any) -> Any:
-    # ``llm_api`` stores {tool: exposed}; not exposed is the restrictive side.
-    if isinstance(first, bool) and isinstance(second, bool):
-        return first and second
-    return first
 
 
 def load_tool_config(settings: Settings | None = None) -> dict[str, Any]:
@@ -189,8 +185,9 @@ def load_tool_config(settings: Settings | None = None) -> dict[str, Any]:
             # stays in the file, keyed on a name nothing looks up, while the
             # tool falls through to its default, which for the app tools
             # means exposed to every conversation agent.
-            # Two retired names folded into one tool (#2329) can disagree;
-            # the more restrictive stored state wins.
+            # Names folded into one tool (#2329, #2632) can disagree; the
+            # more restrictive stored state wins. The next save writes only
+            # the current names.
             tools_states = result.get("tools")
             if isinstance(tools_states, dict):
                 result["tools"] = rename_retired_keys(
@@ -198,8 +195,17 @@ def load_tool_config(settings: Settings | None = None) -> dict[str, Any]:
                 )
             exposure_states = result.get(LLM_API_CONFIG_KEY)
             if isinstance(exposure_states, dict):
+                # An opt-in for one half of a fold says nothing about the other
+                # half: without both, the tool's default applies. The states
+                # left for one tool agree, so there is nothing to ``prefer``.
                 result[LLM_API_CONFIG_KEY] = rename_retired_keys(
-                    exposure_states, prefer=_more_restrictive_exposure
+                    {
+                        name: exposed
+                        for name, exposed in exposure_states.items()
+                        if name not in RENAMED_TOOLS
+                        or exposed is False
+                        or granted_to_every_folded_name(exposure_states, name)
+                    }
                 )
             return result
 
@@ -239,12 +245,12 @@ def env_pinned_tools(settings: Settings | None = None) -> dict[str, str]:
     pinned_by: dict[str, set[str]] = {}
     for raw_name in (settings.disabled_tools or "").split(","):
         raw = raw_name.strip()
-        name = current_tool_name(raw)
+        name = settings_tool_name(canonical_config_tool_name(raw))
         if name:
             disabled_by.setdefault(name, set()).add(raw)
     for raw_name in (settings.pinned_tools or "").split(","):
         raw = raw_name.strip()
-        name = current_tool_name(raw)
+        name = settings_tool_name(canonical_config_tool_name(raw))
         if name:
             pinned_by.setdefault(name, set()).add(raw)
 
@@ -284,42 +290,6 @@ def effective_tool_config(settings: Settings | None = None) -> dict[str, Any]:
     return {**cfg, "tools": tools}
 
 
-def _atomic_write_json(
-    path: Path, payload: dict[str, Any] | list[dict[str, Any]]
-) -> None:
-    """Write ``payload`` to ``path`` atomically.
-
-    Writes to a unique same-directory temp file (``mkstemp``, since
-    #1993) first and ``os.replace``s into place so a
-    crash or out-of-space mid-write cannot leave a partial/empty file —
-    callers that read the file back (``load_tool_config`` /
-    ``_load_backup_settings_override``) would otherwise treat a
-    half-written file as "no config" and silently fall back to defaults
-    (e.g. re-enabling auto-backup or re-enabling tools the user
-    disabled). Mirrors the pattern ``BackupManager._write_snapshot``
-    already uses for snapshot files.
-
-    Raises OSError on filesystem failure — same surface as the previous
-    ``path.write_text`` so caller try/except shapes don't need updating.
-    On failure, the temp file is cleaned up so a partial write does not
-    accumulate next to the real file. The temp name is UNIQUE (``mkstemp``,
-    same pattern as ``policy.persistence.save_policy``) so two concurrent
-    writers to the same ``path`` can't collide on a shared ``.tmp`` and
-    corrupt each other's write.
-    """
-    fd, tmp_name = tempfile.mkstemp(
-        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(json.dumps(payload, indent=2))
-        os.replace(tmp_name, str(path))
-    except OSError:
-        with contextlib.suppress(FileNotFoundError, OSError):
-            Path(tmp_name).unlink()
-        raise
-
-
 def save_tool_config(config: dict[str, Any]) -> bool:
     """Persist tool config to disk.
 
@@ -344,7 +314,7 @@ def _get_backup_settings_override_path() -> Path:
 
     Sits next to ``tool_config.json`` in the same data dir. Web UI edits
     in standalone (non-addon) mode persist here; ``get_global_settings``
-    reads the file on the next call after ``_reset_global_settings``.
+    reads the file on the next call after ``reset_global_settings``.
     """
     return get_data_dir() / "backup_settings.json"
 
@@ -392,33 +362,3 @@ def _save_backup_settings_override(data: dict[str, Any]) -> bool:
         logger.exception("Failed to save backup settings override to %s", path)
         return False
     return True
-
-
-# Serialises read-modify-write on the shared override file
-# (``feature_flags.json``) so two concurrent saves can't interleave
-# their reads and clobber each other's persisted state. Both
-# ``_save_feature_flags`` and ``_save_advanced_settings``
-# touch the same file; without this lock, request A reading before
-# request B's ``os.replace`` lands would write back a merged dict that
-# misses B's changes. The runtime master gate kept functionality
-# correct even when this raced, but the persisted state lied about the
-# user's intent — surfacing as "I set the flag and it came back off"
-# after a restart.
-_OVERRIDE_FILE_LOCK: asyncio.Lock | None = None
-
-
-def _get_override_file_lock() -> asyncio.Lock:
-    """Lazy lock construction. ``asyncio.Lock()`` on Python 3.10+ no
-    longer takes a ``loop=`` argument and only binds to a loop on
-    first ``acquire()`` via ``asyncio.get_event_loop()``. Either eager
-    or lazy module-level construction works for this project's
-    single-uvicorn-loop deployment; we keep the lazy pattern so a
-    future test fixture that spins up its own loop doesn't lock in
-    the import-time loop. Assumes a single asyncio event loop for the
-    process lifetime — a multi-loop deployment (e.g. threaded handler
-    dispatch) would race here.
-    """
-    global _OVERRIDE_FILE_LOCK
-    if _OVERRIDE_FILE_LOCK is None:
-        _OVERRIDE_FILE_LOCK = asyncio.Lock()
-    return _OVERRIDE_FILE_LOCK

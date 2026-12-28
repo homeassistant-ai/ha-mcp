@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 
 WS_OAUTH_CALLBACKS = "ha_mcp_tools/oauth_callbacks"
 WS_OAUTH_CALLBACKS_UPDATE = "ha_mcp_tools/oauth_callbacks_update"
-CAPABILITY = "oauth_callbacks"
 # Transport failures reaching the component; a command it ran and refused is
 # a HomeAssistantCommandError, answered separately.
 _REACH_ERRORS = (HomeAssistantError, OSError, TimeoutError)
@@ -42,28 +41,28 @@ async def _component_command(
 ) -> dict[str, Any]:
     """Run one allowlist command on the component and return its result.
 
-    The capability probe is strict: one that failed because Home Assistant was
+    The handshake probe is strict: one that failed because Home Assistant was
     unreachable surfaces as a reachability error to retry, not as a component
     that lacks the commands.
     """
+    from .._vendor.fastmcp.exceptions import ToolError
     from ..client.websocket_client import get_websocket_client
     from ..tools.component_api import (
         ComponentDiscoveryError,
         component_supports,
         get_component_caps,
     )
+    from ..tools.helpers import extract_structured_error_reason
 
     client = server.client
     try:
         caps = await get_component_caps(client, strict=True)
+        if not component_supports(caps):
+            raise _Unavailable("The callback editor is unavailable.")
     except ComponentDiscoveryError as exc:
         raise HomeAssistantError(str(exc)) from exc
-    if not component_supports(caps, CAPABILITY):
-        raise _Unavailable(
-            "This HA-MCP component cannot edit the callback list. Update the "
-            "HA-MCP integration in HACS (the Marketplace on Home Assistant "
-            "2026.11+)."
-        )
+    except ToolError as exc:
+        raise _Unavailable(extract_structured_error_reason(exc) or str(exc)) from exc
     ws = await get_websocket_client(
         url=client.base_url,
         token=client.token,
@@ -133,7 +132,7 @@ async def _save_oauth_callbacks(
         )
     try:
         change = _parse_change(await request.json())
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         change = None
     if change is None:
         return JSONResponse(

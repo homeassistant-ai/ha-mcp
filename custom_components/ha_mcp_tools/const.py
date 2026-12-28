@@ -13,17 +13,29 @@ The two halves keep their constants in separate blocks below; the ``server``
 block was folded in from the former standalone ``ha_mcp_server`` integration.
 """
 
-import re
+from annotatedyaml import SECRET_YAML
+from homeassistant.__main__ import FAULT_LOG_FILENAME
+from homeassistant.bootstrap import ERROR_LOG_FILENAME
+from homeassistant.components.blueprint.const import BLUEPRINT_FOLDER
+from homeassistant.config import (
+    AUTOMATION_CONFIG_PATH,
+    SCENE_CONFIG_PATH,
+    SCRIPT_CONFIG_PATH,
+    YAML_CONFIG_FILE,
+)
+from homeassistant.helpers.storage import STORAGE_DIR
+from homeassistant.loader import PACKAGE_CUSTOM_COMPONENTS
 
 DOMAIN = "ha_mcp_tools"
 
 # Component version: the server version this release shares, stamped together
-# with ``manifest.json``'s ``version`` and its ``ha-mcp`` pin by semantic-release
-# (``version_variables`` in pyproject.toml). ``ha_mcp_tools/info`` reports it so
-# the server can display/debug the running component build. Capability
-# negotiation — not this version — gates each WS command (see
-# ``websocket_api.constants.CAPABILITIES``).
-COMPONENT_VERSION = "9.1.2"
+# with ``manifest.json``'s ``version`` by semantic-release
+# (``version_variables`` in pyproject.toml). ``ha_mcp_tools/info`` reports it,
+# and the server uses the component only when it equals the server's own.
+COMPONENT_VERSION = "10.0.0"
+# The version of the server wheel shipped beside this file. A dev snapshot's
+# stamp writes its ``.devN`` build here; the loader refuses a wheel that differs.
+BUNDLED_SERVER_VERSION = COMPONENT_VERSION
 
 # Config-entry discriminator (``entry.data[CONF_ENTRY_TYPE]``). A missing value
 # means "tools" so the pre-existing services entry keeps working across the
@@ -38,12 +50,9 @@ ENTRY_TYPE_SERVER = "server"
 TOOLS_ENTRY_TITLE = "HA-MCP File & YAML Tools"
 TOOLS_ENTRY_LEGACY_TITLE = "HA MCP Tools"
 SERVER_ENTRY_TITLE = "HA-MCP Server"
-# Kept level with the HACS floor in hacs.json: from component 2.1.3 the manifest
-# declares voluptuous-openapi, which Core releases before 2026.7 pin to an older
-# version so the requirement cannot resolve there, and
-# that requirement gates the whole integration before any entry's config flow
-# runs, so a lower runtime floor here would promise what the load cannot keep.
-MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.8.0"
+# Minimum Core version the server entry starts on. ``hacs.json`` carries the
+# same value for the Marketplace (test_component_metadata keeps them equal).
+MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.1"
 
 # Allowed directories for file operations (relative to config dir).
 # "blueprints" is read-only BY DEFAULT — in ALLOWED_READ_DIRS but not
@@ -56,8 +65,34 @@ MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.8.0"
 # invokes the blueprint/save WS command internally). Prefer
 # ha_manage_blueprints(action="get") for the parsed body; raw read is the escape
 # hatch for the exact on-disk text.
-ALLOWED_READ_DIRS = ["www", "themes", "custom_templates", "dashboards", "blueprints"]
 ALLOWED_WRITE_DIRS = ["www", "themes", "custom_templates", "dashboards"]
+ALLOWED_READ_DIRS = [*ALLOWED_WRITE_DIRS, BLUEPRINT_FOLDER]
+
+# Files that are allowed to be read (even if not in ALLOWED_READ_DIRS)
+ALLOWED_READ_FILES = [
+    YAML_CONFIG_FILE,
+    AUTOMATION_CONFIG_PATH,
+    SCRIPT_CONFIG_PATH,
+    SCENE_CONFIG_PATH,
+    SECRET_YAML,
+    # Read from the file Core writes it to (``core_log``).
+    ERROR_LOG_FILENAME,
+    # faulthandler's crash dump (HA Core's ``__main__`` enables it on this file).
+    # Written only on a native fatal signal, so it is the one place that
+    # traceback exists: journald / error_log never see it (issue #2373).
+    FAULT_LOG_FILENAME,
+]
+
+# Integration code under custom_components, readable but not writable by
+# default (a custom extra directory can grant writes, as for blueprints).
+CUSTOM_COMPONENTS_READ_PATTERN = f"{PACKAGE_CUSTOM_COMPONENTS}/**/*.py"
+
+# Log files the read service tails; home-assistant.log is read where Core
+# writes it (``core_log``).
+TAILED_LOG_FILES = frozenset({ERROR_LOG_FILENAME, FAULT_LOG_FILENAME})
+
+# Default tail lines for log files
+DEFAULT_LOG_TAIL_LINES = 1000
 
 # NON-OVERRIDABLE deny floor for the user-configurable extra read/write
 # directories (issue #1567). The custom allowlist is applied ON TOP of the
@@ -71,7 +106,7 @@ ALLOWED_WRITE_DIRS = ["www", "themes", "custom_templates", "dashboards"]
 # application_credentials, cloud) — including this component's OWN caller
 # token (.storage/ha_mcp_tools_auth). Letting a custom dir reach it would both
 # leak secrets and hand out the key to this component's own auth gate.
-DENY_PATH_SEGMENTS = frozenset({".storage"})
+DENY_PATH_SEGMENTS = frozenset({STORAGE_DIR})
 
 # Basenames the floor denies wherever they appear. Despite the historical
 # name, this set is enforced on every read, write and delete, and the file
@@ -91,7 +126,7 @@ DENY_PATH_SEGMENTS = frozenset({".storage"})
 # it with the digest of a PIN of its own and decide its own approvals. Denying
 # the basename leaves the rest of the data directory reachable, which is what
 # the rest of it is for.
-DENY_READ_BASENAMES = frozenset({"secrets.yaml", "approval_pin.json"})
+DENY_READ_BASENAMES = frozenset({SECRET_YAML, "approval_pin.json"})
 
 # HAOS sibling-volume mounts (issue #1586). These live OUTSIDE the config dir,
 # so the config-relative custom-directory allowlist (issue #1567) cannot reach
@@ -114,23 +149,24 @@ DENY_READ_BASENAMES = frozenset({"secrets.yaml", "approval_pin.json"})
 ALLOWED_VOLUME_ROOTS = ("/share", "/media", "/ssl")
 
 # Files allowed for managed YAML editing
-ALLOWED_YAML_CONFIG_FILES = ["configuration.yaml"]
-# Also allows <packages-folder>/*.yaml via pattern matching, where the folder is
-# the one the user binds under ``homeassistant: packages:`` (default "packages",
-# detected at runtime — see _detect_package_dirs), plus themes/*.yaml.
+ALLOWED_YAML_CONFIG_FILES = [YAML_CONFIG_FILE]
+# Also allows the themes/*.yaml files ``frontend: themes:`` reads (see
+# theme_unread) and the package files Home Assistant loads: those
+# in a folder the user binds under ``homeassistant: packages:`` (detected at
+# runtime, see _detect_package_dirs), and a file under packages/ that is itself
+# a package (see config_file_items.package_file_loaded).
 
 # Top-level YAML keys allowed for editing in any allowed file
-# (configuration.yaml or packages/*.yaml).
+# (configuration.yaml or a package file).
 # The bar is "YAML is a legitimate way to manage this key", not "this key
 # has no UI alternative": template, utility_meter and group do have helper
-# equivalents and stay allowed for git-managed YAML configs (the caller
-# attaches a routing warning instead – see _HELPER_EQUIVALENT_KEYS in
-# src/ha_mcp/tools/tools_yaml_config.py).
+# equivalents and stay allowed for git-managed YAML configs (the edit names
+# the helper flow instead – see yaml_edit_core.helper_equivalent).
 # Keys manageable via ha_config_set_helper (input_*, counter, timer, schedule)
 # are intentionally excluded. automation/script/scene live in
 # PACKAGES_ONLY_YAML_KEYS below — they have storage-mode equivalents
 # (ha_config_set_automation/script/scene) but are still exposed in
-# packages/*.yaml for the YAML-packages workflow.
+# package files for the YAML-packages workflow.
 ALLOWED_YAML_KEYS = frozenset(
     {
         "template",
@@ -157,7 +193,7 @@ ALLOWED_YAML_KEYS = frozenset(
     }
 )
 
-# Top-level YAML keys allowed ONLY inside packages/*.yaml files, never in
+# Top-level YAML keys allowed ONLY inside package files, never in
 # configuration.yaml. Storage-mode UI/API equivalents already exist
 # (ha_config_set_automation/script/scene), so these are exposed here only
 # for the YAML-packages workflow used by git-managed configs — where users
@@ -217,65 +253,6 @@ YAML_KEY_DENYLIST = frozenset(
     }
 )
 
-# Post-edit action required for each YAML key.
-# template, mqtt, group, automation, script, and scene have first-party
-# reload services in HA core. All others require a full HA restart.
-# ``TestPostActionTableContract`` pins the in-repo shape; the HA-core
-# side of the contract is a write-time snapshot, not a continuous check.
-YAML_KEY_POST_ACTIONS: dict[str, dict[str, str]] = {
-    "template": {
-        "post_action": "reload_available",
-        "reload_service": "homeassistant.reload_custom_templates",
-    },
-    "mqtt": {
-        "post_action": "reload_available",
-        "reload_service": "mqtt.reload",
-    },
-    "group": {
-        "post_action": "reload_available",
-        "reload_service": "group.reload",
-    },
-    "automation": {
-        "post_action": "reload_available",
-        "reload_service": "automation.reload",
-    },
-    "script": {
-        "post_action": "reload_available",
-        "reload_service": "script.reload",
-    },
-    "scene": {
-        "post_action": "reload_available",
-        "reload_service": "scene.reload",
-    },
-}
-# Default for keys not in YAML_KEY_POST_ACTIONS:
-YAML_KEY_DEFAULT_POST_ACTION = {"post_action": "restart_required"}
-
-# YAML-mode dashboard url_path validation (issue #1034).
-# Pattern: lowercase letters/digits, hyphen-separated, must contain at least
-# one hyphen (HA's lovelace dashboard rule). No leading/trailing/double hyphens.
-DASHBOARD_URL_PATH_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)+")
-
-# url_paths reserved by HA core dashboards/routes — must not be registered as
-# YAML-mode dashboards or they will shadow / collide with built-ins.
-RESERVED_DASHBOARD_URL_PATHS = frozenset(
-    {
-        "lovelace",
-        "overview",
-        "map",
-        "logbook",
-        "history",
-        "energy",
-        "developer-tools",
-        "config",
-        "profile",
-        "media-browser",
-        "todo",
-        "calendar",
-    }
-)
-
-
 # ---------------------------------------------------------------------------
 # HA-MCP Server entry (issue #1527)
 #
@@ -288,33 +265,12 @@ RESERVED_DASHBOARD_URL_PATHS = frozenset(
 # ``DOMAIN`` (distinct hass.data sub-keys, distinct entry unique_id).
 # ---------------------------------------------------------------------------
 
-# PyPI distribution names. The server ships as ``ha-mcp``; master builds are
-# also published as ``ha-mcp-dev``. Both wheels contain the *same* ``ha_mcp``
-# import package (publish-dev.yml only renames the distribution), so only one
-# may be installed at a time — see EmbeddedServerManager's conflicting-dist
-# handling.
-# server_pin.SERVER_DISTS repeats these: tests load this file standalone, so it
-# imports nothing. test_server_pin_names_match_the_component pins the two.
+# The server wheel's distribution names: checked when reading the bundled
+# wheel's version, and recognised when redacting an older release's errors.
 DIST_NAME_STABLE = "ha-mcp"
 DIST_NAME_DEV = "ha-mcp-dev"
 
-# The server requirement when the component manifest carries no ``ha-mcp``
-# pin, which only a hand-edited manifest lacks: semantic-release stamps every
-# release's pin and scripts/stamp_component_version.py every pre-release's.
-# Typing it into the options flow's pip-spec field means "no override".
-DEFAULT_PIP_SPEC = DIST_NAME_STABLE
-
-# Release channels the server used to be selected by (``channel`` option).
-# The paired manifest pin replaced them; kept only so ha_mcp_tools/
-# server_entry_update still accepts what older servers send.
-CHANNEL_STABLE = "stable"
-CHANNEL_DEV = "dev"
-
-# Options-flow keys (stored in entry.options).
-# Retired: entries saved before the paired-release change may still carry
-# ``channel`` and ``auto_update``. Nothing acts on them; only the server_entry
-# / server_entry_update WS commands still echo ``channel`` for older servers.
-OPT_CHANNEL = "channel"
+# Options stored in the server entry.
 OPT_SERVER_PORT = "server_port"
 OPT_BIND_HOST = "bind_host"
 OPT_WEBHOOK_AUTH = "webhook_auth"
@@ -373,40 +329,13 @@ OPT_ACCESS_OFF_AFTER_RESTART = "access_off_after_restart"
 # straight into entry.data (_adopt_token); it is never stored in options or
 # shown back.
 OPT_ADMIN_TOKEN_REPLACEMENT = "admin_token_replacement"
-# The callback URLs the none-mode auto-approve /authorize may redirect to
-# (#2427). Absent = DEFAULT_OAUTH_REDIRECT_ALLOWLIST; a saved list, even an
-# empty one, replaces it. Read per request, so a change needs no reload.
-OPT_OAUTH_REDIRECT_ALLOWLIST = "oauth_redirect_allowlist"
 # When True, the none-mode /authorize accepts any well-formed callback instead
 # of only the allowlist: the administrator's choice to turn the list off.
 OPT_OAUTH_ALLOW_ANY_CALLBACK = "oauth_allow_any_callback"
-# The common OAuth clients' published callbacks. Clients whose callback is
-# unique per app or connector need their own entry: ChatGPT apps on
-# chatgpt.com/connector/oauth/<id>, and Copilot Studio's per-connector
-# global.consent.azure-apim.net/redirect/<connector> URL.
-DEFAULT_OAUTH_REDIRECT_ALLOWLIST: tuple[str, ...] = (
-    "https://claude.ai/api/mcp/auth_callback",
-    # Anthropic's announced future callback domain.
-    "https://claude.com/api/mcp/auth_callback",
-    # Claude Code (any port, per the loopback rule).
-    "http://localhost/callback",
-    "http://127.0.0.1/callback",
-    "https://chatgpt.com/connector_platform_oauth_redirect",
-    # Gemini Enterprise.
-    "https://vertexaisearch.cloud.google.com/oauth-redirect",
-)
-# Bounds every writer of the list applies (Configure, the panel's WS command).
-MAX_OAUTH_CALLBACKS = 50
-MAX_OAUTH_CALLBACK_LENGTH = 2048
 
 # entry.data keys (persisted ids + secrets; entry.data is fine for secrets).
 DATA_WEBHOOK_ID = "webhook_id"
 DATA_SECRET_PATH = "secret_path"
-# Set by the package repair's fix flow: the next start reinstalls the server
-# package even though its version is satisfied, before anything imports it. A
-# dependency another integration downgraded only resolves again on a
-# reinstall, and the broken module stays loaded until Home Assistant restarts.
-DATA_REINSTALL_REQUESTED = "reinstall_requested"
 # Legacy OAuth mode credentials, minted by embedded_entry._ensure_secrets and
 # consumed by oauth_legacy.LegacyOAuthProvider. DATA_OAUTH_SIGNING_KEY is a hex
 # string (entry.data must be JSON-serializable, so raw bytes aren't stored
@@ -437,9 +366,7 @@ DATA_ADMIN_TOKEN = "admin_token"
 # an account's login (#2427), so a switch or the entry's removal revokes it.
 DATA_ISSUED_TOKEN_ID = "issued_token_id"
 DATA_ACCESS_TOKEN = "access_token"
-# Last pip spec that was successfully installed. Lets a changed spec (a
-# pip-spec override) force an actual reinstall on the next start instead
-# of hitting the requirements manager's is-installed shortcut.
+# An older entry can contain a private URL. Redact it from diagnostics.
 DATA_LAST_PIP_SPEC = "last_pip_spec"
 # State of the server's access switch (#2801). Absent means on, so installs
 # from before the switch keep serving.
@@ -461,8 +388,8 @@ DATA_ACCESS_LOCK = "access_lock"
 # the unload starts nothing.
 DATA_UNLOADED_ENTRIES = "unloaded_entries"
 # Snapshot of entry.options taken at setup so the update listener reloads only
-# on a genuine options change — the background bring-up persists ids/token/pip
-# spec to entry.data, and those writes must not trigger a self-reload.
+# on a genuine options change — the background bring-up persists ids and the
+# token to entry.data, and those writes must not trigger a self-reload.
 DATA_LAST_OPTIONS = "last_options"
 # Unregister callback for the conversation-agent LLM API (#1745), stored by
 # the bring-up success path and invoked (idempotently) by teardown.
@@ -472,11 +399,8 @@ DATA_LLM_API_UNSUB = "llm_api_unsub"
 WEBHOOK_AUTH_NONE = "none"  # secret webhook URL is the shared secret
 WEBHOOK_AUTH_HA = "ha_auth"  # HA-native bearer (HA core is the OAuth AS)
 # Self-hosted OAuth 2.1 authorization server with a static client_id/secret,
-# ported from the webhook-proxy add-on's "legacy" mode. Originally needed
-# because HA core's /auth/authorize did not fetch Client ID Metadata Documents
-# for cross-origin redirect_uris before 2026.9 (home-assistant/core#176282,
-# fixed by #176286), which Google Gemini Spark's custom connected apps require;
-# kept as the pasted-credential fallback for clients that want one.
+# ported from the webhook-proxy add-on's "legacy" mode: the pasted-credential
+# option for clients that want one.
 WEBHOOK_AUTH_LEGACY = "legacy"
 
 # Default bind host + port. 9584 (not the add-on's 9583) so this in-process
@@ -502,16 +426,6 @@ SERVER_CONFIG_SUBDIR = ".ha_mcp"
 # namespace (mirrors the webhook-proxy add-on's /api/mcp_proxy/oauth base).
 OAUTH_BASE = "/api/ha_mcp_tools/oauth"
 
-# Docs section explaining how the server is updated (it arrives with each
-# component release; the pip-spec override is the testing escape hatch),
-# linked as learn_more_url from the component-outdated repair issue. The
-# anchor is the GitHub slug of the "Server updates" heading in
-# docs/in-process-server.md; hassfest forbids literal URLs inside strings.json.
-SERVER_UPDATES_DOCS_URL = (
-    "https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/"
-    "in-process-server.md#server-updates"
-)
-
 # Usage guide for the conversation-agent LLM API option (#1745). Injected into
 # the options form as a description placeholder — hassfest forbids literal
 # URLs inside strings.json.
@@ -524,15 +438,12 @@ LLM_API_DOCS_URL = (
 # Repair-issue ids surfaced when server bring-up fails.
 ISSUE_PACKAGE_FAILED = "server_package_install_failed"
 ISSUE_START_FAILED = "server_start_failed"
+# Fixable repair issue: the started server answers no request because a package
+# it uses was replaced on disk under it (#3335). Its fix restarts Home Assistant.
+ISSUE_RESTART_NEEDED = "server_restart_needed"
 # Fixable repair issue: the server has no usable Home Assistant credential
 # (#2427). Its fix flow asks for an administrator's long-lived access token.
 ISSUE_TOKEN_NEEDED = "server_token_needed"
-# Repair issue surfaced when the installed ha-mcp server requires a newer
-# custom component than the one running. Each component release pins the
-# server it was built with, so this only fires for a pip-spec override that
-# installs a newer server; it points the user at the HACS component update
-# (non-blocking).
-ISSUE_COMPONENT_OUTDATED = "component_outdated"
 # Repair issue surfaced when the legacy OAuth mode's root /authorize + /token
 # views are out of sync with the CONFIGURED webhook_auth mode — either just
 # enabled (views not yet bound with the current credentials) or just disabled
@@ -544,6 +455,9 @@ ISSUE_LEGACY_OAUTH_RESTART = "legacy_oauth_restart"
 # are both marked installed for this integration, which the Marketplace
 # refuses to update or uninstall (#2993). Its fix forgets the duplicate.
 ISSUE_STORE_RECORDS_CONFLICT = "store_records_conflict"
+# Notice: the update removed a saved server package override, so the entry now
+# runs the server its component ships. The user dismisses it.
+ISSUE_OVERRIDE_REMOVED = "server_override_removed"
 
 # How long the in-process server's listener keeps an idle keep-alive connection
 # (uvicorn's default). The webhook relay drops its pooled connections sooner, or

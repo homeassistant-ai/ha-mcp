@@ -35,6 +35,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
@@ -45,8 +46,9 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 from ha_mcp._vendor.fastmcp.server.transforms import Transform
 from ha_mcp._vendor.fastmcp.tools import Tool
 
-from .config import get_global_settings
+from .config import get_global_settings, is_embedded_mode
 from .errors import ErrorCode, create_error_response
+from .mcp_client_context import refresh_client_tool_list
 from .renamed_tools import current_tool_name
 from .tool_dispatch import CALL_PROXY_META_TOOLS, coerce_proxy_arguments
 from .tools.helpers import raise_tool_error
@@ -86,6 +88,12 @@ def read_only_remedy_hint() -> str:
     so it stays nameable when it is the (or an) active source.
     """
     if get_global_settings().read_only_mode:
+        if is_embedded_mode():
+            return (
+                "To allow changes, the user must turn off the Read Only Mode "
+                "switch on the HA-MCP Server device or in the HA-MCP settings "
+                "panel."
+            )
         return (
             "To allow changes, the user must turn off Read Only Mode in the "
             "ha-mcp settings UI (Tools tab) or the app (add-on) configuration."
@@ -118,14 +126,21 @@ def _backup_write(args: dict[str, Any]) -> str | None:
         return None
     if scope == "snapshot" and action == "list":
         return None
+    if scope == "settings" and action == "export":
+        return None
     return f"scope={scope!r}, action={action!r}"
 
 
-# Add-on parameters that, when present, mean the call mutates add-on
-# configuration (so the read-only middleware must block it). Module-level
-# so the schema-drift guard test (test_read_only.py) can pin an
-# independent manifest against it — see item 10b / ha_manage_app.
-_ADDON_CONFIG_WRITE_PARAMS = ("options", "network", "boot", "auto_update", "watchdog")
+# ha_manage_app parameters that, set to anything but None, make the call an
+# app (add-on) configuration change, which the read-only middleware blocks.
+_ADDON_CONFIG_WRITE_PARAMS = (
+    "configuration",
+    "options",
+    "network",
+    "boot",
+    "auto_update",
+    "watchdog",
+)
 
 
 def _addon_write(args: dict[str, Any]) -> str | None:
@@ -143,7 +158,7 @@ def _addon_write(args: dict[str, Any]) -> str | None:
         # so it is not statically classifiable as a read — fail closed.
         return "WebSocket proxy session"
     method = str(args.get("method") or "GET").strip().upper()
-    if method != "GET":
+    if method not in ("GET", "HEAD", "OPTIONS"):
         return f"HTTP {method} proxy request"
     return None
 
@@ -152,21 +167,77 @@ def _energy_write(args: dict[str, Any]) -> str | None:
     mode = args.get("mode")
     if mode == "get":
         return None
-    # dry_run=True previews validate/simulate without saving (every
-    # write mode short-circuits before energy/save_prefs). Strict
-    # ``is True``: the middleware sees RAW pre-validation arguments, so
-    # a non-bool truthy value (e.g. the string "false") that schema
-    # coercion could turn into False must fail closed here.
-    if args.get("dry_run") is True:
+    # A mode='set' dry run previews without saving. Strict ``is True``: the
+    # middleware sees RAW pre-validation arguments, so a non-bool truthy value
+    # (e.g. the string "false") that schema coercion could turn into False
+    # must fail closed here.
+    if mode == "set" and args.get("dry_run") is True:
         return None
     return f"mode={mode!r}"
 
 
-def _pipeline_write(args: dict[str, Any]) -> str | None:
-    action = args.get("action")
-    if action in ("list", "get"):
+# ha_manage_pipeline commands that only read. Everything else is blocked as a
+# write: a run or a processed sentence acts on what it matches,
+# assist_pipeline/device/capture records a satellite's audio, cloud/status and
+# cloud/webrtc/ice_servers answer with credentials, and cloud/subscription also
+# raises or clears a repair issue. Reading a chat log only restarts the minutes
+# Core keeps that conversation in memory.
+PIPELINE_READS = frozenset(
+    {
+        "assist_pipeline/pipeline/list",
+        "assist_pipeline/pipeline/get",
+        "assist_pipeline/pipeline/subscribe",
+        "assist_pipeline/language/list",
+        "assist_pipeline/pipeline_debug/list",
+        "assist_pipeline/pipeline_debug/get",
+        "assist_pipeline/device/list",
+        "assist_satellite/get_configuration",
+        "conversation/agent/list",
+        "conversation/agent/homeassistant/debug",
+        "conversation/agent/homeassistant/language_scores",
+        "conversation/sentences/list",
+        "conversation/chat_log/subscribe",
+        "conversation/chat_log/subscribe_index",
+        "stt/engine/list",
+        "tts/engine/list",
+        "tts/engine/get",
+        "tts/engine/voices",
+        "wake_word/info",
+        "timer_list/item/list",
+        "timer_list/item/subscribe",
+        "wyoming/info",
+        "cloud/alexa/entities",
+        "cloud/alexa/entities/get",
+        "cloud/google_assistant/entities",
+        "cloud/google_assistant/entities/get",
+        "cloud/tts/info",
+    }
+)
+
+
+#: What Read Only Mode leaves of ha_manage_pipeline.
+PIPELINE_ALLOWED = (
+    "listing (no command), Assist's read commands, such as "
+    "'assist_pipeline/pipeline/list', and the LLM API tools Home Assistant "
+    "annotates as read-only"
+)
+
+
+def _command_write(args: dict[str, Any], reads: frozenset[str]) -> str | None:
+    """The write a ``command`` tool call makes; the listing (no command) reads."""
+    command = args.get("command")
+    if command is None or (isinstance(command, str) and command in reads):
         return None
-    return f"action={action!r}"
+    return f"command={command!r}"
+
+
+def _pipeline_write(args: dict[str, Any]) -> str | None:
+    """An LLM API tool (``llm_api``) is judged in the call: the tool sends it
+    with Read Only Mode named, and the component refuses one Core does not
+    annotate as read-only."""
+    if args.get("llm_api") is not None:
+        return None
+    return _command_write(args, reads=PIPELINE_READS)
 
 
 def _security_policy_write(args: dict[str, Any]) -> str | None:
@@ -224,41 +295,91 @@ def _theme_write(args: dict[str, Any]) -> str | None:
     return f"action={args.get('action')!r}"
 
 
-def _radio_write(args: dict[str, Any]) -> str | None:
-    action = args.get("action")
-    # Reads (allowed): per-node diagnostics, the integration/network summary,
-    # the active reachability probe, a single Zigbee cluster-attribute read, and
-    # the Thread dataset listing, and Z-Wave configuration-parameter reads
-    # (cache or explicit device request). Everything else is a write — commission/add,
-    # remove, reinterview, firmware, fabric/credential/channel/network changes,
-    # plus the two actions that LOOK read-ish but are not: zigbee network_backup
-    # (creates a backup artifact + key material, like ha_manage_backup's blocked
-    # snapshot create) and thread discover_routers (kicks off a long-running
-    # mDNS scan). A missing action fails closed.
-    if action in (
-        "diagnostics",
-        "network_status",
-        "ping",
-        "cluster_read",
-        "list_datasets",
-        "get_config_params",
-        "get_config_param",
+def _logs_write(args: dict[str, Any]) -> str | None:
+    # Reads (allowed): Core's statistics listing and its validation issues,
+    # and describe=True, which sends no operation. Strict ``is True`` for the
+    # reason given at dry_run above.
+    if args.get("describe") is True or args.get("action") in (
+        "recorder/list_statistic_ids",
+        "recorder/validate_statistics",
     ):
         return None
-    return f"action={action!r}"
+    return f"action={args.get('action')!r}"
+
+
+# ha_manage_radio commands and services that only read. Core marks no command
+# read-only, so everything else is blocked as a write, including commands that
+# look like reads but are not: zwave_js/network_neighbors (Core turns the radio
+# off for it), zwave_js/subscribe_log_updates (starts the driver's log
+# forwarding), zha/network/backups/create (stores a new network backup) and
+# thread/discover_routers (starts an mDNS scan). thread/get_dataset_tlv and
+# zha/network/backups/list are reads, but they return the network key, so they
+# stay blocked too; zha/network/settings returns it as well and stays allowed,
+# as on master.
+RADIO_READS = frozenset(
+    {
+        "zwave_js/node_status",
+        "zwave_js/network_status",
+        "zwave_js/node_metadata",
+        "zwave_js/node_capabilities",
+        "zwave_js/node_alerts",
+        "zwave_js/get_config_parameters",
+        "zwave_js/get_raw_config_parameter",
+        "zwave_js/get_provisioning_entries",
+        "zwave_js/get_log_config",
+        "zwave_js/data_collection_status",
+        "zwave_js/get_node_firmware_update_capabilities",
+        "zwave_js/is_any_ota_firmware_update_in_progress",
+        "zwave_js/is_node_firmware_update_in_progress",
+        "zwave_js/check_for_config_updates",
+        "zwave_js/lookup_device",
+        "zwave_js/parse_qr_code_string",
+        "zwave_js/try_parse_dsk_from_qr_code_string",
+        "zwave_js/supports_feature",
+        "zwave_js/subscribe_config_parameter_updates",
+        "zwave_js/subscribe_controller_statistics",
+        "zwave_js/subscribe_firmware_update_status",
+        "zwave_js/subscribe_new_devices",
+        "zwave_js/subscribe_node_statistics",
+        "zwave_js/subscribe_node_status",
+        "zwave_js/subscribe_rebuild_routes_progress",
+        "zwave_js.ping",
+        "zha/device",
+        "zha/devices",
+        "zha/devices/bindable",
+        "zha/devices/groupable",
+        "zha/group",
+        "zha/groups",
+        "zha/configuration",
+        "zha/network/settings",
+        "zha/devices/clusters",
+        "zha/devices/clusters/attributes",
+        "zha/devices/clusters/attributes/value",
+        "zha/devices/clusters/commands",
+        "matter/node_diagnostics",
+        "matter/ping_node",
+        "matter/network_topology",
+        "matter/subscribe_network_topology",
+        "thread/list_datasets",
+        "otbr/info",
+    }
+)
+
+
+#: Integration commands that only read, so one that got no answer changed nothing.
+WS_READS = RADIO_READS | PIPELINE_READS
 
 
 # Mixed read/write tools whose read surface has no pure-read duplicate
 # (verified per tool: ha_get_app cannot proxy-read addon-internal
 # APIs; energy prefs and assist pipelines are reachable only through
 # these tools; edit-backup listing exists nowhere else; the saved-tools
-# cache is only listable here; ha_manage_radio's 'ping' probe, 'cluster_read'
-# 'list_datasets', 'get_config_params' and 'get_config_param' have no pure-read
-# duplicate elsewhere, while its
-# 'diagnostics'/'network_status' reads mirror ha_get_device /
-# ha_get_system_health but stay reachable here mid-management;
+# cache is only listable here; most of ha_manage_radio's reads (RADIO_READS)
+# have no pure-read duplicate elsewhere, while its node and network status
+# reads overlap ha_get_device / ha_get_system_health but stay reachable here
+# mid-management;
 # ha_manage_security_policy's policy read is duplicated only by the
-# dev-mode-only ha_dev_manage_settings('get_policy')). Everything
+# dev-mode-only ha_dev_manage_mcp_server('get_policy')). Everything
 # NOT in this table and not ``readOnlyHint=True`` is hidden and blocked
 # outright.
 #
@@ -278,33 +399,36 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
     "ha_manage_backup": ReadOnlyExemption(
         _backup_write,
         "listing, viewing, and diffing per-edit backups (scope='edits', "
-        "action='list', 'view', or 'diff') and listing snapshots "
-        "(scope='snapshot', action='list')",
+        "action='list', 'view', or 'diff'), listing snapshots "
+        "(scope='snapshot', action='list') and exporting settings "
+        "(scope='settings', action='export')",
     ),
     "ha_manage_app": ReadOnlyExemption(
         _addon_write,
-        "HTTP GET proxy reads of add-on APIs (slug + path, method='GET')",
+        "HTTP GET, HEAD and OPTIONS proxy reads of app (add-on) APIs (slug + path, "
+        "method='GET', 'HEAD' or 'OPTIONS')",
     ),
     "ha_manage_energy_prefs": ReadOnlyExemption(
         _energy_write,
         "reading the energy configuration (mode='get') and dry-run "
-        "previews (dry_run=true)",
+        "previews (mode='set', dry_run=true)",
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
         _pipeline_write,
-        "listing and inspecting pipelines (action='list' or 'get')",
+        PIPELINE_ALLOWED,
     ),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,
         "listing saved tools (list_saved=True)",
     ),
     "ha_manage_radio": ReadOnlyExemption(
-        _radio_write,
-        "node diagnostics ('diagnostics'), the integration/network summary "
-        "('network_status'), the active reachability probe ('ping'), a Zigbee "
-        "cluster-attribute read ('cluster_read'), and the Thread dataset "
-        "listing ('list_datasets'), and Z-Wave parameter reads "
-        "('get_config_params' / 'get_config_param', including explicit refresh)",
+        partial(_command_write, reads=RADIO_READS),
+        "listing the radio's commands, services and entries (no command) "
+        "and its read commands, among them Z-Wave node and network status, metadata, "
+        "parameter reads, statistics streams and zwave_js.ping, ZHA device, "
+        "group, network settings and cluster reads, Matter node diagnostics, "
+        "ping and topology, the Thread datasets and border routers "
+        "('otbr/info')",
     ),
     # Update listing/details exist only here — ha_get_updates was merged
     # into this tool (issue #1726), so hiding it would remove the read
@@ -315,12 +439,20 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "update details/release notes (action='get')",
     ),
     # Reading the security-policy document has no pure-read duplicate in
-    # standard mode: ha_dev_manage_settings('get_policy') is the only other
+    # standard mode: ha_dev_manage_mcp_server('get_policy') is the only other
     # reader and dev mode is off by default. Editing the policy stays
     # blocked — it is exactly the kind of write read-only mode exists for.
     "ha_manage_security_policy": ReadOnlyExemption(
         _security_policy_write,
         "reading the policy document (action='get')",
+    ),
+    # The recorder's statistics listing and Core's issues with them exist
+    # only here.
+    "ha_manage_logs": ReadOnlyExemption(
+        _logs_write,
+        "listing the recorder's statistics (action='recorder/list_statistic_ids'), "
+        "reading Core's issues with them (action='recorder/validate_statistics') "
+        "and describing any action (describe=true)",
     ),
     # Blueprint listing and reading exist only here — ha_get_blueprint was
     # merged into this tool (issue #2329), so hiding it would remove the read
@@ -352,6 +484,19 @@ def _raise_read_only_error(
             name, blocked_operation=blocked_operation, allowed=allowed
         )
     )
+
+
+async def _refuse_proxied_write(
+    context: MiddlewareContext, name: str, **details: str
+) -> NoReturn:
+    """Refuse a write sent through a call proxy.
+
+    The mode hides every call proxy but the read one, so a client that still
+    calls another has an outdated tool list.
+    """
+    if context.message.name != "ha_call_read_tool":
+        await refresh_client_tool_list(context.fastmcp_context)
+    _raise_read_only_error(name, **details)
 
 
 def read_only_error_response(
@@ -564,8 +709,11 @@ class ReadOnlyMiddleware(Middleware):
                     inner_name,
                     blocked,
                 )
-                _raise_read_only_error(
-                    inner_name, blocked_operation=blocked, allowed=exemption.allowed
+                await _refuse_proxied_write(
+                    context,
+                    inner_name,
+                    blocked_operation=blocked,
+                    allowed=exemption.allowed,
                 )
             if await self._classify(inner_name) != "write":
                 # 'read' is allowed; 'unknown' falls through to the
@@ -574,7 +722,7 @@ class ReadOnlyMiddleware(Middleware):
             logger.info(
                 "read-only mode blocked proxied call to write tool %s", inner_name
             )
-            _raise_read_only_error(inner_name)
+            await _refuse_proxied_write(context, inner_name)
 
         exemption = READ_ONLY_EXEMPT_TOOLS.get(name)
         if exemption is not None:
@@ -594,5 +742,7 @@ class ReadOnlyMiddleware(Middleware):
             return await call_next(context)
 
         logger.info("read-only mode blocked call to write tool %s", name)
+        # The mode hides this tool, so the client's list predates the mode.
+        await refresh_client_tool_list(context.fastmcp_context)
         _raise_read_only_error(name)
         return None  # py/mixed-returns: unreachable, _raise_read_only_error raises

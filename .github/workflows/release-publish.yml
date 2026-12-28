@@ -18,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read  # the triggering run's jobs
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -30,15 +31,39 @@ jobs:
           ref: master
           fetch-depth: 0
 
-      # Guard against the workflow_run trigger firing on odd-week SemVer Release
-      # runs that were correctly gated out. A SemVer Release whose biweekly-gate
-      # / check-changes / semantic-release jobs all skipped still ends with
+      # A SemVer Release run that released nothing (a pushed Core pin that is
+      # not a new monthly Core, a schedule with nothing to release) still
+      # completes with success. Publishing after it would rebuild the existing
+      # version's image and move :stable and :latest to the new build.
+      - name: Check that the triggering run released
+        id: released
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # The attempt that completed, not the latest: a rerun of a run that
+          # released skips the release job.
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // empty')
+          echo "'Semantic Release' in run $RUN_ID attempt $RUN_ATTEMPT: ${conclusion:-absent}"
+          if [ "$conclusion" != success ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "## Release Publish skipped" >> "$GITHUB_STEP_SUMMARY"
+            echo "SemVer Release run $RUN_ID released nothing." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Guard against the workflow_run trigger firing on SemVer Release runs
+      # that cut no release. A SemVer Release whose semantic-release job was
+      # skipped or released nothing still ends with
       # conclusion=success (skipped != failed), which would otherwise republish
       # the existing stable version from master HEAD with whatever post-tag
       # commits have accumulated — same :stable / :latest label, different bits.
       # Publish only when master HEAD is at the latest stable tag's commit.
       - name: Verify master is at the latest stable tag
         id: version
+        if: steps.released.outputs.skip != 'true'
         run: |
           set -euo pipefail
 
@@ -80,7 +105,7 @@ jobs:
           TAG_SHA=$(git rev-list -n 1 "$LATEST_TAG")
           HEAD_SHA=$(git rev-parse HEAD)
 
-          # Normal release weeks: semver-release tags the release commit, then
+          # Normal releases: semver-release tags the release commit, then
           # pushes follow-up housekeeping commits to master (changelog sync,
           # addon version bump — all `[skip ci]`). HEAD != tag in that case,
           # but the release IS current. Mirror semver-release.yml's check-changes
@@ -101,7 +126,7 @@ jobs:
               echo "should_publish=false" >> "$GITHUB_OUTPUT"
               echo "## Release Publish skipped" >> "$GITHUB_STEP_SUMMARY"
               echo "master has releasable commits since the latest stable tag \`$LATEST_TAG\` but no new tag was cut, so republishing \`$LATEST_TAG\` would be misleading." >> "$GITHUB_STEP_SUMMARY"
-              echo "This is expected on biweekly-gate odd weeks; the re-triggered \`workflow_run\` is being correctly ignored." >> "$GITHUB_STEP_SUMMARY"
+              echo "This is expected when a SemVer Release run cuts no release; the re-triggered \`workflow_run\` is being correctly ignored." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
           fi
@@ -142,10 +167,10 @@ jobs:
           submodules: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.7"
+          version: "0.13.11"
 
       - name: Build distribution
         run: uv build
@@ -182,7 +207,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -240,6 +265,10 @@ jobs:
           ref: ${{ needs.prepare.outputs.release_tag }}
           fetch-depth: 0
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.14"
+
       - name: Install MCP Publisher CLI
         if: ${{ needs.publish_pypi.result == 'success' && needs.publish_docker.result == 'success' }}
         env:
@@ -275,10 +304,10 @@ jobs:
 
       - name: Install uv
         if: ${{ needs.publish_pypi.result == 'success' && needs.publish_docker.result == 'success' }}
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.7"
+          version: "0.13.11"
 
       - name: Validate server manifest
         if: ${{ needs.publish_pypi.result == 'success' && needs.publish_docker.result == 'success' }}

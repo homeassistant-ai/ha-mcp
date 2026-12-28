@@ -6,7 +6,9 @@ the wheel and sdist ship every file under `src/ha_mcp`.
 
 **This directory is the canonical translation store.** Besides the settings
 UI's own strings, each catalog carries the add-on option strings under
-`addon.<key>.*`. An option the settings UI also shows has no `addon.<key>.*`
+`addon.<key>.*` (a nested group's under `addon.<group>.*` and
+`addon.<group>.<option>.*`, projected as the group's `fields`). An option the
+settings UI also shows has no `addon.<key>.*`
 entry: it uses the UI's own `features.<key>.*`, `advanced.<key>.*` or
 `backup.fields.<key>.*` text, and `addon_stable.<key>.*` holds flavor-specific
 wording. Both add-on
@@ -18,56 +20,81 @@ is stored once here and projected, so cross-surface wording cannot drift.
 
 ## Adding a language
 
-A language ships on **all four** translated surfaces or not at all, with one
-Home Assistant language code used across every corresponding file:
+You write two files. Everything else is generated, or filled in after the merge;
+no Python, JavaScript, test or baseline change is needed.
 
-- `src/ha_mcp/settings_ui/locales/<code>.json` (this directory; authored)
-- `custom_components/ha_mcp_tools/translations/<code>.json` (authored)
-- `homeassistant-addon/translations/<code>.yaml` (generated)
-- `homeassistant-addon-dev/translations/<code>.yaml` (generated)
+1. Take the language code from Home Assistant's own list
+   (`homeassistant/generated/languages.py`), spelled exactly as there.
+2. Translate `en.json` into the two authored catalogs:
+   - `src/ha_mcp/settings_ui/locales/<code>.json` (this directory)
+   - `custom_components/ha_mcp_tools/translations/<code>.json`
 
-<!-- Keep the following marker line intact; locale parity tests parse it. -->
-The current code set `az`, `cs`, `de`, `eo`, `es`, `fr`, `hu`, `it`, `ko`, `nl`, `pl`, `ru`, `sr`, `sr-Latn`, `sv`, `tlh`, `zh-Hans`, and `zh-Hant` names every file:
-the parity test keeps this documentation aligned with the shipped catalogs.
+   The settings catalog's `tool_groups` and `tools` have no English in
+   `en.json`. Leave both out; the sync fills them from the tool definitions.
+3. Run `python scripts/generate_locales.py`. It writes
+   `homeassistant-addon/translations/<code>.yaml` and
+   `homeassistant-addon-dev/translations/<code>.yaml`.
+4. Run the checks:
 
-Klingon (`tlh`) is the one best-effort exception. Its catalogs may be edited
-manually and still ship, but the automatic translation planner never queues
-them. Missing strings use English fallback; invalid or stale Klingon catalogs
-produce warnings instead of failing CI or the daily locale sync. The runtime
-loader skips an invalid Klingon settings catalog, and the generator can project
-English into its add-on catalogs, so Klingon cannot prevent any other locale
-from loading or updating. All other language codes remain subject to every
-hard gate below.
+   ```bash
+   uv run pytest tests/src/unit/ci/test_locale_parity.py \
+     tests/src/unit/ci/test_translate_locales_shipped_samples.py \
+     tests/src/unit/test_settings_ui_i18n.py \
+     tests/src/unit/test_settings_ui_i18n_references.py
+   ```
 
-Add the two authored catalogs, then run `python scripts/generate_locales.py`
-and merge: the post-merge `locale-sync.yml` workflow machine-fills every string
-over its next daily runs. The component catalog may start as an empty object;
-this one needs `meta` (`native_name`, `dir`) plus the handful of `messages`
-keys the ungated checks below demand — a `meta`-only catalog is red in PR CI.
-Two things that list will not lead you to: `policies.operators.exists_long` is
-the condition editor's own dropdown label rather than a `PredicateOp` member,
-so no check asks for it and a catalog without it reads English there until the
-sync fills it; and because each surface samples its own catalog for the address
-register the engine imitates, a component catalog left at a key or two rests
-entirely on whichever of them addresses the reader —
-`test_every_shipped_component_catalog_gets_reader_addressing_samples` pins that
-one. Leaving that catalog empty is fine, but the moment you author anything in
-it, at least two keys must be ones whose English addresses the reader in the
-second person, and each must carry a non-empty translation — a key left blank is
-skipped like a missing one rather than sampled empty. Most component strings do
-not address the reader, so starting at the top of the file leaves the catalog
-anchorless and that check red until you add ones that do. Two rather than one
-because the run likeliest to need the register is the one that rewords such a
-key: that queues it, and a queued key is dropped from the candidates, so a
-surface resting on a single anchor loses its register in exactly that run —
-`test_component_samples_survive_their_own_anchor_being_queued` pins the
-survival. To fill them in your own PR instead, run
-`scripts/translate_locales.py` yourself and review its output like any
-other diff. Also add the new code to the current code set near the top of this
-guide; `test_locale_readme_lists_every_shipped_locale` pins that list to the
-shipped catalogs. The engine reads the target
-language from `meta.native_name`, so any language an LLM can write — natural
-or constructed — needs no pipeline change.
+Leave out what you cannot translate well instead of pasting the English: the
+daily `locale-sync.yml` workflow machine-fills missing strings and does not
+replace yours while their English stays the same. The component catalog may start
+as `{}`. The smallest settings catalog CI accepts has:
+
+- `meta`
+- every `policies.operators.*` message, the word for every decided outcome, and
+  `policies.pending.already_decided`, the sentence that word appears in
+- two strings whose English addresses the reader with “you” or “your”; a
+  component catalog with text needs two of its own. The sync takes them as
+  examples of how this catalog addresses the reader.
+
+### Writing the text
+
+- **Names on our own pages are references.** `[%key:actions.restart_addon%]`
+  stands for the text of that message. The page fills it in, so the name in the
+  sentence always equals the button. Copy the token unchanged, and word the
+  sentence so that the label fits uninflected (“on the tab “…””). When you write
+  English, use a token wherever you would quote a label. The component catalog
+  uses `{placeholders}` for this, because hassfest allows no reference inside a
+  sentence.
+- **Names on Home Assistant's pages** (Settings → People, Add entry, Local
+  access only) use the words Home Assistant shows in that language, not your own
+  translation. The `hass_frontend` package has them under `static/translations/`,
+  in the files that start with the language code. Where Home Assistant shows
+  English, write English. A name you cannot find there stays English too.
+- **Do not translate** what a reader types, copies or finds on disk: tool names,
+  option keys, file paths, URLs, `<code>` contents, product names, and the entry
+  titles `HA-MCP Server` and `HA-MCP File & YAML Tools`.
+- **Keep the strength of a statement.** “Never”, “only”, “must”, “by default”
+  and every warning are security information. Keep numbers, in Western digits,
+  and the percent sign after the number (`90%` or `90 %`); only Turkish may put
+  it first.
+- **Right to left:** set `meta.dir` to `rtl`; the page mirrors itself. An arrow
+  in a menu path points in reading direction (`←`). Between two `{placeholders}`
+  it stays `→`, because entity IDs always read left to right. Never add
+  U+200E, U+200F, U+061C, U+202A to U+202E or U+2066 to U+2069: they are
+  invisible, a reader who copies a path copies them into the input too, and
+  the sync and CI refuse them. A path keeps the form its English gives it: in
+  `<code>` the page shows it left to right, and outside `<code>` its slash may
+  show at the other end, which is accepted.
+
+### Languages Home Assistant does not offer
+
+The settings page has its own language menu and accepts any code. The component
+and the apps follow Home Assistant's language, so such a language has a catalog
+for the settings page only, as `az` and `tlh` do. CI rejects a component or app
+catalog for it.
+
+Klingon (`tlh`) is also the one best-effort locale: the sync never queues it,
+its missing strings show English, and an invalid or stale catalog warns instead
+of failing.
 
 ## Catalog sections
 
@@ -80,21 +107,22 @@ or constructed — needs no pipeline change.
   rejected when the catalog loads.
 - `messages`: interface labels, help text, notices, and runtime messages. Keys
   may be omitted — English is the per-key fallback at runtime — but see the
-  share limit below before leaving a catalog half-finished. Omitting is the
-  only way to say "not translated yet": a key that is present but blank is
-  rejected when the catalog loads, because the runtime resolves by key
-  presence, so an empty value would win over English and render as nothing.
+  share limit below before leaving a catalog half-finished. A key that is
+  present but blank is rejected when the catalog loads, because the runtime
+  resolves by key presence, so an empty value would win over English and render as nothing.
 - `tool_groups`: one entry per renderable MCP tool tag, keyed by the English
-  tag. Not optional, and exact: no key more and none fewer. Blank is rejected
-  here too, but dropping the key is not the escape hatch it is for `messages` —
-  the exact key set forbids that. A heading you have not translated yet keeps
-  the English tag as its value.
+  tag. Blank is rejected here too.
 - `tools`: `title` and `description` per tool, keyed by the stable MCP tool
-  name. The key set is not optional and exact in the same way; either field on
-  its own may be left out, but a missing one counts as untranslated against the
+  name. Either field on its own may be left out, but a missing one counts
+  as untranslated against the
   share limit below. Blank is rejected here too, for the same reason.
 
-Keep the keys and `{placeholders}` unchanged in every section.
+Keep the keys and `{placeholders}` unchanged in every section. References work in
+`messages` only. Omitting is
+the only way to say "not translated yet": the sync fills missing keys and
+retranslates a present value only when its English changes. A new catalog
+may omit `tool_groups` or `tools`, or leave out entries it has not translated;
+the exact key sets are checked after the sync, not in PR CI.
 
 `messages` values carry two further rules, both enforced when the catalog
 loads rather than by a named test — breaking one raises a `ValueError` at
@@ -110,14 +138,11 @@ import, so the failure names the file but arrives as a broken test module:
 
 ## What CI checks
 
-In PR CI (ungated — `tests/src/unit/test_locale_parity.py` unless another file
+In PR CI (ungated — `tests/src/unit/ci/test_locale_parity.py` unless another file
 is named):
 
-- Every surface carries the same set of language codes.
-- Settings UI `messages` may omit keys because English is the per-key
-  fallback, but a locale may not carry a key absent from `en.json`: nothing
-  can render it. `tool_groups` and `tools` must instead match the renderable
-  keys exactly.
+- Every surface carries the same language codes, as far as Home Assistant
+  offers them.
 - Every decided `Decision` outcome (all but `pending`) and every
   `PredicateOp` operator has a word in every catalog, non-blank — and in every
   catalog but `en.json` not still spelled the way the backend does
@@ -138,16 +163,23 @@ is named):
   **These JS behaviour tests skip unless `tests/js/` has its npm dependencies
   installed** (`npm install` there) — locally they are silent, in CI they are
   not.
-- At least one translated key whose English addresses the reader in the
-  second person, so `scripts/translate_locales.py` can show the engine
-  how this catalog addresses its reader
-  (`test_every_shipped_catalog_gets_reader_addressing_samples` in
-  `tests/src/unit/test_translate_locales.py`). Without one the pipeline
-  translates the rest of the catalog with no register to imitate.
+- Each authored catalog with translated text must supply at least two
+  examples whose English addresses the reader. The
+  [shipped-catalog tests](../../../../tests/src/unit/ci/test_translate_locales_shipped_samples.py)
+  check that the sync finds examples and still has one when it queues any
+  single example for retranslation.
 - The generated files (both add-on YAMLs, `FEATURE_META`) are byte-exact
   generator output (`test_derived_catalogs_match_the_canonical_store`); run
   `python scripts/generate_locales.py` after touching any `addon.*`,
   `addon_stable.*`, `features.*`, `advanced.*` or `backup.fields.*` key.
+- A translation carries the same `{placeholders}` and `[%key:…%]` references as
+  its English, every reference names an existing message, and no message,
+  English included, keeps a damaged `[%` token. All three are checked when the
+  settings catalogs load.
+- English references a label in quotes or tags, and a tab name in front of the
+  word “tab”, instead of copying it
+  (`test_english_references_a_label_instead_of_copying_it`). It does not find a
+  label written without quotes.
 - Component-catalog `{placeholder}` parity, for keys whose English still
   matches the baseline — a hand edit that drops a placeholder fails the PR
   that makes it; a translation awaiting a machine rewrite is excluded.
@@ -156,6 +188,8 @@ In the post-merge `locale-sync.yml` workflow only (the same files, gated behind
 `LOCALE_COMPLETENESS_CHECKS=1` — a PR that changes English merges without
 these, and the daily sync owes them afterwards):
 
+- Settings UI `messages` may not carry a key absent from `en.json`: nothing
+  can render it.
 - `tool_groups` and `tools` name exactly the renderable groups and tools.
   The check parses the registered tool set from source rather than trusting
   generated `tools.json`, so a broken generator cannot validate its own stale
@@ -180,7 +214,10 @@ previous run.
 
 ## English changes and retranslation
 
-An English change is a one-place edit:
+An English change is a one-place edit, with one exception: a settings message
+that gains, loses or renames a `{placeholder}` or a reference no longer loads
+next to its old translations. Make the same change in the other catalogs, or
+delete the key there, and the sync translates it again.
 
 - Settings messages: `en.json` `messages`.
 - Tool title or summary: the tool definition; English `tools` is intentionally

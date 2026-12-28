@@ -20,6 +20,23 @@ from ...utilities.wait_helpers import wait_for_tool_result
 logger = logging.getLogger(__name__)
 
 
+def _stored_fields(fields: list[dict]) -> dict[str, dict]:
+    """A described form's fields by the config key ha-form stores each under:
+    an unnamed or ``flatten`` group's fields sit beside its siblings, a named
+    group's under its own name."""
+    stored: dict[str, dict] = {}
+    for field in fields:
+        children = field.get("schema")
+        if isinstance(children, list) and (
+            not field.get("name") or field.get("flatten")
+        ):
+            stored.update(_stored_fields(children))
+        elif field.get("name"):
+            stored[field["name"]] = field
+    return stored
+
+
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_card_fields_come_from_the_card_editor(mcp_client):
     mcp = MCPAssertions(mcp_client)
@@ -41,8 +58,8 @@ async def test_card_fields_come_from_the_card_editor(mcp_client):
         timeout=90,
         description="built-in card production first-use initialization",
     )
-    fields = {f["name"]: f for f in tile["fields"]}
-    assert fields["entity"]["type"] == "entity"
+    fields = _stored_fields(tile["fields"])
+    assert "entity" in fields["entity"]["selector"]
     assert fields["color"]["description"], fields["color"]
     assert tile["description"]
 
@@ -58,10 +75,11 @@ async def test_card_fields_come_from_the_card_editor(mcp_client):
         {"card_type": "no-such-card", "describe": True},
         expected_error="no-such-card",
     )
-    assert failure["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-    assert "tile" in failure["error"]["suggestion"]
+    assert failure["error"]["code"] == "VALIDATION_FAILED"
+    assert "tile" in failure["core_error"]["card_types"]
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_saved_card_problems_come_back_as_warnings(mcp_client):
     """A write still succeeds; the warnings name each card the frontend rejects."""
@@ -127,19 +145,31 @@ async def test_saved_card_problems_come_back_as_warnings(mcp_client):
         warnings = "\n".join(result.get("warnings", []))
         if not component_surface_available():
             assert "card option" not in warnings, warnings
-            assert "editor schema advisory" not in warnings, warnings
+            assert "Visual editor not supported" not in warnings, warnings
             return
         assert "views[0].cards[0]" not in warnings, warnings
-        assert "'colour' is not listed in the tile editor schema" in warnings
-        assert "views[0].cards[2]: unknown card type 'no-such-card'" in warnings
+        assert (
+            "views[0].cards[1] (tile): Visual editor not supported: "
+            "Key 'colour' is not expected" in warnings
+        ), warnings
+        assert (
+            "views[0].cards[2] (no-such-card): Unknown type encountered: no-such-card"
+            in warnings
+        )
         assert any(
             "views[0].cards[3].cards[0] (button):" in warning and "'entitty'" in warning
             for warning in result["warnings"]
         )
-        assert "views[1].header.card: unknown card type 'no-such-header'" in warnings
-        assert "no-such-field-card" in warnings
-        assert "no-such-state-card" in warnings
-        assert "no card type configured" not in warnings  # Field wrappers are metadata.
+        assert (
+            "views[1].header.card (no-such-header): "
+            "Unknown type encountered: no-such-header" in warnings
+        )
+        # No resource defines these custom cards; the frontend says so, and
+        # looks up the type of each child they fill in.
+        assert "Custom element doesn't exist: button-card." in warnings
+        assert "Unknown type: no-such-field-card" in warnings
+        assert "Unknown type: no-such-state-card" in warnings
+        assert "No card type configured" not in warnings  # Field wrappers are metadata.
         assert "cards[4].card" not in warnings  # A template is not the final config.
     finally:
         await safe_call_tool(
@@ -147,11 +177,12 @@ async def test_saved_card_problems_come_back_as_warnings(mcp_client):
         )
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_custom_cards_are_checked_and_described_from_their_resource(
     mcp_client: Client,
 ) -> None:
-    """A card from a dashboard resource answers for itself, like a HACS card."""
+    """A card from a dashboard resource answers for itself, like a Marketplace card."""
     mcp = MCPAssertions(mcp_client)
     if not component_surface_available():
         failure = await mcp.call_tool_failure(
@@ -166,8 +197,8 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
         {"url": "/local/e2e-custom-card.js", "resource_type": "module"},
     )
     try:
-        # No preseeded DOM cache: wait for the user's first-use download,
-        # integrity verification and resource loading to complete.
+        # linkedom ships in the component's bundle: wait for the first-use
+        # resource loading to complete.
         await wait_for_tool_result(
             mcp_client,
             "ha_config_get_dashboard",
@@ -184,10 +215,9 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             {"card_type": "custom:e2e-custom-card", "describe": True},
         )
         assert card["fields"] == [
-            {"name": "entity", "required": True, "type": "entity"}
+            {"name": "entity", "required": True, "selector": {"entity": {}}}
         ]
         assert card["field_coverage"] == "partial"
-        assert "editor-only" in card["note"]
 
         cards = [
             {"type": "custom:e2e-custom-card"},
@@ -209,6 +239,8 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                 "url_path": path,
                 "title": "E2E Dashboard",
                 "config": {"views": [{"title": "Custom", "cards": cards}]},
+                # A retry replaces the config the first attempt saved.
+                "force_replace": True,
                 "MandatoryBPS": False,
             },
             lambda data: (
@@ -227,13 +259,11 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
             "e2e-custom-card needs an entity" in warnings
         ), warnings
         assert "views[0].cards[1]" not in warnings, warnings
+        # The card takes ``disabled``; its visual editor does not.
         assert (
-            "views[0].cards[2] (custom:e2e-custom-card): editor schema advisory"
-            in warnings
-        )
-        assert (
-            "'disabled' is not listed in the e2e-custom-card editor schema" in warnings
-        )
+            "views[0].cards[2] (custom:e2e-custom-card): Visual editor not "
+            "supported: At path: disabled" in warnings
+        ), warnings
         for index in (3, 4):
             assert any(
                 f"views[0].cards[{index}]" in warning
@@ -270,12 +300,15 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                 {
                     "url_path": path,
                     "config": config,
+                    "force_replace": True,
                     "MandatoryBPS": False,
                 },
             )
             warnings = result.get("warnings", [])
             assert sum("'colour'" in warning for warning in warnings) == tile_count
-            assert any("unknown card type 'tyle'" in warning for warning in warnings)
+            assert any(
+                "Unknown type encountered: tyle" in warning for warning in warnings
+            )
             if tile_count == 1:
                 notices = [warning for warning in warnings if "inconclusive" in warning]
                 assert len(notices) == 1
@@ -284,7 +317,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                     (
                         int(warning.split()[0])
                         for warning in warnings
-                        if "custom cards not checked (time budget)" in warning
+                        if "cards not checked (time budget)" in warning
                     ),
                     0,
                 )
@@ -311,6 +344,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
                             }
                         ]
                     },
+                    "force_replace": True,
                     "MandatoryBPS": False,
                 },
             )
@@ -339,6 +373,7 @@ async def test_custom_cards_are_checked_and_described_from_their_resource(
         )
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_componentless_writes_keep_static_card_guidance(mcp_client):
     if component_surface_available():
@@ -362,6 +397,7 @@ async def test_componentless_writes_keep_static_card_guidance(mcp_client):
         )
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "card_type,options",
@@ -420,8 +456,8 @@ async def test_common_card_coverage_tracks_the_installed_frontend(
             },
         )
         assert any(
-            f"'e2e_unknown_option' is not listed in the {card_type} editor schema"
-            in warning
+            f"({card_type}): Visual editor not supported: "
+            "Key 'e2e_unknown_option' is not expected" in warning
             for warning in saved.get("warnings", [])
         ), saved
     finally:
@@ -430,13 +466,16 @@ async def test_common_card_coverage_tracks_the_installed_frontend(
         )
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_described_fields_match_stored_card_configuration(mcp_client):
-    """Forms must describe stored config, including editor-translated fields."""
+    """``fields`` are the editor's form as it shows it; the keys a card's
+    config stores, also where the editor translates a field, are ``options``."""
     if not component_surface_available():
         return
     mcp = MCPAssertions(mcp_client)
     descriptions = {}
+    stored = {}
     for card_type in (
         "area",
         "statistics-graph",
@@ -452,30 +491,30 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
             "ha_config_get_dashboard", {"describe": True, "card_type": card_type}
         )
         assert result["fields"], card_type
-        descriptions[card_type] = {field["name"]: field for field in result["fields"]}
+        descriptions[card_type] = _stored_fields(result["fields"])
+        stored[card_type] = set(result["options"])
     for card_type in ("tile", "shortcut"):
-        assert (
-            not {"content", "interactions", "content_layout"}
-            & descriptions[card_type].keys()
-        )
-        assert "tap_action" in descriptions[card_type]
-    assert "text_only" in descriptions["markdown"]
-    assert not {"style", "actions_warning"} & descriptions["markdown"].keys()
-    assert "show_severity" not in descriptions["gauge"]
-    assert {field["name"] for field in descriptions["gauge"]["severity"]["fields"]} == {
+        assert not {"content", "interactions", "content_layout"} & stored[card_type]
+        assert {"tap_action", "vertical"} <= stored[card_type]
+    assert "text_only" in stored["markdown"]
+    assert not {"style", "actions_warning"} & stored["markdown"]
+    assert "show_severity" not in stored["gauge"]
+    assert {field["name"] for field in descriptions["gauge"]["severity"]["schema"]} == {
         "green",
         "yellow",
         "red",
     }
     assert "entity" in descriptions["entity"]
     alarm = descriptions["alarm-panel"]
-    assert alarm["entity"]["required"] and alarm["entity"]["type"] == "entity"
-    assert alarm["entity"]["domain"] == "alarm_control_panel"
-    assert alarm["states"]["type"] == "select" and alarm["states"]["options"]
+    assert alarm["entity"]["required"]
+    assert alarm["entity"]["selector"]["entity"]["domain"] == "alarm_control_panel"
+    assert alarm["states"]["selector"]["select"]["options"]
     sensor = descriptions["sensor"]
-    assert sensor["detail"]["type"] == "number"
+    # The editor's toggle for ``detail`` stores a number: the key is stored.
+    assert {"detail", "limits"} <= stored["sensor"]
+    assert not {"min", "max"} & stored["sensor"]
     assert "min" not in sensor and "max" not in sensor
-    assert {field["name"] for field in sensor["limits"]["fields"]} == {"min", "max"}
+    assert {field["name"] for field in sensor["limits"]["schema"]} == {"min", "max"}
     path = "card-fields-" + uuid4().hex[:8]
     try:
         result = await mcp.call_tool_success(
@@ -514,8 +553,9 @@ async def test_described_fields_match_stored_card_configuration(mcp_client):
         )
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
-async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage(
+async def test_a_cards_options_include_those_its_subeditors_edit(
     mcp_client,
 ):
     if not component_surface_available():
@@ -542,9 +582,7 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         result = await mcp.call_tool_success(
             "ha_config_get_dashboard", {"describe": True, "card_type": card_type}
         )
-        assert names <= {field["name"] for field in result["fields"]}, result
-        assert result["field_coverage"] == "partial"
-        assert "additional options" in result["note"]
+        assert names <= set(result["options"]), result
     for card_type in (
         "dialog-edit",
         "dialog-create",
@@ -561,6 +599,7 @@ async def test_editor_metadata_includes_subeditors_and_declares_partial_coverage
         )
 
 
+@pytest.mark.component_topology
 @pytest.mark.asyncio
 async def test_editor_advice_does_not_claim_valid_runtime_options_are_invalid(
     mcp_client,
@@ -594,6 +633,11 @@ async def test_editor_advice_does_not_claim_valid_runtime_options_are_invalid(
                             "confirmation": {"exemptions": [{"user": "test"}]},
                         },
                     },
+                    # Its editor reads the entity's state when it takes a config.
+                    {
+                        "type": "weather-forecast",
+                        "entity": "weather.demo_weather_south",
+                    },
                 ],
             }
         ]
@@ -609,7 +653,7 @@ async def test_editor_advice_does_not_claim_valid_runtime_options_are_invalid(
             },
         )
         assert all(
-            "editor schema advisory; runtime support may differ" in warning
+            "Visual editor not supported" in warning
             for warning in saved.get("warnings", [])
         ), saved
         readback = await mcp.call_tool_success(

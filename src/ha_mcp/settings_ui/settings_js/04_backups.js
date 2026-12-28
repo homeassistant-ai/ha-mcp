@@ -42,7 +42,7 @@ function renderBackupConfig() {
     row.className = 'backup-field';
     let controlHtml;
     if (typeof f.value === 'boolean') {
-      controlHtml = `<input type="checkbox" name="backup:${escapeHtml(f.field)}" data-field="${escapeHtml(f.field)}" aria-labelledby="label-backup-${escapeHtml(f.field)}" ${f.value ? 'checked' : ''} ${f.editable ? '' : 'disabled'}>`;
+      controlHtml = `<label class="switch"><input type="checkbox" name="backup:${escapeHtml(f.field)}" data-field="${escapeHtml(f.field)}" aria-labelledby="label-backup-${escapeHtml(f.field)}" ${f.value ? 'checked' : ''} ${f.editable ? '' : 'disabled'}><span class="slider"></span></label>`;
     } else if (typeof f.value === 'string') {
       // Path / freeform string fields (auto_backup_dir).
       controlHtml = `<input type="text" name="backup:${escapeHtml(f.field)}" data-field="${escapeHtml(f.field)}" aria-labelledby="label-backup-${escapeHtml(f.field)}" value="${escapeHtml(String(f.value ?? ''))}" ${f.editable ? '' : 'disabled'}>`;
@@ -147,47 +147,56 @@ async function saveBackupConfig() {
 
 // ---- Custom filesystem directories (issue #1567) ---------------------------
 // The list lives in the ha_mcp_tools custom component; the GET/POST endpoints
-// proxy to it via authenticated HA service calls. Cached so the sub-form
-// re-renders synchronously when the beta master / filesystem-tools toggle
-// flips, without re-fetching.
-// Consumed fields of the GET response: {available, paths, deny_floor, reason}
+// proxy to it via authenticated HA service calls. Cached because the list can
+// arrive before the panel is drawn.
+// Consumed fields of the GET response:
+// {available, load_failed, paths, deny_floor, reason}
 // (the endpoint also returns builtin_read_dirs/builtin_write_dirs, unused here).
 let _fsCustomPathsData = null;
+let _fsCustomPathsLoads = 0;
 
 async function loadFsCustomPaths() {
+  const load = ++_fsCustomPathsLoads;
+  let data;
   try {
     const resp = await fetch('./api/settings/fs-custom-paths');
     if (!resp.ok) {
-      _fsCustomPathsData = {
+      data = {
         available: false,
+        load_failed: true,
         reason: `HTTP ${resp.status}`,
         paths: [],
         deny_floor: [],
       };
     } else {
-      _fsCustomPathsData = await resp.json();
+      data = await resp.json();
     }
   } catch (err) {
-    _fsCustomPathsData = {
+    data = {
       available: false,
+      load_failed: true,
       reason: t('errors.network', {message: String(err)}, 'Network error: ' + String(err)),
       paths: [],
       deny_floor: [],
     };
   }
-  // Re-render the feature panel so the sub-form reflects the loaded data.
-  if (Object.keys(_lastFeatureFlags).length) renderFeatureFlags(_lastFeatureFlags);
+  // A later load redraws the editor; an older answer would drop text typed in it.
+  if (load !== _fsCustomPathsLoads) return;
+  _fsCustomPathsData = data;
+  renderFsCustomPathsSubForm();
 }
 
-// Injected beneath the enable_filesystem_tools row in renderFeatureFlags.
+// Drawn beneath the enable_filesystem_tools row, once that row exists.
 // Second-level nested (under filesystem tools, itself beta-sub-nested under
-// the master), dimmed when either the master beta or filesystem tools is off.
-function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
-  const lockedByGate = !masterOn || !fsOn;
+// the master); applyNestedLocks swaps the editor for a note while either is off.
+function renderFsCustomPathsSubForm() {
+  document.querySelector('.fs-custom-paths-sub')?.remove();
+  const parent = document.getElementsByName('feature:enable_filesystem_tools')[0];
+  if (!parent) return;
   const d = _fsCustomPathsData;
   const row = document.createElement('div');
-  row.className =
-    'feature-row fs-custom-paths-sub' + (lockedByGate ? ' dimmed' : '');
+  row.className = 'feature-row fs-custom-paths-sub';
+  row.dataset.gates = 'enable_beta_features enable_filesystem_tools';
 
   const info = document.createElement('div');
   info.className = 'feature-info';
@@ -203,12 +212,7 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
   const control = document.createElement('div');
   control.className = 'feature-control';
 
-  if (lockedByGate) {
-    const note = document.createElement('div');
-    note.className = 'feature-locked-note';
-    note.textContent = t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.');
-    control.appendChild(note);
-  } else if (!d) {
+  if (!d) {
     const note = document.createElement('div');
     note.className = 'feature-help';
     note.textContent = t('status.loading_ellipsis', {}, 'Loading…');
@@ -216,6 +220,7 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
   } else if (!d.available) {
     const note = document.createElement('div');
     note.className = 'feature-locked-note';
+    if (d.load_failed) row.classList.add('load-error');
     note.textContent =
       d.reason || t('filesystem.custom.unavailable', {}, 'Custom paths are currently unavailable.');
     control.appendChild(note);
@@ -239,9 +244,16 @@ function renderFsCustomPathsSubForm(parentEl, masterOn, fsOn) {
     control.appendChild(status);
   }
 
+  const lockNote = document.createElement('div');
+  lockNote.className = 'feature-locked-note';
+  lockNote.id = 'fsCustomPathsLock';
+  lockNote.textContent = t('filesystem.custom.enable_first', {}, 'Enable beta features and filesystem tools above to edit.');
+
   row.appendChild(info);
   row.appendChild(control);
-  parentEl.appendChild(row);
+  row.appendChild(lockNote);
+  parent.closest('.feature-row').after(row);
+  applyNestedLocks();
 }
 
 async function saveFsCustomPaths() {
@@ -249,7 +261,8 @@ async function saveFsCustomPaths() {
   const btn = document.getElementById('fsCustomPathsSave');
   const statusEl = document.getElementById('fsCustomPathsStatus');
   if (!ta || !btn || !statusEl) return;
-  const paths = ta.value
+  const sent = ta.value;
+  const paths = sent
     .split('\n')
     .map(s => s.trim())
     .filter(s => s.length);
@@ -276,21 +289,20 @@ async function saveFsCustomPaths() {
       statusEl.textContent = msg;
       return;
     }
+    // Text typed during the save is not saved yet; leave it alone.
+    const unchanged = ta.value === sent;
     // Reflect the component's canonical normalized list; drop any rejected.
-    _fsCustomPathsData = {
-      ...(_fsCustomPathsData || {}),
-      available: true,
-      paths: data.paths || [],
-    };
-    ta.value = (data.paths || []).join('\n');
+    if (unchanged) ta.value = (data.paths || []).join('\n');
     const rejected = data.rejected || [];
-    statusEl.textContent = rejected.length
+    const outcome = rejected.length
       ? t(
           'filesystem.custom.saved_rejected',
           {paths: rejected.join(', ')},
           `Saved. Rejected (blocked or invalid): ${rejected.join(', ')}`
         )
       : t('status.saved', {}, 'Saved.');
+    statusEl.textContent = unchanged ? outcome : outcome + ' ' + t(
+      'filesystem.custom.newer_text', {}, 'Your changes since then are not saved yet.');
   } catch (err) {
     btn.disabled = false;
     setStatusAlert(statusEl, true);
@@ -406,11 +418,13 @@ function backupRestoreOutcomeMessage(outcome = {}) {
   if (outcome.restore_mode === 'recreated') {
     const result = outcome.result || outcome;
     const entryId = outcome.entry_id || result.entry_id;
-    if (entryId) {
+    if (outcome.subentry_id) {
+      message += '\n\n' + t('backup.restore.recreated_subentry', {entity_id: outcome.entity_id}, 'Recreated subentry: ' + outcome.entity_id);
+    } else if (entryId) {
       message += '\n\n' + t('backup.restore.recreated_entry', {entry_id: entryId}, 'Recreated config entry: ' + entryId);
     }
-    // One pair per recreated entity (a single pair from older servers).
-    const mappings = [].concat(outcome.entity_id_mapping || result.entity_id_mapping || []);
+    // One pair per recreated entity.
+    const mappings = outcome.entity_id_mapping || result.entity_id_mapping || [];
     for (const mapping of mappings) {
       if (mapping.restored_entity_id) {
         message += '\n' + t('backup.restore.entity_mapping', {created: mapping.created_entity_id, restored: mapping.restored_entity_id}, 'Entity ID: ' + mapping.created_entity_id + ' → ' + mapping.restored_entity_id);
@@ -457,7 +471,12 @@ async function backupAction(act, name) {
         else if (line.startsWith('-')) cls = 'diff-rem';
         return `<span class="${cls}">${escapeHtml(line)}</span>`;
       }).join('\n');
-      showModal(t('backup.modal.diff', {name}, 'Diff: ' + name), '<pre>' + html + '</pre>');
+      const icon = '<svg class="ha-alert-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">' +
+        '<path d="M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16"/></svg>';
+      const notes = (data.warnings || []).map(w =>
+        `<div class="ha-alert ha-alert-warning" role="note">${icon}<div class="ha-alert-body">${escapeHtml(w)}</div></div>`
+      ).join('');
+      showModal(t('backup.modal.diff', {name}, 'Diff: ' + name), notes + '<pre>' + html + '</pre>');
     } catch (err) {
       showToast(t('backup.errors.diff', {name, message: String(err)}, 'Could not diff backup "' + name + '": ' + String(err)), {isError: true});
     }

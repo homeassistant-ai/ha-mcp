@@ -10,6 +10,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ...utilities.assertions import MCPAssertions, assert_mcp_success
 from ...utilities.cleanup import CleanupSteps
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +125,7 @@ class TestShowAs:
                 "config": {
                     "state": "{{ 1.234 }}",
                     "unit_of_measurement": "kWh",
+                    "device_class": "energy",
                 },
             },
         )
@@ -154,6 +156,30 @@ class TestShowAs:
                 .get("display_precision")
                 == 2
             )
+
+            # A unit the sensor cannot convert to: the component runs Core's own
+            # check before the write, else the reply says what the sensor shows.
+            unit_call = {"entity_id": entity_id}
+            unusable = {"sensor": {"unit_of_measurement": "°F"}}
+            async with MCPAssertions(mcp_client) as mcp:
+                if component_surface_available():
+                    refused = await mcp.call_tool_failure(
+                        "ha_set_entity", {**unit_call, "options": unusable}
+                    )
+                    assert "MWh" in str(refused), refused
+                else:
+                    stored = await mcp.call_tool_success(
+                        "ha_set_entity", {**unit_call, "options": unusable}
+                    )
+                    assert stored["options_not_applied"] == {
+                        "sensor": {"unit_of_measurement": "kWh"}
+                    }, stored
+                converted = await mcp.call_tool_success(
+                    "ha_set_entity",
+                    {**unit_call, "options": {"sensor": {"unit_of_measurement": "Wh"}}},
+                )
+            options = converted["entity_entry"]["options"]["sensor"]
+            assert options["unit_of_measurement"] == "Wh", converted
         finally:
             await _delete_template_helper(mcp_client, entity_id)
 
@@ -285,15 +311,16 @@ class TestShowAsOnIntegrationEntity:
                         {"entity_id": self.TARGET, "device_class": restore_dc},
                     )
                 with cleanup.step():
-                    # Restore the sensor sub-options to their pre-test value so any
-                    # demo-platform default we overwrote is put back intact. Skip the
-                    # round-trip when there was nothing captured — sending an empty
-                    # sub-dict would otherwise emit a no-op options={"sensor": {}} call.
-                    if original_sensor_options:
-                        await MCPAssertions(mcp_client).call_tool_success(
-                            "ha_set_entity",
-                            {
-                                "entity_id": self.TARGET,
-                                "options": {"sensor": dict(original_sensor_options)},
+                    # Put the sensor options back to their pre-test value.
+                    await MCPAssertions(mcp_client).call_tool_success(
+                        "ha_set_entity",
+                        {
+                            "entity_id": self.TARGET,
+                            "options": {
+                                "sensor": {
+                                    "display_precision": None,
+                                    **original_sensor_options,
+                                }
                             },
-                        )
+                        },
+                    )

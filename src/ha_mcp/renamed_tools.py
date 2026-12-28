@@ -2,9 +2,15 @@
 
 Home Assistant 2026.2 renamed add-ons to apps, and this server's two add-on
 tools moved with it. Issue #2329 then folded the two blueprint tools into one
-``ha_manage_blueprints``. Neither is a breaking change for callers — clients
-resolve by name at runtime, and ``RenamedToolAliasMiddleware`` keeps the old
-name callable for one that has not re-listed yet.
+``ha_manage_blueprints``, and #2632 folded ``ha_get_entity_exposure`` into
+``ha_get_entity``, the two developer tools into ``ha_dev_manage_mcp_server``
+and ``ha_bulk_control`` with ``ha_get_operation_status`` into
+``ha_call_service``. Clients resolve by name at runtime, and
+``RenamedToolAliasMiddleware`` sends a call on the old name to the current tool
+for one that has not re-listed yet; the arguments the batch tools took are not
+adapted, so such a call is told its tool list is stale. A call on the old exposure name gets
+``ha_get_entity``'s reply, where a registered entity's exposure is in its
+``entity_entry.options``.
 
 What does not repair itself is state a user already stored under the old name:
 a tool they disabled or pinned in the settings UI, a ``DISABLED_TOOLS`` entry,
@@ -15,9 +21,15 @@ which for a disabled write tool means silently re-enabling it.
 A consolidation adds two wrinkles a plain rename does not have. Two retired
 names can now carry different stored states for one current tool, so the
 readers pick the more restrictive one (``rename_retired_keys``'s ``prefer``).
-And a call on a retired name carries the old signature, which the merged tool
-cannot dispatch without the ``action`` it never had —
-``adapt_retired_arguments`` fills that in.
+A permission must not grow with the fold either: an allow-list rule of a tool
+in ``RETIRED_ACTIONS`` (the blueprint and developer tools) covers only the
+actions that tool had, and an LLM API opt-in holds only when every folded name
+has it. A rule for ``ha_get_entity_exposure`` moves to ``ha_get_entity`` as it is.
+And a call on a retired name carries the old signature, which
+``adapt_retired_arguments`` maps onto the current tool's: the blueprint
+tools' missing ``action``, the exposure tool's ``assistant``. Where the
+current tool drops a name the old one checked,
+``renamed_tool_middleware.adapt_retired_call`` has Core check it first.
 
 A parameter can move the same way a tool does. ``RENAMED_PARAMETERS`` keeps
 the old parameter name callable for a client that has not re-listed, and
@@ -40,6 +52,45 @@ RENAMED_TOOLS: dict[str, str] = {
     # disagree (see ``rename_retired_keys``).
     "ha_get_blueprint": "ha_manage_blueprints",
     "ha_import_blueprint": "ha_manage_blueprints",
+    # #2632: folded into ha_get_entity, which lists the exposed entities
+    # (``exposed_to``) and answers for entities without a registry entry.
+    # State stored for the old tool follows it unless ha_get_entity has its
+    # own, so a disabled ha_get_entity_exposure disables ha_get_entity.
+    "ha_get_entity_exposure": "ha_get_entity",
+    # #2632: folded under a new name, so that state stored for either half
+    # stays distinguishable from state set for the merged tool.
+    "ha_dev_manage_server": "ha_dev_manage_mcp_server",
+    "ha_dev_manage_settings": "ha_dev_manage_mcp_server",
+    # #2632: one call acts on many devices through Home Assistant's target and
+    # reports its own outcome, so there is no operation left to ask about.
+    "ha_bulk_control": "ha_call_service",
+    "ha_get_operation_status": "ha_call_service",
+}
+
+# Retired names whose disabled state and allow rules are left behind:
+# ha_call_service stood beside them with settings of its own, and it does more
+# than they did. A require-approval rule still moves to it
+# (``persistence._follow_renamed_tools``).
+SETTINGS_NOT_INHERITED = frozenset({"ha_bulk_control", "ha_get_operation_status"})
+
+# Retired name -> the actions of the current tool that the retired one offered.
+RETIRED_ACTIONS: dict[str, tuple[str, ...]] = {
+    "ha_get_blueprint": ("list", "get"),
+    "ha_import_blueprint": ("import",),
+    "ha_dev_manage_server": ("info", "restart", "list_pending", "approve", "deny"),
+    "ha_dev_manage_settings": (
+        "list",
+        "set",
+        "reset",
+        "list_tools",
+        "set_tool",
+        "get_policy",
+        "set_policy",
+        "get_backup_config",
+        "set_backup_config",
+        "export_settings",
+        "import_settings",
+    ),
 }
 
 # Current tool name -> retired parameter name -> the name that serves it today.
@@ -48,6 +99,7 @@ RENAMED_PARAMETERS: dict[str, dict[str, str]] = {
     "ha_config_get_automation": {"identifier": "entity_id"},
     "ha_config_set_automation": {"identifier": "entity_id"},
     "ha_config_remove_automation": {"identifier": "entity_id"},
+    "ha_get_automation_traces": {"automation_id": "entity_id"},
 }
 
 # How each client re-fetches the tool list, for every text that tells an agent
@@ -57,13 +109,31 @@ CLIENT_TOOL_LIST_REFRESH_STEPS = (
     "server in claude_desktop_config.json: quit and reopen Claude Desktop; "
     "claude.ai: refresh the connector's tools list; Claude Code: /mcp, "
     "reconnect; ChatGPT: open Settings, then the plugin settings, select the "
-    "connector and click Refresh tools"
+    "connector and click Refresh tools; some clients refresh on their own"
 )
 
 
 def current_tool_name(name: str) -> str:
     """The name a tool answers to today, given any name it has had."""
+    from .instance_identifier import canonical_tool_name
+
+    name = canonical_tool_name(name)
     return RENAMED_TOOLS.get(name, name)
+
+
+def settings_tool_name(name: str) -> str | None:
+    """The tool a stored setting for ``name`` applies to; ``None`` for none."""
+    return None if name in SETTINGS_NOT_INHERITED else current_tool_name(name)
+
+
+def granted_to_every_folded_name(states: Mapping[str, Any], name: str) -> bool:
+    """Whether all names folded into ``name``'s current tool are ``True``."""
+    current = current_tool_name(name)
+    return all(
+        states.get(retired) is True
+        for retired, target in RENAMED_TOOLS.items()
+        if target == current
+    )
 
 
 def rename_retired_keys[T](
@@ -79,11 +149,11 @@ def rename_retired_keys[T](
     restrictive choice for their value type (a disabled tool must not come
     back enabled because its sibling was merely pinned). Without ``prefer``
     the later key in iteration order wins, which is only acceptable for
-    mappings that cannot collide.
+    mappings that cannot disagree.
     """
     renamed: dict[str, T] = {}
     for name, value in states.items():
-        if name not in RENAMED_TOOLS:
+        if name not in RENAMED_TOOLS or name in SETTINGS_NOT_INHERITED:
             continue
         current = current_tool_name(name)
         if current in renamed and prefer is not None:
@@ -103,11 +173,22 @@ def _adapt_import_blueprint(arguments: dict[str, Any]) -> dict[str, Any]:
     return {"action": "import", **arguments}
 
 
-# Retired name -> how its call arguments map onto the current tool's. Only a
-# consolidation needs one; a plain rename forwards the arguments unchanged.
+def _adapt_get_entity_exposure(arguments: dict[str, Any]) -> dict[str, Any]:
+    # The assistant filter applied only to the listing, without an entity_id;
+    # with one, the old tool only checked the name, and Core still checks it
+    # (``renamed_tool_middleware.adapt_retired_call``).
+    assistant = arguments.pop("assistant", None)
+    if assistant is not None and arguments.get("entity_id") is None:
+        arguments["exposed_to"] = assistant
+    return arguments
+
+
+# Retired name -> how its call arguments map onto the current tool's. No fold
+# gets a new one: the call is refused as coming from a stale tool list.
 _RETIRED_ARGUMENT_ADAPTERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     "ha_get_blueprint": _adapt_get_blueprint,
     "ha_import_blueprint": _adapt_import_blueprint,
+    "ha_get_entity_exposure": _adapt_get_entity_exposure,
 }
 
 

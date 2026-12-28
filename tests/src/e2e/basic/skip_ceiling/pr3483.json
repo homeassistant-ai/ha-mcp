@@ -1,0 +1,9 @@
+{
+  "reason": "#3483 adds a test to tests/src/e2e/haos_only/test_canary_addons.py (test_refused_app_options_are_worded_as_the_redaction_expects): only a real Supervisor words the refusal the redaction looks for. It skips at collection on every non-HAOS lane and runs on every HAOS lane.",
+  "deltas": {
+    "container": 1,
+    "embedded": 1,
+    "container_no_tools": 1,
+    "embedded_no_tools": 1
+  }
+}

@@ -90,9 +90,6 @@ CLAUDE.local.md
 # Root-anchored so it doesn't ignore src/ha_mcp/_vendor/fastmcp.
 /fastmcp/
 
-# HACS frontend - large (~51MB) JavaScript assets, downloaded during test setup
-tests/initial_test_state/custom_components/hacs/hacs_frontend/
-
 # Card inspection populates this cache through the production download path.
 tests/initial_test_state/.storage/ha_mcp_tools/
 
@@ -104,3 +101,13 @@ tests/initial_test_state/.storage/ha_mcp_tools/
 
 # Node modules — site (Astro) and tests/js (JSDOM behaviour harness)
 node_modules/
+
+# The component's bundle and its release ZIP are built, never committed (scripts/bundle_component.py)
+custom_components/ha_mcp_tools/bundle/*/
+custom_components/ha_mcp_tools/bundle/server.whl
+custom_components/ha_mcp_tools/bundle/private-imports.zip
+custom_components/ha_mcp_tools/bundle/linkedom.js
+custom_components/ha_mcp_tools/bundle/linkedom.js.tmp
+custom_components/ha_mcp_tools/bundle/core-js.js
+custom_components/ha_mcp_tools/bundle/core-js.js.tmp
+/ha_mcp_tools.zip

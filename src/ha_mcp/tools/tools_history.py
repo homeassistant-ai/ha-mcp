@@ -5,8 +5,8 @@ This module provides tools for accessing historical data from Home Assistant's
 recorder component via a single consolidated tool:
 
 ha_get_history -- Retrieve historical data with source-selectable mode:
-  - source="history" (default): Raw state changes, ~10 day retention
-  - source="statistics": Pre-aggregated long-term statistics, permanent retention
+  - source="history" (default): recorded state changes
+  - source="statistics": the recorder's aggregated statistics
 """
 
 import logging
@@ -23,7 +23,8 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response, create_validation_error
-from .coercion import JSON_STRING_COERCION, parse_string_list_param
+from ..history_summary import summarize_states
+from .coercion import JSON_STRING_COERCION
 from .core_contract import include_core_contract, merge_core_options
 from .helpers import (
     exception_to_structured_error,
@@ -32,36 +33,28 @@ from .helpers import (
     register_tool_methods,
     safe_progress,
 )
+from .history_coverage import history_coverage_warnings
+from .history_pages import history_fields, history_pages, resolve_entities
 from .history_response import (
     format_history_response,
-    summarize_states,
     summary_warnings,
 )
-from .recorder_errors import raise_recorder_ws_failure as _raise_recorder_ws_failure
 from .response_helpers import (
     add_timezone_metadata,
     build_pagination_metadata,
-    fetch_ha_timezone,
     project_fields,
-    resolve_local_timezone,
+    require_ha_timezone,
 )
 from .statistics_calendar import (
     _CALENDAR_STATISTICS_PERIODS,
     _statistics_scan_window,
 )
-from .statistics_helpers import (
-    _parse_statistic_types,
-    fetch_statistics_metadata,
-    format_entity_statistics,
-    resolve_requested_units,
-    statistics_warnings,
-)
-from .statistics_resets import restore_reset_timestamps
+from .statistics_reads import fetch_statistics, fetch_statistics_totals
 from .tool_hints import read_only_hints
 
 logger = logging.getLogger(__name__)
 
-_RELATIVE_TIME_UNIT_SECONDS = {
+RELATIVE_TIME_UNIT_SECONDS = {
     "min": 60,
     "h": 60 * 60,
     "d": 24 * 60 * 60,
@@ -98,7 +91,7 @@ def parse_relative_time(
         value = int(match.group(1))
         unit = match.group(2)
         try:
-            return now - timedelta(seconds=value * _RELATIVE_TIME_UNIT_SECONDS[unit])
+            return now - timedelta(seconds=value * RELATIVE_TIME_UNIT_SECONDS[unit])
         except OverflowError as exc:
             raise ValueError(
                 f"Invalid time format: {time_str} is out of range"
@@ -127,39 +120,9 @@ _MAX_HISTORY_ENTITY_HOURS = 240.0
 _MAX_STATISTICS_ENTITIES = 25
 _MAX_SHORT_TERM_STATISTICS_ROWS = 10_000
 _MAX_LONG_TERM_STATISTICS_ROWS = 20_000
-_VALID_STATISTICS_PERIODS = frozenset(
+_ESTIMATED_STATISTICS_PERIODS = frozenset(
     {"5minute", "hour", *_CALENDAR_STATISTICS_PERIODS}
 )
-
-
-async def _get_statistics_timezone(client: Any) -> tzinfo:
-    """Resolve HA's timezone without accepting an unsafe UTC fallback."""
-    timezone_name, fetch_failed = await fetch_ha_timezone(client)
-    if fetch_failed:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.CONNECTION_FAILED,
-                "Could not fetch the Home Assistant timezone required for safe calendar statistics estimation",
-                suggestions=[
-                    "Check the Home Assistant connection, then retry.",
-                    "Use period='hour' or period='5minute', which do not require calendar alignment.",
-                ],
-            )
-        )
-    timezone, resolved_timezone_name = resolve_local_timezone(timezone_name)
-    if resolved_timezone_name != timezone_name:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                "Home Assistant reports a timezone that could not be resolved for safe calendar statistics estimation",
-                context={"home_assistant_timezone": timezone_name},
-                suggestions=[
-                    "Configure a valid Home Assistant timezone, then retry.",
-                    "Use period='hour' or period='5minute', which do not require calendar alignment.",
-                ],
-            )
-        )
-    return timezone
 
 
 async def _prepare_guardrail_query(
@@ -184,7 +147,11 @@ async def _prepare_guardrail_query(
     if source != "statistics" or period not in _CALENDAR_STATISTICS_PERIODS:
         return UTC
     _validate_calendar_statistics_range(start_dt, end_dt, period)
-    return await _get_statistics_timezone(client)
+    return await require_ha_timezone(
+        client,
+        needed_for="calendar statistics estimation needs",
+        workaround="Or use period='hour' or period='5minute', which need no calendar alignment",
+    )
 
 
 class HistoryTools:
@@ -204,19 +171,20 @@ class HistoryTools:
     async def ha_get_history(
         self,
         entity_ids: Annotated[
-            str | list[str],
+            str | list[str] | None,
             JSON_STRING_COERCION,
             Field(
-                description="Entity ID(s) to query. Can be a single ID, comma-separated string, or JSON array."
+                description="Entity ID(s) to query: a single ID, comma-separated string, or JSON array. Required unless target is given."
             ),
-        ],
+        ] = None,
         source: Annotated[
             Literal["history", "statistics"],
             Field(
                 description=(
-                    'Data source: "history" for raw state changes at full resolution (~10 '
-                    'day retention), or "statistics" for pre-aggregated long-term data '
-                    "(permanent, requires state_class)."
+                    'Data source: "history" for recorded state changes at full '
+                    'resolution, or "statistics" for the recorder\'s aggregated '
+                    "statistics, where entity_ids are statistic IDs (an entity's ID, "
+                    'or an external statistic\'s "domain:name").'
                 ),
                 default="history",
             ),
@@ -239,11 +207,18 @@ class HistoryTools:
         minimal_response: Annotated[
             bool,
             Field(
-                description="Return only states/timestamps without attributes. Ignored when "
-                'source="statistics"',
+                description="Core's compact rows: after an entity's first row, rows carry only the state and its time, "
+                "and attribute-only updates are dropped. Rows of the domains in need_attribute_domains (see include_schema=True) keep attributes. "
+                'Ignored when source="statistics"',
                 default=True,
             ),
         ] = True,
+        no_attributes: Annotated[
+            bool,
+            Field(
+                description="Read no state attributes at all, the first row and the need_attribute_domains rows included. Less recorder work."
+            ),
+        ] = False,
         significant_changes_only: Annotated[
             bool,
             Field(
@@ -276,7 +251,7 @@ class HistoryTools:
         period: Annotated[
             str,
             Field(
-                description='Aggregation period: "5minute", "hour", "day", "week", "month", "year".'
+                description="Aggregation period. See include_schema=True for the periods Core accepts."
                 ' Ignored when source="history"',
                 default="day",
             ),
@@ -285,7 +260,7 @@ class HistoryTools:
             str | list[str] | None,
             JSON_STRING_COERCION,
             Field(
-                description='Native Core statistics types (for example "sum", "change", "last_reset"). Default: Core chooses all. Use include_schema=True to discover the installed contract. Ignored when source="history"',
+                description='Native Core statistics types (for example "sum", "change", "last_reset"). Default: Core chooses all. Core accepts a different set with summary=True; include_schema=True shows the one for the call made. Ignored when source="history"',
                 default=None,
             ),
         ] = None,
@@ -312,7 +287,10 @@ class HistoryTools:
                     "without changes), and per state its periods (separate spells) and "
                     "duration_s (seconds, up to end_time or now, whichever is "
                     "earlier). distinct_states counts every state, listed or not. "
-                    'Ignored when source="statistics".'
+                    'With source="statistics": one max, mean, min and change per '
+                    "statistic over the whole window, computed by Core; "
+                    "statistic_types selects among them, and period and limit "
+                    "are ignored."
                 ),
             ),
         ] = False,
@@ -325,21 +303,33 @@ class HistoryTools:
                     "Return only the specified keys within data to reduce response "
                     "size. None = full response. History keys: success, source, entities, "
                     "period, query_params. Statistics keys: success, source, entities, "
-                    "period_type, time_range, statistic_types, query_params. Warnings and timezone metadata remain outside data and are always retained."
+                    "period_type, time_range, statistic_types, query_params (a "
+                    "statistics summary has no period_type or statistic_types), "
+                    "recorder (its first 5-minute row and purge settings, when those "
+                    "rows start late). "
+                    "Warnings and timezone metadata remain outside data and are "
+                    "always retained."
                 ),
             ),
         ] = None,
         include_schema: Annotated[
             bool,
             Field(
-                description="Include the running Core's native request schema when the component supports discovery."
+                description="Include the running Core's native request schema, read through the component; a history read also gets Core's need_attribute_domains."
             ),
         ] = False,
         core_options: Annotated[
             dict[str, Any] | None,
             JSON_STRING_COERCION,
             Field(
-                description="Additional native Core request fields, e.g. {'units': {'energy': 'MWh'}} for statistics. Core validates them. Cannot override fields controlled by the tool's parameters or query limits."
+                description="Additional native Core request fields, e.g. {'units': {'energy': 'MWh'}} for statistics; a statistics summary also takes Core's {'calendar': {'period': 'month'}} or 'rolling_window' in place of the window. Core validates them. Cannot override fields controlled by the tool's parameters or query limits."
+            ),
+        ] = None,
+        target: Annotated[
+            dict[str, Any] | None,
+            JSON_STRING_COERCION,
+            Field(
+                description="Home Assistant target, combined with entity_ids: any of area_id, device_id, floor_id, label_id, entity_id, each an ID or a list. Core resolves it; IDs it cannot find come back in warnings."
             ),
         ] = None,
         ctx: Context | None = None,
@@ -349,7 +339,10 @@ class HistoryTools:
         WHEN NOT TO USE:
         For current values, use ha_get_state. To inspect Energy Dashboard
         preferences and configured statistics, use
-        ha_manage_energy_prefs(mode="get", include_statistics=True).
+        ha_manage_energy_prefs(mode="get", include_statistics=True). To list or
+        search the recorder's statistics (a meter's statistic ID by name or
+        alias), see Core's issues with them, or change recorded data, use
+        ha_manage_logs.
 
         WHEN TO USE:
         Use source="history" (default) to troubleshoot why a value changed, check
@@ -359,6 +352,8 @@ class HistoryTools:
         averages.
 
         CAVEATS:
+        When the recorder holds less than the requested window, the rows it has
+        come back with the reason in warnings.
         History rows rename Core's compact keys once: s -> state, a -> attributes,
         lu -> last_updated, lc -> last_changed. History event times are ISO strings
         in HA's timezone (UTC if unavailable). When Core omits lc, last_changed
@@ -373,12 +368,13 @@ class HistoryTools:
         Core recorder metadata and reflect its display-unit conversion; unresolved
         units include a reason. statistics_metadata preserves Core's native fields.
 
-        All data is fetched from HA before slicing; limit/offset are client-side.
+        The component pages and summarizes history inside the recorder executor; without it
+        the whole window is downloaded and a warning says so.
         With multiple entity_ids, offset must be 0 — use a single entity_id for
         offset > 0. Use has_more and next_offset from the response to paginate.
-        With source="history", summary=True does not combine with offset > 0.
+        summary=True does not combine with offset > 0.
         Administrators can optionally enable recorder workload guardrails in
-        Advanced settings. When enabled, oversized entity/time workloads are
+        Server Settings. When enabled, oversized entity/time workloads are
         rejected before the recorder query is issued; narrow the time range or
         entity list to stay within the budget. Calendar statistics may first
         read HA's configured timezone so the estimate follows local calendar
@@ -390,20 +386,15 @@ class HistoryTools:
         - Time per state: ha_get_history(entity_ids="binary_sensor.door", start_time="7d", summary=True)
         - ha_get_history(source="statistics", entity_ids="sensor.living_room_temperature", start_time="6m", period="month", statistic_types=["mean", "min", "max"])
         """
-        parsed_fields: list[str] | None = None
-        if fields is not None:
-            try:
-                parsed_fields = parse_string_list_param(
-                    fields, "fields", allow_csv=True
-                )
-            except ValueError as exc:
-                raise_tool_error(create_validation_error(str(exc), parameter="fields"))
+        parsed_fields = history_fields(fields)
         try:
-            entity_id_list = _parse_entity_ids(entity_ids)
+            entity_id_list, target_warnings = await resolve_entities(
+                self._client, entity_ids, target
+            )
             _validate_offset(
                 offset,
                 entity_count=len(entity_id_list),
-                summary=summary and source == "history",
+                summary=summary,
             )
 
             default_hours = _DEFAULT_START_HOURS_BY_SOURCE[source]
@@ -411,17 +402,31 @@ class HistoryTools:
             start_dt, end_dt = _parse_time_range(
                 start_time, end_time, default_hours, now
             )
-            if None in (start_dt.tzinfo, end_dt.tzinfo):  # Core: naive = HA local time
-                tz_name, _ = await fetch_ha_timezone(self._client)
-                tz, _ = resolve_local_timezone(tz_name)
-                start_dt = start_dt.replace(tzinfo=start_dt.tzinfo or tz)
-                end_dt = end_dt.replace(tzinfo=end_dt.tzinfo or tz)
+            start_dt, end_dt = await _read_in_ha_timezone(
+                self._client, start_dt, end_dt
+            )
             query_settings = get_global_settings()
+            if (
+                source == "statistics"
+                and summary
+                and query_settings.enable_history_query_guardrails
+                and ({"calendar", "rolling_window"} & (core_options or {}).keys())
+            ):
+                raise_tool_error(
+                    create_validation_error(
+                        "HA-MCP cannot estimate a native calendar or rolling summary window. "
+                        "Use start_time and end_time with recorder workload guardrails enabled.",
+                        parameter="core_options",
+                    )
+                )
+            # A guarded statistics summary sends one fixed window and no period;
+            # it is budgeted as an hourly scan of that window.
+            guard_period = "hour" if source == "statistics" and summary else period
             statistics_timezone = await _prepare_guardrail_query(
                 self._client,
                 enabled=query_settings.enable_history_query_guardrails,
                 source=source,
-                period=period,
+                period=guard_period,
                 start_dt=start_dt,
                 end_dt=end_dt,
                 end_time_was_provided=end_time is not None,
@@ -431,9 +436,9 @@ class HistoryTools:
                 entity_ids=entity_id_list,
                 start_dt=start_dt,
                 end_dt=end_dt,
-                minimal_response=minimal_response,
+                reads_attributes=not (no_attributes or summary),
                 significant_changes_only=significant_changes_only,
-                period=period,
+                period=guard_period,
                 enforce_budget=query_settings.enable_history_query_guardrails,
                 statistics_timezone=statistics_timezone,
             )
@@ -460,8 +465,17 @@ class HistoryTools:
             # Route through the shared pooled WebSocket (issue #1813) instead of
             # a dedicated connect/auth handshake per call. Statistics also fetches
             # native recorder metadata through the same pooled client.
-            if source == "statistics":
-                inner = await _fetch_statistics(
+            if source == "statistics" and summary:
+                inner = await fetch_statistics_totals(
+                    self._client,
+                    entity_id_list,
+                    start_dt,
+                    end_dt,
+                    statistic_types,
+                    core_options,
+                )
+            elif source == "statistics":
+                inner = await fetch_statistics(
                     self._client,
                     entity_id_list,
                     start_dt,
@@ -485,15 +499,21 @@ class HistoryTools:
                     _DEFAULT_HISTORY_LIMIT,
                     _MAX_HISTORY_LIMIT,
                     order=order,
+                    # A summary counts states and times only.
+                    no_attributes=no_attributes or summary,
                     core_options=core_options,
                     summary_until=min(end_dt, now) if summary else None,
                 )
+            if target_warnings:
+                inner["warnings"] = target_warnings + inner.get("warnings", [])
             if include_schema:
-                command = (
-                    "recorder/statistics_during_period"
-                    if source == "statistics"
-                    else "history/history_during_period"
-                )
+                command = "history/history_during_period"
+                if source == "statistics":
+                    command = (
+                        "recorder/statistic_during_period"
+                        if summary
+                        else "recorder/statistics_during_period"
+                    )
                 await include_core_contract(self._client, inner, command)
             await safe_progress(
                 ctx,
@@ -511,9 +531,7 @@ class HistoryTools:
             _r["data"] = project_fields(
                 _r["data"],
                 parsed_fields,
-                extra_always_keep=frozenset({"core_contract"})
-                if include_schema
-                else None,
+                extra_always_keep=frozenset({"core_contract", "recorder"}),
             )
             if warnings := _r["data"].pop("warnings", None):
                 _r.setdefault("warnings", []).extend(warnings)
@@ -522,19 +540,7 @@ class HistoryTools:
         except ToolError:
             raise
         except Exception as e:  # noqa: BLE001
-            if source == "statistics":
-                suggestions = [
-                    "Check Home Assistant connection",
-                    "Verify entities have state_class attribute",
-                    "Ensure recorder component is enabled with statistics",
-                ]
-            else:
-                suggestions = [
-                    "Check Home Assistant connection",
-                    "Verify entity IDs are correct",
-                    "Ensure recorder component is enabled",
-                ]
-            exception_to_structured_error(e, suggestions=suggestions)
+            exception_to_structured_error(e)
             return (
                 None  # exception_to_structured_error always raises; explicit for CodeQL
             )
@@ -543,48 +549,6 @@ class HistoryTools:
 def register_history_tools(mcp: Any, client: Any, **kwargs: Any) -> None:
     """Register historical data access tools with the MCP server."""
     register_tool_methods(mcp, HistoryTools(client))
-
-
-def _parse_entity_ids(entity_ids: str | list[str]) -> list[str]:
-    """Parse entity_ids parameter into a list of strings."""
-    if isinstance(entity_ids, str):
-        if entity_ids.startswith("["):
-            # Belt-and-suspenders: JSON_STRING_COERCION on the param already
-            # parses a JSON-array string to a list upstream, so a string reaching
-            # here is normally CSV/single. This branch stays as a fallback.
-            parsed_ids = parse_string_list_param(entity_ids, "entity_ids")
-            if parsed_ids is None:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_MISSING_PARAMETER,
-                        "entity_ids is required",
-                        suggestions=["Provide at least one entity ID"],
-                    )
-                )
-            return parsed_ids
-        elif "," in entity_ids:
-            result = [e.strip() for e in entity_ids.split(",") if e.strip()]
-            if not result:
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.VALIDATION_MISSING_PARAMETER,
-                        "entity_ids is required",
-                        suggestions=["Provide at least one entity ID"],
-                    )
-                )
-            return result
-        else:
-            return [entity_ids.strip()]
-    if not entity_ids:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_MISSING_PARAMETER,
-                "entity_ids is required",
-                suggestions=["Provide at least one entity ID"],
-            )
-        )
-
-    return entity_ids
 
 
 def _validate_offset(offset: int | None, *, entity_count: int, summary: bool) -> None:
@@ -670,6 +634,33 @@ def _parse_time_range(
     return start_dt, end_dt
 
 
+async def _read_in_ha_timezone(
+    client: Any, start_dt: datetime, end_dt: datetime
+) -> tuple[datetime, datetime]:
+    """Read offset-less times in Home Assistant's zone, as Core does, or refuse."""
+    if None not in (start_dt.tzinfo, end_dt.tzinfo):
+        return start_dt, end_dt
+    try:
+        tz = await require_ha_timezone(
+            client,
+            needed_for="a time without an offset needs",
+            workaround="Or give each time with an offset",
+        )
+    except ToolError:
+        # Two given times without an offset compare by wall clock without the
+        # zone: a reversed range, the caller's own mistake, is named first.
+        if start_dt.tzinfo is None and end_dt.tzinfo is None:
+            _validate_time_range(
+                start_dt.replace(tzinfo=UTC),
+                end_dt.replace(tzinfo=UTC),
+                reject_zero_length=False,
+            )
+        raise
+    start_dt = start_dt.replace(tzinfo=start_dt.tzinfo or tz)
+    end_dt = end_dt.replace(tzinfo=end_dt.tzinfo or tz)
+    return start_dt, end_dt
+
+
 def _validate_time_range(
     start_dt: datetime,
     end_dt: datetime,
@@ -728,7 +719,7 @@ def _validate_query_workload(
     entity_ids: list[str],
     start_dt: datetime,
     end_dt: datetime,
-    minimal_response: bool,
+    reads_attributes: bool,
     significant_changes_only: bool,
     period: str,
     enforce_budget: bool,
@@ -744,7 +735,7 @@ def _validate_query_workload(
             entity_ids,
             start_dt,
             end_dt,
-            minimal_response,
+            reads_attributes,
             significant_changes_only,
         )
     else:
@@ -757,7 +748,7 @@ def _validate_query_workload(
     context, suggestions = violation
 
     suggestions.append(
-        "An administrator can disable history query guardrails in Advanced settings after evaluating the workload risk."
+        "An administrator can disable history query guardrails in Server Settings after evaluating the workload risk."
     )
     raise_tool_error(
         create_error_response(
@@ -773,17 +764,18 @@ def _history_workload_violation(
     entity_ids: list[str],
     start_dt: datetime,
     end_dt: datetime,
-    minimal_response: bool,
+    reads_attributes: bool,
     significant_changes_only: bool,
 ) -> tuple[dict[str, Any], list[str]] | None:
     """Return raw-history violation details, or None when within budget."""
     # Estimated multipliers account for the larger recorder payload when
-    # filtering and attribute minimization are disabled; they are not measured
-    # row counts.
+    # filtering is off or attributes are read; they are not measured row counts.
+    # Core decides per domain which rows keep attributes, so any read of them
+    # counts.
     detail_weight = 1
     if not significant_changes_only:
         detail_weight *= 4
-    if not minimal_response:
+    if reads_attributes:
         detail_weight *= 2
     entity_count = len(entity_ids)
     hours = (end_dt.timestamp() - start_dt.timestamp()) / 3600  # elapsed, DST-safe
@@ -799,14 +791,14 @@ def _history_workload_violation(
         "estimated_entity_hours": round(estimated_entity_hours, 2),
         "max_entity_hours": _MAX_HISTORY_ENTITY_HOURS,
         "detail_weight": detail_weight,
-        "minimal_response": minimal_response,
+        "reads_attributes": reads_attributes,
         "significant_changes_only": significant_changes_only,
     }
     suggestions = ["Query fewer entities or use a shorter time range."]
     if not significant_changes_only:
         suggestions.append("Set significant_changes_only=true to reduce recorder work.")
-    if not minimal_response:
-        suggestions.append("Set minimal_response=true to omit full state attributes.")
+    if reads_attributes:
+        suggestions.append("Set no_attributes=true to read no state attributes.")
     suggestions.append(
         "Use source='statistics' for long ranges when the entities support long-term statistics."
     )
@@ -821,14 +813,16 @@ def _statistics_workload_violation(
     statistics_timezone: tzinfo,
 ) -> tuple[dict[str, Any], list[str]] | None:
     """Return statistics violation details, or None when within budget."""
-    if period not in _VALID_STATISTICS_PERIODS:
+    if period not in _ESTIMATED_STATISTICS_PERIODS:
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
                 f"Cannot safely estimate recorder workload for period: {period}",
                 context={"period": period},
                 suggestions=[
-                    "Use one of: '5minute', 'hour', 'day', 'week', 'month', 'year'."
+                    "HA-MCP estimates "
+                    + ", ".join(sorted(_ESTIMATED_STATISTICS_PERIODS))
+                    + ". See include_schema=True for Core's accepted periods."
                 ],
             )
         )
@@ -879,8 +873,9 @@ async def _fetch_history(
     order: str = "desc",
     core_options: dict[str, Any] | None = None,
     summary_until: datetime | None = None,
+    no_attributes: bool = False,
 ) -> dict[str, Any]:
-    """Execute the history/history_during_period WebSocket call.
+    """Read one page or summary per entity through ``history_pages``.
 
     *order* controls state-list ordering: ``"desc"`` (default) returns the
     newest states first; ``"asc"`` returns the oldest first. With
@@ -899,60 +894,40 @@ async def _fetch_history(
         "entity_ids": entity_id_list,
         "minimal_response": minimal_response,
         "significant_changes_only": significant_changes_only,
-        "no_attributes": minimal_response,
+        "no_attributes": no_attributes,
     }
 
     command_params = merge_core_options(command_params, core_options)
-    response = await client.send_websocket_message(
-        {"type": "history/history_during_period", **command_params}
+    # The late-rows warning rests on this state; core_options may drop it.
+    command_params.setdefault("include_start_time_state", True)
+    pages, warnings = await history_pages(
+        client,
+        command_params,
+        effective_limit,
+        effective_offset,
+        order,
+        start_dt.timestamp(),
+        summary_until.timestamp() if summary_until else None,
     )
-
-    if not response.get("success"):
-        _raise_recorder_ws_failure(
-            "history",
-            response.get("error", "Unknown error"),
-            entity_id_list,
-            error_code=response.get("error_code"),
-            suggestions=[
-                "Verify entity IDs exist using ha_search()",
-                "Check that entities are recorded (not excluded from recorder)",
-                "Ensure time range is within recorder retention period (~10 days)",
-            ],
-        )
-
-    result_data = response.get("result", {})
-    if summary_until is not None:
-        # ha_get_history passes min(end_time, the clock it read before this
-        # query). Core answers a future end_time up to its own clock, which can
-        # run past that reading. Like Core's end_time, summary_until is exclusive.
-        until_ts = summary_until.timestamp()
-        result_data = {
-            entity_id: [row for row in rows if row["lu"] < until_ts]
-            for entity_id, rows in result_data.items()
-        }
     entities_history = []
     summaries: dict[str, dict[str, Any]] = {}
     start_ts = start_dt.timestamp()
     period = {"start": start_dt.isoformat(), "end": end_dt.isoformat()}
 
     for entity_id in entity_id_list:
-        entity_states = result_data.get(entity_id, [])
+        page = pages.get(entity_id, {})
         if summary_until is not None:
-            summary = summaries[entity_id] = summarize_states(
-                entity_states, start_ts, summary_until.timestamp(), effective_limit
+            summary = summaries[entity_id] = page.get("summary") or summarize_states(
+                [], start_ts, summary_until.timestamp(), effective_limit
             )
             entities_history.append(
                 {"entity_id": entity_id, "period": period, "summary": summary}
             )
             continue
-        if order == "desc":
-            entity_states = list(reversed(entity_states))
-        paged_states = entity_states[
-            effective_offset : effective_offset + effective_limit
-        ]
+        paged_states = page.get("states", [])
 
         pagination = build_pagination_metadata(
-            total_count=len(entity_states),
+            total_count=page.get("total_count", 0),
             offset=effective_offset,
             limit=effective_limit,
             count=len(paged_states),
@@ -973,6 +948,7 @@ async def _fetch_history(
         "period": period,
         "query_params": {
             "minimal_response": minimal_response,
+            "no_attributes": no_attributes,
             "significant_changes_only": significant_changes_only,
             "limit": effective_limit,
             "offset": effective_offset,
@@ -980,121 +956,19 @@ async def _fetch_history(
             "summary": summary_until is not None,
         },
     }
-    if summary_until is not None:  # add_timezone_metadata drops an empty list
-        history_data["warnings"] = summary_warnings(result_data, summaries, start_ts)
+    # add_timezone_metadata drops an empty list
+    history_data["warnings"] = (
+        warnings
+        + summary_warnings(summaries)
+        + await history_coverage_warnings(
+            client,
+            {
+                entity_id: pages.get(entity_id, {}).get("first")
+                for entity_id in entity_id_list
+            },
+            start_ts,
+            window_start_state=bool(command_params["include_start_time_state"]),
+        )
+    )
 
     return history_data
-
-
-async def _fetch_statistics(
-    client: Any,
-    entity_id_list: list[str],
-    start_dt: datetime,
-    end_dt: datetime,
-    period: str,
-    statistic_types: str | list[str] | None,
-    limit: int | None,
-    offset: int | None,
-    core_options: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Execute the recorder/statistics_during_period WebSocket call.
-
-    Returns the unwrapped statistics dict; the caller is responsible for projection
-    and wrapping with ``add_timezone_metadata``.
-    """
-    effective_limit = limit if limit is not None else _DEFAULT_HISTORY_LIMIT
-    effective_offset = offset if offset is not None else 0
-
-    stat_types_list = _parse_statistic_types(statistic_types)
-
-    command_params: dict[str, Any] = {
-        "start_time": start_dt.isoformat(),
-        "end_time": end_dt.isoformat(),
-        "statistic_ids": entity_id_list,
-        "period": period,
-    }
-    command_params = merge_core_options(
-        {**command_params, "types": stat_types_list}, core_options
-    )
-    if stat_types_list is None:
-        command_params.pop("types")
-
-    response = await client.send_websocket_message(
-        {"type": "recorder/statistics_during_period", **command_params}
-    )
-
-    if not response.get("success"):
-        _raise_recorder_ws_failure(
-            "statistics",
-            response.get("error", "Unknown error"),
-            entity_id_list,
-            error_code=response.get("error_code"),
-            suggestions=[
-                "Verify entities have state_class attribute (measurement, total, total_increasing)",
-                "Use ha_search() to check entity attributes",
-                "Statistics are only available for entities that track numeric values",
-            ],
-        )
-
-    result_data = response.get("result", {})
-    metadata, metadata_failure = await fetch_statistics_metadata(client, entity_id_list)
-    entities_statistics = format_entity_statistics(
-        result_data,
-        entity_id_list,
-        period,
-        effective_offset,
-        effective_limit,
-        metadata,
-        metadata_failure,
-    )
-    resolved_units = await resolve_requested_units(
-        client, entities_statistics, command_params.get("units", {})
-    )
-    reset_warnings = await restore_reset_timestamps(
-        client, result_data, metadata, command_params, resolved_units
-    )
-    all_stat_types = (
-        stat_types_list
-        if stat_types_list is not None
-        else sorted(
-            {
-                key
-                for rows in result_data.values()
-                for row in rows
-                for key in row
-                if key not in {"start", "end"}
-            }
-        )
-    )
-
-    empty_entities: list[str] = [
-        str(e["entity_id"]) for e in entities_statistics if e["count"] == 0
-    ]
-
-    statistics_data: dict[str, Any] = {
-        "success": True,
-        "source": "statistics",
-        "entities": entities_statistics,
-        "period_type": period,
-        "time_range": {
-            "start": start_dt.isoformat(),
-            "end": end_dt.isoformat(),
-        },
-        "statistic_types": all_stat_types,
-        "query_params": {
-            "statistic_types": stat_types_list,
-            "limit": effective_limit,
-            "offset": effective_offset,
-        },
-    }
-
-    warnings = statistics_warnings(entities_statistics) + reset_warnings
-    if empty_entities:
-        warnings += [
-            f"No statistics found for: {', '.join(empty_entities)}. "
-            "These entities may not have state_class attribute or may not have recorded data yet."
-        ]
-
-    if warnings:
-        statistics_data["warnings"] = warnings
-    return statistics_data

@@ -4,6 +4,7 @@ import itertools
 import json
 import logging
 import os
+import ssl
 import subprocess
 import sys
 import time
@@ -25,19 +26,20 @@ from haos_runtime import (
     _authenticate_ws_supervisor,
     _wait_supervisor_running,
     enable_config_entry,
-    inject_hacs_token_in_qcow2,
     login_for_token,
     refresh_dev_addon_source_in_qcow2,
-    refresh_recorder_in_qcow2,
     remove_tools_entry_in_qcow2,
     set_default_backup_password,
+    stage_embedded_component_in_qcow2,
     stage_embedded_server_feature_flags_in_qcow2,
-    stage_embedded_server_wheel_in_qcow2,
     stage_home_assistant_tls_in_qcow2,
+    stage_recorder_seed_in_qcow2,
     trigger_dev_addon_update,
     wait_for_addon_ha_link_ready,
     wait_for_addon_mcp_ready,
 )
+from marketplace_token import inject_marketplace_token_in_qcow2
+from recorder_seed import session_recorder_seed
 
 # Import test constants
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -54,12 +56,8 @@ from ._conftest_testcontainer import _reset_ha_in_process_caches
 logger = logging.getLogger(__name__)
 
 
-# The haos_embedded lane's bring-up runs a runtime pip install of the whole
-# fastmcp tree INSIDE the resource-constrained HAOS QEMU guest (no entrypoint
-# preinstall like the container path), so it needs the same generous budget the
-# per-test HAOS embedded smoke fixture uses (test_embedded_server_haos.py's
-# _READY_TIMEOUT_S). pyproject.toml's timeout_func_only exempts this
-# session-fixture wait from the 300s per-test timeout.
+# A cold boot on the HAOS QEMU guest can outlast the container readiness
+# budget. The per-test embedded smoke fixture uses the same timeout.
 _HAOS_EMBEDDED_BRINGUP_TIMEOUT = 600
 
 
@@ -68,7 +66,7 @@ def _haos_worker_setup(base_image_path: Path) -> Path:
 
     Each pytest-xdist worker gets its own QEMU instance, so it needs its
     own port set (otherwise hostfwd collides on bind) and its own
-    writable qcow2 (otherwise the recorder-refresh + dev-addon-staging
+    writable qcow2 (otherwise the recorder-seed + dev-addon-staging
     mutations race). On a single-worker (no ``-n``) run, ``worker_id``
     is ``"master"`` and we keep the base ports + base image path — same
     behavior as before the parallel work.
@@ -130,8 +128,8 @@ def _haos_worker_setup(base_image_path: Path) -> Path:
 
 def _prepare_haos_image(
     base_image_path: Path, inaddon: bool, haos_embedded: bool, haos_stdio: bool
-) -> Path:
-    """Set up the per-worker qcow2 overlay and stage all pre-boot mutations."""
+) -> tuple[Path, str | None]:
+    """Return the prepared worker image and any deferred smoke-test error."""
     # Per-worker port + overlay setup for pytest-xdist parallel HAOS
     # (#1350). Single-worker runs short-circuit and reuse the base
     # image path unchanged.
@@ -149,16 +147,13 @@ def _prepare_haos_image(
         ),
         image_path,
     )
-    # Shift the baked recorder timestamps forward so seeded rows fall
-    # inside history's 24h window (same intent as the testcontainer
-    # path's _refresh_recorder_timestamps). Must run before boot
-    # because HA Core takes an exclusive lock on the DB.
-    refresh_recorder_in_qcow2(image_path)
-    # Authenticate HACS with the CI GitHub token (parity with the
-    # testcontainer path's injection below) so HACS repo adds don't
-    # ride the shared-IP 60 req/h unauthenticated GitHub budget —
-    # the long-standing HACS-install flake. Must run before boot.
-    inject_hacs_token_in_qcow2(image_path)
+    # Replace the baked recorder database with this session's freshly
+    # generated one. Must run before boot: guestfish edits the qcow2 offline.
+    stage_recorder_seed_in_qcow2(image_path, session_recorder_seed())
+    # Connect the Marketplace to GitHub with the CI token (parity with the
+    # testcontainer path's injection) so its GitHub calls don't ride the
+    # shared-IP 60 req/h unauthenticated budget. Must run before boot.
+    inject_marketplace_token_in_qcow2(image_path)
     # No-tools lanes (#2292): drop the baked "File & YAML Tools" config entry so
     # the privileged ha_mcp_tools services never register. Pre-boot offline edit
     # on this worker's own overlay (HA Core owns .storage once it boots), and it
@@ -167,12 +162,11 @@ def _prepare_haos_image(
     # server-entry-only topology.
     if _is_no_tools_entry_selected():
         remove_tools_entry_in_qcow2(image_path)
-    # Deliver a checkout-built ha-mcp wheel into /config and point the baked
-    # (disabled) in-process server config entry's pip_spec at it, so the HAOS
-    # embedded-server E2E (#1527) exercises the PR's own src/ha_mcp when it
-    # enables the entry. Best-effort — a failure only affects that one test.
-    # Must run before boot (offline qcow2 edit), like the refreshers above.
-    stage_embedded_server_wheel_in_qcow2(image_path, TEST_TOKEN)
+    token_error = stage_embedded_component_in_qcow2(
+        image_path, TEST_TOKEN, credential_required=haos_embedded
+    )
+    if token_error:
+        logger.warning("%s; the embedded smoke tests will report it", token_error)
     # haos_embedded lane only: the WHOLE suite runs through the in-process
     # server, so deliver the same settings overrides the container
     # ``embedded`` backend injects — feature flags (yaml editing, filesystem
@@ -183,7 +177,7 @@ def _prepare_haos_image(
     # since ha_mcp.config reads the two registries separately.
     # Gated to this lane so the external / inaddon lanes (green) are untouched —
     # their only embedded consumer is the smoke test, which needs no overrides.
-    # Hard-raises on failure (unlike the best-effort wheel staging): the suite
+    # Hard-raises on failure: the suite
     # depends on these overrides, so a delivery failure should fail setup loudly.
     if haos_embedded:
         stage_embedded_server_feature_flags_in_qcow2(
@@ -201,7 +195,7 @@ def _prepare_haos_image(
     if inaddon:
         refresh_dev_addon_source_in_qcow2(image_path)
     if haos_embedded:
-        # Best-effort like the wheel staging above: only the final TLS scenario
+        # Only the final TLS scenario
         # consumes this certificate, and it asserts on HAOS_TEST_TLS_CA_PATH —
         # a staging failure should fail that one test, not abort the lane.
         try:
@@ -216,7 +210,7 @@ def _prepare_haos_image(
             # TLS scenario trusts this cert only while reproducing the legacy
             # mismatch.
             os.environ["HAOS_TEST_TLS_CA_PATH"] = str(certificate)
-    return image_path
+    return image_path, token_error
 
 
 def _wait_for_haos_sun_ready(base_url: str, haos_headers: dict[str, str]) -> None:
@@ -336,9 +330,9 @@ def _wait_for_haos_tools_entry_loaded(
     """Wait until the ha_mcp_tools File & YAML Tools entry is loaded.
 
     The suite used to start in the same second the entry finished setting up.
-    A server probe that lands first caches "no component" (300 s) and "no tools
-    services" (30 s) by design, so every component-backed test on that worker
-    failed inside those windows. Unlike the sun/light waits this one fails: a
+    A server probe that lands first caches "no component" and "no tools
+    services" for a window by design, so every component-backed test on that
+    worker failed inside those windows. Unlike the sun/light waits this one fails: a
     missing entry fails those tests anyway, with a less useful error.
     """
     url = f"{base_url}/api/config/config_entries/entry?domain=ha_mcp_tools"
@@ -461,7 +455,7 @@ def _bringup_haos_out_of_process_server(
         # Enable the baked-disabled in-process server entry ONCE for the
         # whole session (the per-test smoke module is skipped on this
         # lane via not_on_haos_embedded), then wait for its in-process
-        # server to install itself, start, and register the webhook —
+        # server to start and register the webhook —
         # the same webhook the mcp_client fixture then drives for every
         # test. enable_config_entry raises on a WS-level failure (e.g.
         # a missing entry id) so the cause is clear rather than a
@@ -479,13 +473,16 @@ def _bringup_haos_out_of_process_server(
             raise AssertionError(
                 "The in-process MCP server did not answer its HAOS "
                 f"ingress webhook within {_HAOS_EMBEDDED_BRINGUP_TIMEOUT}s "
-                f"of enabling {HA_MCP_SERVER_ENTRY_ID}. Bring-up (runtime "
-                "pip install of the fastmcp tree inside HAOS / server "
+                f"of enabling {HA_MCP_SERVER_ENTRY_ID}. Bring-up (bundle import / server "
                 "thread / webhook registration) failed — see the HA Core "
                 "runtime log in the HAOS diagnostics artifact for the "
                 f"{HA_MCP_SERVER_DOMAIN} config-entry state."
             )
     return addon_mcp_url, embedded_webhook_url
+
+
+# The workflows upload this directory as the HAOS diagnostics artifact.
+HAOS_DIAGNOSTICS_DIR = Path("/tmp/haos-diagnostics")
 
 
 def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
@@ -498,16 +495,14 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     # default returns just a tail and we lose the boot phase
     # where recorder/integration init errors happen.
     #
-    # IMPORTANT: each urlopen has its own 60s timeout so a hung
-    # Supervisor caps total teardown delay at 2 endpoints × 60s
-    # = 120s before boot_haos_qemu's own SIGTERM/SIGKILL kicks
-    # in. Without per-call timeout an indefinitely-hanging
-    # supervisor would stall session teardown forever.
+    # IMPORTANT: each urlopen has its own 60s timeout, and an endpoint is
+    # tried at most twice (HTTP, then HTTPS), so a hung Supervisor delays
+    # teardown by a bounded time before boot_haos_qemu's own SIGTERM/SIGKILL
+    # kicks in. Without per-call timeout an indefinitely-hanging supervisor
+    # would stall session teardown forever.
     # One directory per xdist worker, each of which boots its own VM: a shared
     # file name kept only the last worker's logs, not the failing one's.
-    log_dest = Path("/tmp/haos-diagnostics") / os.environ.get(
-        "PYTEST_XDIST_WORKER", "master"
-    )
+    log_dest = HAOS_DIAGNOSTICS_DIR / os.environ.get("PYTEST_XDIST_WORKER", "master")
     log_dest.mkdir(parents=True, exist_ok=True)
     log_endpoints = [
         (
@@ -542,27 +537,43 @@ def _dump_haos_session_logs(base_url: str, token: str, inaddon: bool) -> None:
     log_endpoints.append(
         (
             "webhook-proxy-addon.log",
-            f"{base_url}/api/hassio/addons/"
-            f"{HA_MCP_WEBHOOK_PROXY_ADDON_SLUG}/logs?lines=20000",
+            (
+                f"{base_url}/api/hassio/addons/"
+                f"{HA_MCP_WEBHOOK_PROXY_ADDON_SLUG}/logs?lines=20000"
+            ),
         ),
     )
-    # Narrow except: any non-network error (NameError, KeyError
-    # from a future refactor) should propagate instead of being
-    # misreported as "Failed to dump". Per-endpoint network
-    # failures are still per-mortem and shouldn't kill teardown.
+    # A Core a test left on TLS answers only over HTTPS, on the same port,
+    # with the test's self-signed certificate.
+    tls = ssl.create_default_context()
+    tls.check_hostname = False
+    tls.verify_mode = ssl.CERT_NONE
     for name, url in log_endpoints:
-        try:
-            req = urllib.request.Request(
-                url,
-                headers={"Authorization": f"Bearer {token}"},
-            )
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                (log_dest / name).write_bytes(resp.read())
-            logger.info("Dumped %s via supervisor", name)
-        except (
-            OSError,
-            urllib.error.URLError,
-            urllib.error.HTTPError,
-            TimeoutError,
-        ) as exc:
-            logger.warning("Failed to dump %s: %s", name, exc)
+        failures = []
+        for target, context in (
+            (url, None),
+            (url.replace("http://", "https://", 1), tls),
+        ):
+            try:
+                req = urllib.request.Request(
+                    target,
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                with urllib.request.urlopen(req, timeout=60, context=context) as resp:
+                    (log_dest / name).write_bytes(resp.read())
+                logger.info("Dumped %s via supervisor (%s)", name, target)
+                break
+            # Narrow except: any non-network error (NameError, KeyError from
+            # a future refactor) should propagate instead of being misreported
+            # as "Failed to dump". Per-endpoint network failures are still
+            # per-mortem and shouldn't kill teardown.
+            except (
+                OSError,
+                urllib.error.URLError,
+                urllib.error.HTTPError,
+                TimeoutError,
+            ) as exc:
+                logger.debug("No %s from %s: %s", name, target, exc)
+                failures.append(exc)
+        else:
+            logger.warning("Failed to dump %s: %s", name, failures)

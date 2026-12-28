@@ -18,11 +18,12 @@ from ha_mcp._vendor.mcp_types import (
     Icon,
     ImageContent,
     PromptMessage,
+    ResourceLink,
     TextContent,
 )
 from ha_mcp._vendor.mcp_types import Prompt as SDKPrompt
 from ha_mcp._vendor.mcp_types import PromptArgument as SDKPromptArgument
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 from pydantic.json_schema import SkipJsonSchema
 
 from ha_mcp._vendor.fastmcp.utilities.authorization import AuthCheck
@@ -38,8 +39,9 @@ logger = get_logger(__name__.removeprefix("ha_mcp._vendor."))
 class Message(pydantic.BaseModel):
     """Wrapper for prompt message with auto-serialization.
 
-    Accepts any content - strings pass through, other types
-    (dict, list, BaseModel) are JSON-serialized to text.
+    Accepts any content - strings and MCP content blocks (TextContent,
+    ImageContent, AudioContent, ResourceLink, EmbeddedResource) pass through
+    unchanged, other types (dict, list, BaseModel) are JSON-serialized to text.
 
     Example:
         ```python
@@ -58,7 +60,7 @@ class Message(pydantic.BaseModel):
     """
 
     role: Literal["user", "assistant"]
-    content: TextContent | ImageContent | AudioContent | EmbeddedResource
+    content: TextContent | ImageContent | AudioContent | ResourceLink | EmbeddedResource
 
     def __init__(
         self,
@@ -69,17 +71,22 @@ class Message(pydantic.BaseModel):
 
         Args:
             content: The message content. str passes through directly.
-                     TextContent, ImageContent, AudioContent, and
-                     EmbeddedResource pass through.
+                     TextContent, ImageContent, AudioContent, ResourceLink,
+                     and EmbeddedResource pass through.
                      Other types (dict, list, BaseModel) are JSON-serialized.
             role: The message role, either "user" or "assistant".
         """
         # Handle already-wrapped content types
         if isinstance(
-            content, (TextContent, ImageContent, AudioContent, EmbeddedResource)
+            content,
+            (TextContent, ImageContent, AudioContent, ResourceLink, EmbeddedResource),
         ):
             normalized_content: (
-                TextContent | ImageContent | AudioContent | EmbeddedResource
+                TextContent
+                | ImageContent
+                | AudioContent
+                | ResourceLink
+                | EmbeddedResource
             ) = content
         elif isinstance(content, str):
             normalized_content = TextContent(type="text", text=content)
@@ -99,6 +106,9 @@ class PromptArgument(FastMCPBaseModel):
     """An argument that can be passed to a prompt."""
 
     name: str = Field(description="Name of the argument")
+    title: str | None = Field(
+        default=None, description="Human-readable name of the argument for display"
+    )
     description: str | None = Field(
         default=None, description="Description of what the argument does"
     )
@@ -225,6 +235,9 @@ class Prompt(FastMCPComponent):
     """A prompt template that can be rendered with parameters."""
 
     KEY_PREFIX: ClassVar[str] = "prompt"
+    _result_transforms: tuple[Callable[[PromptResult], PromptResult], ...] = (
+        PrivateAttr(default=())
+    )
 
     arguments: list[PromptArgument] | None = Field(
         default=None, description="Arguments that can be passed to the prompt"
@@ -241,6 +254,7 @@ class Prompt(FastMCPComponent):
         arguments = [
             SDKPromptArgument(
                 name=arg.name,
+                title=arg.title,
                 description=arg.description,
                 required=arg.required,
             )
@@ -368,6 +382,20 @@ class Prompt(FastMCPComponent):
         """
         result = await self.render(arguments)
         return self.convert_result(result)
+
+    def _with_result_transform(
+        self, transform: Callable[[PromptResult], PromptResult]
+    ) -> Prompt:
+        """Copy this prompt and append a result transform."""
+        prompt = self.model_copy()
+        prompt._result_transforms = (*self._result_transforms, transform)
+        return prompt
+
+    def _apply_result_transforms(self, result: PromptResult) -> PromptResult:
+        """Apply result transforms in the same order as component transforms."""
+        for transform in self._result_transforms:
+            result = transform(result)
+        return result
 
     def get_span_attributes(self) -> dict[str, Any]:
         return super().get_span_attributes() | {

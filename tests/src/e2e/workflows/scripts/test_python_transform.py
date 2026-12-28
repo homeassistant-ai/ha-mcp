@@ -47,9 +47,9 @@ async def test_python_transform_simple_update(mcp_client, ha_client):
     assert result["action"] == "python_transform"
     assert result["config_hash"] is not None
 
+    assert not (result.get("entity_not_verified") or result.get("no_state_yet"))
     assert not any(
-        "not yet queryable" in warning or "verification failed" in warning
-        for warning in result.get("warnings", [])
+        "test_py_transform" in warning for warning in result.get("warnings", [])
     )
     # The transform's default wait=True is the completion signal under test.
     state = await mcp.call_tool_success(
@@ -137,6 +137,7 @@ async def test_python_transform_hash_conflict(mcp_client, ha_client):
         "ha_config_set_script",
         {
             "script_id": "test_py_conflict",
+            "force_replace": True,
             "config": {
                 "alias": "Test Conflict Modified",
                 "sequence": [
@@ -415,6 +416,7 @@ async def test_full_config_update_with_stale_hash(mcp_client, ha_client):
         "ha_config_set_script",
         {
             "script_id": "test_full_stale",
+            "force_replace": True,
             "config": {
                 "alias": "Modified",
                 "sequence": [{"delay": {"seconds": 1}}],

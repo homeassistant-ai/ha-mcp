@@ -1,19 +1,21 @@
-"""The in-process server's direct listener: its HTTP guards and sockets.
-
-Built inside the worker's ha_mcp import window (#1904), so every ha_mcp helper
-it needs is imported before that window closes.
-"""
+"""The in-process server's direct listener: its HTTP guards and sockets."""
 
 from __future__ import annotations
 
 import asyncio
+import importlib.metadata
 import logging
+import os
 import socket
+import sys
 from collections.abc import Callable
 from contextlib import suppress
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .const import BIND_HOST_ALL
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -31,21 +33,15 @@ class DirectListener:
         self._announce: Callable[[list[Any], str, int], None] | None = None
         if bind_host != BIND_HOST_ALL:
             return
-        try:
-            from ha_mcp.ipv6_lan_guard import (
-                IPv6LanGuard,
-                configured_allowed_networks,
-            )
-            from ha_mcp.listen_sockets import (
-                announce_when_listening,
-                wildcard_listen_sockets,
-            )
-        except ImportError:
-            _LOGGER.info(
-                "The bundled ha-mcp predates IPv6 listening: Local network "
-                "accepts IPv4 clients only"
-            )
-            return
+        from custom_components.ha_mcp_tools._bundled.ha_mcp.ipv6_lan_guard import (
+            IPv6LanGuard,
+            configured_allowed_networks,
+        )
+        from custom_components.ha_mcp_tools._bundled.ha_mcp.listen_sockets import (
+            announce_when_listening,
+            wildcard_listen_sockets,
+        )
+
         allowed = configured_allowed_networks()
         self._guard = lambda app: IPv6LanGuard(app, allowed_networks=allowed)
         self._bind_sockets = wildcard_listen_sockets
@@ -89,30 +85,114 @@ def default_host_origin_guard_off() -> None:
 
     fastmcp >= 3.4.3 ships it on, and it would 421 the direct listener on the
     Local network choice (0.0.0.0:9584), reached on arbitrary hosts. Default it
-    off to match the CLI / add-on entry points. Guard only the import: a
-    bundled ha-mcp old enough to lack the helper also predates the guard, so
-    there is nothing to disable.
+    off to match the CLI / add-on entry points.
+    """
+    from .bundled_server import server_module
+
+    server_module("transport_security").ensure_host_origin_guard_default_off()
+
+
+async def async_probe_loopback(port: int, timeout: float) -> bool | None:
+    """Whether the server on loopback ``port`` answers an HTTP request.
+
+    None when no connection opens; False when one opens but closes or stalls
+    with no response: a package replaced on disk under the loaded server
+    (#3335). Probes 127.0.0.1 regardless of bind host: a 0.0.0.0 bind still
+    accepts on loopback, and the forwarding webhook only ever talks to loopback.
     """
     try:
-        from ha_mcp.transport_security import ensure_host_origin_guard_default_off
-    except ImportError:
-        return
-    ensure_host_origin_guard_default_off()
-
-
-async def async_probe_loopback(port: int, timeout: float) -> bool:
-    """Return True if a loopback TCP connection to ``port`` succeeds.
-
-    Probes 127.0.0.1 regardless of bind host: a 0.0.0.0 bind still accepts on
-    loopback, and the forwarding webhook only ever talks to loopback.
-    """
-    try:
-        _reader, writer = await asyncio.wait_for(
+        reader, writer = await asyncio.wait_for(
             asyncio.open_connection("127.0.0.1", port), timeout=timeout
         )
-    except (TimeoutError, OSError):
+    except TimeoutError, OSError:
+        return None
+    try:
+        writer.write(b"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        head = await asyncio.wait_for(reader.readexactly(5), timeout=timeout)
+    except TimeoutError, OSError, asyncio.IncompleteReadError:
+        head = b""
+    finally:
+        writer.close()
+        with suppress(OSError, TimeoutError):
+            await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+    return head == b"HTTP/"
+
+
+# A started server that accepts connections but answers no request for this
+# long runs on a package replaced under it (#3335): only a restart helps.
+UNANSWERED_SECONDS = 30.0
+PROBE_TIMEOUT_SECONDS = 5.0
+
+
+class LoopbackProbe:
+    """Send the started server a request on loopback.
+
+    A connect alone also succeeds when another process holds the port, which
+    reported a dead server as running (#2915), and when the server drops every
+    request (#3335). ``failure`` is set once no request has been answered for
+    ``UNANSWERED_SECONDS``.
+    """
+
+    def __init__(self, port: int) -> None:
+        """Probe ``port``."""
+        self._port = port
+        self._unanswered_since: float | None = None
+        self.failure: str | None = None
+
+    async def async_answered(self, hass: HomeAssistant) -> bool:
+        """Return True if the server answered this probe's request."""
+        answered = await async_probe_loopback(self._port, PROBE_TIMEOUT_SECONDS)
+        if answered is not False:
+            self._unanswered_since = None
+            return bool(answered)
+        now = hass.loop.time()
+        if self._unanswered_since is None:
+            self._unanswered_since = now
+        elif now - self._unanswered_since >= UNANSWERED_SECONDS:
+            self.failure = await hass.async_add_executor_job(
+                unanswered_failure, self._port
+            )
         return False
-    writer.close()
-    with suppress(OSError, TimeoutError):
-        await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
-    return True
+
+
+def unanswered_failure(port: int) -> str:
+    """Say the server on ``port`` answers nothing, naming the loaded packages
+    changed on disk since Home Assistant started (blocking: reads metadata)."""
+    message = (
+        f"The HA-MCP in-process server accepts connections on port {port} but "
+        "answers no request. Restart Home Assistant."
+    )
+    try:
+        changed = _changed_packages()
+    except Exception:
+        _LOGGER.warning(
+            "Could not collect changed packages for the restart Repair", exc_info=True
+        )
+        return message
+    if changed:
+        return f"{message} Loaded packages changed since Home Assistant started: {', '.join(changed)}."
+    return message
+
+
+def _changed_packages() -> list[str]:
+    from .bundled_server import bundled_module
+
+    started = bundled_module("psutil").Process().create_time()
+    loaded = {name.partition(".")[0] for name in list(sys.modules)}
+    names = {
+        dist
+        for top, dists in importlib.metadata.packages_distributions().items()
+        if top in loaded
+        for dist in dists
+    }
+    changed = []
+    for name in sorted(names):
+        try:  # a package can be replaced again while this reads it
+            dist = importlib.metadata.distribution(name)
+            meta = next((f for f in dist.files or () if f.name == "METADATA"), None)
+            if meta is not None and os.stat(meta.locate()).st_mtime > started:
+                changed.append(f"{name} {dist.version}")
+        except importlib.metadata.PackageNotFoundError, OSError:
+            continue
+    return changed

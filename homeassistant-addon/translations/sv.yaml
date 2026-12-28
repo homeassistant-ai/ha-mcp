@@ -51,12 +51,12 @@ configuration:
       Intervall 2–10.
   enable_tool_security_policies:
     name: Aktivera verktygssäkerhetspolicyer (avancerat)
-    description: Spärra verktygsanrop med hög risk (lås-/larmkontroll, automatiseringsskrivningar,
-      etc.) bakom användargodkännande. När ett skyddat verktyg anropas, ber agenten
-      användaren att öppna fliken Verktygssäkerhetspolicyer i webbgränssnittet och
-      klicka på Godkänn innan anropet fortsätter. Regler per verktyg med valfria argumentvillkor
-      konfigureras i fliken Verktygssäkerhetspolicyer. Avstängt som standard. Kräver
-      omstart för att träda i kraft.
+    description: Spärra riskfyllda verktygsanrop (lås-/alarmstyrning, automationsskrivningar
+      med mera) bakom användarens godkännande. När ett skyddat verktyg anropas uppmanar
+      agenten användaren att öppna fliken Verktygssäkerhetspolicyer i webbgränssnittet
+      och klicka på Godkänn innan anropet fortsätter. Regler per verktyg med valfria
+      villkor för argument konfigureras på fliken Verktygssäkerhetspolicyer. Av som
+      standard.
   enable_security_policy_tool:
     name: Låt AI-agenter redigera verktygens säkerhetspolicyer
     description: 'Registrerar verktyget ha_manage_security_policy, vilket låter anslutna
@@ -64,34 +64,62 @@ configuration:
       bort godkännandegrindar. Avstängt som standard. Oberoende av alternativet Verktygssäkerhetspolicyer
       ovan: detta styr vem som kan redigera reglerna, inte om de verkställs. Verktyget
       kan inte se eller besluta om väntande godkännanden. För att behålla en människa
-      i loopen, grinda verktyget innan du aktiverar det: slå på "säkerhetsgrindad"
+      i loopen, grinda verktyget innan du aktiverar det: slå på "säkerhetsspärrad"
       för Hantera säkerhetspolicy under fliken Verktyg i webbgränssnittet. Kräver
       omstart för att träda i kraft.'
   read_only_mode:
     name: Skrivskyddat läge
-    description: Stänger av alla skrivverktyg och tar bort möjligheten för verktyg
-      att göra några skrivningar eller destruktiva anrop. Blandade läs-/skrivverktyg
-      – säkerhetskopior, appar (tillägg), energipreferenser, röstpipeliner och kodläge
-      när det är aktiverat – förblir tillgängliga men med sina skrivåtgärder blockerade.
-      Samma reglage som på fliken Tools i webbgränssnittet. Av som standard. Kräver
-      omstart för att träda i kraft.
+    description: Slår av alla skrivverktyg och tar bort möjligheten för verktyg att
+      göra några skrivande eller destruktiva anrop. Ett verktyg som både läser och
+      skriver, och vars läsning inget annat verktyg erbjuder, förblir tillgängligt
+      med sina skrivåtgärder blockerade. Samma reglage som fliken Verktyg i webbgränssnittet.
+      Av som standard. Kräver omstart för att träda i kraft.
   redact_secrets:
     name: Redigera hemligheter
-    description: Döljer hemligheter från verktygsrespons innan de når AI-assistenten.
-      Appalternativ (tillägg) och integreringsfält markerade som lösenord ersätts
-      med en satt/tom-markör (så att "är denna uppgift konfigurerad?" kan besvaras),
-      och annan verktygsrespons rensas från hemliga värden som servern redan har sett
-      (värden kortare än 6 tecken hoppas över, eftersom utbyte av små fragment skulle
-      skada orelaterad utdata. Andra fält upptäcks inte, förutom privata nycklar i
-      appalternativ och de appalternativnamn som listas nedan. Av som standard.
+    description: 'Döljer hemligheter från verktygssvar innan de når AI-assistenten.
+      Dessa ersätts med en markör för satt/tomt (så att "är den här inloggningsuppgiften
+      konfigurerad?" kan besvaras): app-alternativ (tillägg) och integrationsfält
+      som markerats som lösenord, privata nycklar i app-alternativ, namnen som listas
+      nedan, webhook-id:n, krypteringsnyckeln för Home Assistant-säkerhetskopior samt
+      standardkoden för ett lås eller larmpanel. När Supervisor vägrar ett apps alternativ
+      citerar meddelandet alla; de ersätts som helhet, inklusive alternativ som inte
+      är hemligheter. Inga andra hemligheter detekteras. Dessa döljs alltid när den
+      här inställningen är på; listan nedan lägger bara till fler. Integrationsalternativ
+      som inte är hemligheter kan också ersättas, med en varning i svaret, när formuläret
+      som markerar lösenordsfälten inte kan läsas i förväg. Ett lösenord eller en
+      nyckel som döljs på detta sätt, även om det inte är ett webhook-id eller en
+      kod, tas också bort från alla senare verktygssvar (värden kortare än 6 tecken
+      hoppas över, eftersom utbyte av små fragment skulle skada orelaterad utdata).
+      Verktyg för direkt filåtkomst kanske inte följer "Redigera hemligheter" eller
+      entitetssynlighet konsekvent, eftersom de anses vara verktyg av typen räddningsväg.
+      En filläsning returnerar filtext som den är lagrad, inklusive webhook-id:n,
+      minus de lösenord och nycklar som servern redan har dolt. Av som standard.'
   redact_app_option_keys:
-    name: Extra appalternativnycklar att dölja
-    description: Appalternativnamn (tillägg) att dölja som lösenordsfält, för appar
-      vars schema lagrar en hemlighet som klartext (till exempel backup_password).
-      Separera namn med kommatecken eller nya rader. Ett namn gäller för varje app;
-      skriv app_slug:name för att begränsa det till en app. Att namnge en alternativgrupp
-      täcker varje alternativ i den. Används endast när Dölj hemligheter är aktiverat.
-      Tom som standard.
+    name: Extra namn att dölja
+    description: 'Namn som ska döljas, separerade med kommatecken eller nya rader.
+      Ett namn är ett app-alternativ (tillägg) som ska döljas som ett lösenordsfält,
+      för appar vars schema lagrar en hemlighet som ren text (till exempel backup_password),
+      och även ett fält i ett verktygssvar (till exempel access_token). Skriv app:name
+      endast för app-alternativ, app_slug:name för en app, eller entity_id:name (till
+      exempel camera.front_door:access_token) för en entitet: det gäller där ett svar
+      innehåller fältet i entitetens egna post, och ett svar som innehåller det i
+      en annan form behåller det. Endast det listade fältet ersätts: samma värde i
+      ett annat fält, till exempel token i en kameras entity_picture, förblir läsbart
+      om inte det fältet också listas. Ett fält inuti text, till exempel innehållet
+      i en YAML-fil, matchas inte. Medan listan namnger ett fält vägras en skrivning
+      som skickar tillbaka en döljningsmarkör, så ett dolt värde sparas aldrig över
+      det verkliga; för att skriva fältet, ta bort det från listan och läs det igen.
+      Att namnge en alternativgrupp täcker varje alternativ i den. Denna lista lägger
+      bara till de inbyggda döljningarna, som inte kan stängas av här. Döljer endast
+      medan Redigera hemligheter är på; vägran av en sådan skrivning gäller när som
+      helst ett fält listas. Tom som standard.'
+  legacy_component_fallback:
+    name: Återgång till äldre komponent
+    description: Använd de begränsade funktioner som är tillgängliga utan ha_mcp_tools
+      om komponenten inte är serverns version eller om ett kommando misslyckas. Aktivera
+      detta för att behålla det tidigare beteendet eller medan du inte kan uppdatera.
+      Under uppstart ber verktygen dig fortfarande att försöka igen. Av som standard.
+      Gäller endast externa servrar.
   ipv6_allowed_networks:
     name: Extra IPv6-nätverk som tillåts
     description: 'IPv6-klienter når denna servers egen port endast från det lokala
@@ -117,15 +145,24 @@ configuration:
   enable_strict_mandatory_bps:
     name: Strikt bästa praxis-läge
     description: 'Strikt läge: förhindrar klienten från att använda verktyget tills
-      den kan bevisa att den har läst de bästa praxis. När aktiverat, blockeras de
-      sex bästa praxis-skrivverktygen (automatiseringar, skript, scener, hjälpare,
-      instrumentpaneler, rå YAML) och returnerar ett fel som instruerar klienten att
-      läsa bästa praxis-färdigheten via ha_get_skill_guide och skicka tillbaka den
-      bekräftelsenyckel den får där. När aktiverat, är verktyget ha_get_skill_guide
-      låst aktiverat — det är den enda utgivaren av bekräftelsenyckeln. Underordnad
-      alternativet ”Bifoga bästa praxis-färdigheter vid skrivningar” ovan och inaktivt
-      när det överordnade alternativet är avstängt. Kräver omstart för att träda i
-      kraft.'
+      den kan bevisa att den har läst best practice. Medan detta är aktiverat blockeras
+      verktygen som täcks (automatiseringar, skript, scener, hjälpare, instrumentpaneler,
+      rå YAML, tjänstanrop och Assist-hantering, förutom de som undantas nedan) och
+      returnerar ett fel som instruerar klienten att läsa best practice-guiden via
+      ha_get_skill_guide och skicka tillbaka bekräftelsenyckeln som erhålls där. Medan
+      detta är aktiverat är verktyget ha_get_skill_guide låst som aktiverat – det
+      är den enda utfärdaren av bekräftelsenyckeln. Underordnat alternativet "Bifoga
+      bästa praxis-färdigheter vid skrivningar" ovan och inaktivt när föräldern är
+      avstängd. Kräver omstart för att träda i kraft.'
+  strict_bps_ungated_tools:
+    name: Bekräftelsenyckel för best practice per verktyg
+    description: Vilka av verktygen som täcks av det strikta läget som behöver bekräftelsenyckeln.
+      Avmarkera ett verktyg på inställningssidan för att låta klienter anropa det
+      utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg som har
+      undantagits, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder
+      att varje täckt verktyg behöver nyckeln. ha_call_service och ha_manage_pipeline
+      kan köra och ändra automatiseringar, så att undanta dem ger klienter ett sätt
+      att kringgå nyckeln på de andra verktygen.
   enable_auto_backup:
     name: Automatisk säkerhetskopiering av redigeringar
     description: Spara en ögonblicksbild av en entitet innan varje skriv- eller ta
@@ -152,19 +189,34 @@ configuration:
       i webbinställningarnas gränssnitt förblir tillgängliga.
   backup_read_only:
     name: Gör säkerhetskopieringshanteringen skrivskyddad
-    description: Tillåt AI-assistenter att lista, visa och göra diff på redigeringssäkerhetskopior,
-      samt lista fullständiga HA-ögonblicksbilder när ögonblicksbildsåtgärder är aktiverade.
-      Blockera manuell skapande, återställning (inklusive redigeringsåterställningar)
-      och borttagning av säkerhetskopior, inklusive motsvarande säkerhetskopieringstjänster
+    description: Tillåt AI-assistenter att lista, visa och jämföra (diff) redigera
+      säkerhetskopior, samt lista fullständiga HA-ögonblicksbilder när åtgärder för
+      ögonblicksbilder är aktiverade. Blockera manuell skapande av säkerhetskopior,
+      återställning (inklusive redigeringsåterställningar), borttagning och ändringar
+      av Home Assistants säkerhetskopieringsinställningar, inklusive motsvarande säkerhetskopieringstjänster
       och kommandon i ha_call_service. Automatiska säkerhetskopior före redigering
-      fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbinställningarnas
-      gränssnitt förblir tillgängliga.
+      fortsätter. De säkerhetskopieringsåtgärder som en person utför i webbgränssnittet
+      för inställningar förblir tillgängliga.
+  enable_settings_transfer_actions:
+    name: Tillåt ha_manage_backup att exportera och importera inställningar
+    description: Tillåt AI-assistenter att ladda ner denna servers inställningsfil
+      och importera en via ha_manage_backup, precis som knapparna Exportera och Importera
+      på fliken Serverinställningar gör. En import behåller de inställningar som endast
+      är till för människor, och att ändra säkerhetspolicyn, entitetssynligheten eller
+      behörigheterna för File & YAML Tools kräver dessutom åtkomst till utvecklarverktyg
+      för säkerhetspolicy. En import kan också aktivera utvecklarläge, verktyg och
+      funktioner samt inaktivera skydd som hemlig maskering, SSL-verifiering och IPv6-tillåtningslistan,
+      enligt filen, så kontrollera dina inställningar efter att en AI-assistent har
+      importerat en.
   enable_snapshot_delete:
     name: Tillåt borttagning av ögonblicksbilder
-    description: Tillåt ha_manage_backup att ta bort fullständiga Home Assistant-ögonblicksbilder.
-      En ögonblicksbild kan vara den sista utvägen efter en felaktig ändring, så en
-      person måste aktivera detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden
-      och ögonblicksbilder som är yngre än minimiåldern förblir skyddade.
+    description: Tillåt ha_manage_backup att radera fullständiga Home Assistant-ögonblicksbilder.
+      En ögonblicksbild kan vara den sista utvägen efter en misstagen ändring, så
+      en person måste slå på detta. Schemalagda säkerhetskopior, den nyaste ögonblicksbilden
+      och ögonblicksbilder som är yngre än minimiåldern förblir skyddade. Detta tillåter
+      också att ändra hur många säkerhetskopior Home Assistant behåller, eller hur
+      länge; Home Assistant raderar de som inte längre behålls, inklusive schemalagda
+      säkerhetskopior.
   snapshot_delete_min_age_days:
     name: Minsta ålder för ögonblicksbild att ta bort (dagar)
     description: Hur gammal en ögonblicksbild måste vara, i dagar, innan den kan tas
@@ -185,6 +237,23 @@ configuration:
       Verktyg och kan inte lossas från webbinställningsgränssnittet utan att först
       avmarkera detta alternativ. Användbart i kombination med Verktygssökning. Kommaseparerade
       verktygsnamn.
+  cloudflare_access:
+    name: Cloudflare Access
+    description: För en Cloudflare Tunnel till porten för denna app (tillägg) bakom
+      en Cloudflare Access-applikation, som en med Managed OAuth. När båda fälten
+      har angetts behöver en förfrågan som kommer via Cloudflare en giltig Access-token
+      för den applikation som avses, annars ges 403. Klienter i ditt lokala nätverk
+      och Home Assistant Ingress behöver ingen. Webhook Proxy-approp som når Home
+      Assistant via Cloudflare avvisas. Kräver omstart.
+    fields:
+      team_domain:
+        name: Teamdomän
+        description: Ditt Cloudflare Zero Trust-teamnamn eller domän, till exempel
+          myteam eller myteam.cloudflareaccess.com.
+      audience:
+        name: Applikationens audience-tagg (AUD)
+        description: Access-applikationens Application Audience-tagg (AUD), från dess
+          ytterligare inställningar i Cloudflare Zero Trust.
   secret_path:
     name: Åsidosättning av hemlig sökväg
     description: 'Valfri anpassad HTTP-sökväg för MCP-servern. Lämna tom för att använda

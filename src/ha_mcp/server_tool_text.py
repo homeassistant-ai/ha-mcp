@@ -110,7 +110,7 @@ SEARCH_KEYWORDS: dict[str, str] = {
     "ha_config_set_helper": (
         "create update new add helper "
         "input_boolean input_button input_number input_text input_datetime "
-        "input_select counter timer schedule zone person tag "
+        "input_select counter timer schedule person tag "
         "template group utility_meter derivative min_max threshold "
         "integration statistics trend random filter tod "
         "generic_thermostat switch_as_x generic_hygrostat "
@@ -144,11 +144,12 @@ SEARCH_KEYWORDS: dict[str, str] = {
         "run start stop execute"
     ),
     "ha_config_set_scene": (
-        "create update modify edit scene entities snapshot activate apply turn on"
+        "create update modify edit scene entities snapshot capture current "
+        "state activate apply turn on"
     ),
     "ha_manage_updates": (
-        "update updates install skip firmware core os repair repairs issue "
-        "ignore dismiss unignore"
+        "update updates install skip firmware core os check refresh release "
+        "channel beta repair repairs issue ignore dismiss unignore fix"
     ),
     "ha_set_integration": (
         "integration config entry enable disable add options reconfigure "
@@ -170,8 +171,8 @@ SEARCH_KEYWORDS: dict[str, str] = {
     # #2322: the Energy Dashboard's tariffs live in .storage/energy, not
     # in the state machine, so an agent hunting for electricity prices
     # searches entities, finds none, and invents input_number helpers.
-    # The docstring says "cost tariffs" but never "price", "peak" or
-    # "kWh" — the words agents actually query with — and the title reads
+    # The docstring names no tariffs, prices or "kWh" — the words agents
+    # actually query with — and the title reads
     # write-only ("Manage ..."), so lead the boost with the read verbs.
     "ha_manage_energy_prefs": (
         "read get inspect energy dashboard preferences prefs "
@@ -187,6 +188,10 @@ SEARCH_KEYWORDS: dict[str, str] = {
     "ha_manage_blueprints": (
         "blueprint blueprints import delete remove unused substitute "
         "take-control list ha_get_blueprint ha_import_blueprint"
+    ),
+    "ha_manage_backup": (
+        "backup backups snapshot before update app add-on retain copies keep "
+        "settings configure"
     ),
     # Old tool names from before #1134 consolidation. BM25 retrieval
     # on agents that still know the previous catalog ("call
@@ -229,9 +234,11 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "to convert a blueprint-backed automation into an editable "
         "standalone one (the UI's Take control action). Omit "
         "`entity_id` to create a new automation. Reusing an entity_id targets "
-        "the same automation; changing its alias requires config_hash from a prior read. "
+        "the same automation. "
         "`enabled` turns it on or off and `run_actions` runs it now, with a "
-        "write or alone with `entity_id`.\n\n"
+        "write or alone with `entity_id`. `run_sequence` runs actions now "
+        "without storing them (the editor's Run on one action), in a call "
+        "without other modes, `enabled`, `run_actions` or `category`.\n\n"
         "For schema details, examples, and native-vs-template "
         "guidance, see ha_get_skill_guide or your locally "
         "installed skills."
@@ -272,17 +279,17 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "Supports two modes: full `config` replacement, or surgical "
         "`python_transform` on an existing scene (requires "
         "`config_hash`). `scene_id` names the scene in both modes. "
-        "`activate` activates the scene, with a write or alone.\n\n"
+        "`activate` activates the scene, with a write or alone. "
+        "`capture_entities` adds entities' current states to `config`, "
+        "`capture_devices` those of devices' entities.\n\n"
         "For schema details and examples, see "
         "ha_get_skill_guide or your locally installed skills."
     ),
     "ha_config_list_helpers": (
         "List Home Assistant helpers of a given type, one page per "
         "call (`limit`/`offset`; `total_count` and `has_more` "
-        "describe the full set). The 12 storage-backed types "
-        "(input_button, input_boolean, input_select, input_number, "
-        "input_text, input_datetime, counter, timer, schedule, "
-        "zone, person, tag) are listed on every install. Flow-based "
+        "describe the full set). Use catalog=True for the available "
+        "types or describe=True for one type's schema. Flow-based "
         "types (template, group, utility_meter, derivative, and the "
         "rest) and `helper_type='all'` are served only through the "
         "ha_mcp_tools custom component.\n\n"
@@ -290,12 +297,8 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "ha_get_skill_guide."
     ),
     "ha_config_set_helper": (
-        "Create or update a Home Assistant helper. Supports all "
-        "supported helper types: the simple types (input_*, "
-        "counter, timer, schedule, zone, person, tag) and the "
-        "flow-based types (template, group, utility_meter, "
-        "derivative, statistics, trend, threshold, filter, "
-        "switch_as_x, and others).\n\n"
+        "Create or update a Home Assistant helper. "
+        "ha_config_list_helpers('all', catalog=True) lists the types.\n\n"
         "A simple type is written in one call; Home Assistant "
         "validates it and its error names any mistake. A flow-based type runs "
         "Home Assistant's flow one step per call: a call without "
@@ -324,8 +327,10 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "dashboard. For known JSON Pointer paths, use "
         "ha_config_set_dashboard(patch=..., config_hash=...). (4) "
         "describe — `describe=True` with `card_type` returns that "
-        "card's fields from Home Assistant's card editor; omit "
-        "`card_type` to list the card types. Describe requires the "
+        "card's editor form from Home Assistant's frontend (an unnamed "
+        "or `flatten` group's fields sit at the card's top level, a "
+        "named group's under its name); omit `card_type` to list the "
+        "card types. Describe requires the "
         "ha_mcp_tools component with dashboard-card support. Without it, "
         "use ha_get_skill_guide(file='references/dashboard-cards.md') "
         "for card-selection guidance."
@@ -346,9 +351,10 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "ha_get_skill_guide or your locally installed skills."
     ),
     "ha_call_service": (
-        "Call any Home Assistant service or one-shot WebSocket command: "
+        "Call any Home Assistant service or WebSocket command: "
         "the catch-all escape hatch. Prefer a dedicated tool when one "
-        "covers the job (automations, scripts, scenes, apps, updates and "
+        "covers the job (everyday device control with ha_call_assist, "
+        "automations, scripts, scenes, apps, updates and "
         "repairs, integration log levels). Calls `<domain>.<service>` "
         "(e.g., light.turn_on, climate.set_temperature). Use "
         "ha_search to find entity IDs and ha_get_state "
@@ -357,22 +363,23 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "see ha_get_skill_guide."
     ),
     "ha_config_set_yaml": (
-        "Update raw YAML in configuration.yaml, packages/*.yaml or "
+        "Update raw YAML in configuration.yaml, package files or "
         "themes/*.yaml via add / replace / remove on a single top-level key "
         "(LAST RESORT). By default the first call returns a diff "
         "preview plus confirm_token; repeat with confirm_token to "
         "apply.\n\n"
         "Dedicated tools (ha_config_set_automation, "
         "ha_config_set_script, ha_config_set_scene, "
-        "ha_config_set_helper) cover almost every use case and "
+        "ha_config_set_helper, ha_config_set_dashboard) cover almost every "
+        "use case and "
         "should be preferred. Use this only for YAML-only "
         "integrations (command_line, rest, shell_command, notify), "
-        "YAML-heavy integrations like knx (in packages/*.yaml), "
-        "registering YAML-mode dashboards via "
+        "YAML-heavy integrations like knx (in package files), "
+        "registering a YAML-mode dashboard the user asks for via "
         "`lovelace.dashboards.<url_path>`, or editing theme files in "
-        "themes/*.yaml (reloaded automatically). Most edits require a "
-        "full HA restart; template, mqtt, and group support "
-        "reload.\n\n"
+        "themes/*.yaml. A write runs the reloads Home Assistant has "
+        "for it (template, mqtt, group and others) and reports in "
+        "post_action whether a restart is still needed.\n\n"
         "For routing guidance and the full allowlist, see "
         "ha_get_skill_guide or your locally installed skills."
     ),
@@ -438,8 +445,12 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "parts instead; slow on a large "
         "instance — progress heartbeats are sent while waiting, so a "
         "long wait is not a hang; retrying starts a SECOND backup), "
-        "`list`, `restore` (**restarts HA**; `safety_backup=True`, off "
-        "by default, first backs up what the restore replaces), `delete` (needs "
+        "`list` (also the backup settings and locations the other "
+        "actions take), `configure` (changes `backup_settings`, and on a "
+        "Supervisor install `update_backup_settings`, except from ha-mcp "
+        "running as the app, and `default_backup_mount`), "
+        "`restore` (**restarts HA**; Home Assistant makes no backup "
+        "first, so offer the user a `create`), `delete` (needs "
         "`confirm=True`; disabled until a human sets "
         "`enable_snapshot_delete` — an agent cannot enable it. Even then "
         "a delete is refused for scheduled/automatic backups, for "
@@ -502,7 +513,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
 # invariant) checks the pointer and never the destination — which is how
 # an entry deferring to guide content that does not exist could pass
 # tests (#2153 review). This map names the destination so
-# tests/src/unit/test_lite_docstrings.py can resolve it against the
+# tests/src/unit/ci/test_lite_docstrings.py can resolve it against the
 # vendored skill pack.
 #
 # Three legal value forms, each with a matching check in the tests:

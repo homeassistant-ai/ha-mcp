@@ -9,6 +9,8 @@ allowed-tools: Bash, Read, Edit, Write, Glob, Grep, WebFetch, WebSearch
 
 Implement GitHub issue #$ARGUMENTS in `homeassistant-ai/ha-mcp` end-to-end.
 
+Pushing, creating or editing the PR, replying, resolving threads and posting comments are writes. Each needs the user's authorization (`AGENTS.md` § Issue & PR Management and § Git & PR Policies): show the exact text of every PR title, body, reply and comment, and run the command only after the user approves it, unless they already approved it.
+
 ## Phase 1: Setup
 
 **Read the issue:**
@@ -19,15 +21,14 @@ gh issue view "$ARGUMENTS" --repo homeassistant-ai/ha-mcp --json title,body,labe
 **Create a worktree from repo root:**
 ```bash
 cd "$(git rev-parse --show-toplevel)"
-git checkout master && git pull origin master
-git worktree add "worktree/issue-$ARGUMENTS" -b "feature/issue-$ARGUMENTS"
+git fetch origin master
+git worktree add --no-track "worktree/issue-$ARGUMENTS" -b "feature/issue-$ARGUMENTS" origin/master
 git -C "worktree/issue-$ARGUMENTS" submodule update --init --recursive
 cd "worktree/issue-$ARGUMENTS"
 ```
 
 ## Phase 2: Implement
 
-- Analyze codebase structure and patterns before writing code
 - Follow project conventions (see `AGENTS.md` for patterns, naming, error handling)
 - Write tests — all new MCP tools in `src/ha_mcp/tools/` need E2E tests
 - Make atomic, well-described commits using conventional commit prefixes
@@ -71,8 +72,8 @@ gh api graphql -F pr="$PR_NUMBER" -f query='query($pr: Int!) { repository(owner:
 ```bash
 # 1. Reply on the inline thread
 gh api repos/homeassistant-ai/ha-mcp/pulls/"$PR_NUMBER"/comments/<COMMENT_ID>/replies \
-  -f body="✅ Fixed in [commit]. [explanation]"
-# or: -f body="📝 Not addressing because [reason]."
+  -f body="Fixed in <sha>: <what changed>."
+# or: -f body="Not changing this: <reason, with source>."
 
 # 2. Resolve the thread via GraphQL
 gh api graphql -f query='mutation($threadId: ID!) { resolveReviewThread(input: {threadId: $threadId}) { thread { id isResolved } } }' \

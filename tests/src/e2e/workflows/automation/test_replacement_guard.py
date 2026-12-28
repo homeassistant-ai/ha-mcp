@@ -1,4 +1,4 @@
-"""Prevent accidental replacement while preserving intentional edits (#2407)."""
+"""A full replacement of an existing automation needs its hash (#3251)."""
 
 from uuid import uuid4
 
@@ -8,10 +8,10 @@ from ...utilities.assertions import MCPAssertions
 
 
 @pytest.mark.automation
-async def test_existing_automation_alias_change_requires_read(
+async def test_replacing_an_existing_automation_requires_its_hash(
     mcp_client, cleanup_tracker
 ):
-    """A blocked replacement leaves the first config intact; a fresh hash allows it."""
+    """A hashless replacement, even with the same alias, leaves the first config intact; a fresh hash or force_replace allows it."""
     mcp = MCPAssertions(mcp_client)
     identifier = f"issue_2407_{uuid4().hex}"
     config = {
@@ -28,11 +28,7 @@ async def test_existing_automation_alias_change_requires_read(
     before = await mcp.call_tool_success(
         "ha_config_get_automation", {"entity_id": identifier}
     )
-    replacement = {
-        **config,
-        "alias": f"Issue 2407 B {identifier}",
-        "actions": [{"stop": "Throwaway B"}],
-    }
+    replacement = {**config, "actions": [{"stop": "Throwaway B"}]}
     blocked = await mcp.call_tool_failure(
         "ha_config_set_automation",
         {"entity_id": identifier, "config": replacement},
@@ -45,7 +41,7 @@ async def test_existing_automation_alias_change_requires_read(
     assert after["config"] == before["config"]
     assert after["config_hash"] == before["config_hash"]
 
-    # Intentionally renaming/replacing the target remains possible after reading it.
+    # Replacing the target remains possible after reading it.
     await mcp.call_tool_success(
         "ha_config_set_automation",
         {
@@ -58,5 +54,20 @@ async def test_existing_automation_alias_change_requires_read(
         "ha_config_get_automation", {"entity_id": identifier}
     )
     assert renamed["config"]["id"] == identifier
-    assert renamed["config"]["alias"] == replacement["alias"]
     assert renamed["config"]["actions"] == replacement["actions"]
+
+    # force_replace overwrites without a hash; it applies only with config.
+    forced = {**config, "actions": [{"stop": "Throwaway C"}]}
+    await mcp.call_tool_success(
+        "ha_config_set_automation",
+        {"entity_id": identifier, "config": forced, "force_replace": True},
+    )
+    after_force = await mcp.call_tool_success(
+        "ha_config_get_automation", {"entity_id": identifier}
+    )
+    assert after_force["config"]["actions"] == forced["actions"]
+    await mcp.call_tool_failure(
+        "ha_config_set_automation",
+        {"entity_id": identifier, "enabled": False, "force_replace": True},
+        expected_error="force_replace",
+    )

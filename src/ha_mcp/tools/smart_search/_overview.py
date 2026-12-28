@@ -6,11 +6,9 @@ import random
 from itertools import islice
 from typing import Any
 
-from ...utils.device_registry_semantics import (
-    build_device_registry_snapshot,
-    effective_entity_area_id,
-)
 from ...visibility.resolver import load_hidden_set
+from ..component_devices import device_areas, device_list_rows, entity_area
+from ..component_registries import registry_list_rows
 from ..helpers import exception_to_structured_error
 from ._base import _SearchBase
 from ._config import _simplify_states_summary
@@ -26,9 +24,9 @@ class SystemOverviewMixin(_SearchBase):
         states = await self.client.get_states()
         optional_results = await asyncio.gather(
             self.client.get_services(),
-            self.client.send_websocket_message({"type": "config/area_registry/list"}),
-            self.client.send_websocket_message({"type": "config/entity_registry/list"}),
-            self.client.send_websocket_message({"type": "config/device_registry/list"}),
+            registry_list_rows(self.client, "area"),
+            self.client.run_ws_command({"type": "config/entity_registry/list"}),
+            device_list_rows(self.client),
             return_exceptions=True,
         )
         return [states, *optional_results]
@@ -60,16 +58,12 @@ class SystemOverviewMixin(_SearchBase):
                 Defaults to None (no limit) for minimal, 200 for standard/full.
                 Domain counts and states_summary are always complete regardless.
             offset: Number of entities to skip for pagination (default: 0)
-            prefetched_slices: The five overview reads (``states``, ``services``,
-                ``area_registry``, ``entity_registry``, ``device_registry``)
-                already fetched by a caller — the ``ha_mcp_tools/overview``
-                component collapses them into one round-trip. When given, the
-                parallel gather is skipped and these are used verbatim (bare
-                ``states``/``services`` lists; the three registries in the
-                ``{success, result}`` envelope ``_extract_registry_list`` /
-                ``load_hidden_set`` unwrap). ``None`` (default) fetches them
-                itself, mirroring the ``prefetched_states``/``prefetched_registry``
-                threading used by the search paths.
+            prefetched_slices: The ``ha_mcp_tools/overview`` component's reads
+                (``states``, ``services``, ``area_registry``, ``entity_registry``)
+                in one round-trip, each as a bare list. Its entity rows
+                carry the area Core resolves (``effective_area_id``), so no
+                device registry is read. ``None`` (default) fetches Core's own
+                reads, the device registry included.
 
         Returns:
             System overview optimized for AI understanding at requested detail level
@@ -77,15 +71,12 @@ class SystemOverviewMixin(_SearchBase):
         try:
             if prefetched_slices is not None:
                 # Component raw-slice path: the reads were already returned in
-                # one WS round-trip, so use them instead of fetching. Downstream
-                # unwrapping is unchanged — states/services are bare lists and the
-                # registries carry the {success, result} envelope.
+                # one WS round-trip, so use them instead of fetching.
                 results: list[Any] = [
                     prefetched_slices["states"],
                     prefetched_slices["services"],
                     prefetched_slices["area_registry"],
                     prefetched_slices["entity_registry"],
-                    prefetched_slices["device_registry"],
                 ]
             else:
                 # Fetch mandatory states first, then read optional slices in
@@ -93,20 +84,14 @@ class SystemOverviewMixin(_SearchBase):
                 results = await self._fetch_legacy_overview_slices()
 
             entities = results[0]
-            # A cancelled services/registry sub-task must propagate too, not be
-            # silently degraded by the fail-open handlers below.
-            for sub_result in results[1:]:
-                if isinstance(sub_result, asyncio.CancelledError):
-                    raise sub_result
 
             # Opt-in visibility filter: drop out-of-scope entities from the whole
             # overview universe before any domain stats/samples are computed, so
-            # every count stays coherent. results[3] is the raw entity registry,
-            # results[4] the device registry (so the area/label dimensions match a
-            # device-bound entity by its device's area/labels).
-            # Fails open (empty set on any error); do NOT wrap in try/except.
+            # every count stays coherent. results[3] is the raw entity registry.
+            # A config that cannot be loaded hides nothing; a failing component
+            # raises. Do NOT wrap in try/except.
             visibility_hidden, visibility_warnings = await load_hidden_set(
-                results[3], results[0], self.client, results[4]
+                results[3], results[0], self.client
             )
             if visibility_hidden:
                 entities = [
@@ -138,12 +123,19 @@ class SystemOverviewMixin(_SearchBase):
             entity_registry = self._extract_registry_list(
                 results[3], "entity registry", partial_warnings
             )
-            device_registry = self._extract_registry_list(
-                results[4], "device registry", partial_warnings
-            )
-            entity_area_map = self._build_entity_area_map(
-                entity_registry, device_registry
-            )
+            if prefetched_slices is not None:
+                entity_area_map = {
+                    e["entity_id"]: e.get("effective_area_id")
+                    for e in entity_registry
+                    if e.get("entity_id")
+                }
+            else:
+                entity_area_map = self._build_entity_area_map(
+                    entity_registry,
+                    self._extract_registry_list(
+                        results[4], "device registry", partial_warnings
+                    ),
+                )
             entity_names = self._build_entity_name_map(entity_registry)
 
             (
@@ -179,7 +171,6 @@ class SystemOverviewMixin(_SearchBase):
                 domain_stats.items(), key=lambda x: x[1]["count"], reverse=True
             )
             service_stats, total_services = self._build_service_stats(services)
-            ai_insights = self._build_ai_insights(domain_stats, sorted_domains)
             formatted_domain_stats = self._format_domain_stats(
                 sorted_domains, max_entities_per_domain, detail_level, uncap_all
             )
@@ -202,7 +193,6 @@ class SystemOverviewMixin(_SearchBase):
                 system_summary=system_summary,
                 formatted_domain_stats=formatted_domain_stats,
                 area_stats=area_stats,
-                ai_insights=ai_insights,
                 detail_level=detail_level,
                 pagination_metadata=pagination_metadata,
                 partial_warnings=partial_warnings,
@@ -218,12 +208,10 @@ class SystemOverviewMixin(_SearchBase):
                 suggestions=[
                     "Check Home Assistant connection",
                     "Verify API token permissions",
-                    "Try test_connection first",
                 ],
                 context={
                     "total_entities": 0,
                     "entity_summary": {},
-                    "controllable_devices": {},
                 },
             )
             # ``exception_to_structured_error`` always raises (NoReturn); the
@@ -236,19 +224,13 @@ class SystemOverviewMixin(_SearchBase):
         entity_registry: list[dict[str, Any]],
         device_registry: list[dict[str, Any]],
     ) -> dict[str, str | None]:
-        """Map entity IDs to direct area, then device direct-or-parent effective area."""
-        device_area_map = build_device_registry_snapshot(
-            list(device_registry)
-        ).effective_area_by_id
-
-        entity_area_map: dict[str, str | None] = {}
-        for entry in entity_registry:
-            entity_id = entry.get("entity_id")
-            if entity_id:
-                entity_area_map[entity_id] = effective_entity_area_id(
-                    entry, device_area_map
-                )
-        return entity_area_map
+        """Map entity IDs to their own area, else their device's."""
+        device_area_map = device_areas(device_registry)
+        return {
+            entry["entity_id"]: entity_area(entry, device_area_map)
+            for entry in entity_registry
+            if entry.get("entity_id")
+        }
 
     @staticmethod
     def _build_entity_name_map(
@@ -293,8 +275,8 @@ class SystemOverviewMixin(_SearchBase):
         """Pre-populate per-area stats so areas with no entities still appear."""
         area_stats: dict[str, dict[str, Any]] = {}
         for area in area_registry:
-            area_id = area.get("area_id", "")
-            if area_id:
+            area_id = area.get("area_id")
+            if area_id is not None:
                 area_stats[area_id] = {
                     "name": area.get("name", area_id),
                     "count": 0,
@@ -311,7 +293,7 @@ class SystemOverviewMixin(_SearchBase):
     ) -> None:
         """Increment per-area + per-area-domain counts for one entity."""
         area_id = entity_area_map.get(entity_id)
-        if area_id and area_id in area_stats:
+        if area_id is not None and area_id in area_stats:
             area_stats[area_id]["count"] += 1
             domains = area_stats[area_id]["domains"]
             domains[domain] = domains.get(domain, 0) + 1
@@ -389,28 +371,6 @@ class SystemOverviewMixin(_SearchBase):
                 }
                 total_services += len(domain_services)
         return service_stats, total_services
-
-    @staticmethod
-    def _build_ai_insights(
-        domain_stats: dict[str, dict[str, Any]],
-        sorted_domains: list[tuple[str, dict[str, Any]]],
-    ) -> dict[str, Any]:
-        """Derive coarse AI-facing hints (common/controllable/monitoring domains)."""
-        return {
-            "most_common_domains": [domain for domain, _ in sorted_domains[:5]],
-            "controllable_devices": [
-                domain
-                for domain in domain_stats
-                if domain in ["light", "switch", "climate", "media_player", "cover"]
-            ],
-            "monitoring_sensors": [
-                domain
-                for domain in domain_stats
-                if domain in ["sensor", "binary_sensor", "camera"]
-            ],
-            "automation_ready": "automation" in domain_stats
-            and domain_stats["automation"]["count"] > 0,
-        }
 
     @staticmethod
     def _format_domain_stats(
@@ -525,7 +485,6 @@ class SystemOverviewMixin(_SearchBase):
         system_summary: dict[str, Any],
         formatted_domain_stats: dict[str, dict[str, Any]],
         area_stats: dict[str, dict[str, Any]],
-        ai_insights: dict[str, Any],
         detail_level: str,
         pagination_metadata: dict[str, Any] | None,
         partial_warnings: list[str],
@@ -543,7 +502,6 @@ class SystemOverviewMixin(_SearchBase):
                 if detail_level == "minimal"
                 else area_stats
             ),
-            "ai_insights": ai_insights,
         }
 
         if pagination_metadata:

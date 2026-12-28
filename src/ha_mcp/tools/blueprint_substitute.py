@@ -2,10 +2,11 @@
 
 ``blueprint/substitute`` is the single core command behind two user-facing
 shapes: ``ha_manage_blueprints(action="substitute")``, which returns the
-rendered config and writes nothing, and ``ha_config_set_automation(
-take_control_of_blueprint=True)``, which renders an existing blueprint
-automation and saves the result over itself. Both go through here so the
-frame and the failure classification stay identical.
+rendered config and writes nothing, and ``take_control_of_blueprint=True`` of
+``ha_config_set_automation`` and ``ha_config_set_script``, which has the
+installed frontend's editor take control of an existing one with its rendering
+and saves the result over it. Both go through here so the frame and the failure
+classification stay identical.
 """
 
 from __future__ import annotations
@@ -13,8 +14,12 @@ from __future__ import annotations
 import logging
 from typing import Any, NamedTuple, NoReturn
 
+from ..client.exceptions import HomeAssistantCommandError
+from ..error_wording import blueprint_missing_input, blueprint_not_loaded
 from ..errors import ErrorCode, create_error_response
-from .blueprint_write import error_text
+from .component_advice import raise_component_unusable
+from .component_api import ask_component, get_component_caps
+from .core_refusals import core_refusal_fields
 from .helpers import raise_tool_error
 
 logger = logging.getLogger(__name__)
@@ -34,17 +39,37 @@ class TakenControl(NamedTuple):
 
 
 def raise_substitute_failure(
-    domain: str, path: str, response: dict[str, Any]
+    domain: str,
+    path: str,
+    refusal: HomeAssistantCommandError,
+    *,
+    take_control: bool = False,
 ) -> NoReturn:
     """Map a failed ``blueprint/substitute`` onto a structured error.
 
-    Core answers every substitute failure with the same generic
-    ``unknown_error`` code, so the message text is the only discriminator:
-    ``MissingInput`` and ``FailedToLoad`` carry their own prefixes.
+    Core answers a blueprint it cannot render with ``unknown_error`` whatever
+    the cause, so under that code the wording tells the causes apart
+    (``error_wording``). ``invalid_format`` is Core refusing the request
+    itself (its schema, or a domain it keeps no blueprints for), and its text
+    says which; any other code is reported as it came.
     """
-    message = error_text(response, "Failed to render the blueprint")
-    lowered = message.lower()
-    if "missing input" in lowered:
+    message = str(refusal)
+    core_code = refusal.code
+    lowered = message.lower() if core_code == "unknown_error" else ""
+    if core_code == "invalid_format":
+        code = ErrorCode.VALIDATION_INVALID_PARAMETER
+        suggestions = (
+            []
+            if path or not take_control
+            else [
+                (
+                    "Take control needs a config built from a blueprint (one "
+                    "with 'use_blueprint'); edit any other with config or "
+                    "python_transform"
+                )
+            ]
+        )
+    elif blueprint_missing_input(lowered):
         code = ErrorCode.VALIDATION_FAILED
         suggestions = [
             (
@@ -53,7 +78,7 @@ def raise_substitute_failure(
             ),
             "Pass every required input in the input dict",
         ]
-    elif "failed to load" in lowered or "not found" in lowered:
+    elif blueprint_not_loaded(lowered):
         code = ErrorCode.RESOURCE_NOT_FOUND
         suggestions = [
             (
@@ -72,7 +97,7 @@ def raise_substitute_failure(
         create_error_response(
             code,
             message,
-            context={"domain": domain, "path": path},
+            context={"domain": domain, "path": path, **core_refusal_fields(refusal)},
             suggestions=suggestions,
         )
     )
@@ -82,18 +107,17 @@ async def substitute_blueprint(
     client: Any, domain: str, path: str, blueprint_input: dict[str, Any]
 ) -> dict[str, Any]:
     """Render ``path`` plus ``blueprint_input`` into a standalone config."""
-    response = await client.send_websocket_message(
-        {
-            "type": "blueprint/substitute",
-            "domain": domain,
-            "path": path,
-            "input": blueprint_input,
-        }
-    )
-    if not response.get("success"):
-        raise_substitute_failure(domain, path, response)
-
-    result = response.get("result") or {}
+    try:
+        result = await client.run_ws_command(
+            {
+                "type": "blueprint/substitute",
+                "domain": domain,
+                "path": path,
+                "input": blueprint_input,
+            }
+        )
+    except HomeAssistantCommandError as refusal:
+        raise_substitute_failure(domain, path, refusal, take_control=True)
     config = result.get("substituted_config")
     if config is None:
         raise_tool_error(
@@ -115,20 +139,17 @@ async def substitute_blueprint(
     return config
 
 
-def _blueprint_reference(config: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
-    """Return ``(path, input)`` when ``config`` is built on a blueprint.
-
-    ``None`` for an already-standalone config, which is what distinguishes
-    "nothing to take control of" from a rendering failure.
-    """
+def _blueprint_reference(config: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+    """The path and input of the blueprint ``config`` is built on; no path for
+    a standalone config, which Core then refuses to render."""
     use_blueprint = config.get("use_blueprint")
     if not isinstance(use_blueprint, dict):
-        return None
-    path = use_blueprint.get("path")
-    if not isinstance(path, str) or not path:
-        return None
+        return None, {}
     blueprint_input = use_blueprint.get("input")
-    return path, blueprint_input if isinstance(blueprint_input, dict) else {}
+    return (
+        use_blueprint.get("path"),
+        blueprint_input if isinstance(blueprint_input, dict) else {},
+    )
 
 
 async def take_control_config(
@@ -140,48 +161,26 @@ async def take_control_config(
     the config no longer references, so it is read here rather than by each
     tool re-deriving it.
 
-    Mirrors the frontend's "Take control" (``ha-automation-editor``'s
-    ``_takeControl``): the substituted config wins every key except ``id``,
-    ``alias`` and ``description``, which carry over from the original so the
-    entity keeps its identity and name. ``mode`` deliberately does NOT carry
-    over -- it belongs to the blueprint's own rendered output.
+    What it keeps of its own is the UI's to say: the component runs the
+    installed editor's own "Take control" on Core's rendering.
     """
-    # The two set tools name their target differently; a suggestion naming the
-    # wrong one cannot be run as written, which is exactly when the caller
-    # needs it.
-    id_param = "entity_id" if domain == "automation" else f"{domain}_id"
-    reference = _blueprint_reference(current_config)
-    if reference is None:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"'{identifier}' is not built from a blueprint, so there is "
-                "nothing to take control of.",
-                context={id_param: identifier, "domain": domain},
-                suggestions=[
-                    (
-                        f"Inspect it with ha_config_get_{domain}"
-                        f'({id_param}="{identifier}") -- a blueprint-backed '
-                        "config has a 'use_blueprint' key"
-                    ),
-                    "Edit a standalone config directly with config or python_transform",
-                ],
-            )
-        )
-    path, blueprint_input = reference
-
+    path, blueprint_input = _blueprint_reference(current_config)
     substituted = await substitute_blueprint(client, domain, path, blueprint_input)
 
-    # The substituted config is authoritative for the logic; identity and the
-    # human-facing labels come from the config being replaced.
-    taken: dict[str, Any] = dict(substituted)
-    taken.pop("use_blueprint", None)
-    for key in ("id", "alias", "description"):
-        value = current_config.get(key)
-        if value is not None:
-            taken[key] = value
+    taken = await ask_component(
+        client,
+        "blueprint_take_control",
+        domain=domain,
+        config=current_config,
+        substituted_config=substituted,
+    )
+    if taken is None:
+        raise_component_unusable(
+            await get_component_caps(client),
+            "taking control of a blueprint is unavailable",
+        )
     logger.debug("took control of %s %s from blueprint %s", domain, identifier, path)
-    return taken, path
+    return taken["config"], path
 
 
 def validate_write_modes(
@@ -234,7 +233,7 @@ def validate_write_modes(
                     ),
                     (
                         "Preview the rendering with ha_manage_blueprints"
-                        f'(action="substitute", domain="{domain}") if you only '
+                        f'(action="substitute", domain="{domain}", path=..., input=...) if you only '
                         "want to see it"
                     ),
                 ],

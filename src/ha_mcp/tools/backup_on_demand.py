@@ -2,11 +2,13 @@
 
 from pathlib import Path
 
-from ..backup_manager import BackupManager, MandatoryBackupError, _is_flow_helper_domain
+from ..backup_helpers import is_helper_domain
+from ..backup_manager import BackupManager, MandatoryBackupError
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import refusal_behind_capture_failure
 from .helper_flows import require_helper_type
 from .helpers import raise_tool_error
+from .tools_blueprints import check_blueprint_domain
 
 
 async def capture_on_demand(mgr: BackupManager, domain: str, entity_id: str) -> Path:
@@ -15,10 +17,13 @@ async def capture_on_demand(mgr: BackupManager, domain: str, entity_id: str) -> 
     Mandatory, so a fetch that fails is reported as such (a flow helper the
     component cannot read, an old component without subentry data) and only a
     target that does not exist is "not found". A flow helper's type must be
-    one Home Assistant lists, so a mistyped domain is refused as such.
+    one Home Assistant lists, and a blueprint domain one it keeps blueprints
+    for, so a mistyped domain is refused as such.
     """
-    if _is_flow_helper_domain(domain):
+    if is_helper_domain(domain):
         await require_helper_type(mgr._client, domain[7:])
+    elif domain.startswith("blueprint_"):
+        await check_blueprint_domain(mgr._client, domain.removeprefix("blueprint_"))
     try:
         path = await mgr.maybe_snapshot(
             domain,
@@ -46,17 +51,24 @@ async def capture_on_demand(mgr: BackupManager, domain: str, entity_id: str) -> 
             )
         )
     if path is None:
+        suggestions = [
+            "Verify the entity exists via the matching ha_config_get_* tool",
+            "For helpers, pass domain='helper_<helper_type>', e.g. "
+            + "'helper_input_boolean'",
+        ]
+        if domain in ("scene", "script") and "." not in entity_id:
+            suggestions.insert(
+                0,
+                f"A bare {domain} id is read as a storage key; for the entity "
+                f"{domain}.{entity_id}, pass '{domain}.{entity_id}'",
+            )
         raise_tool_error(
             create_error_response(
                 ErrorCode.RESOURCE_NOT_FOUND,
                 f"Could not snapshot {domain}:{entity_id} — entity not found "
                 "or fetch returned no config",
                 context={"domain": domain, "entity_id": entity_id},
-                suggestions=[
-                    "Verify the entity exists via the matching ha_config_get_* tool",
-                    "For helpers, pass domain='helper_<helper_type>', e.g. "
-                    + "'helper_input_boolean'",
-                ],
+                suggestions=suggestions,
             )
         )
     return path

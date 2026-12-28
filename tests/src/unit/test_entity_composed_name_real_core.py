@@ -1,25 +1,41 @@
-"""Search and the overview name an entity the way Home Assistant shows it.
+"""Search, the overview and the exposure listing name an entity the way Home
+Assistant shows it.
 
 Since Home Assistant 2026.11 the name on screen is composed by Core from the
 parent device, device and entity names; the ``friendly_name`` state attribute
 is the legacy name and can differ from it (#2965). The entity here sits on a
 child device, where the two differ on any install: both names are Core's own,
-read from a real ``hass``.
+read from a real ``hass``, and the tools are served by the component's
+commands on it.
 """
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
+from pathlib import Path
 
+import pytest
+from homeassistant.components.homeassistant import exposed_entities as core_exposed
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_mcp_tools.websocket_api.overview import _do_overview
-from custom_components.ha_mcp_tools.websocket_api.search import _do_search
-from ha_mcp.tools.search.overview import _build_overview_slices
-from ha_mcp.tools.smart_search import SmartSearchTools
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.tools_entities import EntityTools
+from ha_mcp.tools.tools_search import SearchTools
+
+from ._search_tool import search_tools_on
+
+
+@pytest.fixture
+def search_tools(
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> SearchTools:
+    """``ha_search`` and ``ha_get_overview`` served by the component on ``hass``."""
+    return search_tools_on(component_core_client, tmp_path, monkeypatch)
 
 
 def _outlet_power_sensor(hass: HomeAssistant) -> tuple[str, str, str]:
@@ -59,11 +75,14 @@ def _outlet_power_sensor(hass: HomeAssistant) -> tuple[str, str, str]:
 
 
 async def test_search_finds_an_entity_by_the_name_home_assistant_shows(
-    hass: HomeAssistant,
+    hass: HomeAssistant, search_tools: SearchTools
 ) -> None:
     entity_id, composed, friendly = _outlet_power_sensor(hass)
 
-    found = _do_search(hass, {"query": composed, "search_types": ["entity"]})
+    found = await search_tools.ha_search(
+        query=composed,
+        result_fields=["entity_id", "name", "friendly_name"],
+    )
 
     assert [row["entity_id"] for row in found["entities"]] == [entity_id]
     row = found["entities"][0]
@@ -72,24 +91,36 @@ async def test_search_finds_an_entity_by_the_name_home_assistant_shows(
 
 
 async def test_overview_lists_an_entity_under_the_name_home_assistant_shows(
-    hass: HomeAssistant,
+    hass: HomeAssistant, search_tools: SearchTools
 ) -> None:
     entity_id, composed, friendly = _outlet_power_sensor(hass)
-    slices = _build_overview_slices(_do_overview(hass, {}))
-    assert slices is not None
 
-    overview = await SmartSearchTools(client=AsyncMock()).get_system_overview(
-        detail_level="full", prefetched_slices=slices.registry_slices
-    )
+    overview = await search_tools.ha_get_overview(detail_level="full")
 
+    # The legacy path knows no composed name; it must not have answered.
+    assert not any("legacy path" in w for w in overview.get("warnings", []))
     rows = overview["domain_stats"]["sensor"]["entities"]
     row = next(row for row in rows if row["entity_id"] == entity_id)
     assert row["name"] == composed
     assert row["friendly_name"] == friendly
 
 
+async def test_the_exposure_listing_names_an_entity_the_way_home_assistant_shows(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    for domain in ("config", "homeassistant"):
+        assert await async_setup_component(hass, domain, {})
+    entity_id, composed, friendly = _outlet_power_sensor(hass)
+    core_exposed.async_expose_entity(hass, "conversation", entity_id, True)
+
+    result = await EntityTools(component_core_client).ha_get_entity()
+
+    info = result["entity_info"][entity_id]
+    assert (info["full_name"], info["friendly_name"]) == (composed, friendly)
+
+
 async def test_overview_does_not_repeat_a_name_home_assistant_shows_unchanged(
-    hass: HomeAssistant,
+    hass: HomeAssistant, search_tools: SearchTools
 ) -> None:
     entry = er.async_get(hass).async_get_or_create(
         "sensor", "test", "plain", original_name="Plain"
@@ -99,13 +130,11 @@ async def test_overview_does_not_repeat_a_name_home_assistant_shows_unchanged(
         "1",
         {"friendly_name": er.async_get_legacy_friendly_name(hass, entry)},
     )
-    slices = _build_overview_slices(_do_overview(hass, {}))
-    assert slices is not None
 
-    overview = await SmartSearchTools(client=AsyncMock()).get_system_overview(
-        detail_level="full", prefetched_slices=slices.registry_slices
-    )
+    overview = await search_tools.ha_get_overview(detail_level="full")
 
+    # The legacy path knows no composed name; it must not have answered.
+    assert not any("legacy path" in w for w in overview.get("warnings", []))
     rows = overview["domain_stats"]["sensor"]["entities"]
     row = next(row for row in rows if row["entity_id"] == entry.entity_id)
     assert "name" not in row

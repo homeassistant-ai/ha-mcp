@@ -20,12 +20,22 @@ from typing import ClassVar, get_args
 
 import pytest
 
-from ._js_harness import HarnessResult, extract_script_body, run_script
+from ._js_harness import (
+    HarnessResult,
+    _assert_clean_init,
+    extract_script_body,
+    run_script,
+)
+from ._locale_catalogs import catalog_messages
 from ._settings_ui_dom import (
     _TOP_LEVEL_ELEMENT_IDS,
     DEFAULT_FETCHES,
     MIN_DOM,
 )
+from ._settings_ui_js_helpers import _footer_text
+from ._settings_ui_js_helpers import localized_policy_dom as _localized_policy_dom
+from ._settings_ui_js_helpers import policy_panel_dom as _policy_panel_dom
+from ._settings_ui_js_helpers import probe as _probe
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -42,9 +52,9 @@ def _assert_min_dom_covers_handlers() -> None:
     maintainer would have to dig through ``result.errors`` to find the
     actual root cause.
     """
-    from ha_mcp.settings_ui import _SETTINGS_HTML
+    from ha_mcp.settings_ui import render_settings_html
 
-    script = extract_script_body(_SETTINGS_HTML)
+    script = extract_script_body(render_settings_html())
     # Top-level (not indented) getElementById(...) calls — handlers
     # bound at script load time. Indented calls are inside functions
     # and only run when those functions execute, which our tests
@@ -83,7 +93,7 @@ class TestLocalizationBehavior:
         tools: dict[str, dict[str, str]] | None = None,
         tool_groups: dict[str, str] | None = None,
     ) -> str:
-        from ha_mcp.settings_ui._i18n import build_payload, serialize_payload
+        from ha_mcp.settings_ui import build_payload, serialize_payload
 
         catalog = build_payload(locale)
         if tools:
@@ -236,16 +246,9 @@ class TestLocalizationBehavior:
         assert any("title translation" in warning for warning in warnings)
         assert any("description translation" in warning for warning in warnings)
 
-    def test_tool_translation_validates_description_against_displayed_text(
+    def test_tool_translation_may_move_a_placeholder(
         self, settings_script: str
     ) -> None:
-        # The row shows only the first line of a tool description, and the
-        # description placeholder check compares against that DISPLAYED text,
-        # not the full runtime docstring. Here the docstring carries {entity}
-        # only on a deeper line (like the real {slug}/{type} API-path tokens),
-        # so a condensed German translation that omits it must still render
-        # instead of falling back to English. The title still uses set
-        # semantics against the displayed title (reordered placeholder ok).
         fetches = {
             **DEFAULT_FETCHES,
             "/api/settings/tools": {
@@ -255,7 +258,7 @@ class TestLocalizationBehavior:
                         {
                             "name": "ha_placeholder_valid",
                             "title": "Open {entity}",
-                            "description": "Inspect the entity\nUse {entity} twice: {entity}",
+                            "description": "Inspect the entity",
                             "primary_tag": "System",
                             "category": "read",
                         }
@@ -287,10 +290,7 @@ class TestLocalizationBehavior:
         assert not result.errors
         row_text = re.search(r'data-placeholder-valid-row="([^"]*)"', result.dom)
         assert row_text is not None
-        # Title: reordered {entity} accepted (set semantics vs displayed title).
         assert "{entity} öffnen" in row_text.group(1)
-        # Description: matches the displayed first line (no placeholder there),
-        # so it renders despite the {entity} tokens deeper in the docstring.
         assert "Die Entität inspizieren" in row_text.group(1)
         assert not any(
             entry["level"] == "warn"
@@ -349,7 +349,7 @@ class TestTranslationHtmlSanitization:
 
     @staticmethod
     def _dom_with_catalog(messages: dict[str, str], extra_html: str = "") -> str:
-        from ha_mcp.settings_ui._i18n import build_payload, serialize_payload
+        from ha_mcp.settings_ui import build_payload, serialize_payload
 
         catalog = build_payload("en")
         catalog["messages"].update(messages)
@@ -454,24 +454,6 @@ class TestTranslationHtmlSanitization:
         assert "<em onmouseover" not in result.dom
 
 
-def _assert_clean_init(result: HarnessResult) -> None:
-    """Fail loud on any script-init or transpile error.
-
-    Each test in this file asserts on side effects (fetches, broadcasts,
-    reloads, alerts). When the script throws at init time the side
-    effects come back empty, the side-effect assertion fires with a
-    misleading message ("expected 1 POST, got 0"), and the actual root
-    cause sits in ``result.errors``. Calling this at the top of every
-    test surfaces the real error first.
-    """
-    init_errors = [
-        e
-        for e in result.errors
-        if e.startswith(("script init:", "transpile failure", "invoke:", "jsdom error"))
-    ]
-    assert not init_errors, f"script failed to initialise: {init_errors}"
-
-
 # ---------------------------------------------------------------------------
 # restartAddon() flow
 # ---------------------------------------------------------------------------
@@ -482,14 +464,6 @@ class TestVersionFooter:
     /api/settings/info on init and renders the running version and installation
     method so an operator can identify the active build without leaving the UI.
     """
-
-    @staticmethod
-    def _footer_text(result: HarnessResult) -> str:
-        match = re.search(r'id="versionFooterText">([^<]*)</div>', result.dom)
-        assert match is not None, (
-            f"version footer missing; dom tail: {result.dom[-1500:]}"
-        )
-        return match.group(1)
 
     def test_version_rendered_from_settings_info(self, settings_script: str) -> None:
         fetches = {
@@ -512,13 +486,12 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == "ha-mcp 7.5.0.dev400"
+        assert _footer_text(result) == "ha-mcp 7.5.0.dev400"
 
     @pytest.mark.parametrize(
         ("deployment_mode", "expected_label"),
         [
             ("embedded", "embedded"),
-            ("sidecar", "sidecar"),
             ("addon", "app/add-on"),
             ("docker", "container/docker"),
             ("git", "source checkout"),
@@ -540,7 +513,7 @@ class TestVersionFooter:
                 "status": 200,
                 "json": {
                     "is_addon": deployment_mode == "addon",
-                    "is_sidecar": deployment_mode == "sidecar",
+                    "is_sidecar": False,
                     "deployment_mode": deployment_mode,
                     "instance_id": "test-id",
                     "started_at": 0,
@@ -555,28 +528,18 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert (
-            self._footer_text(result)
-            == f"ha-mcp 8.2.0 · installation: {expected_label}"
-        )
+        assert _footer_text(result) == f"ha-mcp 8.2.0 · installation: {expected_label}"
 
-    @pytest.mark.parametrize(
-        ("deployment_mode", "translated_label"),
-        [("embedded", "intégré"), ("sidecar", "accompagnement")],
-    )
     def test_server_mode_labels_stay_raw_when_footer_phrase_is_localized(
-        self,
-        settings_script: str,
-        deployment_mode: str,
-        translated_label: str,
+        self, settings_script: str
     ) -> None:
-        from ha_mcp.settings_ui._i18n import build_payload, serialize_payload
+        from ha_mcp.settings_ui import build_payload, serialize_payload
 
         catalog = build_payload("fr")
         catalog["messages"].update(
             {
                 "footer.installation": "mode d’installation : {method}",
-                f"footer.deployment.{deployment_mode}": translated_label,
+                "footer.deployment.embedded": "intégré",
             }
         )
         payload = serialize_payload(catalog)
@@ -591,8 +554,8 @@ class TestVersionFooter:
                 "status": 200,
                 "json": {
                     "is_addon": False,
-                    "is_sidecar": deployment_mode == "sidecar",
-                    "deployment_mode": deployment_mode,
+                    "is_sidecar": False,
+                    "deployment_mode": "embedded",
                     "instance_id": "test-id",
                     "started_at": 0,
                     "version": "8.2.0",
@@ -606,9 +569,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == (
-            f"ha-mcp 8.2.0 · mode d’installation : {deployment_mode}"
-        )
+        assert _footer_text(result) == ("ha-mcp 8.2.0 · mode d’installation : embedded")
 
     def test_version_omitted_when_info_response_lacks_version(
         self, settings_script: str
@@ -636,7 +597,7 @@ class TestVersionFooter:
             invoke="await new Promise(r => setTimeout(r, 200));",
         )
         _assert_clean_init(result)
-        assert self._footer_text(result) == ""
+        assert _footer_text(result) == ""
 
 
 class TestXssGuard:
@@ -1066,46 +1027,11 @@ class TestSaveFeatureFlagJsonParseFallback:
 # ---------------------------------------------------------------------------
 
 
-def _policy_panel_dom() -> str:
-    """MIN_DOM stub plus the elements the policy tab queries.
-
-    The script binds top-level handlers on policy-master-toggle /
-    policy-save-global-btn (covered by MIN_DOM), but the bodies of
-    policyLoadConfig / policyLoadPending fetch and write into
-    policy-* sub-elements that don't appear in MIN_DOM. Add the
-    minimum set so the policy-tab invocations don't throw on missing
-    elements when we exercise them directly.
-    """
-    extras = """
-      <div id="policy-pending-list" class="backup-empty"></div><div id="policy-pending-announcement"></div>
-      <div id="policy-load-error" style="display:none"></div>
-      <h3 id="policy-rules-title"></h3>
-      <div id="policy-rules-empty" style="display:none"></div>
-      <div id="policy-rules-list"></div>
-      <select id="policy-rule-effect">
-        <option value="require_approval"></option><option value="allow"></option>
-      </select>
-      <span id="policy-global-save-status"></span>
-      <input id="policy-wait-seconds" />
-      <input id="policy-ttl-minutes" />
-      <input id="policy-event-decisions-toggle" type="checkbox" />
-      <input id="policy-decision-pin" type="password" />
-      <div class="feature-locked-note" id="policy-pin-status"></div>
-      <div class="pin-notice" id="policyUnknownNotice"></div>
-      <div class="feature-locked-note" id="policy-master-locked"></div>
-      <div class="feature-locked-note" id="policy-manage-tool-locked"></div>
-    """
-    return MIN_DOM.replace("</body>", extras + "</body>")
-
-
 def _server_503_body() -> str:
     """The exact 503 body the server sends, not a copy of it.
 
     A hand-written fixture drifts, and drifts in the direction that keeps its
-    own assertion passing: the first two copies of this paragraph in this file
-    both dropped the sentence naming the three causes and wrote ``addon log``
-    where the server writes ``app (add-on) log``, so an assertion on
-    ``addon log`` passed only because the fixture was wrong.
+    own assertion passing.
     """
     from ha_mcp.settings_ui import POLICY_UNAVAILABLE_MESSAGE
 
@@ -1216,7 +1142,7 @@ class TestPolicyTabFlow:
                 continue
             try:
                 body = json.loads(raw)
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 continue
             flags = body.get("flags") if isinstance(body, dict) else None
             if (
@@ -1288,7 +1214,7 @@ class TestPolicyTabFlow:
                 continue
             try:
                 body = json.loads(f.get("body", ""))
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 continue
             flags = body.get("flags") if isinstance(body, dict) else None
             if (
@@ -2021,10 +1947,9 @@ class TestPolicyTabFlow:
     def test_pending_list_shows_server_message_when_feature_on_but_503(
         self, settings_script: str
     ) -> None:
-        """Feature is on but the queue is unreachable (sidecar mode or
-        ImportError at startup). The server's 503 message should
-        propagate verbatim — it names which cause applied — instead of
-        the generic "feature off" text."""
+        """Feature is on but the queue is unreachable (sidecar mode). The
+        server's 503 message should propagate verbatim instead of the generic
+        "feature off" text."""
         fetches = {
             **DEFAULT_FETCHES,
             "/api/settings/features": {
@@ -2065,15 +1990,6 @@ class TestPolicyTabFlow:
 # ---------------------------------------------------------------------------
 
 
-def _localized_policy_dom(locale: str) -> str:
-    """Policy-tab DOM carrying ``locale``'s catalog as the i18n payload."""
-    from ha_mcp.settings_ui._i18n import build_payload, serialize_payload
-
-    payload = serialize_payload(build_payload(locale))
-    element = f'<script id="ha-mcp-i18n" type="application/json">{payload}</script>'
-    return _policy_panel_dom().replace("</body>", element + "</body>")
-
-
 def _already_decided_cases() -> list[tuple[str, str]]:
     """Every (non-English locale, decided outcome) pair the 409 can produce.
 
@@ -2081,10 +1997,12 @@ def _already_decided_cases() -> list[tuple[str, str]]:
     here as new cases instead of as untested copy.
     """
     from ha_mcp.policy.approval_queue import Decision
-    from ha_mcp.settings_ui._i18n import CATALOGS, DEFAULT_LOCALE
-    from ha_mcp.settings_ui._locale_policy import BEST_EFFORT_LOCALES
+    from ha_mcp.settings_ui import build_payload, select_locale
+    from ha_mcp.settings_ui.locale_policy import BEST_EFFORT_LOCALES
 
-    locales = sorted(set(CATALOGS) - {DEFAULT_LOCALE} - BEST_EFFORT_LOCALES)
+    default = select_locale()
+    served = {language["code"] for language in build_payload(default)["languages"]}
+    locales = sorted(served - {default} - BEST_EFFORT_LOCALES)
     outcomes = sorted(set(get_args(Decision)) - {"pending"})
     # Both sides are discovered, so either emptying out collects zero cases
     # and the class below passes without driving the handler once.
@@ -2208,9 +2126,10 @@ class TestAmbiguousSaveAcrossToggles:
 
         Reverting here would contradict the server, and the message that
         goes with a revert ("still has the previous value") would be false.
-        The restart banner must also be armed: these flags gate tool
-        registration at startup, and the success toast auto-dismisses.
+        A flag that gates tool registration at startup also needs the restart
+        banner; the policy switch applies right away and needs none.
         """
+        live = flag == "enable_tool_security_policies"
         result = run_script(
             settings_script,
             initial_html=_policy_panel_dom(),
@@ -2241,13 +2160,13 @@ class TestAmbiguousSaveAcrossToggles:
             f"[{case}/{flag}] must not claim the server kept the previous "
             f"value when it did not: {tag}"
         )
-        assert 'data-restart="true"' in tag, (
-            f"[{case}/{flag}] a landed write needs the restart banner — the "
-            f"toast alone auto-dismisses in 4s: {tag}"
+        assert f'data-restart="{str(not live).lower()}"' in tag, (
+            f"[{case}/{flag}] a landed write shows the banner if it needs one: {tag}"
         )
         # Positive, not just the absence of the wrong message: this branch
         # exists to say the save landed, and nothing else pins that it does.
-        assert "Saved. Restart required." in tag, (
+        saved = "Saved." if live else "Saved. Restart required."
+        assert f'data-msg="{saved}"' in tag, (
             f"[{case}/{flag}] a landed write must say so: {tag}"
         )
 
@@ -2375,8 +2294,8 @@ class TestAmbiguousSaveAcrossToggles:
             f"[{flag}] a refusal leaves the server's value KNOWN, so the "
             f"switch stays editable rather than going unknown: {tag}"
         )
-        assert "did not save" in tag, (
-            f"[{flag}] the revert must say the server kept the previous value: {tag}"
+        assert 'data-msg="Save failed: nope"' in tag, (
+            f"[{flag}] the revert must give the server's reason: {tag}"
         )
 
 
@@ -2397,8 +2316,6 @@ class TestAlreadyDecidedCopy:
     def test_alert_shows_the_catalog_word_and_never_the_enum(
         self, settings_script: str, locale: str, outcome: str
     ) -> None:
-        from ha_mcp.settings_ui._i18n import CATALOGS
-
         fetches = {
             **DEFAULT_FETCHES,
             "/api/policy/approve": {
@@ -2419,7 +2336,7 @@ class TestAlreadyDecidedCopy:
             f"expected the single 409 alert; got {result.alerts}"
         )
         alert = result.alerts[0]
-        messages = CATALOGS[locale]["messages"]
+        messages = catalog_messages(locale)
         word = messages[f"policies.pending.decision.{outcome}"]
         # Whole sentence, not containment: the host a containment check
         # searches is that same catalog value with the word already
@@ -2492,12 +2409,10 @@ class TestDecideUnavailableCopy:
     def test_flag_known_off_shows_the_translated_off_message(
         self, settings_script: str
     ) -> None:
-        from ha_mcp.settings_ui._i18n import CATALOGS
-
         result = self._decide_under_503(settings_script, enabled=False)
         _assert_clean_init(result)
 
-        expected = CATALOGS["it"]["messages"]["policies.pending.disabled"]
+        expected = catalog_messages("it")["policies.pending.disabled"]
         assert result.alerts == [expected], (
             f"expected the Italian off-message {expected!r}; got {result.alerts}. "
             "A user who simply turned the feature off is being told to read the "
@@ -2528,8 +2443,6 @@ class TestDecideUnavailableCopy:
         server message to the branch, so it would shadow the catalog line and
         alert a bare ``HTTP 503`` in every language.
         """
-        from ha_mcp.settings_ui._i18n import CATALOGS
-
         result = self._decide_under_503(
             settings_script,
             enabled=True,
@@ -2540,7 +2453,7 @@ class TestDecideUnavailableCopy:
         )
         _assert_clean_init(result)
 
-        expected = CATALOGS["it"]["messages"]["policies.pending.unavailable"]
+        expected = catalog_messages("it")["policies.pending.unavailable"]
         assert result.alerts == [expected], (
             f"expected the Italian unavailable line {expected!r}; got "
             f"{result.alerts}. Anything else here is untranslated text — or the "
@@ -4033,7 +3946,7 @@ class TestBetaBlockRendersAtBottom:
             )
             # Without a clean container slice we can't prove leakage —
             # but featuresBody is the only other plausible destination
-            # and renderFeatureFlags wipes both with .innerHTML = ''.
+            # of renderFeatureFlags.
             fb_match = re.search(
                 r'<tbody id="featuresBody">(.*?)</tbody>', result.dom, re.DOTALL
             )
@@ -4059,12 +3972,13 @@ class TestBetaBlockRendersAtBottom:
         Asserted against the production HTML (the header lives in the
         static panel-server markup, not in any JS-rendered container).
         """
-        from ha_mcp.settings_ui import _SETTINGS_HTML
+        from ha_mcp.settings_ui import render_settings_html
 
-        assert "Beta features (dangerous)" in _SETTINGS_HTML, (
+        page = render_settings_html()
+        assert "Beta features (dangerous)" in page, (
             "beta section heading copy missing or changed in production HTML"
         )
-        assert "beta-section-title" in _SETTINGS_HTML, (
+        assert "beta-section-title" in page, (
             "beta section title class missing in production HTML"
         )
 
@@ -4546,12 +4460,12 @@ class TestBetaBlockRendersAtBottom:
         ]
         assert len(posts) == 0, f"a NaN/empty number field must not POST; got {posts}"
 
-    def test_advanced_autosave_partitions_addon_and_file_batches(
+    def test_advanced_autosave_sends_app_and_file_settings_separately(
         self, settings_script: str
     ) -> None:
         """Editing an addon-origin and a file-origin field in one debounce
-        window posts TWO separate batches; no batch mixes origins (the server
-        500s on a mixed batch)."""
+        window posts them separately (the server 500s on a request that mixes
+        them)."""
         file_field = {
             "field": "fuzzy_threshold",
             "env_var": "FUZZY_THRESHOLD",
@@ -4609,17 +4523,17 @@ class TestBetaBlockRendersAtBottom:
             if "/api/settings/advanced" in f["url"] and f["method"] == "POST"
         ]
         assert len(posts) == 2, (
-            f"expected two batches (file + addon); got {len(posts)}: {posts}"
+            f"expected two saves (file + addon); got {len(posts)}: {posts}"
         )
         bodies = [json.loads(p["body"]) for p in posts]
         for b in bodies:
             assert not ("fuzzy_threshold" in b and "timeout" in b), (
-                f"a batch mixed addon + file origins (server would 500): {b}"
+                f"a save mixed addon + file origins (server would 500): {b}"
             )
         assert any("fuzzy_threshold" in b for b in bodies), (
-            "file field missing from any batch"
+            "file field missing from any save"
         )
-        assert any("timeout" in b for b in bodies), "addon field missing from any batch"
+        assert any("timeout" in b for b in bodies), "addon field missing from any save"
 
     def test_beta_master_help_text_contains_danger_warning(
         self, settings_script: str
@@ -4650,8 +4564,8 @@ class TestBetaBlockRendersAtBottom:
         )
 
 
-class TestBetaMasterToggleLiveRender:
-    """JSDOM coverage for live re-render on master flip."""
+class TestBetaMasterToggleLocksInPlace:
+    """JSDOM coverage for live dimming on master flip."""
 
     def _flags_payload(self, master_value: bool) -> dict:
         return {
@@ -5268,11 +5182,11 @@ class TestStrictMandatoryBpsSubFlagNesting:
             "sub-row <input> must be interactive when the parent is on"
         )
 
-    def test_parent_flip_live_rerenders_subrow(self, settings_script: str) -> None:
+    def test_parent_flip_locks_the_subrow(self, settings_script: str) -> None:
         """Render with the parent ON, then flip enable_mandatory_bps OFF via a
         DOM change event: the strict sub-row must dim + its <input> disable
-        synchronously (the parent's change handler mutates the live cache and
-        re-renders), and flipping the parent back ON must re-enable it. Guards
+        synchronously (the parent's change handler locks the nested rows in
+        place), and flipping the parent back ON must re-enable it. Guards
         the live-toggle UX that a page reload would otherwise mask."""
         result = run_script(
             settings_script,
@@ -5407,7 +5321,7 @@ class TestReadOnlyModeToggle:
                 continue
             try:
                 body = json.loads(raw)
-            except (json.JSONDecodeError, TypeError):
+            except json.JSONDecodeError, TypeError:
                 continue
             flags = body.get("flags") if isinstance(body, dict) else None
             if isinstance(flags, dict) and flags.get("read_only_mode") is True:
@@ -5698,7 +5612,7 @@ class TestTablistAndStatusBehavior:
     """Behavioural coverage for the #1596 a11y JS — the ARIA tablist
     (aria-selected + roving tabindex sync, keyboard navigation) and the
     failure-path role=alert toggling. The static-markup tests in
-    test_settings_ui.py only assert the affordances exist; these drive the
+    test_settings_ui_page.py only assert the affordances exist; these drive the
     handlers and assert they actually behave.
     """
 
@@ -5941,17 +5855,6 @@ class TestToastFeedback:
             f"reused toast was removed by stale timer: {result.dom[-600:]}"
         )
         assert ">second<" in result.dom, result.dom[-600:]
-
-
-def _probe(result: HarnessResult, attr: str) -> str | None:
-    """Read a ``data-<attr>`` value stamped onto an element in result.dom.
-
-    The JS behaviour tests stash assertion data into data-* attributes
-    (live, before the fake clock advances past toast auto-dismiss). This
-    pulls the value back out without depending on attribute order.
-    """
-    m = re.search(rf'data-{attr}="([^"]*)"', result.dom)
-    return m.group(1) if m else None
 
 
 class TestModalFocusTrap:
@@ -6544,11 +6447,12 @@ class TestGoogleFontsRemoved:
     """
 
     def test_settings_html_has_no_google_fonts_or_preconnect(self) -> None:
-        from ha_mcp.settings_ui import _SETTINGS_HTML
+        from ha_mcp.settings_ui import render_settings_html
 
-        assert "fonts.googleapis.com" not in _SETTINGS_HTML
-        assert "fonts.gstatic.com" not in _SETTINGS_HTML
-        assert "preconnect" not in _SETTINGS_HTML
+        page = render_settings_html()
+        assert "fonts.googleapis.com" not in page
+        assert "fonts.gstatic.com" not in page
+        assert "preconnect" not in page
 
 
 class TestAriaLabelledbyOnRenderedInputs:
@@ -7017,7 +6921,7 @@ class TestExtraYamlWriteKeysNesting:
         for row in rows:
             assert "dimmed" in row, f"expected dimmed row: {row}"
         assert re.search(
-            r'<textarea[^>]*disabled[^>]*name="adv:extra_yaml_write_keys"', result.dom
+            r'<textarea[^>]*name="adv:extra_yaml_write_keys"[^>]*disabled', result.dom
         )
 
 

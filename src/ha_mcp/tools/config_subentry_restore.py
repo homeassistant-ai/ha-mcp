@@ -2,13 +2,15 @@
 
 An existing subentry goes through its reconfigure flow, a deleted one through
 its create flow; either is filled form by form as an options restore is
-(:func:`replay_snapshot`). Home Assistant ends a successful reconfigure
-with a ``reconfigure_successful`` abort instead of ``create_entry``.
+(:func:`replay_snapshot`). Home Assistant ends a reconfigure with an abort
+whether or not it saved anything, so the caller's readback decides.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
+from dataclasses import dataclass
 from typing import Any
 
 from .config_entry_flow import (
@@ -21,21 +23,27 @@ from .config_entry_flow import (
     subentry_create_lock,
 )
 from .config_entry_flow_introspect import _FlowType, abort_failed_flow
-from .config_entry_flow_submit import RECONFIGURE_SUCCESS_REASONS
+
+logger = logging.getLogger(__name__)
 
 
+class SubentryRecreationError(OptionsFlowError):
+    """A failed create; ``subentry_id`` is the subentry it added all the same."""
+
+    subentry_id: str | None = None
+
+
+@dataclass
 class _SubentryFlowProgress(_OptionsFlowProgress):
-    """Track a subentry flow, whose reconfigure success reply is an abort."""
+    """Track a subentry flow; a reconfigure ends in an abort either way."""
 
+    reconfigures: bool = False
     operation = "Subentry restore"
 
     def record_reply(self, result: dict[str, Any]) -> None:
-        if (
-            result.get("type") == _FlowType.ABORT
-            and result.get("reason") in RECONFIGURE_SUCCESS_REASONS
-        ):
+        if self.reconfigures and result.get("type") == _FlowType.ABORT:
             self.current_step = result
-            self.apply_status = "applied"
+            self.apply_status = "unknown"
             return
         super().record_reply(result)
 
@@ -47,6 +55,10 @@ class _SubentryFlowProgress(_OptionsFlowProgress):
         )
 
 
+class _RecreationProgress(_SubentryFlowProgress):
+    error_type = SubentryRecreationError
+
+
 def _feed_title_as_name(
     progress: _SubentryFlowProgress, step: dict[str, Any], title: str | None
 ) -> None:
@@ -54,8 +66,7 @@ def _feed_title_as_name(
 
     Many subentry flows (Kitchen Sink's entity, the conversation agents) pop
     the form's ``name`` into the subentry title, so the snapshot's data never
-    holds it; without this the recreated subentry would carry the form's
-    default name, or the form would refuse a required one.
+    holds it; without this a form would refuse a required one.
     """
     schema = step.get("data_schema")
     declared = (
@@ -83,9 +94,13 @@ async def _walk_snapshot(
         progress.start(initial_step)
         _feed_title_as_name(progress, initial_step, title)
         result = await replay_snapshot(client, progress, initial_step)
-        # A reconfigure ends in its success abort, a creation in create_entry.
-        wanted = _FlowType.ABORT if subentry_id is not None else _FlowType.CREATE_ENTRY
-        if result.get("type") != wanted or progress.apply_status != "applied":
+        if progress.reconfigures:
+            if result.get("type") != _FlowType.ABORT:
+                raise progress.failure()
+        elif (
+            result.get("type") != _FlowType.CREATE_ENTRY
+            or progress.apply_status != "applied"
+        ):
             raise progress.failure()
     except (Exception, asyncio.CancelledError) as err:
         failure = err if isinstance(err, OptionsFlowError) else progress.failure()
@@ -110,6 +125,7 @@ async def restore_config_subentry(
     title: str | None = None,
 ) -> dict[str, Any]:
     """Reconfigure the subentry to ``data``; ``stored`` is its current data.
+    ``flow_end`` in the result is Core's abort that ended the flow.
 
     A snapshot field none of the reconfigure forms offers must still equal the
     stored value. When Home Assistant marks the last form (``last_step``) that
@@ -117,9 +133,36 @@ async def restore_config_subentry(
     subentry flows) is applied and verified by readback.
     Raises :class:`OptionsFlowError` with apply knowledge on failure.
     """
-    progress = _SubentryFlowProgress(entry_id, config=dict(data), fixed=stored)
+    progress = _SubentryFlowProgress(
+        entry_id, config=dict(data), fixed=stored, reconfigures=True
+    )
     await _walk_snapshot(client, progress, subentry_type, subentry_id, title)
-    return {"success": True, "entry_id": entry_id, "subentry_id": subentry_id}
+    ended = progress.current_step
+    return {
+        "success": True,
+        "entry_id": entry_id,
+        "subentry_id": subentry_id,
+        # Core ends a reconfigure with an abort either way: whether it applied
+        # is not known until the readback.
+        "apply_status": progress.apply_status,
+        # Core's abort, which a mismatched readback is explained by.
+        "flow_end": {
+            key: ended[key]
+            for key in ("reason", "description", "description_placeholders")
+            if ended.get(key) is not None
+        },
+    }
+
+
+async def _aborted_unfinished(client: Any, flow_id: str) -> bool:
+    """Whether a failed create's flow was still open, and is now aborted. Core
+    adds the subentry as it closes the flow, never for an aborted one."""
+    try:
+        await client.abort_config_subentry_flow(flow_id)
+    except Exception:
+        logger.debug("Flow %s was not aborted", flow_id, exc_info=True)
+        return False
+    return True
 
 
 async def recreate_config_subentry(
@@ -131,16 +174,29 @@ async def recreate_config_subentry(
 ) -> dict[str, Any]:
     """Create a deleted subentry again from its data; a field no form takes is
     refused before a form Home Assistant marks as last."""
-    progress = _SubentryFlowProgress(entry_id, config=dict(data), fixed={})
+    progress = _RecreationProgress(entry_id, config=dict(data), fixed={})
     async with subentry_create_lock(entry_id):
         before = await _subentry_ids(client, entry_id)
         if before is None:
             # Without the listing the new subentry could not be identified.
             raise progress.failure()
-        await _walk_snapshot(client, progress, subentry_type, None, title)
+        try:
+            await _walk_snapshot(client, progress, subentry_type, None, title)
+        except SubentryRecreationError as err:
+            if (
+                err.apply_status == "unknown"
+                and err.flow_id
+                and await _aborted_unfinished(client, err.flow_id)
+            ):
+                progress.apply_status = "not_applied"
+                raise progress.failure() from err
+            if err.apply_status != "not_applied":
+                # Under the lock, so not another create's subentry.
+                err.subentry_id = await _created_subentry_id(client, entry_id, before)
+            raise
         subentry_id = await _created_subentry_id(client, entry_id, before)
     if subentry_id is None:
-        raise OptionsFlowError(
+        raise SubentryRecreationError(
             "Subentry recreation returned no new identity",
             apply_status="applied",
             entry_id=entry_id,

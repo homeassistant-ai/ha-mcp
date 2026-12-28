@@ -2,18 +2,25 @@
 
 from __future__ import annotations
 
-import json
-from typing import Any, NoReturn
+from typing import NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..client.rest_client import HomeAssistantAuthError
-from ..errors import ErrorCode, create_error_response, get_error_code, get_error_message
+from ..client.rest_client import (
+    HomeAssistantAuthError,
+    HomeAssistantCommandError,
+)
+from ..error_wording import (
+    dashboard_save_in_recovery_mode,
+    dashboard_save_not_supported,
+)
+from ..errors import ErrorCode, create_error_response
 from .dashboard_read_errors import CONFIG_NOT_FOUND_CODE
 from .helpers import (
     exception_to_structured_error,
     extract_tool_error_message,
     raise_tool_error,
+    tool_error_ha_code,
 )
 
 _MODE_SUGGESTIONS = [
@@ -32,6 +39,15 @@ _EDIT_SUGGESTIONS = {
         "Check that HA-MCP and the custom component support the same command format",
     ],
     "strategy_conversion": [
+        (
+            "This is Home Assistant's own notice. Show it to the user; once "
+            "they accept, repeat the call with take_control=True"
+        ),
+        "Keep a strategy configuration when updating this dashboard",
+    ],
+    "frontend_indexing": ["Nothing was changed. Ask again in a minute"],
+    # The route without the component, which cannot read that notice.
+    "strategy_needs_component": [
         "Use 'Take Control' in the Home Assistant interface to convert it",
         "Keep a strategy configuration when updating this dashboard",
     ],
@@ -76,6 +92,8 @@ def raise_dashboard_edit_error(
         "yaml_not_supported": ErrorCode.VALIDATION_FAILED,
         "unsupported_mode": ErrorCode.VALIDATION_FAILED,
         "strategy_conversion": ErrorCode.VALIDATION_FAILED,
+        "strategy_needs_component": ErrorCode.VALIDATION_FAILED,
+        "frontend_indexing": ErrorCode.TIMEOUT_OPERATION,
         "not_found": ErrorCode.RESOURCE_NOT_FOUND,
         "unauthorized": ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
         "invalid_format": ErrorCode.VALIDATION_FAILED,
@@ -91,7 +109,7 @@ def raise_dashboard_edit_error(
     if code == "conflict" and action == "set" and hash_supplied:
         suggestions = [
             *suggestions,
-            "For a full replacement, omit config_hash to force replace",
+            "To overwrite deliberately, omit config_hash and pass force_replace=true",
         ]
     if code == "write_outcome_unknown":
         message = f"Dashboard write outcome unknown: {message}"
@@ -117,7 +135,7 @@ def raise_dashboard_edit_unsent(
     """Raise for an edit that failed before anything was sent; a token rejected
     on connect (the error itself or its ``__cause__``) is reported as that auth
     error instead of under the code ``reason`` maps to. That includes a token
-    rejected on this call's capability probe; a probe failure cached by an
+    rejected on this call's handshake; a probe failure cached by an
     earlier call arrives without a cause and keeps ``reason``'s code."""
     auth = exc if isinstance(exc, HomeAssistantAuthError) else exc.__cause__
     if isinstance(auth, HomeAssistantAuthError):
@@ -138,13 +156,9 @@ def raise_dashboard_edit_fetch_error(
     exc: ToolError, url_path: str, action: str
 ) -> NoReturn:
     """Only Core's explicit config_not_found means an absent dashboard/config."""
-    try:
-        data = json.loads(str(exc))
-    except (ValueError, TypeError):
-        data = None
     reason = (
         "not_found"
-        if isinstance(data, dict) and data.get("ha_error_code") == CONFIG_NOT_FOUND_CODE
+        if tool_error_ha_code(exc) == CONFIG_NOT_FOUND_CODE
         else "load_failed"
     )
     raise_dashboard_edit_error(
@@ -153,7 +167,7 @@ def raise_dashboard_edit_fetch_error(
 
 
 def raise_known_dashboard_save_rejection(
-    response: dict[str, Any], url_path: str, action: str
+    refusal: HomeAssistantCommandError, url_path: str, action: str
 ) -> None:
     """Translate definite Core rejections; leave all other save errors unchanged.
 
@@ -162,13 +176,12 @@ def raise_known_dashboard_save_rejection(
     YAML) with HomeAssistantError("Not supported"), encoded as code "error".
     Require both that code and exact message: recovery-mode failures differ.
     """
-    code = response.get("error_code") or get_error_code(response)
-    message = get_error_message(response) or "Dashboard save rejected"
+    code, message = refusal.code, str(refusal)
     if code in {"unauthorized", "invalid_format"}:
         raise_dashboard_edit_error(url_path, code, message, False, action)
     if code == CONFIG_NOT_FOUND_CODE:
         raise_dashboard_edit_error(url_path, "not_found", message, False, action)
-    if code == "error" and message.removeprefix("Command failed: ") == "Not supported":
+    if code == "error" and dashboard_save_not_supported(message):
         raise_dashboard_edit_error(
             url_path,
             "unsupported_mode",
@@ -176,10 +189,25 @@ def raise_known_dashboard_save_rejection(
             False,
             action,
         )
-    if (
-        code == "error"
-        and message.removeprefix("Command failed: ")
-        == "Saving not supported in recovery mode"
-    ):
+    if code == "error" and dashboard_save_in_recovery_mode(message):
         # LovelaceStorage checks recovery mode before changing its live config.
         raise_dashboard_edit_error(url_path, "recovery_mode", message, False, action)
+
+
+def raise_unverified_replacement(url_path: str, exc: ToolError) -> NoReturn:
+    """Refuse a replacement whose current config cannot be read."""
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.SERVICE_CALL_FAILED,
+            "Cannot verify the current dashboard config before full replacement",
+            details=extract_tool_error_message(exc),
+            suggestions=["Retry; details names why the read failed"],
+            context={
+                "action": "set",
+                "url_path": url_path,
+                "reason": "load_failed",
+                "write_committed": False,
+                "post_write_verified": False,
+            },
+        )
+    )

@@ -1,4 +1,6 @@
+from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from starlette.applications import Starlette
@@ -37,6 +39,13 @@ def make_app(tmp_path: Path, queue: ApprovalQueue) -> TestClient:
         ]
     )
     return TestClient(app)
+
+
+def decision_of(queue: ApprovalQueue, token: str) -> str:
+    """The decision the queue holds for ``token``, which it must still hold."""
+    entry = queue.get(token)
+    assert entry is not None
+    return entry.decision
 
 
 def test_get_config_returns_default(tmp_path):
@@ -88,7 +97,7 @@ def test_approve_flow(tmp_path):
 
     r = c.post("/api/policy/approve", json={"token": entry.token})
     assert r.status_code == 200
-    assert queue.get(entry.token).decision == "approved"
+    assert decision_of(queue, entry.token) == "approved"
 
 
 def test_approve_unknown_token_404(tmp_path):
@@ -103,7 +112,7 @@ def test_deny_flow(tmp_path):
     c = make_app(tmp_path, queue)
     r = c.post("/api/policy/deny", json={"token": entry.token})
     assert r.status_code == 200
-    assert queue.get(entry.token).decision == "denied"
+    assert decision_of(queue, entry.token) == "denied"
 
 
 def test_approve_bad_json_body_400(tmp_path):
@@ -175,7 +184,90 @@ def test_approve_then_deny_returns_409(tmp_path):
     assert c.post("/api/policy/approve", json={"token": entry.token}).status_code == 200
     r = c.post("/api/policy/deny", json={"token": entry.token})
     assert r.status_code == 409
-    assert queue.get(entry.token).decision == "approved"
+    assert decision_of(queue, entry.token) == "approved"
+
+
+@pytest.mark.parametrize(
+    ("route", "decided"), [("approve", "approved"), ("deny", "denied")]
+)
+def test_one_request_decides_only_the_listed_tokens(tmp_path, route, decided):
+    """Approve all sends the tokens the page showed. A request that is not in
+    that list was never shown to the person deciding, so it stays pending."""
+    queue = ApprovalQueue()
+    shown = [
+        queue.create("ha_x", f"hash-{i}", {"n": i}, ttl_minutes=5) for i in range(2)
+    ]
+    arrived_later = queue.create("ha_x", "hash-later", {}, ttl_minutes=5)
+    c = make_app(tmp_path, queue)
+
+    tokens = [entry.token for entry in shown]
+    r = c.post(f"/api/policy/{route}", json={"tokens": tokens})
+
+    assert r.status_code == 200
+    assert r.json()["results"] == dict.fromkeys(tokens, "applied")
+    assert [decision_of(queue, token) for token in tokens] == [decided, decided]
+    assert decision_of(queue, arrived_later.token) == "pending"
+
+
+def test_a_batch_reports_what_became_of_each_token(tmp_path, freezer):
+    """One stale card must not fail the rest of the batch, and the page has
+    to say which requests the click did not reach."""
+    queue = ApprovalQueue()
+    pending = queue.create("ha_x", "hash-pending", {}, ttl_minutes=5)
+    denied = queue.create("ha_x", "hash-denied", {}, ttl_minutes=5)
+    queue.deny(denied.token)
+    expired = queue.create("ha_x", "hash-expired", {}, ttl_minutes=1)
+    freezer.tick(timedelta(minutes=2))
+    c = make_app(tmp_path, queue)
+
+    r = c.post(
+        "/api/policy/approve",
+        json={"tokens": [pending.token, denied.token, expired.token, "never-issued"]},
+    )
+
+    assert r.status_code == 200
+    assert r.json()["results"] == {
+        pending.token: "applied",
+        denied.token: "already_decided",
+        expired.token: "expired",
+        "never-issued": "unknown_token",
+    }
+    assert decision_of(queue, denied.token) == "denied"
+
+
+def test_a_token_listed_twice_is_decided_once(tmp_path):
+    """Deciding it a second time would report the approval that just landed
+    as one the click did not reach."""
+    queue = ApprovalQueue()
+    entry = queue.create("ha_x", "deadbeef", {}, ttl_minutes=5)
+    c = make_app(tmp_path, queue)
+
+    r = c.post("/api/policy/approve", json={"tokens": [entry.token, entry.token]})
+
+    assert r.json()["results"] == {entry.token: "applied"}
+
+
+@pytest.mark.parametrize(
+    "body_for",
+    [
+        lambda live: {"tokens": live},
+        lambda live: {"tokens": []},
+        lambda live: {"tokens": [live, 7]},
+        lambda live: {"tokens": [live, ""]},
+        lambda live: {"tokens": [live], "token": live},
+    ],
+    ids=["not-a-list", "empty", "non-string", "blank", "both-forms"],
+)
+def test_a_malformed_batch_decides_nothing(tmp_path, body_for):
+    """A refused batch leaves even its valid tokens undecided."""
+    queue = ApprovalQueue()
+    live = queue.create("ha_x", "deadbeef", {}, ttl_minutes=5).token
+    c = make_app(tmp_path, queue)
+
+    r = c.post("/api/policy/approve", json=body_for(live))
+
+    assert r.status_code == 400
+    assert decision_of(queue, live) == "pending"
 
 
 def test_get_config_returns_500_when_policy_corrupt(tmp_path):
@@ -498,11 +590,12 @@ def test_removing_the_pin_with_the_toggle_already_off_touches_no_policy(
 
     saves: list[object] = []
     real_save = handlers.save_policy
-    monkeypatch.setattr(
-        handlers,
-        "save_policy",
-        lambda *a, **k: (saves.append(a), real_save(*a, **k))[1],
-    )
+
+    def counted_save(*args: Any, **kwargs: Any) -> Any:
+        saves.append(args)
+        return real_save(*args, **kwargs)
+
+    monkeypatch.setattr(handlers, "save_policy", counted_save)
     r = c.delete("/api/policy/decision-pin")
     monkeypatch.undo()
 
@@ -537,11 +630,12 @@ def test_setting_the_pin_does_not_hash_on_the_event_loop(
 
     Verification already runs in one; creation ran on the loop, where a
     quarter-second of pure CPU blocks every other request the server is
-    serving. Pinned by the thread identity the hashing actually runs on.
+    serving. Pinned by the thread identity ``set_pin``, which derives and
+    writes the hash, actually runs on.
     """
     import threading
 
-    from ha_mcp.policy import decision_pin, handlers
+    from ha_mcp.policy import handlers
 
     c = make_app(tmp_path, ApprovalQueue())
     # The event-loop thread is NOT this test's thread: the test client runs
@@ -557,14 +651,14 @@ def test_setting_the_pin_does_not_hash_on_the_event_loop(
         return real_validate(*args, **kwargs)
 
     hashed_on: list[int] = []
-    real_derive = decision_pin._derive
+    real_set_pin = handlers.set_pin
 
     def note_hash_thread(*args, **kwargs):
         hashed_on.append(threading.get_ident())
-        return real_derive(*args, **kwargs)
+        return real_set_pin(*args, **kwargs)
 
     monkeypatch.setattr(handlers, "validate_pin", note_loop_thread)
-    monkeypatch.setattr(decision_pin, "_derive", note_hash_thread)
+    monkeypatch.setattr(handlers, "set_pin", note_hash_thread)
     r = c.post("/api/policy/decision-pin", json={"pin": "2468"})
     monkeypatch.undo()
 
@@ -573,7 +667,7 @@ def test_setting_the_pin_does_not_hash_on_the_event_loop(
     assert loop_thread[0] not in hashed_on
 
 
-def test_approving_an_expired_request_reports_it_as_unknown(tmp_path):
+def test_approving_an_expired_request_reports_it_as_unknown(tmp_path, freezer):
     """The tab reads the queue first, so an expired entry is simply gone.
 
     ``queue.get`` sweeps on the way in, so by the time the handler would
@@ -582,12 +676,10 @@ def test_approving_an_expired_request_reports_it_as_unknown(tmp_path):
     it changes what a decision arriving on the event bus does, not what
     this endpoint answers.
     """
-    from datetime import UTC, datetime, timedelta
-
     queue = ApprovalQueue()
     c = make_app(tmp_path, queue)
     entry = queue.create("ha_call_service", "h", {}, ttl_minutes=5)
-    entry.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    freezer.tick(timedelta(minutes=6))
 
     r = c.post("/api/policy/approve", json={"token": entry.token})
 

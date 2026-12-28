@@ -1186,47 +1186,6 @@ class TestConfigHashMismatch:
         )
         logger.info("Correct hash accepted — update succeeded")
 
-    async def test_update_without_hash_succeeds(
-        self, mcp_client, cleanup_tracker, test_data_factory
-    ) -> None:
-        """Updates retaining the existing alias do not require config_hash."""
-        # 1. CREATE
-        test_light = await _find_test_light_entity(mcp_client)
-        config = test_data_factory.automation_config(
-            "A6 No Hash Test",
-            trigger=[{"platform": "time", "at": "07:00:00"}],
-            action=[{"service": "light.turn_on", "target": {"entity_id": test_light}}],
-        )
-        create_data = await safe_call_tool(
-            mcp_client, "ha_config_set_automation", {"config": config}
-        )
-        assert create_data.get("success"), f"create failed: {create_data}"
-        automation_entity = create_data.get("entity_id")
-        assert automation_entity, f"no entity_id: {create_data}"
-        cleanup_tracker.track("automation", automation_entity)
-
-        # 2. UPDATE without config_hash, retaining the same alias.
-        await wait_for_automation(mcp_client, automation_entity)
-        update_config = test_data_factory.automation_config(
-            "A6 No Hash Test Updated",
-            trigger=[{"platform": "time", "at": "08:00:00"}],
-            action=[{"service": "light.turn_on", "target": {"entity_id": test_light}}],
-        )
-        update_config["alias"] = config["alias"]
-        result = await safe_call_tool(
-            mcp_client,
-            "ha_config_set_automation",
-            {
-                "entity_id": automation_entity,
-                "config": update_config,
-                # config_hash intentionally omitted — guard must not fire
-            },
-        )
-        assert result.get("success") is True, (
-            f"update without config_hash should succeed: {result}"
-        )
-        logger.info("Update without config_hash succeeded — guard correctly skipped")
-
 
 @pytest.mark.asyncio
 @pytest.mark.automation

@@ -12,6 +12,7 @@ import logging
 import pytest
 
 from ..utilities.assertions import assert_mcp_success, safe_call_tool
+from ..utilities.topology import component_surface_available
 from ..utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -190,15 +191,6 @@ async def test_deep_search_dashboard_type(mcp_client):
         assert found, "Should find our specific test dashboard"
         logger.info(f"Dashboard search found {len(dashboards)} matching dashboard(s)")
 
-        # Issue #2008: the dashboard surface is legacy-only, so the request
-        # must be routed there silently — never bounced off the ha_mcp_tools
-        # component's search schema into a warning-laden fallback. Asserted
-        # here against the real component in the lanes that install it.
-        warnings = data.get("warnings", [])
-        assert not any("component search path failed" in w for w in warnings), (
-            f"dashboard search must not hit the component search command: {warnings}"
-        )
-
     finally:
         await safe_call_tool(
             mcp_client,
@@ -267,7 +259,7 @@ async def test_deep_search_dashboard_not_in_default(mcp_client):
 
 @pytest.mark.asyncio
 async def test_search_entities_exact_match_default(mcp_client):
-    """Test that ha_search uses exact match by default."""
+    """The default search: Home Assistant's own with the component, else exact."""
     logger.info("Testing ha_search with exact_match=True (default)")
 
     result = await mcp_client.call_tool(
@@ -278,9 +270,9 @@ async def test_search_entities_exact_match_default(mcp_client):
     data = data_raw.get("data", data_raw)
 
     assert data.get("success") is True
-    assert data.get("search_type") == "exact_match", (
-        f"Default should use exact_match, got '{data.get('search_type')}'"
-    )
+    assert data.get("search_type") == (
+        "name_search" if component_surface_available() else "exact_match"
+    ), data
     logger.info(
         f"Search returned {len(data.get('entities', []))} results with exact match"
     )

@@ -1,19 +1,18 @@
 """E2E smoke tests for Assist pipeline tools."""
 
 import asyncio
-import logging
+import json
 import time
+import uuid
 
 import pytest
 
 from ...utilities.assertions import (
     MCPAssertions,
-    assert_mcp_success,
     safe_call_tool,
 )
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_entity_state
-
-logger = logging.getLogger(__name__)
 
 # Budget for a freshly exposed entity to become matchable by the conversation
 # agent.
@@ -22,153 +21,19 @@ _INTENT_MATCH_TIMEOUT = 20
 
 @pytest.mark.core
 class TestAssistPipeline:
-    """Test Assist pipeline read and write tools."""
+    """ha_manage_pipeline over MCP against a live Home Assistant."""
 
-    async def test_get_assist_pipeline_list(self, mcp_client):
-        """Assist pipeline listing succeeds when HA exposes the pipeline API."""
-        logger.info("Testing ha_manage_pipeline list path...")
+    async def test_a_run_executes_a_matched_intent(self, mcp_client, cleanup_tracker):
+        """A matched sentence run through the preferred pipeline turns on a
+        throwaway helper through the built-in agent of a running Home
+        Assistant, over the MCP transport.
 
-        data = await safe_call_tool(
-            mcp_client, "ha_manage_pipeline", {"action": "list"}
-        )
-        if data.get("success") is not True:
-            pytest.skip(f"Assist pipeline websocket API unavailable: {data}")
-
-        assert "count" in data
-        assert isinstance(data["pipelines"], list)
-        assert data["count"] == len(data["pipelines"])
-
-    async def test_set_preferred_assist_pipeline_idempotent_roundtrip(self, mcp_client):
-        """Setting the current preferred pipeline again is an idempotent write."""
-        logger.info("Testing preferred Assist pipeline idempotent roundtrip...")
-
-        list_data = await safe_call_tool(
-            mcp_client, "ha_manage_pipeline", {"action": "list"}
-        )
-        if list_data.get("success") is not True:
-            pytest.skip(f"Assist pipeline websocket API unavailable: {list_data}")
-
-        preferred = list_data.get("preferred_pipeline")
-        if not preferred:
-            pytest.skip("No preferred Assist pipeline configured")
-
-        set_result = await mcp_client.call_tool(
-            "ha_manage_pipeline",
-            {"action": "set_preferred", "pipeline_id": preferred},
-        )
-        set_data = assert_mcp_success(set_result, "set preferred Assist pipeline")
-
-        assert set_data["pipeline_id"] == preferred
-
-    async def test_set_assist_pipeline_idempotent_update(self, mcp_client):
-        """Updating the preferred pipeline with its current name succeeds."""
-        logger.info("Testing Assist pipeline idempotent update...")
-
-        list_data = await safe_call_tool(
-            mcp_client, "ha_manage_pipeline", {"action": "list"}
-        )
-        if list_data.get("success") is not True:
-            pytest.skip(f"Assist pipeline websocket API unavailable: {list_data}")
-
-        preferred = list_data.get("preferred_pipeline")
-        if not preferred:
-            pytest.skip("No preferred Assist pipeline configured")
-
-        pipeline_data = await safe_call_tool(
-            mcp_client,
-            "ha_manage_pipeline",
-            {"action": "get", "pipeline_id": preferred},
-        )
-        if pipeline_data.get("success") is not True:
-            pytest.skip(f"Preferred Assist pipeline unavailable: {pipeline_data}")
-
-        pipeline = pipeline_data["pipeline"]
-        set_result = await mcp_client.call_tool(
-            "ha_manage_pipeline",
-            {"action": "update", "pipeline_id": preferred, "name": pipeline["name"]},
-        )
-        set_data = assert_mcp_success(set_result, "set Assist pipeline")
-
-        assert set_data["operation"] == "updated"
-        assert set_data["pipeline_id"] == preferred
-        assert set_data["pipeline"]["name"] == pipeline["name"]
-
-    async def test_process_reports_an_unmatched_sentence(self, mcp_client):
-        """A sentence Assist cannot match answers with an error response type.
-
-        Deliberately unmatchable: the process action executes matched intents,
-        so a sentence that reaches an intent would change device state.
-        """
-        logger.info("Testing ha_manage_pipeline process path...")
-
-        # No availability guard here: `conversation` ships with default_config,
-        # which tests/initial_test_state/configuration.yaml loads, so a failure
-        # is the endpoint or this tool regressing, not an absent component.
-        async with MCPAssertions(mcp_client) as mcp:
-            data = await mcp.call_tool_success(
-                "ha_manage_pipeline",
-                {
-                    "action": "process",
-                    "sentence": "zzqx wibble frobnicate the quux",
-                },
-            )
-
-        assert data["operation"] == "process"
-        assert data["response_type"] == "error"
-        assert data["error_code"] == "no_intent_match"
-        assert data["service_calls"] == {"success": [], "failed": []}
-
-    async def test_process_resolves_an_agent_id_home_assistant_accepts(
-        self, mcp_client
-    ):
-        """pipeline_id resolves an agent id the conversation endpoint accepts.
-
-        The resolution reads conversation_engine off the pipeline and sends it
-        as agent_id. Whether HA's own agent_id validator accepts that value is
-        only observable against a real instance: a rejected id is a 400 here,
-        and the mocked unit tests cannot see it. Still an unmatched sentence,
-        so nothing can change state.
-        """
-        logger.info("Testing ha_manage_pipeline process with pipeline_id...")
-
-        list_data = await safe_call_tool(
-            mcp_client, "ha_manage_pipeline", {"action": "list"}
-        )
-        if list_data.get("success") is not True:
-            pytest.skip(f"Assist pipeline websocket API unavailable: {list_data}")
-
-        preferred = list_data.get("preferred_pipeline")
-        if not preferred:
-            pytest.skip("No preferred Assist pipeline configured")
-
-        async with MCPAssertions(mcp_client) as mcp:
-            data = await mcp.call_tool_success(
-                "ha_manage_pipeline",
-                {
-                    "action": "process",
-                    "sentence": "zzqx wibble frobnicate the quux",
-                    "pipeline_id": preferred,
-                },
-            )
-
-        assert data["pipeline_id"] == preferred
-        assert data["agent_id"], f"pipeline_id resolved no agent: {data}"
-        # Which one depends on the configured agent; that HA answered at all is
-        # what proves it accepted the resolved id.
-        assert data["response_type"] in {"error", "action_done", "query_answer"}
-
-    async def test_process_executes_a_matched_intent(self, mcp_client, cleanup_tracker):
-        """A matched sentence runs the intent against a throwaway helper.
-
-        The negative cases above cannot show that the payload HA accepts on the
-        happy path is right, nor that data.success is extracted from a real
-        response — on an error response both keys are absent and the defaults
-        make the assertion pass either way. Blast radius is one input_boolean
+        In the unit tests sentences reach an agent the test registers. Only
+        here does Home Assistant's own agent match, and act on, an entity
+        exposed through ha_set_entity. Blast radius is one input_boolean
         created here, in a per-worker container.
         """
-        logger.info("Testing ha_manage_pipeline process executing an intent...")
-
-        friendly_name = "Assist Process Probe"
+        friendly_name = f"Assist Run Probe {uuid.uuid4().hex[:8]}"
         create_data = await safe_call_tool(
             mcp_client,
             "ha_config_set_helper",
@@ -210,22 +75,27 @@ class TestAssistPipeline:
                 async with MCPAssertions(mcp_client) as mcp:
                     data = await mcp.call_tool_success(
                         "ha_manage_pipeline",
-                        {"action": "process", "sentence": f"turn on {friendly_name}"},
+                        {
+                            "command": "assist_pipeline/run",
+                            "data": {
+                                "start_stage": "intent",
+                                "end_stage": "intent",
+                                "input": {"text": f"turn on {friendly_name}"},
+                            },
+                        },
                     )
+                response = _intent_response(data)
                 if (
-                    data.get("error_code") != "no_intent_match"
+                    response["data"].get("code") != "no_intent_match"
                     or time.monotonic() >= deadline
                 ):
                     break
                 await asyncio.sleep(1)
 
-            assert data["response_type"] == "action_done", f"Intent not run: {data}"
-            assert data["service_calls"]["success"], f"No target reported: {data}"
+            assert response["response_type"] == "action_done", f"Not run: {data}"
             assert entity_id in {
-                target.get("id") for target in data["service_calls"]["success"]
+                target.get("id") for target in response["data"]["success"]
             }, f"{entity_id} missing from the reported targets: {data}"
-            assert data["service_calls"]["failed"] == []
-            assert "warnings" not in data
             assert await wait_for_entity_state(mcp_client, entity_id, "on"), (
                 f"{entity_id} did not turn on"
             )
@@ -242,13 +112,37 @@ class TestAssistPipeline:
                 },
             )
 
-    async def test_process_requires_a_sentence(self, mcp_client):
-        """process without a sentence is rejected before HA is contacted."""
-        logger.info("Testing ha_manage_pipeline process validation...")
 
-        data = await safe_call_tool(
-            mcp_client, "ha_manage_pipeline", {"action": "process"}
+@pytest.mark.core
+@pytest.mark.component_topology
+async def test_a_tool_of_cores_llm_api_is_called_through_the_component(mcp_client):
+    """Core serves no command that calls a tool of an LLM API, so the tool
+    reaches one through the component: listed, described and called with no
+    conversation agent and no MCP server entry set up. Without the component
+    the call says that it needs it."""
+    call = {
+        "llm_api": "homeassistant",
+        "command": "homeassistant__render_template",
+        "data": {"template": "{{ 6 * 7 }}"},
+    }
+    async with MCPAssertions(mcp_client) as mcp:
+        if not component_surface_available():
+            failure = await mcp.call_tool_failure("ha_manage_pipeline", call)
+            assert failure["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+            return
+        listing = await mcp.call_tool_success("ha_manage_pipeline", {})
+        assert {"assist", "homeassistant"} <= listing["llm_apis"].keys()
+        described = await mcp.call_tool_success(
+            "ha_manage_pipeline",
+            {"llm_api": "homeassistant", "command": call["command"]},
         )
+        (row,) = described["llm_api"]["tools"]
+        assert "template" in row["schema"]["properties"]
+        called = await mcp.call_tool_success("ha_manage_pipeline", call)
+    assert "42" in json.dumps(called["result"])
 
-        assert data["success"] is False
-        assert data["error"]["code"] == "VALIDATION_MISSING_PARAMETER"
+
+def _intent_response(data: dict) -> dict:
+    """The conversation response in a run's intent-end event."""
+    (intent_end,) = [e for e in data["events"] if e["type"] == "intent-end"]
+    return intent_end["data"]["intent_output"]["response"]

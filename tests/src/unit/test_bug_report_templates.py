@@ -1,168 +1,277 @@
-"""Unit tests for the ha_report_issue rendering helpers (bug_report_templates)."""
+"""What ha_report_issue renders about the client, its host and the config.
 
-from ha_mcp.tools.bug_report_templates import (
-    _format_client_host_for_template,
-    _format_client_info_for_template,
-    _format_config_toggles_for_template,
-    _generate_search_keywords,
+Each report comes from ``ha_report_issue`` on the server's own client. The
+MCP client identifies itself in its handshake; the transport is the one the
+operator sets in the environment; the launching host app and the request's
+User-Agent come from the process tree and the HTTP request, which a unit test
+does not have, so those two readers answer what the test gives them.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+
+from ha_mcp._vendor.fastmcp.server.context import (
+    TransportType,
+    reset_transport,
+    set_transport,
 )
+from ha_mcp._vendor.mcp.types import Implementation
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import reset_global_settings
+from ha_mcp.tools import tools_bug_report
+
+from ._report_issue import _host, fail_a_tool_call, report_issue, report_line
+from ._report_issue import connection as connection
 
 
-class TestFormatConfigTogglesForTemplate:
-    """Tests for _format_config_toggles_for_template."""
+@pytest.mark.parametrize(
+    "report_type", ["runtime_bug", "agent_behavior", "feature_request"]
+)
+@pytest.mark.parametrize(
+    ("headers", "route", "warn"),
+    [
+        (
+            {"x-ha-mcp-llm-caller": "mcp_server"},
+            "Home Assistant built-in MCP server",
+            True,
+        ),
+        ({"x-ha-mcp-llm-caller": "llm_api"}, "Home Assistant LLM API", False),
+        (
+            {"user-agent": "HomeAssistant/2026.11.3 httpx2/2 Python/3.14"},
+            "Home Assistant MCP client integration",
+            True,
+        ),
+        ({"user-agent": "python-httpx/0.28"}, None, False),
+    ],
+)
+async def test_llm_route_in_user_warning_and_filed_report(
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    report_type: str,
+    headers: dict[str, str],
+    route: str | None,
+    warn: bool,
+) -> None:
+    monkeypatch.setattr(tools_bug_report, "get_http_headers", lambda include: headers)
+    report = await report_issue(
+        core_client, report_type=report_type, fields="issue_body,issue_url"
+    )
+    for body in (
+        report["issue_body"],
+        parse_qs(urlparse(report["issue_url"]).query)["body"][0],
+    ):
+        if route:
+            assert route in body
+        assert ("Setup Wizard" in body) == warn
+    assert (
+        any("Setup Wizard" in warning for warning in report.get("warnings", [])) == warn
+    )
 
-    def test_empty_returns_placeholder(self):
-        assert (
-            _format_config_toggles_for_template({}) == "_(config toggles unavailable)_"
+
+@pytest.mark.parametrize("transport", ["stdio", "streamable-http"])
+async def test_local_stdio_warning_follows_the_server_transport(
+    core_client: HomeAssistantClient, connection: Any, transport: TransportType
+) -> None:
+    """Only a live stdio session tells the user to migrate; a guess never does.
+
+    The environment hint names the other transport, so a report that trusted
+    the guess over the live session would print the wrong transport and warn
+    the wrong users.
+    """
+    stdio = transport == "stdio"
+    connection("http" if stdio else "stdio")
+    token = set_transport(transport)
+    try:
+        report = await report_issue(
+            core_client,
+            client_info=Implementation(name="Claude Desktop", version="1"),
+            fields="issue_body,issue_url,formatted_report",
         )
+    finally:
+        reset_transport(token)
+    assert report_line(report, "MCP Transport") == ("stdio" if stdio else "http")
+    migrate = "/setup/#migrate-local-stdio"
+    assert any(migrate in text for text in report.get("warnings", [])) == stdio
+    assert (migrate in report["issue_body"]) == stdio
+    body = parse_qs(urlparse(report["issue_url"]).query)["body"][0]
+    assert (migrate in body) == stdio
 
-    def test_renders_bullets_with_value(self):
-        rendered = _format_config_toggles_for_template(
-            {"enable_tool_search": False, "tool_search_max_results": 5}
-        )
-        assert "- **enable_tool_search:** `False`" in rendered
-        assert "- **tool_search_max_results:** `5`" in rendered
+
+class TestConfigToggles:
+    """The report's config section lists the settings the server runs with."""
+
+    async def test_renders_bullets_with_value(
+        self, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("ENABLE_TOOL_SEARCH", "false")
+        monkeypatch.setenv("TOOL_SEARCH_MAX_RESULTS", "7")
+        reset_global_settings()
+
+        body = (await report_issue(core_client, fields="issue_body"))["issue_body"]
+
+        assert "- **enable_tool_search:** `False`" in body
+        assert "- **tool_search_max_results:** `7`" in body
+
+    async def test_unreadable_settings_render_a_placeholder(
+        self, core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("TOOL_SEARCH_MAX_RESULTS", "not a number")
+        reset_global_settings()
+
+        body = (await report_issue(core_client, fields="issue_body"))["issue_body"]
+
+        assert "_(config toggles unavailable)_" in body
+        assert "switch unreadable" in body
 
 
-class TestFormatClientInfoForTemplate:
-    """Tests for _format_client_info_for_template."""
+class TestClientInfo:
+    """The `MCP Client:` line — the client's self-identification."""
 
-    def test_empty_renders_unknown_placeholder(self):
-        rendered = _format_client_info_for_template({})
+    async def test_no_client_info_renders_unknown_placeholder(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        rendered = report_line(await report_issue(core_client), "MCP Client")
         assert "unknown" in rendered
         # Phrasing describes the observable, not the underlying API field name,
         # so the message stays accurate if MCP renames the attribute.
         assert "did not advertise" in rendered
 
-    def test_name_and_version_render_as_single_line(self):
-        rendered = _format_client_info_for_template(
-            {"name": "Claude Desktop", "version": "0.7.42", "title": ""}
-        )
-        assert rendered == "Claude Desktop 0.7.42"
+    @pytest.mark.parametrize(
+        ("client_info", "expected"),
+        [
+            pytest.param(
+                Implementation(name="Claude Desktop", version="0.7.42"),
+                "Claude Desktop 0.7.42",
+                id="name-and-version",
+            ),
+            # Many clients send title == name; don't print the same string twice.
+            pytest.param(
+                Implementation(name="Cursor", version="0.42", title="Cursor"),
+                "Cursor 0.42",
+                id="title-matching-name",
+            ),
+        ],
+    )
+    async def test_client_renders_as_a_single_line(
+        self,
+        core_client: HomeAssistantClient,
+        client_info: Implementation,
+        expected: str,
+    ) -> None:
+        report = await report_issue(core_client, client_info=client_info)
+        assert report_line(report, "MCP Client") == expected
 
-    def test_distinct_title_appears_as_aside(self):
-        rendered = _format_client_info_for_template(
-            {
-                "name": "ClaudeDesktop",
-                "version": "0.7.42",
-                "title": "Claude Desktop (claude.ai integration)",
-            }
+    async def test_distinct_title_appears_as_aside(
+        self, core_client: HomeAssistantClient
+    ) -> None:
+        client_info = Implementation(
+            name="ClaudeDesktop",
+            version="0.7.42",
+            title="Claude Desktop (claude.ai integration)",
+        )
+        rendered = report_line(
+            await report_issue(core_client, client_info=client_info), "MCP Client"
         )
         assert "ClaudeDesktop 0.7.42" in rendered
         assert "Claude Desktop (claude.ai integration)" in rendered
 
-    def test_title_matching_name_is_not_repeated(self):
-        # Many clients send title == name; don't print the same string twice.
-        rendered = _format_client_info_for_template(
-            {"name": "Cursor", "version": "0.42", "title": "Cursor"}
-        )
-        assert rendered == "Cursor 0.42"
 
-
-class TestFormatClientHostForTemplate:
+class TestClientHost:
     """The `MCP Client Host:` row — what the server learned beyond clientInfo."""
 
-    def test_stdio_host_detected_renders_name_and_version(self):
-        line = _format_client_host_for_template(
-            {
-                "mcp_transport": "stdio",
-                "mcp_client_info": {"name": "local-agent-mode-Home Assistant"},
-                "mcp_client_host": {"name": "Claude Desktop", "version": "2.110.0"},
-            }
-        )
-        assert line == (
-            "Claude Desktop (local agent mode); "
-            "Claude Desktop 2.110.0 _(from the parent process)_"
-        )
-
-    def test_stdio_without_host_says_not_detected(self):
-        line = _format_client_host_for_template(
-            {"mcp_transport": "stdio", "mcp_client_info": {"name": "cursor-vscode"}}
-        )
-        assert line == "not detected"
-
-    def test_local_agent_mode_prefix_is_labelled_even_when_host_unknown(self):
-        line = _format_client_host_for_template(
-            {
-                "mcp_transport": "stdio",
-                "mcp_client_info": {"name": "local-agent-mode-home-assistant"},
-            }
+    async def test_local_agent_mode_prefix_is_labelled_even_when_host_unknown(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
+        connection("stdio")
+        line = await _host(
+            core_client,
+            Implementation(name="local-agent-mode-home-assistant", version="1.0"),
         )
         assert line == "Claude Desktop (local agent mode); not detected"
 
-    def test_http_renders_user_agent_alongside_client_info(self):
-        line = _format_client_host_for_template(
-            {
-                "mcp_transport": "http",
-                "mcp_client_info": {"name": "claude-ai", "title": ""},
-                "http_user_agent": "Claude-User (+https://docs.anthropic.com/claude-code)",
-            }
+    async def test_http_renders_user_agent_alongside_client_info(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
+        connection(
+            "http",
+            user_agent="Claude-User (+https://docs.anthropic.com/claude-code)",
         )
+        line = await _host(core_client, Implementation(name="claude-ai", version="1.0"))
         assert (
             line == "User-Agent `Claude-User (+https://docs.anthropic.com/claude-code)`"
         )
 
-    def test_http_user_agent_not_repeated_when_it_already_is_the_client_info(self):
+    async def test_http_user_agent_not_repeated_when_it_already_is_the_client_info(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
         # The clientInfo fallback already parsed User-Agent into name/version.
-        line = _format_client_host_for_template(
-            {
-                "mcp_transport": "http",
-                "mcp_client_info": {
-                    "name": "python-httpx",
-                    "version": "0.28.1",
-                    "title": "from HTTP User-Agent",
-                },
-                "http_user_agent": "python-httpx/0.28.1",
-            }
+        connection("http", user_agent="python-httpx/0.28.1")
+        line = await _host(
+            core_client,
+            Implementation(
+                name="python-httpx", version="0.28.1", title="from HTTP User-Agent"
+            ),
         )
         assert line == "not detected"
 
-    def test_empty_diagnostics_say_not_detected(self):
-        assert _format_client_host_for_template({}) == "not detected"
-
-    def test_python_sdk_default_identity_is_flagged_as_a_bridge(self):
+    async def test_python_sdk_default_identity_is_flagged_as_a_bridge(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
         # Observed live: Claude Desktop -> fastmcp-remote -> component shows
         # up as the Python MCP SDK's default clientInfo, hiding Desktop.
-        line = _format_client_host_for_template(
-            {
-                "mcp_transport": "http",
-                "mcp_client_info": {"name": "mcp", "version": "0.1.0", "title": ""},
-                "http_user_agent": "python-httpx/0.28.1",
-            }
-        )
+        connection("http", user_agent="python-httpx/0.28.1")
+        line = await _host(core_client, Implementation(name="mcp", version="0.1.0"))
         assert line.startswith("stdio bridge (Python MCP SDK default identity")
         assert "ask the user which app and version launched the bridge" in line
         assert "User-Agent `python-httpx/0.28.1`" in line
 
-    def test_mcp_name_with_a_real_version_is_not_a_bridge(self):
+    async def test_mcp_name_with_a_real_version_is_not_a_bridge(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
         # Only the SDK's literal default (mcp 0.1.0) marks a bridge; a client
         # that calls itself "mcp" with its own version is reported as-is.
-        line = _format_client_host_for_template(
-            {
-                "mcp_transport": "http",
-                "mcp_client_info": {"name": "mcp", "version": "2.3.0", "title": ""},
-            }
-        )
+        connection("http")
+        line = await _host(core_client, Implementation(name="mcp", version="2.3.0"))
         assert "stdio bridge" not in line
         assert line == "not detected"
 
-    def test_named_bridges_are_flagged(self):
-        line = _format_client_host_for_template(
-            {"mcp_transport": "http", "mcp_client_info": {"name": "mcp-remote"}}
+    async def test_named_bridges_are_flagged(
+        self, core_client: HomeAssistantClient, connection: Any
+    ) -> None:
+        connection("http")
+        line = await _host(
+            core_client, Implementation(name="mcp-remote", version="1.0")
         )
         assert "stdio bridge (mcp-remote bridge)" in line
 
 
-def test_feature_request_duplicate_search_uses_its_title() -> None:
+def _searched_terms(report: dict[str, Any]) -> list[str]:
+    """What each duplicate-check link searches for, besides ``is:issue``."""
+    return [
+        parse_qs(urlparse(url).query)["q"][0].removeprefix("is:issue ")
+        for url in report["duplicate_check_urls"]
+    ]
+
+
+async def test_feature_request_duplicate_search_uses_its_title(
+    core_client: HomeAssistantClient,
+) -> None:
     """A feature request has no error to search by; falling back to "bug"
     or to the session's last failed call would never find an earlier
     request for the same feature."""
-    failed = [{"tool_name": "ha_call_service", "error_message": "Service not found"}]
-    assert _generate_search_keywords({}, failed, "Manage Thread datasets") == [
-        "Manage Thread datasets"
-    ]
-    assert "ha_call_service" in _generate_search_keywords({}, failed)
-    # A blank title falls back to the usual keywords instead of an empty term.
-    assert sorted(_generate_search_keywords({}, failed, "   ")) == sorted(
-        _generate_search_keywords({}, failed)
+    await fail_a_tool_call(RuntimeError("Service not found"), "ha_call_service")
+
+    feature = await report_issue(
+        core_client, report_type="feature_request", title="Manage Thread datasets"
     )
+    bug = await report_issue(core_client)
+    # A blank title falls back to the usual keywords instead of an empty term.
+    blank = await report_issue(core_client, report_type="feature_request", title="   ")
+
+    assert _searched_terms(feature) == ["Manage Thread datasets"]
+    assert "ha_call_service" in _searched_terms(bug)
+    assert sorted(_searched_terms(blank)) == sorted(_searched_terms(bug))

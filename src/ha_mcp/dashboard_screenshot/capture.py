@@ -12,10 +12,9 @@ token in server memory to restore the engine user's saved theme (issue
 from __future__ import annotations
 
 import json
-import logging
 import math
 from dataclasses import dataclass
-from typing import Any, Literal, NoReturn, cast
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 from urllib.parse import quote
 
 import httpx
@@ -29,7 +28,8 @@ from .provision import TOKEN_HINT, EngineKind, resolve_engine
 from .theme_check import check_requested_theme
 from .theme_guard import ThemeGuard
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from ..client.rest_client import HomeAssistantClient
 
 ScreenshotFormat = Literal["png", "jpeg", "webp", "bmp"]
 ViewportPreset = Literal["mobile", "tablet", "desktop"]
@@ -112,12 +112,12 @@ class DashboardImageCapture:
     image_format: ScreenshotFormat
     mime_type: str
     size_bytes: int
-    options: _CaptureOptions
+    options: CaptureOptions
     legacy_full_page_fallback: bool
 
 
 @dataclass(frozen=True, slots=True)
-class _CaptureOptions:
+class CaptureOptions:
     """Validated batch options."""
 
     width: int
@@ -291,7 +291,7 @@ def _oriented_dimensions(
 
 
 def _capture_viewports(
-    options: _CaptureOptions,
+    options: CaptureOptions,
 ) -> list[_ViewportRequest]:
     """Resolve custom or named viewport requests in caller-provided order."""
     auto_height = options.full_page or options.height == "auto"
@@ -379,7 +379,7 @@ def validate_capture_parameters(
     language: Any,
     image_format: Any,
     render_timeout_seconds: Any,
-) -> _CaptureOptions:
+) -> CaptureOptions:
     """Validate capture inputs independently of FastMCP/Pydantic callers."""
     valid_width = _bounded_int(
         "width",
@@ -432,7 +432,7 @@ def validate_capture_parameters(
         minimum=MIN_RENDER_TIMEOUT_SECONDS,
         maximum=MAX_RENDER_TIMEOUT_SECONDS,
     )
-    return _CaptureOptions(
+    return CaptureOptions(
         width=valid_width,
         height=valid_height,
         viewport_presets=valid_presets,
@@ -621,7 +621,7 @@ async def _request_viewport_image(
     engine_kind: EngineKind | None,
     engine_version: str | None,
     params: dict[str, str],
-    options: _CaptureOptions,
+    options: CaptureOptions,
     viewport: _ViewportRequest,
     mime_type: str,
     request_context: dict[str, Any],
@@ -669,7 +669,6 @@ async def _request_viewport_image(
                                 "Verify the dashboard path exists",
                                 "If the engine landed on the login page, its "
                                 + f"access token is missing or invalid — {TOKEN_HINT}",
-                                "Increase wait_ms for heavy chart cards",
                             ],
                         )
                     )
@@ -709,9 +708,9 @@ async def _request_viewport_image(
                     context={**request_context, "engine_url": engine_url},
                     suggestions=[
                         "Ensure the screenshot engine app or sidecar is installed and running",
-                        "If it is running, its access token is likely "
+                        "If it is running, its access token may be "
                         + f"missing or invalid — {TOKEN_HINT}",
-                        "Check HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL for Docker/Container deployments",
+                        "Check HAMCP_DASHBOARD_SCREENSHOT_ENGINE_URL, if it is set",
                     ],
                 )
             )
@@ -727,7 +726,7 @@ async def _request_or_collect_failure(
     engine_kind: EngineKind | None,
     engine_version: str | None,
     params: dict[str, str],
-    options: _CaptureOptions,
+    options: CaptureOptions,
     viewport: _ViewportRequest,
     mime_type: str,
     request_context: dict[str, Any],
@@ -757,7 +756,7 @@ async def _request_or_collect_failure(
             raise
         try:
             failure = json.loads(str(exc))
-        except (json.JSONDecodeError, TypeError):
+        except json.JSONDecodeError, TypeError:
             failure = None
         if not isinstance(failure, dict):
             failure = create_error_response(
@@ -771,7 +770,7 @@ async def _request_or_collect_failure(
 
 
 def _viewport_params(
-    options: _CaptureOptions, viewport: _ViewportRequest
+    options: CaptureOptions, viewport: _ViewportRequest
 ) -> dict[str, str]:
     """Build one viewport's engine query parameters."""
     params: dict[str, str] = {
@@ -825,7 +824,7 @@ def _reraise_with_guard_warnings(error: ToolError, warnings: list[str]) -> NoRet
         raise error
     try:
         payload = json.loads(str(error))
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         payload = None
     if not isinstance(payload, dict):
         raise error
@@ -854,7 +853,7 @@ async def capture_dashboard_images(
     image_format: ScreenshotFormat = "png",
     render_timeout_seconds: float = DEFAULT_RENDER_TIMEOUT_SECONDS,
     partial_failures: list[dict[str, Any]] | None = None,
-    client: Any | None = None,
+    client: HomeAssistantClient,
     capture_warnings: list[str] | None = None,
 ) -> list[DashboardImageCapture]:
     """Render one or more ordered dashboard images via the screenshot engine.
@@ -893,7 +892,7 @@ async def capture_dashboard_images(
     if capture_warnings is not None:
         capture_warnings.extend(theme_warnings)
 
-    engine_target = await resolve_engine()
+    engine_target = await resolve_engine(client)
     engine_url = engine_target.url
     url = f"{engine_url}/{path}"
     mime_type = _MIME_TYPES[options.image_format]
@@ -903,8 +902,8 @@ async def capture_dashboard_images(
     # token user's profile and syncs to that user's live sessions (#1909).
     # Both reads here; the guard reports the change rather than undoing it, so
     # this tool issues no writes and stays read-only (#1991). Armed for every
-    # capture, not just themed ones: the upstream fix that would spare the
-    # no-parameter case is unreleased as of Puppet 2.6.0.
+    # capture, not just themed ones: a Puppet older than 2.6.1 also writes
+    # on a render that requests no theme.
     guard = ThemeGuard.for_capture(engine_target.addon_credential, client)
     await guard.take_snapshot()
     batch_error: ToolError | None = None

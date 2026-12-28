@@ -5,27 +5,26 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, NamedTuple
 
+from homeassistant.const import EntityCategory
+from homeassistant.helpers import entity_registry as er
+
 from .registry import (
     _all_entity_entries,
-    _conflicting_device_ids,
-    _effective_area_for_entry,
     _effective_labels_for_entry,
     _enum_value,
-    _invalid_device_area_ids,
     _RegistryView,
 )
 
 # =============================================================================
-# ha_mcp_tools/search — search_visibility (opt-in hidden-set exclusion)
+# ha_mcp_tools/search — the visibility filter (opt-in hidden-set exclusion)
 # =============================================================================
-# HA's EntityCategory enum values (homeassistant.const). Mirrors the server
-# resolver's KNOWN_ENTITY_CATEGORIES so an unknown exclude_category hides nothing.
-_KNOWN_ENTITY_CATEGORIES = frozenset({"config", "diagnostic"})
+# Core's EntityCategory values, so an unknown exclude_category hides nothing.
+_KNOWN_ENTITY_CATEGORIES = frozenset(category.value for category in EntityCategory)
 
 # Degradation warnings surfaced when a visibility dimension fails open (mirrors the
 # server resolver so the two paths emit byte-identical text — pinned by the
 # cross-seam warnings contract test). The component cannot import the server
-# package (it ships over HACS independently), so these strings are duplicated here
+# package (it ships through the Marketplace independently), so these strings are duplicated here
 # and the contract test asserts they stay equal to ``visibility.resolver``'s.
 _ASSIST_UNAVAILABLE_WARNING = (
     "Entity visibility filter is enabled with respect_assist_exposure but the "
@@ -38,25 +37,13 @@ _ALLOWLIST_REGISTRY_EMPTY_WARNING = (
     "this request (an allow_entity_ids list, if set, still applies) so the filter "
     "does not blank every entity."
 )
-_DEVICE_REGISTRY_CONFLICT_WARNING = (
-    "Entity visibility filter is enabled with an area/label dimension but the "
-    "device registry contained conflicting identities; ambiguous device-derived "
-    "placement and labels were excluded."
-)
-_DEVICE_REGISTRY_INVALID_AREA_WARNING = (
-    "Entity visibility filter is enabled with an area dimension but the device "
-    "registry contained invalid area relationships; affected device-derived "
-    "placement was excluded."
-)
 
 
 class _AllowlistState(NamedTuple):
     """Effective restrict-mode activity, registry degradation, and precedence.
 
-    ``authorized`` is ``active`` plus the ``allowlist_authorization`` wire flag:
-    an allow match then authorizes the entity past the category, HA-hidden, and
-    Assist filters. Without the flag the legacy conjunctive semantics apply even
-    while ``active`` is True (an older server resolves that way itself).
+    ``authorized`` is ``active``: an allow match authorizes the entity past the
+    category, HA-hidden, and Assist filters.
     """
 
     active: bool
@@ -84,9 +71,6 @@ def _visibility_allowlist_state(
     degraded, so callers still warn while the explicit ID allowlist remains in
     force. This differs from the resolver's pre-fetch predicate, which asks only
     whether degradation would make Assist relevant again.
-
-    ``authorized`` additionally requires the ``allowlist_authorization`` wire flag:
-    an active allowlist alone keeps the legacy conjunctive precedence.
     """
     entity_ids_active = bool(visibility.get("allow_entity_ids"))
     registry_dimensions_active = bool(
@@ -94,8 +78,7 @@ def _visibility_allowlist_state(
     )
     degraded = registry_dimensions_active and not registry_by_id and bool(state_ids)
     active = entity_ids_active or (registry_dimensions_active and not degraded)
-    authorized = active and bool(visibility.get("allowlist_authorization"))
-    return _AllowlistState(active, degraded, authorized)
+    return _AllowlistState(active, degraded, active)
 
 
 def _visibility_inventory(
@@ -112,10 +95,12 @@ def _visibility_inventory(
 
 
 def _unknown_categories_warning(unknown_categories: set[str]) -> str:
-    """The resolver's unknown-``exclude_categories`` warning text (byte-identical)."""
+    """The unknown-``exclude_categories`` warning, naming Core's EntityCategory
+    values as the valid ones."""
     return (
         "Entity visibility: ignoring unknown exclude_categories "
-        f"{sorted(unknown_categories)} (valid: config, diagnostic)."
+        f"{sorted(unknown_categories)} "
+        f"(valid: {', '.join(sorted(_KNOWN_ENTITY_CATEGORIES))})."
     )
 
 
@@ -130,21 +115,16 @@ def _visibility_hidden_set(
 ) -> set[str]:
     """Compute the opt-in hidden entity_id set, mirroring the server's resolver.
 
-    A pure replication of ``visibility.resolver.hidden_entity_ids`` over the live
+    Applies the rules of ``visibility.resolver.hidden_entity_ids`` to the live
     ``_RegistryView`` + ``states`` (rather than the WS ``{success, result}``
-    payloads the server passes), including its precedence: concrete deny and
+    payloads the server passes), taking each entity's area from Core. The
+    resolver's precedence applies: concrete deny and
     area/label excludes win; an allowlist match authorizes past the broad category,
-    Home Assistant hidden-state, and Assist filters when the wire opted into that
-    revised precedence with ``allowlist_authorization`` (without the flag those
-    filters still apply to a matched entity, matching the older server). The
+    Home Assistant hidden-state, and Assist filters. The
     Assist dimension delegates to the injectable ``should_expose_fn(entity_id) ->
-    bool`` (:func:`_assist_should_expose` in production — a READ-ONLY reconstruction
-    of core's ``async_should_expose`` from the explicit exposure map + expose_new +
-    domain defaults, matching the resolver; a fake in tests), the injection point the
-    cross-seam contract test aligns with the server's own Assist result. The
-    production seam is read-only by design: core's own ``async_should_expose`` writes
-    computed defaults back, which this fast path must not do (see
-    :func:`_assist_should_expose`).
+    bool`` (:func:`_assist_should_expose` in production, core's read-only
+    ``async_get_should_expose``; a fake in tests), the injection point the
+    cross-seam contract test aligns with the server's own Assist result.
 
     ``should_expose_fn`` is consulted only when ``respect_assist_exposure`` is set,
     no AUTHORIZING allowlist is active, and ``assist_available`` is True. When the config
@@ -226,11 +206,9 @@ def _visibility_warnings(
 
     Companion to :func:`_visibility_hidden_set`: the hidden-set function silently
     fails open on a degraded dimension (an unknown ``exclude_category``, an
-    area/label dimension against conflicting device identities, an area dimension
-    against invalid device ancestry, an area/label allowlist against an empty
-    registry, or a requested-but-unavailable Assist dimension), so this returns
-    the operator-facing warnings the server's
-    ``load_hidden_set`` would emit for the same config. The ha_search consumer
+    area/label allowlist against an empty registry, or a requested-but-unavailable
+    Assist dimension), so this returns the operator-facing warnings the server's
+    ``hidden_entity_ids`` would emit for the same config. The ha_search consumer
     merges them into the response so the component fast path is no longer silent
     about incomplete filtering. Byte-identical to ``visibility.resolver``'s warning
     text (pinned by the cross-seam contract test). Kept a standalone pure function
@@ -246,19 +224,6 @@ def _visibility_warnings(
     unknown = exclude_categories - _KNOWN_ENTITY_CATEGORIES
     if unknown:
         warnings.append(_unknown_categories_warning(unknown))
-
-    area_or_label_dimension_active = bool(
-        visibility.get("exclude_areas")
-        or visibility.get("exclude_labels")
-        or visibility.get("allow_areas")
-        or visibility.get("allow_labels")
-    )
-    if area_or_label_dimension_active and _conflicting_device_ids(view):
-        warnings.append(_DEVICE_REGISTRY_CONFLICT_WARNING)
-    if (
-        visibility.get("exclude_areas") or visibility.get("allow_areas")
-    ) and _invalid_device_area_ids(view):
-        warnings.append(_DEVICE_REGISTRY_INVALID_AREA_WARNING)
 
     if inventory is None:
         inventory = _visibility_inventory(view, states, visibility)
@@ -324,7 +289,7 @@ def _apply_visibility_excludes(
             if exclude_hidden and getattr(entry, "hidden_by", None) is not None:
                 hidden.add(eid)
                 continue
-        if _effective_area_for_entry(view, entry) in exclude_areas:
+        if er.async_get_effective_area_id(view.hass, entry) in exclude_areas:
             hidden.add(eid)
             continue
         if exclude_labels & _effective_labels_for_entry(view, entry):
@@ -381,6 +346,6 @@ def _entity_allowed(
         return True
     if entry is None:
         return False
-    if _effective_area_for_entry(view, entry) in allow_areas:
+    if er.async_get_effective_area_id(view.hass, entry) in allow_areas:
         return True
     return bool(allow_labels & _effective_labels_for_entry(view, entry))

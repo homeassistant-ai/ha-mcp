@@ -7,7 +7,7 @@ ratchet line) into this mixin so that module shrinks rather than grows.
 
 import asyncio
 import logging
-from typing import Annotated, Any
+from typing import Annotated, Any, NoReturn
 
 import httpx
 from pydantic import Field
@@ -28,11 +28,11 @@ from ..client.rest_client import (
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from .coercion import JSON_STRING_COERCION
 from .component_api import (
-    UNKNOWN_COMMAND_CODE,
-    component_probe_auth_kind,
+    component_failed,
     component_supports,
     get_component_caps,
     invalidate_caps,
+    is_unknown_command,
 )
 from .event_listener_fields import event_listener_fields
 from .helpers import (
@@ -41,6 +41,7 @@ from .helpers import (
     log_tool_usage,
     raise_tool_error,
 )
+from .no_component import no_component_only
 from .tool_hints import write_hints
 
 logger = logging.getLogger(__name__)
@@ -83,19 +84,10 @@ def _fire_message(
     return message
 
 
-_UNKNOWN_COMMAND: dict[str, Any] = {}
-
-_EVENT_REJECTION_SUGGESTIONS = [
-    "Check the event_type spelling; Home Assistant limits it to 64 characters",
-    "Verify the event type is accepted by Home Assistant",
-]
-
 _ADMIN_EVENT_MESSAGE = (
     "Firing events is admin-only in Home Assistant and this token's user is "
     "not an administrator"
 )
-
-_TOKEN_REJECTED_MESSAGE = "Home Assistant rejected the access token"
 
 _AMBIGUOUS_DISPATCH_WARNING = (
     "Home Assistant did not confirm the event. It may have been dispatched; "
@@ -174,53 +166,28 @@ def _partial_result(event_type: str, listener_fields: dict[str, Any]) -> dict[st
     }
 
 
-def _fire_reply_payload(
-    raw: Any,
-    event_type: str,
-    *,
-    invalid_result: str,
-    fallback_on_unknown: bool,
-) -> dict[str, Any]:
-    """Validate a fire reply and return its result payload.
+def _raise_fire_refusal(
+    refusal: HomeAssistantCommandError, event_type: str
+) -> NoReturn:
+    """Core's refusal of the event, as the call's error."""
+    exception_to_structured_error(
+        HomeAssistantAdminRequiredError(_ADMIN_EVENT_MESSAGE)
+        if refusal.code == "unauthorized"
+        else refusal,
+        context={"event_type": event_type},
+    )
 
-    ``_UNKNOWN_COMMAND`` is returned only when ``fallback_on_unknown`` is set;
-    the component route uses that to fall back, while Core's own ``fire_event``
-    is registered in every supported Core and a rejection is surfaced.
-    """
-    if not isinstance(raw, dict):
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                invalid_result,
-                context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
-            )
-        )
-    if raw.get("success") is False:
-        if fallback_on_unknown and raw.get("error_code") == UNKNOWN_COMMAND_CODE:
-            return _UNKNOWN_COMMAND
-        if raw.get("error_code") == "unauthorized":
-            exception_to_structured_error(
-                HomeAssistantAdminRequiredError(_ADMIN_EVENT_MESSAGE),
-                context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
-            )
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                str(raw.get("error") or "Home Assistant rejected the event"),
-                context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
-            )
-        )
-    payload = raw.get("result")
+
+def _fire_reply_payload(
+    payload: Any, event_type: str, *, invalid_result: str
+) -> dict[str, Any]:
+    """The result of a fired event, checked to be one."""
     if not isinstance(payload, dict):
         raise_tool_error(
             create_error_response(
                 ErrorCode.SERVICE_CALL_FAILED,
                 invalid_result,
                 context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
             )
         )
     return payload
@@ -294,14 +261,6 @@ class EventCallMixin:
         old_state/new_state payloads into State objects; there event_type must
         be a plain name with no / \\ ? # or % characters.
         """
-        if not event_type or not event_type.strip():
-            raise_tool_error(
-                create_validation_error(
-                    "event_type cannot be empty or whitespace",
-                    parameter="event_type",
-                )
-            )
-
         parsed_data = _parse_event_data(data)
 
         # state_changed is the one route that must keep REST: APIEventView
@@ -329,34 +288,33 @@ class EventCallMixin:
     async def _fire_event_component(
         self, event_type: str, data: dict[str, Any] | None
     ) -> dict[str, Any] | None:
-        """Fire through the component bridge when it advertises call_event.
+        """Fire through the component bridge's call_event command.
 
-        A command that the component does not know is safe to fall back from:
-        it was refused before dispatch. Other component errors are surfaced,
-        except a connection loss after the send, which returns ``partial``
-        because the event may already have fired.
+        A command the component does not know drops the cached handshake
+        and is the call's error, as are other component errors, except a
+        connection loss after the send, which returns ``partial`` because the
+        event may already have fired.
         """
-        caps = await get_component_caps(self._client)
-        auth_kind = component_probe_auth_kind(self._client)
-        if auth_kind:
-            error: Exception = (
-                HomeAssistantAdminRequiredError(_ADMIN_EVENT_MESSAGE)
-                if auth_kind == "permission"
-                else HomeAssistantAuthError(_TOKEN_REJECTED_MESSAGE)
-            )
-            exception_to_structured_error(
-                error,
-                context={"event_type": event_type},
-                suggestions=["Check the Home Assistant token"],
-            )
-        if not component_supports(caps, "call_event"):
-            return None
         try:
-            raw = await self._client.send_websocket_message(
-                _fire_message(WS_CALL_EVENT, event_type, data)
-            )
+            caps = await get_component_caps(self._client)
         except HomeAssistantCommandNotSent as exc:
             _stop_on_auth(exc, event_type)
+            raise
+        if not component_supports(caps):
+            return None
+        try:
+            raw = await self._client.run_ws_command(
+                _fire_message(WS_CALL_EVENT, event_type, data)
+            )
+        except HomeAssistantCommandError as refusal:
+            if is_unknown_command(refusal):
+                invalidate_caps(self._client)
+                component_failed(WS_CALL_EVENT, "unknown command", refusal)
+                return None
+            _raise_fire_refusal(refusal, event_type)
+        except HomeAssistantCommandNotSent as exc:
+            _stop_on_auth(exc, event_type)
+            component_failed(WS_CALL_EVENT, f"not sent: {exc}", exc)
             return None
         except HomeAssistantConnectionError:
             return _partial_result(event_type, {})
@@ -364,31 +322,29 @@ class EventCallMixin:
             exception_to_structured_error(
                 _as_admin_required(err),
                 context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
             )
         payload = _fire_reply_payload(
             raw,
             event_type,
             invalid_result="The component returned an invalid call_event result",
-            fallback_on_unknown=True,
         )
-        if payload is _UNKNOWN_COMMAND:
-            invalidate_caps(self._client)
-            return None
         fields = event_listener_fields(
             _component_listener_counts(payload, event_type), event_type
         )
         return _success_result(event_type, payload, fields)
 
+    @no_component_only
     async def _fire_event_ws(
         self, event_type: str, data: dict[str, Any] | None
     ) -> dict[str, Any]:
         """Fire through Core's WebSocket fire_event command."""
         fields = await self._listener_fields(event_type)
         try:
-            raw = await self._client.send_websocket_message(
+            raw = await self._client.run_ws_command(
                 _fire_message(CORE_FIRE_EVENT, event_type, data)
             )
+        except HomeAssistantCommandError as refusal:
+            _raise_fire_refusal(refusal, event_type)
         except HomeAssistantCommandNotSent as exc:
             _stop_on_auth(exc, event_type)
             return await self._fire_event_rest(
@@ -407,13 +363,11 @@ class EventCallMixin:
             exception_to_structured_error(
                 _as_admin_required(err),
                 context={"event_type": event_type},
-                suggestions=_EVENT_REJECTION_SUGGESTIONS,
             )
         payload = _fire_reply_payload(
             raw,
             event_type,
             invalid_result="Home Assistant returned an invalid fire_event result",
-            fallback_on_unknown=False,
         )
         return _success_result(event_type, payload, fields)
 

@@ -1,31 +1,8 @@
-"""Capability gate for the ``ha_mcp_tools`` custom-component WebSocket API.
+"""Route component commands to a component of this server's version.
 
-The custom component (``custom_components/ha_mcp_tools/``, manifest 1.1.0+)
-registers in-process WebSocket commands under the ``ha_mcp_tools/`` namespace
-that let the server answer read queries (search, config-get, overview, ...)
-from HA's live registries in a single round-trip, instead of the multi-fetch
-REST/WS pipelines the server uses today.
-
-Because the component ships over HACS on its own release cadence, a given
-install may be at any version — old (no WS surface at all), new (full surface),
-or somewhere in between. This module negotiates that with a single cached
-``ha_mcp_tools/info`` probe per client:
-
-- ``info`` enumerates the ``capabilities`` the running component actually
-  registered. The server checks ``component_supports(caps, "<capability>")``
-  before routing a tool through the component, so a capability that a released
-  component hasn't shipped yet simply never gets used — no version lockstep.
-- If ``info`` itself is ``unknown_command``, the component predates the WS
-  surface entirely; caps are cached as ``None`` and every consumer falls back
-  to its legacy path.
-
-``read_info`` reads ``info`` fresh for callers that show a field which can
-change while the client lives (the bug report's component version and webhook
-auth mode); routing and gating keep using the snapshot.
-
-This mirrors the caller-token cache in ``tools_filesystem.py``: weak-keyed by
-client so multi-client / OAuth setups each negotiate independently and the
-entry self-evicts when a client is garbage-collected.
+Only an unknown info command and no enabled entry establish absence. A
+registered entry can precede its commands during startup. A command refusal
+after discovery is a Home Assistant error, not a version check.
 """
 
 from __future__ import annotations
@@ -35,184 +12,131 @@ import logging
 import time
 import weakref
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NoReturn
 
+from .._version import get_version
+from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
+    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
+    HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
-    HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
 from ..client.websocket_client import get_websocket_client, websocket_manager
+from ..config import get_global_settings, is_embedded_mode
+from ..errors import ErrorCode, create_error_response
+from .component_advice import (
+    COMPONENT_VIA_MARKETPLACE,
+    failed_component_remedies,
+)
+from .core_refusals import raise_core_refusal, refusal_code
+from .helpers import (
+    exception_to_structured_error,
+    raise_tool_error,
+    tool_error_from_response,
+)
+from .no_component import refuse_in_embedded, taking_no_component_path
 
 logger = logging.getLogger(__name__)
 
-# The WS command every 1.1.0+ component registers; probing it does double duty
-# (existence check + capability enumeration — see module docstring).
+# The WS command every component registers; probing it checks existence
+# and reads the component's version.
 INFO_COMMAND = "ha_mcp_tools/info"
-# The ``result`` of an ``info`` call, as ``read_info`` returns it.
-InfoResult = dict[str, Any]
 
 # HA's structured error code for a command no handler is registered for. Routing
 # keys off this (via the ``code`` attribute threaded onto
 # ``HomeAssistantCommandError``) rather than matching the message text.
 UNKNOWN_COMMAND_CODE = "unknown_command"
 
-# The wire-format generation this server speaks. A probe advertising any other
-# ``schema_version`` is treated as no-caps (see ``get_component_caps``): the
-# routing gate can't trust command payloads shaped for a different generation.
+# A different wire format cannot be read at all.
 SUPPORTED_SCHEMA_VERSION = 1
 
-# Additive semantic capability shared by every component path whose result is
-# enriched from the device registry.  The pre-2.1.3 ``device_list``/``device_get``
-# commands (and search/overview/entity enrichment built on the same registry)
-# predate Core 2026.9 child devices.  Because component and server releases update
-# independently, command presence alone cannot authorize the newer semantics.
-DEVICE_REGISTRY_CHILD_SEMANTICS = "device_registry_child_semantics"
 
-# Additive flag on search and overview: entity rows carry the name Core
-# composes, and search matches on it. A component without it serves the legacy
-# friendly_name alone, and the server says so where that changes the answer.
-ENTITY_COMPOSED_NAME = "entity_composed_name"
-
-# Negative (None) caps entries expire after this many seconds of monotonic
-# time, so a component installed / upgraded mid-session is re-probed and
-# adopted instead of being pinned to "absent" for the whole process lifetime
-# (the cache key is the process-lifetime REST client — see ``_CAPS_CACHE``).
-# Valid positive entries never expire on this timer; they hold while the WS
-# connection they were probed over is the pool's live one (see
-# ``_PROBED_OVER``) and are dropped by ``invalidate_caps`` (a
-# supposedly-supported command coming back ``unknown_command``). This
-# ABSENT-negative window covers a definitive
-# "component responded, no usable surface" verdict (``unknown_command`` /
-# unsupported schema_version). Inconclusive failures use the short window below.
-_NEGATIVE_CACHE_TTL_S = 300.0
-
-# A separate, SHORTER window for inconclusive discovery: transport failures,
-# info handler errors, unexpected faults, and malformed replies. Caching these
-# briefly avoids repeating a broken probe on every tool call (issue #1813 Phase 2,
-# review-5 M8), while allowing strict writers to recover promptly after discovery
-# works again. These failures do not establish that a capability is absent.
+# Revisit an absent installation after 30 seconds, as the file tools do:
+# enabling a disabled entry sets the component up without a restart. Never
+# cache startup: commands Core registers later answer on connections that are
+# already open.
+_NEGATIVE_CACHE_TTL_S = 30.0
 _TRANSIENT_NEGATIVE_CACHE_TTL_S = 30.0
+_ENTRY_ERRORS = {
+    ErrorCode.COMPONENT_STARTING: (
+        "Home Assistant is still starting the ha_mcp_tools component.",
+        "If Home Assistant recently restarted, try again within 60 seconds.",
+    ),
+    ErrorCode.COMPONENT_SETUP_FAILED: (
+        "Home Assistant could not set up the ha_mcp_tools component.",
+        "Check Settings > System > Repairs and the Home Assistant setup log.",
+    ),
+    ErrorCode.COMPONENT_NOT_LOADED: (
+        (
+            "Home Assistant is running in safe or recovery mode, which loads "
+            "no custom integrations, ha_mcp_tools included."
+        ),
+        (
+            "Restart Home Assistant normally; in recovery mode, fix the "
+            "configuration error it reports first."
+        ),
+    ),
+}
 
 
-def _monotonic() -> float:
+def monotonic() -> float:
     """Monotonic clock read, isolated so tests can advance it deterministically."""
     return time.monotonic()
 
 
 @dataclass(frozen=True)
 class ComponentCaps:
-    """Snapshot of what the running ``ha_mcp_tools`` component can serve.
+    """The running ``ha_mcp_tools`` component's ``info`` handshake.
 
-    ``capabilities`` is the routing gate — the set of ``ha_mcp_tools/*``
-    commands the component actually registered. ``schema_version`` guards the
-    wire-format generation of those commands (a consumer needing a reshaped
-    payload checks ``schema_version >= N``). ``component_version`` and
-    ``limits`` are advisory (display / body-size caps). ``timezone`` is the
-    instance's ``hass.config.time_zone`` (an additive ``info`` field — ``None``
-    on a component too old to report it, or when unset); it is cached here for
-    the consumers that localize timestamps (issue #1813 Phase 2), but nothing
-    routes on it — capability negotiation, not a timezone floor.
+    ``component_version`` decides routing: it must equal this server's
+    version. ``schema_version`` guards the handshake's wire format.
+    ``limits`` are body-size caps. ``timezone`` is the instance's
+    ``hass.config.time_zone`` (``None`` when unset), cached for the consumers
+    that localize timestamps; nothing routes on it.
     """
 
     schema_version: int
     component_version: str
-    capabilities: frozenset[str]
     limits: dict[str, Any]
     timezone: str | None = None
-    # Whether the tools entry's filesystem/YAML HA services are registered.
-    # Additive ``info`` field (2.1.0, #2292): since the server entry also
-    # registers the WS surface (#2289), caps-present no longer implies those
-    # services exist; ``None`` means a component too old to report it (where
-    # the old implication still holds — only the tools entry registered
-    # ``info`` there).
-    tools_services: bool | None = None
+
+    @property
+    def outdated(self) -> bool:
+        """Whether the component's version differs from this server's: server
+        and component release in lockstep, so any difference is unsupported."""
+        return self.component_version != SERVER_VERSION
 
 
-# Weak-keyed by client so the negotiated caps self-evict when the client is
-# garbage-collected. The key is the process-lifetime REST client, NOT the WS
-# connection: an HA restart drops the socket but reuses the same REST client.
-# A valid positive entry is re-probed once the connection it came from is gone
-# (``_PROBED_OVER``), since the restart may have loaded another component
-# version (#2967), and dropped by ``invalidate_caps`` on an
-# ``unknown_command``. A ``None`` value is a cached
-# *negative* ("probed, no usable WS surface"); absence means "not yet probed".
-# A negative carries an expiry in EXACTLY ONE of the two timestamp maps below —
-# ``_NEGATIVE_CACHE_TS`` (definitive absent, long) or ``_TRANSIENT_NEGATIVE_TS``
-# (inconclusive failure, short) — so a component installed/upgraded mid-session, or one
-# that just became reachable again, is eventually re-probed instead of pinned.
-_CAPS_CACHE: weakref.WeakKeyDictionary[Any, ComponentCaps | None] = (
-    weakref.WeakKeyDictionary()
-)
-# Monotonic timestamp a definitive ABSENT-negative was stored, keyed by the same
-# client. Inconclusive failures never use this window.
-_NEGATIVE_CACHE_TS: weakref.WeakKeyDictionary[Any, float] = weakref.WeakKeyDictionary()
-# Monotonic timestamp an inconclusive probe failure was stored. Also expires
-# malformed snapshots retained for permissive readers. Kept
-# separate from ``_NEGATIVE_CACHE_TS`` so the two negative kinds carry different
-# TTLs; a client is stamped in at most one of the two at a time (the store helpers
-# clear the other).
-_TRANSIENT_NEGATIVE_TS: weakref.WeakKeyDictionary[Any, float] = (
-    weakref.WeakKeyDictionary()
-)
-# The pooled WS connection a positive entry was probed over. A Core restart
-# closes it and the pool replaces it; the component on the far side may then be
-# another version (an app keeps running while the component updates through the
-# Marketplace and Core restarts), so the entry is re-probed rather than kept.
-_PROBED_OVER: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
-# Recorded in place of a connection when a re-probe failed but kept the caps
-# that worked: the next check re-probes even if the pool is empty by then.
-_CONNECTION_LOST = object()
-# Clients whose caps worked until ``invalidate_caps`` dropped them. A command
-# Core refuses right after a restart, before the component has set up, lands
-# here; the next probe treats an ``unknown_command`` like a working re-probe.
-_DROPPED_WORKING: weakref.WeakSet[Any] = weakref.WeakSet()
-# Preserve failed discovery separately so write callers can refuse a downgrade
-# even when a best-effort read populated the negative cache first. Store only
-# text, not exceptions whose traceback would retain clients through weak keys.
-_PROBE_FAILURES: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
-# The latest probe was refused as unauthorized. Kept beside the failure text so
-# a fire tool can stop before sending with the same rejected token; read callers
-# keep treating the probe as best-effort.
-_PROBE_AUTH_REJECTED: weakref.WeakKeyDictionary[Any, str] = weakref.WeakKeyDictionary()
+@dataclass(frozen=True)
+class _Probe:
+    """One discovery result per OAuth user. Never cache exception tracebacks."""
+
+    caps: ComponentCaps | None = None
+    connection: Any = None
+    expires: float | None = None
+    problem: str | None = None
+    refusal: HomeAssistantCommandError | None = None
+    auth: str | None = None
+    entry_error: ErrorCode | None = None
+    transport_error: Exception | None = None
 
 
-def component_probe_auth_failed(client: Any) -> bool:
-    """True when the latest capability probe was rejected as unauthorized."""
-    return _per_user(client) in _PROBE_AUTH_REJECTED
-
-
-def component_probe_auth_kind(client: Any) -> str | None:
-    """``permission`` or ``token`` for the latest probe rejection, else None."""
-    return _PROBE_AUTH_REJECTED.get(_per_user(client))
-
-
+_PROBES: weakref.WeakKeyDictionary[Any, _Probe] = weakref.WeakKeyDictionary()
 _CAPS_LOCKS: weakref.WeakKeyDictionary[Any, asyncio.Lock] = weakref.WeakKeyDictionary()
 
 
+def component_probe_auth_kind(client: Any) -> str | None:
+    """The latest permission or token rejection, for callers avoiding a retry."""
+    probe = _PROBES.get(_per_user(client))
+    return probe.auth if probe else None
+
+
 class ComponentDiscoveryError(RuntimeError):
-    """Discovery failed without establishing which component commands are usable."""
-
-
-def _checked_caps(
-    client: Any,
-    caps: ComponentCaps | None,
-    strict: bool,
-    *,
-    cause: Exception | None = None,
-) -> ComponentCaps | None:
-    """Keep read fallbacks while exposing failed discovery to write callers.
-
-    ``cause`` is the exception that failed this call's own probe; a strict caller
-    gets it as ``__cause__``. A failure cached by an earlier call gets no cause:
-    each OAuth user's caps are keyed on their own client (``_per_user``).
-    """
-    if strict and (failure := _PROBE_FAILURES.get(client)):
-        raise ComponentDiscoveryError(failure) from cause
-    return caps
+    """A strict caller could not establish which commands are usable."""
 
 
 def _get_caps_lock(client: Any) -> asyncio.Lock:
@@ -235,76 +159,31 @@ def _per_user(client: Any) -> Any:
     return client.current_client() if current_client is not None else client
 
 
-def _probed_connection_current(client: Any) -> bool:
-    """False once the connection a positive entry came from closed or was replaced.
-
-    Reads the pool without connecting. An empty pool slot (a loop change
-    cleared it) says nothing about the component, so the entry holds until a
-    connection exists to compare, unless a failed re-probe marked the
-    connection lost.
-    """
-    probed = _PROBED_OVER.get(client)
-    if probed is None:
-        return True
-    if probed is _CONNECTION_LOST:
-        return False
+def _cached(client: Any) -> _Probe | None:
+    """A Core restart can change the installed version under a running server."""
+    probe = _PROBES.get(client)
+    # An enabled entry rules out a first REST-only connection. Recheck
+    # registration on every call, even on the same socket.
+    if probe is None or probe.entry_error:
+        return None
+    if probe.expires is not None and monotonic() >= probe.expires:
+        return None
+    if probe.connection is None:
+        return probe
     current = websocket_manager.pooled_client(
         url=client.base_url,
         token=client.token,
         verify_ssl=getattr(client, "verify_ssl", None),
     )
-    if current is None:
-        return True
-    return bool(current.is_connected) and current is probed
+    if current is probe.connection and current is not None and current.is_connected:
+        return probe
+    return None
 
 
-def _live_cache_entry(client: Any) -> tuple[bool, ComponentCaps | None]:
-    """Return ``(hit, caps)`` for a still-valid cache entry, else ``(False, None)``.
-
-    A valid positive entry is a hit while the connection it was probed over
-    is the pool's live one. Malformed replies
-    retained for permissive readers expire like transient failures. A negative (``None``)
-    entry is a hit only within its window of when it was stored (monotonic clock):
-    ``_NEGATIVE_CACHE_TTL_S`` for a definitive absent-negative, the shorter
-    ``_TRANSIENT_NEGATIVE_CACHE_TTL_S`` for an inconclusive failure. Once the
-    relevant window lapses it reports a miss so the caller re-probes and can adopt a
-    component that appeared — or became reachable — mid-session.
-    """
-    if client not in _CAPS_CACHE:
-        return False, None
-    cached = _CAPS_CACHE[client]
-    if cached is not None and client not in _PROBE_FAILURES:
-        if _probed_connection_current(client):
-            return True, cached
-        return False, None
-    now = _monotonic()
-    stored_at = _NEGATIVE_CACHE_TS.get(client)
-    if stored_at is not None and (now - stored_at) < _NEGATIVE_CACHE_TTL_S:
-        return True, cached
-    transient_at = _TRANSIENT_NEGATIVE_TS.get(client)
-    if (
-        transient_at is not None
-        and (now - transient_at) < _TRANSIENT_NEGATIVE_CACHE_TTL_S
-    ):
-        return True, cached
-    return False, None
-
-
-def _store_caps(client: Any, caps: ComponentCaps | None) -> None:
-    """Cache a positive result or a definitive ABSENT-negative for ``client``.
-
-    A ``None`` here is the long-window absent-negative (``info`` responded
-    ``unknown_command`` / unsupported schema). Clears any prior
-    transient-negative stamp so a client never carries both negative kinds.
-    """
-    _PROBE_FAILURES.pop(client, None)
-    _PROBE_AUTH_REJECTED.pop(client, None)
-    _CAPS_CACHE[client] = caps
-    _TRANSIENT_NEGATIVE_TS.pop(client, None)
-    if caps is None:
-        _NEGATIVE_CACHE_TS[client] = _monotonic()
-    else:
-        _NEGATIVE_CACHE_TS.pop(client, None)
+def component_absent(client: Any) -> bool:
+    """Whether discovery on this connection confirmed there is no component."""
+    probe = _cached(_per_user(client))
+    return probe is not None and probe.connection is not None and probe.caps is None
 
 
 def _auth_rejection_kind(exc: Exception) -> str | None:
@@ -320,219 +199,334 @@ def _auth_rejection_kind(exc: Exception) -> str | None:
     return None
 
 
-def _store_probe_failure(client: Any, exc: Exception, message: str) -> None:
-    """Cache an inconclusive probe and remember an auth rejection."""
-    _store_transient_negative(client)
-    kind = _auth_rejection_kind(exc)
-    if kind:
-        _PROBE_AUTH_REJECTED[client] = kind
-    _PROBE_FAILURES[client] = message
-
-
-def _store_transient_negative(client: Any, caps: ComponentCaps | None = None) -> None:
-    """Cache an inconclusive probe for the short recovery window.
-
-    Read callers retain legacy fallback or a permissively parsed snapshot.
-    Strict writers reject the accompanying probe failure until the next probe
-    succeeds. Preserve parsed capabilities from malformed replies for readers,
-    while expiring them on the same short timer as failed probes. Clear any
-    prior absent-negative stamp so a client never carries both cache windows.
-    """
-    _CAPS_CACHE[client] = caps
-    _NEGATIVE_CACHE_TS.pop(client, None)
-    _TRANSIENT_NEGATIVE_TS[client] = _monotonic()
-
-
 def _parse_caps(response: Any) -> ComponentCaps | None:
-    """Map an ``ha_mcp_tools/info`` response into ``ComponentCaps``.
-
-    Parse permissively for existing read callers. A missing result returns
-    ``None``; strict callers separately reject malformed discovery.
-    """
-    result = response.get("result") if isinstance(response, dict) else None
+    """Malformed data must never be mistaken for an outdated component."""
+    if not isinstance(response, dict):
+        return None
+    result = response.get("result")
     if not isinstance(result, dict):
         return None
-    raw_caps = result.get("capabilities")
-    capabilities = (
-        frozenset(c for c in raw_caps if isinstance(c, str))
-        if isinstance(raw_caps, list)
-        else frozenset()
-    )
-    raw_limits = result.get("limits")
-    try:
-        schema_version = int(result.get("schema_version", 0) or 0)
-    except (TypeError, ValueError):
-        schema_version = 0
-    raw_timezone = result.get("timezone")
-    raw_tools_services = result.get("tools_services")
+    schema = result.get("schema_version")
+    if type(schema) is not int or schema < 1:
+        return None
+    if schema != SUPPORTED_SCHEMA_VERSION:
+        logger.warning(
+            "Unsupported ha_mcp_tools schema_version %s (server supports %s)",
+            schema,
+            SUPPORTED_SCHEMA_VERSION,
+        )
+        return None
+    limits = result.get("limits")
+    timezone = result.get("timezone")
     return ComponentCaps(
-        schema_version=schema_version,
+        schema_version=schema,
         component_version=str(result.get("component_version", "")),
-        capabilities=capabilities,
-        limits=raw_limits if isinstance(raw_limits, dict) else {},
-        # Additive info field: a component too old to report it (or an unset
-        # time_zone) leaves this None; a non-string value is ignored likewise.
-        timezone=raw_timezone if isinstance(raw_timezone, str) else None,
-        # Additive info field (#2292): non-bool (including absent, on a
-        # pre-2.1.0 component) stays None.
-        tools_services=raw_tools_services
-        if isinstance(raw_tools_services, bool)
-        else None,
+        limits=limits if isinstance(limits, dict) else {},
+        timezone=timezone if isinstance(timezone, str) else None,
     )
 
 
-def _after_failed_probe(
-    client: Any,
-    exc: Exception,
-    working: ComponentCaps | None,
-    strict: bool,
-    *,
-    had_working: bool,
-) -> ComponentCaps | None:
-    """Cache what a failed ``info`` probe establishes and answer its caller."""
-    if is_unknown_command(exc):
-        if not had_working:
-            _store_caps(client, None)
-        else:
-            # Right after a Core restart Core answers before the component has
-            # registered its commands; the short window finds it once it has.
-            _store_transient_negative(client)
-        return _checked_caps(client, None, strict, cause=exc)
-    if working is not None:
-        _PROBED_OVER[client] = _CONNECTION_LOST
-        return working
+async def _enabled_states(client: Any) -> list[Any]:
+    """The states of the enabled ``ha_mcp_tools`` config entries.
+
+    A Core without the config-entries API (404) has none. Any other failure
+    of the read raises, since it shows neither."""
+    try:
+        entries = await client.list_config_entries(domain="ha_mcp_tools")
+    except HomeAssistantAPIError as exc:
+        if exc.status_code != 404:
+            raise
+        return []
+    return [entry.get("state") for entry in entries if not entry.get("disabled_by")]
+
+
+async def _entry_error(client: Any) -> ErrorCode | None:
+    """An enabled ``ha_mcp_tools`` config entry rules out absence."""
+    states = await _enabled_states(client)
+    if not states:
+        return None
+    if all(state in ("setup_error", "migration_error") for state in states):
+        return ErrorCode.COMPONENT_SETUP_FAILED
+    config = await client.get_config()
+    if config.get("safe_mode") or config.get("recovery_mode"):
+        return ErrorCode.COMPONENT_NOT_LOADED
+    # Core finished starting without reaching an entry: the integration itself
+    # failed (an import or a dependency), and Core does not retry that. Setup
+    # can finish between the two reads above, so the entries are read again.
+    if (
+        config.get("state") == "RUNNING"
+        and set(states) == {"not_loaded"}
+        and set(await _enabled_states(client)) == {"not_loaded"}
+    ):
+        return ErrorCode.COMPONENT_SETUP_FAILED
+    return ErrorCode.COMPONENT_STARTING
+
+
+async def _discover(client: Any, *, strict: bool) -> _Probe:
+    """Only an unregistered info command needs an entry lookup."""
+    ws = await get_websocket_client(
+        url=client.base_url,
+        token=client.token,
+        verify_ssl=getattr(client, "verify_ssl", None),
+    )
+    try:
+        response = await ws.send_command(INFO_COMMAND)
+    except HomeAssistantCommandError as exc:
+        if not is_unknown_command(exc):
+            raise
+        if problem := await _entry_error(client):
+            return _Probe(entry_error=problem)
+        return _Probe(connection=ws, expires=monotonic() + _NEGATIVE_CACHE_TTL_S)
+    caps = _parse_caps(response)
+    if caps is None:
+        return _Probe(
+            problem=f"Malformed {INFO_COMMAND} response",
+            expires=monotonic() + _TRANSIENT_NEGATIVE_CACHE_TTL_S,
+        )
+    return _Probe(caps=caps, connection=ws)
+
+
+def _failed_probe(exc: Exception) -> _Probe:
+    """Keep Core's refusal and distinguish it from losing the HA connection."""
+    refusal = None
     if isinstance(exc, HomeAssistantCommandError):
-        message = f"{INFO_COMMAND} failed: {exc}"
-    elif isinstance(exc, HomeAssistantConnectionError | HomeAssistantCommandTimeout):
-        logger.debug("%s probe skipped: WS unavailable", INFO_COMMAND, exc_info=exc)
-        message = f"{INFO_COMMAND} probe could not reach Home Assistant"
+        refusal = exc.reworded(str(exc))  # a copy without the traceback
     else:
-        # Read callers retain best-effort fallback; strict write callers
-        # must not confuse an unexpected fault with capability absence.
-        logger.debug("%s probe failed unexpectedly", INFO_COMMAND, exc_info=exc)
-        message = f"{INFO_COMMAND} probe failed unexpectedly"
-    _store_probe_failure(client, exc, message)
-    return _checked_caps(client, None, strict, cause=exc)
+        logger.debug("Home Assistant discovery unavailable", exc_info=exc)
+    auth = _auth_rejection_kind(exc)
+    if refusal is None and not auth:
+        # A transport failure says nothing about installation. Do not cache
+        # the exception (or its traceback), or delay recovery after a restart.
+        return _Probe(problem=str(exc) or type(exc).__name__, transport_error=exc)
+    return _Probe(
+        expires=monotonic() + _TRANSIENT_NEGATIVE_CACHE_TTL_S,
+        problem=str(exc) or type(exc).__name__,
+        refusal=refusal,
+        auth=auth,
+    )
+
+
+async def _probe(client: Any, *, strict: bool = False) -> _Probe:
+    client = _per_user(client)
+    if not getattr(client, "base_url", None) or not getattr(client, "token", None):
+        return _Probe()
+    cause = None
+    async with _get_caps_lock(client):
+        probe = _cached(client)
+        if probe is None:
+            try:
+                probe = await _discover(client, strict=strict)
+            except Exception as exc:  # noqa: BLE001 - preserve discovery failures
+                cause = exc
+                probe = _failed_probe(exc)
+            if probe.expires is not None or probe.caps or probe.entry_error:
+                _PROBES[client] = probe
+            elif probe.transport_error is None:
+                _PROBES.pop(client, None)
+    if (
+        strict
+        and probe.problem
+        and probe.auth != "token"
+        and (probe.auth or probe.transport_error or _fallback_allowed())
+    ):
+        raise ComponentDiscoveryError(probe.problem) from cause
+    return probe
+
+
+def component_unanswered(what: str, reason: str) -> None:
+    """The caller's cue to take its no-component path when no component
+    answers at all: entering that path, as ``taking_no_component_path`` marks
+    it. The embedded server runs inside the component and raises instead."""
+    if is_embedded_mode():
+        refuse_in_embedded(what, reason)
+    taking_no_component_path(what)
+
+
+def _fallback_allowed() -> bool:
+    """``legacy_component_fallback``: an outdated or failing component takes
+    the no-component route. Never in the embedded server."""
+    return not is_embedded_mode() and get_global_settings().legacy_component_fallback
+
+
+_OUTDATED_WARNED: set[str] = set()
+# This server's own version, which the component's must equal.
+SERVER_VERSION = get_version()
+
+
+def _warn_of_fallback(what: str, reason: str) -> None:
+    """Log that ``legacy_component_fallback`` hid an outdated or failing
+    component; the sites that call for the fallback log nothing themselves."""
+    logger.warning(
+        "legacy_component_fallback is on: %s (%s) takes the route for "
+        "installations without the component.",
+        what,
+        reason,
+    )
+
+
+def _component_outdated(version: str) -> None:
+    """Only the handshake can establish a version mismatch."""
+    if _fallback_allowed():
+        if version not in _OUTDATED_WARNED:
+            _OUTDATED_WARNED.add(version)
+            _warn_of_fallback(f"component {version}", "it differs from the server's")
+        taking_no_component_path(f"component {version}")
+        return
+    raise_component_outdated(version)
+
+
+def component_outdated_text(version: str) -> str:
+    """The version mismatch and, outside the embedded server, its remedy."""
+    differs = (
+        f"The installed ha_mcp_tools component is {version or 'unversioned'}, "
+        f"and this server is {SERVER_VERSION}; they must be the same version."
+    )
+    if is_embedded_mode():
+        return differs
+    return f"{differs} Update it {COMPONENT_VIA_MARKETPLACE}"
+
+
+def raise_component_outdated(version: str) -> NoReturn:
+    """The Outdated error for a component of another version than the server."""
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.COMPONENT_OUTDATED,
+            component_outdated_text(version),
+            suggestions=failed_component_remedies() if is_embedded_mode() else None,
+            context={"component_version": version, "server_version": SERVER_VERSION},
+        )
+    )
+
+
+def _refusal_in_result(result: dict[str, Any]) -> HomeAssistantCommandError | None:
+    """The refusal a component handler returns inside a successful command's
+    result; None when it names none."""
+    detail = result.get("error")
+    if isinstance(detail, dict):
+        message, code = detail.get("message"), detail.get("code")
+    else:
+        message, code = detail, result.get("error_code")
+    if not isinstance(message, str) or not message:
+        return None
+    return HomeAssistantCommandError(message, code)
+
+
+def _raise_refusal(
+    what: str, refusal: HomeAssistantCommandError, context: dict[str, Any]
+) -> NoReturn:
+    # SERVICE_CALL_FAILED is the catch-all for native refusals. Its usual
+    # suggestion to change service parameters does not apply to a read.
+    hints = (
+        ["Check Home Assistant logs for details"]
+        if refusal_code(refusal) == ErrorCode.SERVICE_CALL_FAILED
+        else None
+    )
+    raise_core_refusal(what, refusal, context, suggestions=hints)
+
+
+def component_failed(
+    what: str,
+    reason: str,
+    error: BaseException | dict[str, Any] | None = None,
+    *,
+    context: dict[str, Any] | None = None,
+) -> None:
+    """Surface the native error, or report an invalid reply as an internal error."""
+    if _fallback_allowed():
+        _warn_of_fallback(what, reason)
+        taking_no_component_path(what)
+        return
+    context = {"component_path": what, **(context or {})}
+    refusal = _refusal_in_result(error) if isinstance(error, dict) else error
+    if isinstance(refusal, HomeAssistantCommandError):
+        _raise_refusal(what, refusal, context)
+    if isinstance(error, Exception):
+        exception_to_structured_error(error, context=context)
+    raise_malformed_reply(what, reason, context=context)
+
+
+def raise_malformed_reply(
+    what: str, reason: str, *, context: dict[str, Any] | None = None
+) -> NoReturn:
+    """A reply that cannot safely be used or retried on another route."""
+    raise_tool_error(
+        create_error_response(
+            ErrorCode.INTERNAL_ERROR,
+            f"{what}: {reason}",
+            suggestions=failed_component_remedies(),
+            context=context or {"component_path": what},
+        )
+    )
+
+
+def _raise_not_an_administrator() -> NoReturn:
+    """The component serves administrators only. Never try another route."""
+    refusal = HomeAssistantAdminRequiredError(
+        "The ha_mcp_tools component serves administrators only and this "
+        "token's user is not an administrator"
+    )
+    raise tool_error_from_response(
+        exception_to_structured_error(
+            refusal,
+            context={"component_path": INFO_COMMAND},
+            suggestions=["Check the Home Assistant token"],
+            raise_error=False,
+        )
+    ) from refusal
 
 
 async def get_component_caps(
     client: Any, *, strict: bool = False
 ) -> ComponentCaps | None:
-    """Return the cached (or freshly probed) capabilities of the component.
-
-    One ``ha_mcp_tools/info`` probe per client, cached; usable caps are
-    probed again once the pooled WS connection they came from was replaced,
-    since the Core restart behind that may have loaded another component.
-    ``None`` means "no usable component WS surface" — the caller falls back
-    to its legacy path.
-
-    With ``strict=True``, failed or malformed discovery raises
-    ``ComponentDiscoveryError``, including failures cached by earlier read tools.
-    When this call's own probe failed, its exception is the ``__cause__``.
-    A definitive unknown command, unsupported schema, or valid capability list
-    without the requested command still permits legacy routing. The default
-    retains best-effort read behavior. Inconclusive failures expire after 30
-    seconds for both readers and writers.
-
-    Cache-on-failure semantics follow the error taxonomy. A re-probe of caps
-    that worked keeps them on any failure but ``unknown_command`` and caches
-    nothing, so the next call probes again; its ``unknown_command`` gets the
-    short window, since Core answers before the component has set up, as does
-    the probe after ``invalidate_caps`` dropped caps that worked:
-
-    - ``HomeAssistantCommandError`` with ``unknown_command`` (old or absent
-      component): cache ``None`` with an expiry. The negative is re-probed
-      after ``_NEGATIVE_CACHE_TTL_S`` so a component installed / upgraded
-      mid-session (the REST client — the cache key — is not recreated on an HA
-      restart) is eventually adopted instead of pinned absent.
-    - ``HomeAssistantConnectionError`` / ``HomeAssistantCommandTimeout`` (WS
-      down or slow, including the failed-connect raise from
-      ``WebSocketManager``): cache a SHORT transient
-      negative (``_TRANSIENT_NEGATIVE_CACHE_TTL_S``) so repeated calls on a
-      WS-broken install skip the slow connect and go straight to legacy, then
-      re-probe once the window lapses (self-healing). The consuming tool's legacy
-      path serves read requests meanwhile; strict writers refuse the edit.
-    - No credentials on the client (a bare test double with no ``base_url`` /
-      ``token``): nothing to probe; return ``None`` without caching.
-    - Other command errors, malformed replies, or unexpected exceptions: cache
-      for the same short transient window. None establishes capability absence;
-      strict writers refuse the edit until a subsequent probe succeeds.
-
-    A probe whose ``schema_version`` is not ``SUPPORTED_SCHEMA_VERSION`` is
-    treated as no-caps (cached negative, logged once): the server can't trust
-    command payloads shaped for a different wire-format generation.
-    """
-    client = _per_user(client)
-    hit, caps = _live_cache_entry(client)
-    if hit:
-        return _checked_caps(client, caps, strict)
-
-    async with _get_caps_lock(client):
-        hit, caps = _live_cache_entry(client)
-        if hit:
-            return _checked_caps(client, caps, strict)
-
-        base_url = getattr(client, "base_url", None)
-        token = getattr(client, "token", None)
-        if not base_url or not token:
-            # Not a credentialed HA client — no WS connection to negotiate over.
-            return None
-        # Thread verify_ssl so a verify_ssl=False client keys (and can establish)
-        # its own pooled connection rather than failing the probe or colliding with
-        # a default-verification entry — otherwise EVERY component capability is
-        # silently unreachable on an HTTPS + verify_ssl=False install. ``None`` is
-        # the pool's settings default, so a client without the attr is unchanged.
-        verify_ssl = getattr(client, "verify_ssl", None)
-        # A re-probe of caps that worked (their connection was replaced) that
-        # fails without saying the component is gone keeps them: right after a
-        # Core restart it can run before Core answers, and a cached failure
-        # would refuse strict callers for its window once Core is back.
-        working = None if client in _PROBE_FAILURES else _CAPS_CACHE.get(client)
-        had_working = working is not None or client in _DROPPED_WORKING
-        _DROPPED_WORKING.discard(client)
-        # This probe alone decides the auth marker; never carry a stale one.
-        _PROBE_AUTH_REJECTED.pop(client, None)
-
-        try:
-            ws = await get_websocket_client(
-                url=base_url, token=token, verify_ssl=verify_ssl
+    """The handshake of a component of this server's version, or the
+    established no-component route."""
+    probe = await _probe(client, strict=strict)
+    if probe.entry_error:
+        message, suggestion = _ENTRY_ERRORS[probe.entry_error]
+        raise_tool_error(
+            create_error_response(
+                probe.entry_error,
+                f"{message} {suggestion}",
+                suggestions=[suggestion],
+                context={"component_path": INFO_COMMAND},
             )
-            response = await ws.send_command(INFO_COMMAND)
-        except Exception as exc:  # noqa: BLE001 - classified and logged below
-            return _after_failed_probe(
-                client, exc, working, strict, had_working=had_working
+        )
+    if probe.auth == "permission":
+        _raise_not_an_administrator()
+    if probe.auth == "token":
+        # Reconnecting with a token Core just refused would count another
+        # failed login. No command following this probe has been sent.
+        message = probe.problem or "Home Assistant rejected the access token"
+        raise HomeAssistantCommandNotSent(message) from HomeAssistantAuthError(message)
+    if probe.transport_error is not None:
+        # A failed reconnect leaves the last observation in place. Even
+        # legacy fallback must wait for an enabled entry to register.
+        previous = _PROBES.get(_per_user(client))
+        if previous and previous.entry_error:
+            exception_to_structured_error(
+                probe.transport_error, context={"component_path": INFO_COMMAND}
             )
-
-        caps = _parse_caps(response)
-        if caps is not None and caps.schema_version != SUPPORTED_SCHEMA_VERSION:
-            logger.warning(
-                "ha_mcp_tools component schema_version %s unsupported "
-                "(server supports %s); routing no commands through the component",
-                caps.schema_version,
-                SUPPORTED_SCHEMA_VERSION,
-            )
-            caps = None
-        _store_caps(client, caps)
-        _PROBED_OVER[client] = ws
-        result = response.get("result") if isinstance(response, dict) else None
-        if (
-            not isinstance(response, dict)
-            or response.get("success") is not True
-            or not isinstance(result, dict)
-            or type(result.get("schema_version")) is not int
-            or not isinstance(result.get("capabilities"), list)
-            or not all(isinstance(cap, str) for cap in result["capabilities"])
-        ):
-            # Keep permissive parsing for existing read callers, but expire
-            # malformed positive snapshots too so strict callers can recover.
-            _store_transient_negative(client, caps)
-            _PROBE_FAILURES[client] = f"Malformed {INFO_COMMAND} response"
-        return _checked_caps(client, caps, strict)
+        component_failed(
+            INFO_COMMAND, str(probe.transport_error), probe.transport_error
+        )
+        return None
+    if probe.problem:
+        component_failed(INFO_COMMAND, probe.problem, probe.refusal)
+    elif probe.caps is None:
+        component_unanswered(INFO_COMMAND, "Home Assistant does not know it")
+    elif probe.caps.outdated:
+        _component_outdated(probe.caps.component_version)
+    return probe.caps
 
 
-def component_supports(caps: ComponentCaps | None, capability: str) -> bool:
-    """Return True when the component advertised ``capability``."""
-    return caps is not None and capability in caps.capabilities
+def component_supports(caps: ComponentCaps | None) -> bool:
+    """Whether a component of this server's version answered; an outdated one
+    reaches here only under legacy fallback, which takes the no-component
+    route."""
+    if caps is None:
+        component_unanswered(INFO_COMMAND, "no component answered")
+        return False
+    return not caps.outdated
 
 
 def is_unknown_command(exc: Exception) -> bool:
@@ -540,7 +534,7 @@ def is_unknown_command(exc: Exception) -> bool:
 
     Keys off the structured ``code`` threaded onto ``HomeAssistantCommandError``
     (never the message text), so a downgraded component that drops a command
-    routes cleanly to the legacy fallback.
+    is told apart from one that fails it.
     """
     return getattr(exc, "code", None) == UNKNOWN_COMMAND_CODE
 
@@ -552,104 +546,142 @@ def invalidate_caps(client: Any) -> None:
     ``unknown_command`` (e.g. the component was downgraded mid-session), so the
     stale positive doesn't keep routing to a dead command.
     """
-    client = _per_user(client)
-    if client not in _PROBE_FAILURES and _CAPS_CACHE.get(client) is not None:
-        _DROPPED_WORKING.add(client)
-    _PROBE_FAILURES.pop(client, None)
-    _PROBE_AUTH_REJECTED.pop(client, None)
-    _CAPS_CACHE.pop(client, None)
-    _PROBED_OVER.pop(client, None)
-    _NEGATIVE_CACHE_TS.pop(client, None)
-    _TRANSIENT_NEGATIVE_TS.pop(client, None)
+    _PROBES.pop(_per_user(client), None)
 
 
-async def read_info(client: Any) -> InfoResult | None:
-    """The ``result`` of a fresh ``ha_mcp_tools/info`` call (#2584).
-
-    For callers that show a field which can change while the client lives:
-    the bug report's component version and webhook auth mode. Routing and
-    gating keep the ``get_component_caps`` snapshot, which holds until its
-    WebSocket connection is replaced, while an options change alters the mode
-    without one. Only a component whose ``info`` the snapshot accepted is asked. The
-    call goes to ``send_command`` on the pooled WebSocket directly, as the
-    probe does, bypassing ``send_websocket_message``'s ERROR log (a report
-    quotes its log sections); an ``unknown_command`` drops the snapshot so the
-    next caller re-probes. None in that case and on any failure.
-    """
-    if await get_component_caps(client) is None:
-        return None
-    try:
-        ws = await get_websocket_client(
-            url=client.base_url,
-            token=client.token,
-            verify_ssl=getattr(client, "verify_ssl", None),
+async def component_problem(client: Any, read_error: str | None) -> str | None:
+    """Describe discovery or the report's own read without failing ha_report_issue."""
+    probe = await _probe(client)
+    if probe.auth == "permission":
+        return (
+            "The ha_mcp_tools component refused this server's token. "
+            f"{NON_ADMIN_TOKEN_WARNING}"
         )
-        response = await ws.send_command(INFO_COMMAND)
-    except Exception as e:  # noqa: BLE001
-        if is_unknown_command(e):
-            invalidate_caps(client)
-        logger.info("Fresh %s read failed: %s (%s)", INFO_COMMAND, e, type(e).__name__)
+    if probe.entry_error:
+        return " ".join(_ENTRY_ERRORS[probe.entry_error])
+    if probe.problem and probe.transport_error is None and not probe.auth:
+        return f"ha_mcp_tools component discovery: {probe.problem}"
+    caps = probe.caps
+    if caps is None:
         return None
-    result = response.get("result") if isinstance(response, dict) else None
-    return result if isinstance(result, dict) else None
+    if caps.outdated:
+        return component_outdated_text(caps.component_version)
+    if read_error:
+        return f"Log read through the ha_mcp_tools component: {read_error}"
+    return None
 
 
-async def read_component_version(client: Any, info: InfoResult | None) -> str | None:
-    """The component version for a report: from ``info``, else the snapshot's.
-
-    ``info`` is a ``read_info`` result. When that read failed, the snapshot
-    still shows the component is installed. After an ``unknown_command``,
-    ``read_info`` has dropped the snapshot, so the re-probe normally finds no
-    ``info`` either and the result is None. ``""`` when the component reports no
-    version; None only when there is no usable ``info``.
-    """
-    if info is not None:
-        return str(info.get("component_version") or "")
-    caps = await get_component_caps(client)
-    return caps.component_version if caps is not None else None
-
-
-def webhook_auth(info: InfoResult | None) -> str | None:
-    """The server entry's webhook auth mode from a ``read_info`` result.
-
-    Python None, not the ``"none"`` mode: without ``info``, or when its
-    ``webhook_auth`` is missing (an older component) or not a string. The
-    component sends None without a running in-process server.
-    """
-    auth = info.get("webhook_auth") if info else None
-    return auth if isinstance(auth, str) else None
-
-
-# Said wherever a response is poorer for want of a component command.
-COMPONENT_INSTALL_HINT = (
-    "Install or update the ha_mcp_tools component via HACS (the Marketplace "
-    "on Home Assistant 2026.11+) and restart Home Assistant."
-)
-
-
-async def component_serves(client: Any, capability: str) -> bool:
-    """Whether the installed component advertises ``capability``."""
-    return component_supports(await get_component_caps(client), capability)
+async def component_serves(client: Any) -> bool:
+    """Whether a component of this server's version answers."""
+    return component_supports(await get_component_caps(client))
 
 
 async def ask_component(
     client: Any, command: str, **params: Any
 ) -> dict[str, Any] | None:
-    """The component's reply to ``ha_mcp_tools/<command>``, a command whose
-    capability has its name. ``None`` when the component does not advertise
-    it, the command was not sent, or it was refused: the caller then works
-    from Core's own commands."""
-    if not await component_serves(client, command):
+    """The component's reply to ``ha_mcp_tools/<command>``. ``None`` when no
+    component answers: the caller
+    then works from Core's own commands. A command not sent, refused or
+    answered without a result is :func:`component_failed`."""
+    return await _ask(client, command, params, None)
+
+
+async def write_through_component(
+    client: Any, command: str, context: dict[str, Any], /, **params: Any
+) -> dict[str, Any] | None:
+    """:func:`ask_component` for a command that writes: one sent without an
+    answer may have been applied, so its error has ``context`` and
+    ``write_outcome_unknown``."""
+    return await _ask(client, command, params, context)
+
+
+async def _ask(
+    client: Any,
+    command: str,
+    params: dict[str, Any],
+    write_context: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not await component_serves(client):
         return None
+    name = f"ha_mcp_tools/{command}"
     try:
-        reply = await client.send_websocket_message(
-            {"type": f"ha_mcp_tools/{command}", **params}
-        )
-    except HomeAssistantCommandNotSent:
+        result = await client.run_ws_command({"type": name, **params})
+    except NO_ANSWER_ERRORS as exc:
+        sent = not isinstance(exc, HomeAssistantCommandNotSent)
+        if write_context is not None and sent:
+            exception_to_structured_error(
+                exc, context={**write_context, "write_outcome_unknown": True}
+            )
+        if not isinstance(exc, HomeAssistantConnectionError):
+            raise
+        component_failed(name, str(exc), exc)
         return None
-    if not reply.get("success"):
-        if reply.get("error_code") == UNKNOWN_COMMAND_CODE:
+    except HomeAssistantCommandError as refusal:
+        if is_unknown_command(refusal):
             invalidate_caps(client)
+        component_failed(name, f"refused: {refusal}", refusal)
         return None
-    result = reply.get("result")
-    return result if isinstance(result, dict) else None
+    if isinstance(result, dict):
+        return result
+    component_failed(name, "answered without a result")
+    return None
+
+
+async def ask_core_tool(
+    client: Any, tool: str, args: dict[str, Any], what: str, suggestions: list[str]
+) -> dict[str, Any] | None:
+    """The answer of ``tool`` of Core's own LLM API, run in process, or
+    ``None`` when no component answers. For a tool that looks one item up: its
+    own refusal is raised as not found, as ``{what}: <Core's text>``."""
+    from .core_refusals import raise_core_refusal
+
+    reply = await ask_component(
+        client,
+        "llm_tool_call",
+        api="homeassistant",  # Core's llm.LLM_API_HOME_ASSISTANT
+        tool=tool,
+        args=args,
+    )
+    code: ErrorCode | None = None
+    match reply:
+        case None:
+            return None
+        case {"result": {"data": dict() as data, "error": error}} if not error:
+            return data
+        # ``error`` is the type of what the tool raised: its own refusal, or a
+        # refused argument or a crash, which is no answer about the item.
+        case {"raised": {"error": "HomeAssistantError"} as raised}:
+            code = ErrorCode.RESOURCE_NOT_FOUND
+        case {"raised": dict() as raised} | {"result": {"data": dict() as raised}}:
+            pass
+        case _:
+            component_failed("ha_mcp_tools/llm_tool_call", f"no answer from {tool}")
+            return None
+    refusal = HomeAssistantCommandError(
+        str(raised.get("error_text") or raised.get("error"))
+    )
+    raise_core_refusal(what, refusal, args, suggestions, code=code)
+    return None  # py/mixed-returns: explicit terminal; the call above is NoReturn
+
+
+def core_tool_refusal(reply: dict[str, Any]) -> dict[str, Any] | None:
+    """The error response carrying what Core refused a tool the component ran
+    (``core_tool.py``) with; None when Core answered it."""
+    if reply["ok"]:
+        return None
+    error = reply["error"]
+    refusal = create_error_response(
+        ErrorCode.VALIDATION_FAILED,
+        str(error.get("error_text") or error.get("error")),
+        context={"core_error": error},
+    )
+    return refusal
+
+
+def core_tool_answer(reply: dict[str, Any]) -> dict[str, Any]:
+    """The answer of a Core tool the component ran, or a tool error carrying
+    what Core refused it with."""
+    if (refusal := core_tool_refusal(reply)) is not None:
+        raise_tool_error(refusal)
+    answer: dict[str, Any] = reply["answer"]
+    return answer

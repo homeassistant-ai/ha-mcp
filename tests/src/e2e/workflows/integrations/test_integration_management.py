@@ -13,6 +13,8 @@ from ...utilities.assertions import (
     safe_call_tool,
 )
 from ...utilities.cleanup import CleanupSteps
+from ...utilities.entry_options import stored_options
+from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -52,7 +54,7 @@ class TestIntegrationManagement:
 
         # Verify disabled
         list_result = await mcp_client.call_tool(
-            "ha_get_integration", {"query": test_entry["domain"]}
+            "ha_get_integration", {"domain": test_entry["domain"]}
         )
         data = assert_mcp_success(list_result, "List after disable")
         entry = next(e for e in data["entries"] if e["entry_id"] == entry_id)
@@ -66,7 +68,7 @@ class TestIntegrationManagement:
 
         # Verify re-enabled
         list_result = await mcp_client.call_tool(
-            "ha_get_integration", {"query": test_entry["domain"]}
+            "ha_get_integration", {"domain": test_entry["domain"]}
         )
         data = assert_mcp_success(list_result, "List after enable")
         entry = next(e for e in data["entries"] if e["entry_id"] == entry_id)
@@ -202,21 +204,48 @@ class TestIntegrationManagement:
             update_data = assert_mcp_success(
                 update_result, "Update integration options via options flow"
             )
-            assert update_data.get("updated") is True
+            assert update_data["step"]["type"] == "create_entry", update_data
             assert update_data.get("entry_id") == entry_id
 
-            # Verify the option persisted. include_schema reads it from the
-            # options form where no custom component serves the stored value.
-            verify_data = await wait_for_tool_result(
-                mcp_client,
-                tool_name="ha_get_integration",
-                arguments={"entry_id": entry_id, "include_schema": True},
-                predicate=lambda d: (
-                    d.get("entry", {}).get("options", {}).get("hide_members") is True
+            # Verify the option persisted.
+            async with MCPAssertions(mcp_client) as mcp:
+                options = await stored_options(mcp, entry_id)
+                assert options["hide_members"] is True
+                verify_data = await mcp.call_tool_success(
+                    "ha_get_integration", {"entry_id": entry_id}
+                )
+            # The entry read carries the manifest and its flows; related on request.
+            assert verify_data["manifest"]["domain"] == "group"
+            assert verify_data["flows_in_progress"] == []
+            related = assert_mcp_success(
+                await mcp_client.call_tool(
+                    "ha_get_integration",
+                    {"entry_id": entry_id, "include_related": True},
                 ),
-                description="updated option is readable back",
+                "Read the entry's related items",
+            )["related"]
+            assert len(related["entity"]) == 1
+
+            # ENTRY SETTINGS: rename and system options go to Core directly.
+            renamed = await mcp_client.call_tool(
+                "ha_set_integration",
+                {
+                    "entry_id": entry_id,
+                    "entry_settings": {
+                        "title": "Renamed e2e group",
+                        "pref_disable_new_entities": True,
+                    },
+                },
             )
-            assert verify_data["entry"]["options"]["hide_members"] is True
+            assert_mcp_success(renamed, "Rename the entry via entry_settings")
+            reread = assert_mcp_success(
+                await mcp_client.call_tool(
+                    "ha_get_integration", {"entry_id": entry_id}
+                ),
+                "Read the renamed entry",
+            )
+            assert reread["entry"]["title"] == "Renamed e2e group"
+            assert reread["entry"]["pref_disable_new_entities"] is True
         finally:
             await safe_call_tool(
                 mcp_client,
@@ -224,16 +253,19 @@ class TestIntegrationManagement:
                 {"target": entry_id, "confirm": True},
             )
 
+    @pytest.mark.component_topology
     async def test_a_rejected_setup_form_says_why_in_cores_words(
         self, mcp_client, ha_client
     ):
         """filesize rejects a path that does not exist with ``not_valid``.
 
         Core's filesize flow re-shows its form with ``errors={"base":
-        "not_valid"}``; the call fails with the text the HA UI shows for the
-        key, read here from Core, and the flow stays open to correct it.
+        "not_valid"}``; the call fails with Core's errors (the text the HA UI
+        shows for the key, read here from Core, when Core's own flow tool
+        formats the step through the component), and the flow stays open to
+        correct it.
         """
-        translations = await ha_client.send_websocket_message(
+        translations = await ha_client.run_ws_command(
             {
                 "type": "frontend/get_translations",
                 "language": "en",
@@ -241,7 +273,7 @@ class TestIntegrationManagement:
                 "integration": ["filesize"],
             }
         )
-        expected = translations["result"]["resources"][
+        expected = translations["resources"][
             "component.filesize.config.error.not_valid"
         ]
 
@@ -251,7 +283,6 @@ class TestIntegrationManagement:
                 data = await mcp.call_tool_failure(
                     "ha_set_integration",
                     {"domain": "filesize", "config": {"file_path": "/nonexistent"}},
-                    expected_error="Form validation failed",
                 )
                 flow_id = data.get("flow_id")
             finally:
@@ -262,11 +293,57 @@ class TestIntegrationManagement:
                         {"domain": "filesize", "flow_id": flow_id, "abort": True},
                     )
 
-        assert data["errors"] == {"base": "not_valid"}, data
-        assert data["error_text"] == {"base": expected}, data
+        formatted = component_surface_available()
+        assert data["errors"] == {"base": expected if formatted else "not_valid"}, data
         assert flow_id, data
         # Only an open flow can be aborted.
         assert aborted and aborted.get("success") is True, aborted
+
+    @pytest.mark.component_topology
+    async def test_a_setup_step_carries_cores_texts(self, mcp_client, ha_client):
+        """group's config flow opens on a menu: the step comes back with the
+        description and option labels the HA dialog shows, read here from
+        Core's own translations, where Core's own flow tool formats it
+        (through the component); Core's raw REST step lists the options."""
+        translations = await ha_client.run_ws_command(
+            {
+                "type": "frontend/get_translations",
+                "language": "en",
+                "category": "config",
+                "integration": ["group"],
+            }
+        )
+        resources = translations["resources"]
+        prefix = "component.group.config.step.user."
+
+        flow_id = None
+        async with MCPAssertions(mcp_client) as mcp:
+            try:
+                step = await mcp.call_tool_success(
+                    "ha_set_integration", {"domain": "group"}
+                )
+                flow_id = step.get("flow_id")
+            finally:
+                if flow_id:
+                    await safe_call_tool(
+                        mcp_client,
+                        "ha_set_integration",
+                        {"domain": "group", "flow_id": flow_id, "abort": True},
+                    )
+
+        menu = step["step"]
+        assert menu["type"] == "menu", step
+        if not component_surface_available():
+            assert "light" in menu["menu_options"], step
+            return
+        assert menu["description"] == resources[f"{prefix}description"], step
+        labels = {
+            option: resources[key]
+            for option in menu["menu_options"]
+            if (key := f"{prefix}menu_options.{option}") in resources
+        }
+        assert labels, step
+        assert {k: menu["menu_options"][k] for k in labels} == labels, step
 
     async def test_partial_options_submit_keeps_unnamed_fields(self, mcp_client):
         """A one-field options patch must not reset the fields it omits (#2254).
@@ -333,16 +410,8 @@ class TestIntegrationManagement:
                         },
                     },
                 )
-                await wait_for_tool_result(
-                    mcp_client,
-                    tool_name="ha_get_integration",
-                    arguments={"entry_id": entry_id, "include_schema": True},
-                    predicate=lambda d: (
-                        d.get("entry", {}).get("options", {}).get("ignore_non_numeric")
-                        is True
-                    ),
-                    description="baseline option is set before the partial patch",
-                )
+                baseline = await stored_options(mcp, entry_id)
+                assert baseline["ignore_non_numeric"] is True
 
                 # The patch under test: name ONLY 'type'. Every other field in
                 # the step is left out, which is what used to reset them.
@@ -350,18 +419,9 @@ class TestIntegrationManagement:
                     "ha_set_integration",
                     {"entry_id": entry_id, "config": {"type": "min"}},
                 )
-                assert update_data.get("updated") is True
+                assert update_data["step"]["type"] == "create_entry", update_data
 
-                verify_data = await wait_for_tool_result(
-                    mcp_client,
-                    tool_name="ha_get_integration",
-                    arguments={"entry_id": entry_id, "include_schema": True},
-                    predicate=lambda d: (
-                        d.get("entry", {}).get("options", {}).get("type") == "min"
-                    ),
-                    description="the patched field took effect",
-                )
-                options = verify_data["entry"]["options"]
+                options = await stored_options(mcp, entry_id)
 
                 # The regression assert: pre-#2254 this was False, silently
                 # reset from the static schema default because the key was
@@ -392,14 +452,12 @@ class TestIntegrationManagement:
     async def test_update_options_unsupported_entry_fails(self, mcp_client):
         """Options mode surfaces a structured error when the entry has no
         options flow (supports_options=false)."""
-        list_result = await mcp_client.call_tool("ha_get_integration", {})
-        data = assert_mcp_success(list_result, "List integrations")
-        no_options_entry = next(
-            (e for e in data.get("entries", []) if not e.get("supports_options")),
-            None,
+        list_result = await mcp_client.call_tool(
+            "ha_get_integration", {"domain": "sun"}
         )
-        if no_options_entry is None:
-            pytest.skip("No integration without options flow found")
+        data = assert_mcp_success(list_result, "List the seeded sun entry")
+        [no_options_entry] = data["entries"]
+        assert no_options_entry["supports_options"] is False
 
         result = await safe_call_tool(
             mcp_client,
@@ -420,9 +478,8 @@ class TestIntegrationManagement:
 
         Source path: confirm_bool=True bypasses the confirm guard;
         delete_config_entry() reaches the HA REST API which returns 404
-        (HomeAssistantAPIError); _delete_direct_entry catches the 404
-        and raises RESOURCE_NOT_FOUND. Non-404 API errors surface as
-        different structured tool errors via exception_to_structured_error.
+        (HomeAssistantAPIError), and exception_to_structured_error maps
+        each status to its structured tool error.
         """
         data = await safe_call_tool(
             mcp_client,
@@ -447,12 +504,13 @@ class TestIntegrationManagement:
     RECONFIGURE_PATH_A = "/config/www/filesize_e2e_a.txt"
     RECONFIGURE_PATH_B = "/config/www/filesize_e2e_b.txt"
 
+    @pytest.mark.component_topology
     async def test_reconfigure_without_config_opens_the_flow_and_submits_nothing(
         self, mcp_client, ha_client
     ):
         """A reconfigure call without config opens the flow and returns its
         form; the entry stays untouched until a call answers it."""
-        translations = await ha_client.send_websocket_message(
+        translations = await ha_client.run_ws_command(
             {
                 "type": "frontend/get_translations",
                 "language": "en",
@@ -460,7 +518,7 @@ class TestIntegrationManagement:
                 "integration": ["filesize"],
             }
         )
-        file_path_label = translations["result"]["resources"][
+        file_path_label = translations["resources"][
             "component.filesize.config.step.reconfigure.data.file_path"
         ]
         flow_id = None
@@ -476,10 +534,12 @@ class TestIntegrationManagement:
                 flow_id = result.get("flow_id")
 
                 assert flow_id, result
-                assert result["flow_type"] == "form", result
-                assert result["step_id"] == "reconfigure", result
-                fields = {f["name"]: f for f in result["fields"]}
-                assert fields["file_path"]["description"] == file_path_label, result
+                step = result["step"]
+                assert (step["type"], step["step_id"]) == ("form", "reconfigure"), step
+                if component_surface_available():
+                    # Core's own flow tool labels the field (the component).
+                    fields = {f["name"]: f for f in step["fields"]}
+                    assert fields["file_path"]["label"] == file_path_label, step
 
                 after = await mcp.call_tool_success(
                     "ha_get_integration", {"entry_id": self.RECONFIGURE_ENTRY_ID}
@@ -513,6 +573,7 @@ class TestIntegrationManagement:
             field: before_entry.get(field) for field in stable_fields
         }
 
+    @pytest.mark.component_topology
     async def test_reconfigure_applies_through_the_flow(self, mcp_client):
         """A call with config answers HA's real reconfigure flow end to end.
 
@@ -551,10 +612,14 @@ class TestIntegrationManagement:
                     },
                 )
 
-                assert result.get("reason") == "reconfigure_successful", result
-                # The reload Home Assistant runs after the reconfigure was seen.
-                assert result["status"] == "applied_and_verified", result
-                assert result["entry_state"] == "loaded", result
+                assert result["step"]["reason"] == "reconfigure_successful", result
+                if component_surface_available():
+                    # The reload Home Assistant runs after the reconfigure,
+                    # read in process.
+                    assert result["entry_updated"] is True, result
+                    assert result["entry_state"] == "loaded", result
+                else:
+                    assert "entry_state" not in result, result
                 changed = await mcp.call_tool_success(
                     "ha_get_integration", {"entry_id": self.RECONFIGURE_ENTRY_ID}
                 )

@@ -44,7 +44,7 @@ async def test_payload_and_timezone_warnings_come_back_as_one_list(
     result = await add_timezone_metadata(core_client, data, convert_timestamps=False)
     payload_note, tz_warning = result["warnings"]
     assert payload_note == "payload note"
-    assert "timezone" in tz_warning
+    assert "time zone" in tz_warning
     assert data == {"success": True, "warnings": ["payload note"]}
 
 
@@ -87,7 +87,10 @@ async def test_history_warnings_are_one_top_level_list_in_order(
         entity_ids="sensor.temp", summary=True, fields=["nonexistent"]
     )
     assert "warnings" not in result["data"]
-    payload, timezone, typo = result["warnings"]
-    assert payload.startswith("No recorded states for: sensor.temp")
-    assert "timezone" in timezone
+    *payload, timezone, typo = result["warnings"]
+    assert any(
+        warning.startswith("No recorded states in this window for: sensor.temp")
+        for warning in payload
+    )
+    assert "time zone" in timezone
     assert "nonexistent" in typo

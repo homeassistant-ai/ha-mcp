@@ -1,23 +1,13 @@
 """
 Config-entry flow machinery shared by the helper, integration and backup tools.
 
-``ha_config_set_helper`` and ``ha_set_integration`` answer one flow step per
-call (``integration_flow_steps``), as the HA UI does. What lives here is the
-part no caller answers step by step: a backup restore replays a stored
-snapshot into a flow's forms (``restore_config_entry_options``,
-``recreate_flow_helper`` and, for subentries, ``config_subentry_restore``),
-and the guards for ha-mcp's own config entries.
-
-The step machinery lives in sibling modules, each importing only modules
-upstream of it:
-
-- ``config_entry_flow_introspect``: the flow-type vocabulary and the shielded
-  flow aborts
-- ``config_entry_flow_errors``: Home Assistant's flow answers as structured
-  errors, and the reconfigure outcome vocabulary
-- ``config_entry_flow_form``: one form's submit, as the HA dialog builds it
-- ``config_entry_flow_progress``: waiting out a progress step within a budget
-- ``config_entry_flow_submit``: submitting a step and classifying its answer
+Every tool that drives a flow answers one step per call through
+``integration_flow_steps``, as the HA UI does. What lives here is the part no
+caller answers step by step: a backup restore replays a stored snapshot into
+the forms of Core's REST flows (``restore_config_entry_options``,
+``recreate_flow_helper`` and, for subentries, ``config_subentry_restore``)
+and is verified by readback, the guards for ha-mcp's own config entries, and
+the subentry listing helpers the step drivers share.
 """
 
 import asyncio
@@ -34,15 +24,15 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..redaction import placeholder_option_keys
+from .component_api import component_serves
 from .component_flow import flow_outline, steps_after
-from .config_entry_flow_form import MISSING, shown_value
+from .config_entry_flow_form import MISSING, _rejected_on_submit, shown_value
 from .config_entry_flow_introspect import (
     _FlowType,
     abort_failed_flow_type_only,
 )
-from .config_entry_flow_submit import _rejected_on_submit
 from .helpers import raise_tool_error
-from .ignored_entries import refuse_ignored_entry
+from .no_component import no_component_only
 
 logger = logging.getLogger(__name__)
 
@@ -64,22 +54,6 @@ _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
     "validation_failed": "Home Assistant rejected the restored options as invalid",
     "flow_aborted": "Home Assistant aborted the options restore",
 }
-# These are diagnostic labels, not an allowlist of restorable fields. Arbitrary
-# snapshot keys and HA error payloads may contain values and must not be echoed.
-_SAFE_RESTORE_FIELD_NAMES = frozenset(
-    {
-        "additional_options",
-        "availability",
-        "availability_template",
-        "device_class",
-        "icon",
-        "name",
-        "state",
-        "state_class",
-        "template_type",
-        "unit_of_measurement",
-    }
-)
 
 
 class OptionsFlowError(HomeAssistantError):
@@ -100,15 +74,7 @@ class OptionsFlowError(HomeAssistantError):
         fields: tuple[str, ...] = (),
     ) -> None:
         self.reason = reason
-        self.fields = tuple(
-            sorted(
-                field
-                for field in set(fields)
-                if all(
-                    segment in _SAFE_RESTORE_FIELD_NAMES for segment in field.split(".")
-                )
-            )
-        )
+        self.fields = tuple(sorted(set(fields)))
         if reason is not None:
             message = self.reason_messages[reason]
             if self.fields:
@@ -164,8 +130,16 @@ class _OptionsFlowProgress:
             entry_id=self.entry_id,
             flow_id=self.flow_id,
             reason=self.reason,
-            fields=self.fields,
+            fields=self._named_fields(),
         )
+
+    def _named_fields(self) -> tuple[str, ...]:
+        """The refused fields the form declares or the entry stores. Any other
+        snapshot or error key may hold a value, so it is not echoed; an error
+        key can also be ``base``, Core's for the whole form."""
+        schema = self.current_step.get("data_schema")
+        known = _declared_fields(schema if isinstance(schema, list) else [])
+        return tuple(f for f in self.fields if f in known or f in (self.fixed or {}))
 
     async def submit(
         self,
@@ -211,8 +185,8 @@ class _OptionsFlowProgress:
             self.refuse("flow_aborted")
         if step.get("type") != _FlowType.FORM:
             self.refuse("unsupported_form")
-        self._refuse_form_errors(step)
         self.current_step = step
+        self._refuse_form_errors(step)
 
     def _refuse_form_errors(self, step: dict[str, Any]) -> None:
         if errors := step.get("errors"):
@@ -284,12 +258,21 @@ class _OptionsFlowProgress:
 
 
 def _json_differs(stored: Any, snapshot: Any) -> bool:
-    """Type-sensitive comparison, as the restore preview shows it (False is not 0)."""
-    from ..backup_diff import _compute_json_patch
+    from ..backup_diff import json_equal
 
-    patch: list[dict[str, Any]] = []
-    _compute_json_patch(snapshot, stored, 1, patch)
-    return bool(patch)
+    return not json_equal(snapshot, stored)
+
+
+def _declared_fields(schema: list[Any], prefix: str = "") -> set[str]:
+    """The names a form declares, a section's fields as ``section.field``."""
+    names: set[str] = set()
+    for declared in schema:
+        if isinstance(declared, dict) and isinstance(declared.get("name"), str):
+            path = f"{prefix}{declared['name']}"
+            names.add(path)
+            if isinstance(section := declared.get("schema"), list):
+                names |= _declared_fields(section, f"{path}.")
+    return names
 
 
 def _unknown_snapshot_fields(
@@ -412,15 +395,16 @@ async def _menu_branch_from_snapshot(
 def _snapshot_answers(step: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
     """The snapshot's values for the fields a form declares.
 
-    A field the snapshot does not hold is left out, which is how a form
-    clears it; a required one goes back as the form shows it.
+    A field the snapshot does not hold, or holds as null (threshold stores an
+    unset limit so), is left out, which is how a form clears it; a required one
+    goes back as the form shows it.
     """
     answers: dict[str, Any] = {}
     for declared in step.get("data_schema") or []:
         name = declared.get("name") if isinstance(declared, dict) else None
         if not isinstance(name, str):
             continue
-        if name in config:
+        if config.get(name) is not None:
             answers[name] = config[name]
         elif not declared.get("required"):
             continue
@@ -567,13 +551,7 @@ async def _subentry_ids(client: Any, entry_id: str) -> set[str] | None:
     except Exception:
         logger.debug("Listing subentries of %s failed", entry_id, exc_info=True)
         return None
-    if not isinstance(listed, dict) or not listed.get("success"):
-        return None
-    return {
-        s["subentry_id"]
-        for s in listed.get("result") or []
-        if isinstance(s, dict) and s.get("subentry_id")
-    }
+    return {row["subentry_id"] for row in listed}
 
 
 async def _created_subentry_id(
@@ -642,28 +620,30 @@ async def restore_config_entry_options(
         raise failure from err
 
 
-async def config_entry_of_domain(
-    client: Any, entry_id: str, expected_domain: str | None
-) -> dict[str, Any]:
-    """The config entry, refused when it belongs to another domain."""
-    config_entry: dict[str, Any] = await client.get_config_entry(entry_id)
-    actual_domain = config_entry.get("domain")
-    if expected_domain is not None and actual_domain != expected_domain:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.VALIDATION_INVALID_PARAMETER,
-                f"entry_id '{entry_id}' belongs to domain '{actual_domain}', not '{expected_domain}'",
-                suggestions=[
-                    f"Use ha_get_integration(domain='{expected_domain}') to find valid entry IDs",
-                ],
-                context={
-                    "entry_id": entry_id,
-                    "expected": expected_domain,
-                    "actual": actual_domain,
-                },
-            )
+async def require_entry_domain(
+    client: Any, entry: dict[str, Any], domain: str | None
+) -> None:
+    """Have Core look ``entry`` up as one of ``domain``'s, which it refuses as
+    not found when it belongs to another (``None`` asks nothing)."""
+    if domain is None:
+        return
+    if not await component_serves(client):
+        _require_domain(entry, domain)
+        return
+    named = f"{domain}:{entry['entry_id']}"
+    await client.run_ws_command(
+        {"type": "ha_mcp_tools/config_entry_lookup", "entry_id": named}
+    )
+
+
+@no_component_only
+def _require_domain(entry: dict[str, Any], domain: str) -> None:
+    """Core's REST flows take an entry's id alone, so nothing else compares."""
+    if entry.get("domain") != domain:
+        raise HomeAssistantAPIError(
+            f"Config entry not found: {domain}:{entry.get('entry_id')}",
+            status_code=404,
         )
-    return config_entry
 
 
 COMPONENT_DOMAIN = "ha_mcp_tools"
@@ -673,8 +653,7 @@ COMPONENT_ENTRY_SUGGESTIONS: tuple[str, ...] = (
     + "“HA-MCP — Manage Home Assistant with AI” (listed as “HA-MCP Custom Component” "
     + "on older installs). Choose Configure for options; use the entry's menu for "
     + "enable/disable, delete and debug logging.",
-    "Server settings and updates: with developer mode on, "
-    + "ha_dev_manage_settings / ha_dev_manage_server.",
+    "Server settings and restart: with developer mode on, ha_dev_manage_mcp_server.",
 )
 
 
@@ -684,7 +663,7 @@ def is_component_domain(domain: object) -> bool:
     Core's integration lookup (config flows, log levels) is case-sensitive
     today, so there a mixed-case or padded domain fails downstream anyway and
     the normalisation is defence in depth. Core's service registry does
-    lowercase a domain, which is why ha_call_service's guard needs it.
+    lowercase a domain, which is why the service-call guards need it.
     """
     return isinstance(domain, str) and domain.strip().lower() == COMPONENT_DOMAIN
 
@@ -720,32 +699,17 @@ async def _restore_config_entry_options(
     progress: _OptionsFlowProgress,
 ) -> dict[str, Any]:
     _reject_redaction_sentinels(progress.config)
-    config_entry = await config_entry_of_domain(client, entry_id, expected_domain)
-    actual_domain = config_entry.get("domain")
+    config_entry = await client.get_config_entry(entry_id)
+    await require_entry_domain(client, config_entry, expected_domain)
     refuse_component_entry(
-        actual_domain, action="change the options of", entry_id=entry_id
-    )
-    refuse_ignored_entry(
-        config_entry, action="change the options of", entry_id=entry_id
+        config_entry.get("domain"), action="change the options of", entry_id=entry_id
     )
 
     flow_result = await client.start_options_flow(entry_id)
-    flow_id = flow_result.get("flow_id")
+    flow_id = flow_result["flow_id"]
     progress.flow_id = flow_id
     if flow_result.get("type") == _FlowType.CREATE_ENTRY:
         progress.apply_status = "applied"
-
-    if not flow_id:
-        raise_tool_error(
-            create_error_response(
-                ErrorCode.SERVICE_CALL_FAILED,
-                "Failed to start options flow",
-                suggestions=[
-                    "Check that the entry supports options (supports_options=true)"
-                ],
-                context={"entry_id": entry_id, "details": flow_result},
-            )
-        )
 
     try:
         progress.start(flow_result)
@@ -768,6 +732,6 @@ async def _restore_config_entry_options(
     return {
         "success": True,
         "entry_id": entry_id,
-        "domain": actual_domain,
+        "domain": config_entry.get("domain"),
         "updated": True,
     }

@@ -1,0 +1,45 @@
+name: Native command coverage
+
+# Reports the commands Home Assistant offers that no dedicated tool sends
+# (#2632). A gap is work to consider, not a defect of one change, so this is no
+# pull-request check and fails only when a source cannot be read.
+on:
+  schedule:
+    - cron: "23 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-command-coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report native commands no tool sends
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.11"
+      # The lock's Core can trail the stable release. Core's frontend, and the
+      # libraries of the integrations with commands, come at its manifests' pins.
+      - name: Install the current stable Core
+        run: |
+          uv sync --locked --dev
+          core=$(curl -fsSL --retry 3 -A ha-mcp-ci https://version.home-assistant.io/stable.json \
+            | jq -er .homeassistant.default)
+          uv pip install "homeassistant==$core"
+          uv run --no-sync python scripts/native_command_coverage.py --requirements > "$RUNNER_TEMP/requirements.txt"
+          uv pip install "homeassistant==$core" -r "$RUNNER_TEMP/requirements.txt"
+      - name: Report
+        run: |
+          uv run --no-sync python scripts/native_command_coverage.py > "$RUNNER_TEMP/report.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"

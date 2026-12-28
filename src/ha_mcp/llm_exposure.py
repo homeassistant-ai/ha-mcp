@@ -39,6 +39,8 @@ from typing import TYPE_CHECKING, Any
 
 from ha_mcp._vendor.fastmcp.server.middleware import Middleware
 
+from .server_tool_text import SKILL_TOOL_NAME
+
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp.server.middleware import CallNext, MiddlewareContext
     from ha_mcp._vendor.fastmcp.tools import Tool
@@ -47,8 +49,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 # Key under tools/list ``_meta`` (and the key inside it) the custom component
-# filters on. The component treats an ABSENT stamp as "server too old for
-# per-tool exposure" and falls back to its own conservative deny-list.
+# filters on.
 META_NAMESPACE = "ha_mcp"
 META_EXPOSED_KEY = "llm_api_exposed"
 META_PINNED_KEY = "pinned"
@@ -88,7 +89,7 @@ LLM_API_DEFAULT_OFF_TOOLS: frozenset[str] = frozenset(
 )
 
 # Developer-mode tools are hidden by default via this name prefix (covers
-# ha_dev_manage_settings / ha_dev_manage_server and any future ha_dev_*).
+# ha_dev_manage_mcp_server and any future ha_dev_*).
 LLM_API_DEV_TOOL_PREFIX = "ha_dev_"
 
 # The beta gate is tag-based so future beta tools default to hidden without
@@ -115,7 +116,16 @@ def effective_llm_api_exposed(
     tags: Sequence[str] | set[str],
     overrides: Mapping[str, Any],
 ) -> bool:
-    """Return the effective exposure: user override if set, else the default."""
+    """Return the effective exposure: user override if set, else the default.
+
+    The skill guide is exposed whatever the override says while strict
+    best-practices mode is in force: an agent offered a gated tool without the
+    only source of its key could never call it.
+    """
+    from .strict_bps import strict_bps_effective
+
+    if name == SKILL_TOOL_NAME and strict_bps_effective():
+        return True
     override = overrides.get(name)
     if isinstance(override, bool):
         return override
@@ -168,19 +178,15 @@ class LlmExposureMiddleware(Middleware):
 
     Runs after the visibility layer, so globally-disabled tools are already
     absent and never carry a stamp. ``server.py`` installs this middleware for
-    an embedded connection whose LLM API is enabled; older components that do
-    not send that flag retain the historical stamping behavior. Where it is
-    installed, the stamp is additive metadata — no tool is hidden or altered
+    an embedded connection whose LLM API is enabled. Where it is installed, the stamp is additive metadata — no tool is hidden or altered
     for regular MCP clients.
     """
 
     def __init__(self, policy_live: Callable[[], bool] | None = None) -> None:
         """Initialize the short-lived settings cache.
 
-        ``policy_live`` reports whether the gating middleware/queue are
-        actually wired on this server (they only wire at startup); the
-        stamp carries it so "configured but not enforcing until restart"
-        is visible on the wire.
+        ``policy_live`` reports whether the policies gate calls on this
+        server; the stamp carries it beside the saved switch.
         """
         self._cache: tuple[float, dict[str, bool], set[str]] | None = None
         self._policy_live = policy_live
@@ -278,14 +284,17 @@ class LlmExposureMiddleware(Middleware):
         overrides, pinned = self._current_settings()
         policy_block = self._policy_block()
 
+        from .instance_identifier import canonical_tool_name
+
         stamped: list[Tool] = []
         for tool in tools:
             meta = dict(tool.meta or {})
             namespace = dict(meta.get(META_NAMESPACE) or {})
+            canonical = canonical_tool_name(tool.name)
             namespace[META_EXPOSED_KEY] = effective_llm_api_exposed(
-                tool.name, tool.tags or set(), overrides
+                canonical, tool.tags or set(), overrides
             )
-            namespace[META_PINNED_KEY] = tool.name in pinned
+            namespace[META_PINNED_KEY] = canonical in pinned
             namespace[META_PARAMS_KEY] = compact_params(tool.parameters)
             namespace[META_POLICY_KEY] = policy_block
             meta[META_NAMESPACE] = namespace

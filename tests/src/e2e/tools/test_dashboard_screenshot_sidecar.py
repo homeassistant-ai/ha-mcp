@@ -25,7 +25,7 @@ Beta gating is the real production gate (``ENABLE_BETA_FEATURES`` master +
 ``HAMCP_ENABLE_DASHBOARD_SCREENSHOT`` sub-flag); the tool is only registered
 when both are on, same as for end users. The engine's *failure* degradation
 (feature off / engine unreachable → warning, never breaks the op) is pinned by
-the unit tests in ``tests/src/unit/test_dashboard_screenshot.py``.
+the unit tests in ``tests/src/unit/dashboard/test_dashboard_screenshot_*.py``.
 
 ``container_only``: the test builds an in-process MCP server, which the inaddon
 lane does not have (it already covers the real engine), and the external-HAOS
@@ -252,7 +252,7 @@ def _extract_png_bytes(result: Any) -> bytes | None:
         if isinstance(data, str):
             try:
                 return base64.b64decode(data)
-            except (ValueError, TypeError):
+            except ValueError, TypeError:
                 continue
         if isinstance(data, (bytes, bytearray)):
             return bytes(data)
@@ -330,8 +330,8 @@ async def test_wpe_supervisor_discovery_returns_dashboard_image(
     import httpx
 
     import ha_mcp.config
-    from ha_mcp.client import supervisor_client
     from ha_mcp.dashboard_screenshot import provision
+    from ha_mcp.tools import app_supervisor_calls
 
     engine_port = urlparse(fake_engine.url).port
     assert engine_port is not None
@@ -349,8 +349,12 @@ async def test_wpe_supervisor_discovery_returns_dashboard_image(
     monkeypatch.setenv("SUPERVISOR_TOKEN", "test-supervisor-token")
     ha_mcp.config._settings = None
 
-    addons = {"data": {"addons": [{"slug": "test_wpe_screenshot_engine"}]}}
+    addons = {
+        "result": "ok",
+        "data": {"addons": [{"slug": "test_wpe_screenshot_engine"}]},
+    }
     engine_info = {
+        "result": "ok",
         "data": {
             "name": "WPE Screenshot Engine",
             "state": "started",
@@ -365,7 +369,7 @@ async def test_wpe_supervisor_discovery_returns_dashboard_image(
                 "home_assistant_token": "not-used-by-discovery",
                 "dashboard_path": "lovelace/energy",
             },
-        }
+        },
     }
 
     def supervisor_response(request: httpx.Request) -> httpx.Response:
@@ -378,7 +382,7 @@ async def test_wpe_supervisor_discovery_returns_dashboard_image(
         return httpx.Response(200, json=payload, request=request)
 
     monkeypatch.setattr(
-        supervisor_client,
+        app_supervisor_calls,
         "make_supervisor_httpx_client",
         lambda **kwargs: httpx.AsyncClient(
             base_url="http://supervisor",
@@ -559,7 +563,7 @@ async def test_legacy_full_page_retry_surfaces_warning_through_mcp(
     from ha_mcp.dashboard_screenshot import capture
     from ha_mcp.dashboard_screenshot.provision import EngineTarget
 
-    async def resolve_legacy_puppet() -> EngineTarget:
+    async def resolve_legacy_puppet(_client: object) -> EngineTarget:
         return EngineTarget(
             url=fake_engine.url,
             engine_kind="puppet",

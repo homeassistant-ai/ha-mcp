@@ -1,9 +1,9 @@
 """Read, write and describe simple helpers through Core's own storage collections.
 
 Collection helpers (input_*, counter, timer, schedule) keep their
-``StorageCollection`` setup-local; zone, person and tag store theirs under
-domain-specific ``hass.data`` keys. The one reference all twelve share is the
-``<type>/create`` WebSocket handler Core registers: it wraps a bound method of
+``StorageCollection`` setup-local; person and tag store theirs under
+domain-specific ``hass.data`` keys. For every managed type, Core registers a
+``<type>/create`` WebSocket handler that wraps a bound method of
 the ``StorageCollectionWebsocket`` that owns the collection and the exact
 create/update schemas Core validates against. Resolving that owner gives a
 uniform, in-process path that runs the same validation as Core's WS commands.
@@ -16,37 +16,19 @@ import inspect
 import logging
 from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_loaded_integration
+from homeassistant.setup import async_get_loaded_integrations
+from probatio import to_field_list
+
+from .component_command import ComponentCommand
+from .frontend_text import async_disabled_note
+
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
-
-# The frontend's HELPER_DOMAINS (src/panels/config/helpers/const.ts); an E2E
-# test pins the server's copy to the installed frontend, a unit test this one.
-FRONTEND_HELPER_DOMAINS = (
-    "input_boolean",
-    "input_button",
-    "input_text",
-    "input_number",
-    "input_datetime",
-    "input_select",
-    "counter",
-    "timer",
-    "schedule",
-)
-# Storage collections with their own frontend pages that the helper tools
-# also manage.
-SIMPLE_HELPER_TYPES = (*FRONTEND_HELPER_DOMAINS, "zone", "person", "tag")
-
-WS_HELPER_SCHEMAS = "ha_mcp_tools/helper_schemas"
-WS_HELPER_ITEM = "ha_mcp_tools/helper_item"
-WS_HELPER_WRITE = "ha_mcp_tools/helper_write"
-WS_HELPERS_NAMED = "ha_mcp_tools/helpers_named"
-COMMANDS = (WS_HELPER_SCHEMAS, WS_HELPER_ITEM, WS_HELPER_WRITE, WS_HELPERS_NAMED)
-# Advertised by websocket_api's info; the server routes ha_config_set_helper's
-# simple-helper writes through the first three and falls back to Core's WS
-# commands. ``helpers_named`` serves its duplicate-name refusal on its own.
-CAPABILITIES = ("helper_schemas", "helper_item", "helper_write", "helpers_named")
 
 # ``websocket_api.async_register_command`` stores ``{command: (handler, schema)}``
 # under the integration's domain key.
@@ -67,33 +49,41 @@ def collection_owner(hass: HomeAssistant, helper_type: str) -> Any:
     return owner
 
 
-def _optional_attr(module: str, name: str) -> Any:
-    try:
-        return getattr(importlib.import_module(module), name)
-    except (ImportError, AttributeError):
-        return None
+def storage_helper_domains(hass: HomeAssistant) -> set[str]:
+    """Loaded helper integrations that registered a storage collection."""
+    return {
+        domain
+        for domain in async_get_loaded_integrations(hass)
+        if collection_owner(hass, domain) is not None
+        and async_get_loaded_integration(hass, domain).integration_type == "helper"
+    }
 
 
-# Resolved at import, off the event loop: Core 2026.9+ serializes with
-# probatio, earlier Core with voluptuous_serialize.
-_TO_FIELD_LIST = _optional_attr("probatio", "to_field_list")
-_VS_CONVERT = _optional_attr("voluptuous_serialize", "convert")
+def _managed_types(hass: HomeAssistant) -> set[str]:
+    # Named, not every collection Core serves: that would make helpers of
+    # uploaded images and application credentials, which Core marks no differently.
+    return storage_helper_domains(hass) | {"person", "tag"}
+
+
+def _managed_owner(hass: HomeAssistant, helper_type: str) -> Any:
+    """The owner of a helper type's collection; None for a type not managed here."""
+    managed = helper_type in _managed_types(hass)
+    return collection_owner(hass, helper_type) if managed else None
 
 
 def _convert(schema: Any) -> list[dict[str, Any]]:
-    """Serialize with Core's serializer for this Core version."""
+    """Serialize with Core's serializer."""
     from homeassistant.helpers import config_validation as cv
 
-    errors: list[str] = []
-    for convert in (_TO_FIELD_LIST, _VS_CONVERT):
-        if convert is None:
-            continue
-        try:
-            return list(convert(schema, custom_serializer=cv.custom_serializer))
-        except Exception as err:
-            _LOGGER.debug("Schema serializer failed", exc_info=True)
-            errors.append(f"{type(err).__name__}: {err}")
-    raise ValueError("; ".join(errors) or "no schema serializer available")
+    try:
+        fields = to_field_list(schema, custom_serializer=cv.custom_serializer)
+    except Exception as err:
+        _LOGGER.debug("Schema serializer failed", exc_info=True)
+        raise ValueError(f"{type(err).__name__}: {err}") from err
+    # Only a mapping serializes to a field list.
+    if not isinstance(fields, list):
+        raise ValueError(f"not a mapping schema: {fields!r}")
+    return fields
 
 
 def _serialize(schema: dict[Any, Any]) -> list[dict[str, Any]]:
@@ -117,7 +107,7 @@ def describe_schemas(hass: HomeAssistant) -> dict[str, Any]:
     """Core's create/update field lists for every resolvable simple helper type."""
     types: dict[str, Any] = {}
     errors: dict[str, str] = {}
-    for helper_type in SIMPLE_HELPER_TYPES:
+    for helper_type in sorted(_managed_types(hass)):
         owner = collection_owner(hass, helper_type)
         if owner is None:
             errors[helper_type] = "no storage collection"
@@ -154,7 +144,7 @@ def helpers_named(
     from homeassistant.util import slugify
 
     slug = slugify(name)
-    owner = collection_owner(hass, domain) if domain in SIMPLE_HELPER_TYPES else None
+    owner = _managed_owner(hass, domain)
     if owner is None:
         entries = hass.config_entries.async_entries(domain)
         return {
@@ -176,9 +166,9 @@ def helpers_named(
         ):
             ids.append(item_id)
     # Core numbers the new helper after anything that holds this id, and not
-    # all of it is a stored helper: a helper defined in YAML is not, nor is
-    # the home zone Core makes itself. The entity id is taken by an entity,
-    # and the storage id is reserved in the manager Core generates ids with.
+    # all of it is a stored helper: a helper defined in YAML is not. The entity
+    # id is taken by an entity, and the storage id is reserved in the manager
+    # Core generates ids with.
     not_stored: list[str] = []
     taken = f"{domain}.{slug}"
     if not ids and (
@@ -202,7 +192,7 @@ def read_item(
     item_id: str | None,
 ) -> dict[str, Any]:
     """Return a stored collection item by item id or by its entity's unique_id."""
-    owner = collection_owner(hass, helper_type)
+    owner = _managed_owner(hass, helper_type)
     if owner is None:
         return _failure("unavailable", f"No {helper_type} storage collection")
     if item_id is None:
@@ -230,7 +220,7 @@ def _invalid_errors() -> tuple[type[BaseException], ...]:
     for module in ("voluptuous", "probatio"):
         try:
             invalid = importlib.import_module(module).Invalid
-        except (ImportError, AttributeError):
+        except ImportError, AttributeError:
             continue
         if isinstance(invalid, type) and issubclass(invalid, BaseException):
             errors.append(invalid)
@@ -277,21 +267,17 @@ def _apply_registry(
         warnings.append(f"Entity registry entry not found for {entity_id}")
         return {}
     # An empty icon/area clears it, as Core's registry update expects None.
-    applied: dict[str, Any] = {
-        key: changes[key] or None if key != "labels" else changes[key]
-        for key in ("icon", "area_id", "labels", "category")
-        if key in changes
-    }
-    update: dict[str, Any] = {
-        key: applied[key] for key in ("icon", "area_id") if key in applied
-    }
+    applied = {key: None if value == "" else value for key, value in changes.items()}
+    # The command schema already limits the fields. Only labels and the
+    # helper-scoped category need translating for async_update_entity.
+    update = applied.copy()
     if "labels" in applied:
-        update["labels"] = set(applied["labels"] or ())
+        update["labels"] = set(changes["labels"])
     if "category" in applied:
         categories = dict(entry.categories)
         categories.pop("helpers", None)
-        if applied["category"]:
-            categories["helpers"] = applied["category"]
+        if category := update.pop("category"):
+            categories["helpers"] = category
         update["categories"] = categories
     try:
         registry.async_update_entity(entity_id, **update)
@@ -311,7 +297,7 @@ async def async_write_item(
     registered when it returns and the registry update needs no wait.
     """
     helper_type = msg["helper_type"]
-    owner = collection_owner(hass, helper_type)
+    owner = _managed_owner(hass, helper_type)
     if owner is None:
         return _failure("unavailable", f"No {helper_type} storage collection")
     collection = owner.storage_collection
@@ -364,77 +350,75 @@ async def async_write_item(
     }
 
 
-def command_specs(vol: Any, er: Any) -> list[tuple[dict[Any, Any], Any, Any]]:
-    """The (schema, handler, async prep) rows websocket_api registers.
+async def _helper_schemas(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return describe_schemas(hass)
 
-    Built from websocket_api's ``vol`` and ``er`` so its registration stays the
-    one place those are bound.
-    """
-    helper_type = vol.In(SIMPLE_HELPER_TYPES)
 
-    def do_schemas(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return describe_schemas(hass)
+async def _helpers_named(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return helpers_named(hass, er.async_get(hass), msg["domain"], msg["name"])
 
-    def do_item(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return read_item(
-            hass,
-            er.async_get(hass),
-            msg["helper_type"],
-            msg.get("entity_id"),
-            msg.get("item_id"),
-        )
 
-    async def write_prep(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        if msg["action"] == "update" and not msg.get("item_id"):
-            return {"result": _failure("invalid", "item_id is required for update")}
-        return {"result": await async_write_item(hass, er.async_get(hass), msg)}
+async def _helper_item(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    return read_item(
+        hass,
+        er.async_get(hass),
+        msg["helper_type"],
+        msg.get("entity_id"),
+        msg.get("item_id"),
+    )
 
-    def do_write(
-        hass: HomeAssistant, msg: dict[str, Any], *, result: dict[str, Any]
-    ) -> dict[str, Any]:
-        return result
 
-    registry_fields = {
-        vol.Optional("icon"): vol.Any(str, None),
-        vol.Optional("area_id"): vol.Any(str, None),
-        vol.Optional("labels"): [str],
-        vol.Optional("category"): vol.Any(str, None),
-    }
+async def _helper_write(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
+    if msg["action"] == "update" and not msg.get("item_id"):
+        return _failure("invalid", "item_id is required for update")
+    registry = er.async_get(hass)
+    result = await async_write_item(hass, registry, msg)
+    # A helper made again under a removed one's id is disabled if that one was.
+    entry = registry.async_get(result.get("entity_id") or "")
+    if entry and entry.disabled_by:
+        result["warnings"].append(await async_disabled_note(hass, entry.entity_id))
+    return result
 
-    def do_named(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-        return helpers_named(hass, er.async_get(hass), msg["domain"], msg["name"])
 
-    return [
-        ({vol.Required("type"): WS_HELPER_SCHEMAS}, do_schemas, None),
-        (
-            {
-                vol.Required("type"): WS_HELPERS_NAMED,
-                vol.Required("domain"): str,
-                vol.Required("name"): str,
-            },
-            do_named,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): WS_HELPER_ITEM,
-                vol.Required("helper_type"): helper_type,
-                vol.Exclusive("entity_id", "target"): str,
-                vol.Exclusive("item_id", "target"): str,
-            },
-            do_item,
-            None,
-        ),
-        (
-            {
-                vol.Required("type"): WS_HELPER_WRITE,
-                vol.Required("helper_type"): helper_type,
-                vol.Required("action"): vol.In(("create", "update")),
-                vol.Optional("item_id"): str,
-                vol.Required("data"): dict,
-                vol.Optional("registry"): registry_fields,
-            },
-            do_write,
-            write_prep,
-        ),
-    ]
+_REGISTRY_FIELDS = {
+    vol.Optional("icon"): vol.Any(str, None),
+    vol.Optional("area_id"): vol.Any(str, None),
+    vol.Optional("labels"): [str],
+    vol.Optional("category"): vol.Any(str, None),
+}
+
+COMMANDS: tuple[ComponentCommand, ...] = (
+    ComponentCommand(
+        name="helper_schemas",
+        schema={},
+        handler=_helper_schemas,
+    ),
+    ComponentCommand(
+        name="helpers_named",
+        schema={
+            vol.Required("domain"): str,
+            vol.Required("name"): str,
+        },
+        handler=_helpers_named,
+    ),
+    ComponentCommand(
+        name="helper_item",
+        schema={
+            vol.Required("helper_type"): str,
+            vol.Exclusive("entity_id", "target"): str,
+            vol.Exclusive("item_id", "target"): str,
+        },
+        handler=_helper_item,
+    ),
+    ComponentCommand(
+        name="helper_write",
+        schema={
+            vol.Required("helper_type"): str,
+            vol.Required("action"): vol.In(("create", "update")),
+            vol.Optional("item_id"): str,
+            vol.Required("data"): dict,
+            vol.Optional("registry"): _REGISTRY_FIELDS,
+        },
+        handler=_helper_write,
+    ),
+)

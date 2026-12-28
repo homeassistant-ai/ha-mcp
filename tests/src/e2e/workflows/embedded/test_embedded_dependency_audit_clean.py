@@ -1,84 +1,62 @@
-"""The #2239 dependency audit must stay silent on a healthy install.
-
-``EmbeddedServerManager._async_warn_on_dependency_conflicts`` runs on EVERY
-bring-up and logs a WARNING whenever the audit finds an unsatisfied
-requirement reachable from the ha-mcp distribution. That makes its
-false-positive rate a user-facing property: a warning that fires on a perfectly
-normal install trains people to ignore the one that matters.
-
-Only a real install can answer that. The unit tier audits synthetic metadata
-trees, which prove the walk's rules but say nothing about the tree pip actually
-resolves inside a Home Assistant image — where the resolution ran under HA's
-own constraints file, where some of ha-mcp's transitive dependencies are
-packages HA governs and the install deliberately leaves alone (#2135/#2146),
-and where marker- and extra-scoped requirements are real rather than
-hand-written. This test runs the shipped audit, unmodified, against exactly
-that tree.
-
-The embedded lane's session container is the only one that has it: the plain
-container lane runs the server inside the pytest process and never installs
-ha-mcp into the HA image at all. Gated by the ``embedded_only`` collection
-marker (like its neighbour ``test_embedded_no_stomp.py``), so the mass-skip
-ceilings account for the skip on every other lane.
-"""
+"""The Home Assistant image satisfies every requirement of the bundled server."""
 
 from __future__ import annotations
 
 import json
+import runpy
+from pathlib import Path
 
 import pytest
 
-_AUDIT_PROBE = """
+_REPO_ROOT = Path(__file__).resolve().parents[5]
+_WALK = Path(__file__).with_name("_requirement_walk.py")
+_PROFILE = _REPO_ROOT / "scripts" / "bundle_requirements.py"
+
+_MAIN = """
 import json
 import sys
-from importlib.metadata import PackageNotFoundError, version
-
 sys.path.insert(0, "/config")
-from custom_components.ha_mcp_tools.dependency_diagnostics import (
-    audit_dependency_graph,
+from custom_components.ha_mcp_tools import _bundled
+from custom_components.ha_mcp_tools.bundled_server import prepare_server
+
+prepare_server()
+root = next(
+    d for d in distributions(path=_bundled.__path__)
+    if canonicalize_name(d.metadata["Name"]) == "ha-mcp"
 )
-
-root = None
-root_version = None
-for candidate in ("ha-mcp", "ha-mcp-dev"):
-    try:
-        root_version = version(candidate)
-    except PackageNotFoundError:
-        continue
-    root = candidate
-    break
-
-violations = []
-if root is not None:
-    violations = [
-        {
-            "package": v.package,
-            "installed": v.installed,
-            "requirement": v.requirement,
-            "required_by": v.required_by,
-        }
-        for v in audit_dependency_graph(root)
-    ]
-
-print(
-    "AUDIT_JSON "
-    + json.dumps(
-        {"root": root, "root_version": root_version, "violations": violations}
-    )
+violations = unsatisfied_requirements(
+    "ha-mcp",
+    list(_bundled.__path__),
+    {name: frozenset(extras) for name, extras in PROFILE["extras"].items()},
+    frozenset(PROFILE["packages"]),
 )
+print("AUDIT_JSON " + json.dumps({"root_version": root.version, "violations": violations}))
 """
 
 pytestmark = pytest.mark.embedded_only
 
 
 def _run_audit_probe(container) -> dict:
-    """Run the shipped audit inside the live container; return its report."""
-    result = container.get_wrapped_container().exec_run(["python3", "-c", _AUDIT_PROBE])
+    """Walk the installed bundle's requirements inside the live container."""
+    profile = runpy.run_path(str(_PROFILE))
+    data = json.dumps(
+        {
+            "extras": {
+                name: sorted(extras)
+                for name, extras in profile["STANDALONE_ONLY_EXTRAS"].items()
+            },
+            "packages": sorted(profile["STANDALONE_ONLY_PACKAGES"]),
+        }
+    )
+    probe = (
+        _WALK.read_text(encoding="utf-8")
+        + f"\nimport json\nPROFILE = json.loads({data!r})\n"
+        + _MAIN
+    )
+    result = container.get_wrapped_container().exec_run(["python3", "-c", probe])
     output = (result.output or b"").decode("utf-8", "replace")
     assert result.exit_code == 0, (
-        f"the in-container dependency audit exited {result.exit_code}. The "
-        "audit must be total — it runs inside an error handler, where a "
-        f"traceback replaces the failure it was meant to explain:\n{output}"
+        f"the in-container requirement walk exited {result.exit_code}:\n{output}"
     )
     marker = "AUDIT_JSON "
     lines = [line for line in output.splitlines() if line.startswith(marker)]
@@ -86,29 +64,14 @@ def _run_audit_probe(container) -> dict:
     return json.loads(lines[-1][len(marker) :])
 
 
-def test_dependency_audit_finds_nothing_on_a_healthy_embedded_install(
+def test_the_image_satisfies_every_requirement_of_the_bundled_server(
     ha_container_with_fresh_config,
 ):
-    info = ha_container_with_fresh_config
-    report = _run_audit_probe(info["container"])
+    report = _run_audit_probe(ha_container_with_fresh_config["container"])
 
-    # Without an installed root the audit reports that root as its only
-    # violation, and the emptiness check below would prove nothing.
-    assert report["root"] is not None, (
-        "neither ha-mcp nor ha-mcp-dev has installed metadata in the embedded "
-        "container, so the audit had no graph to walk — the lane's bring-up "
-        "did not install the server at all"
-    )
-
+    assert report["root_version"]
     assert report["violations"] == [], (
-        "the dependency audit reports unsatisfied requirements on a HEALTHY "
-        f"embedded install of {report['root']} {report['root_version']}, so "
-        "every bring-up on this image logs the #2239 conflict warning and the "
-        "signal is worthless when a real conflict appears. Either the audit "
-        "over-reports (marker/extra handling, or a package Home Assistant "
-        "governs that our install deliberately does not move — see "
-        "test_embedded_no_stomp.py) or the dependency tree really is "
-        f"inconsistent and needs fixing in pyproject.toml:\n"
+        f"The image and bundled ha-mcp {report['root_version']} have incompatible requirements:\n"
         + "\n".join(
             f"  - installed {violation['package']} {violation['installed']} "
             f"does not satisfy {violation['requirement']!r} "

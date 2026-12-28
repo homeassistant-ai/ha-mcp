@@ -48,6 +48,18 @@
   "ignorePaths": [],
   "customManagers": [
     {
+      "description": "Track each locked component wheel once, including transitive dependencies. The generator selects wheels for both architectures from the updated uv.lock.",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^custom_components/ha_mcp_tools/bundle/wheels\\.json$/"
+      ],
+      "matchStrings": [
+        "\"(?:common|cp314-musl-aarch64)/(?<depName>[a-z0-9_.]+)-(?<currentValue>[^-\"]+)-"
+      ],
+      "datasourceTemplate": "pypi",
+      "versioningTemplate": "pep440"
+    },
+    {
       "customType": "regex",
       "managerFilePatterns": [
         "/tests/.*\\.py$/",
@@ -61,7 +73,7 @@
       "datasourceTemplate": "{{{datasource}}}"
     },
     {
-      "description": "Vendored library pins have no stock package manager. The websockets package rule regenerates its private tree with scripts/vendor_websockets.py, and the vendored fastmcp rule regenerates the FastMCP / MCP SDK trees with scripts/vendor_fastmcp.py, before committing; drift, manifest, and API tests remain merge gates.",
+      "description": "Vendored library pins have no stock package manager. The websockets package rule regenerates its private tree with scripts/vendor_websockets.py, and the vendored fastmcp rule regenerates the FastMCP / MCP SDK trees with scripts/vendor_fastmcp.py (run through uv for packaging), before committing; drift, manifest, and API tests remain merge gates.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^src/ha_mcp/_vendor/requirements\\.txt$/"
@@ -72,16 +84,41 @@
       "datasourceTemplate": "pypi"
     },
     {
-      "description": "Python-assignment version pins (e.g. HAOS_VERSION = \"17.3\" in build_image.py)",
+      "description": "Python-assignment version pins (e.g. HAOS_VERSION = \"17.3\" in build_image.py, QUICKJS_VERSION in card_runtime.py)",
       "customType": "regex",
       "managerFilePatterns": [
-        "/tests/.*\\.py$/"
+        "/tests/.*\\.py$/",
+        "/^custom_components/ha_mcp_tools/card_runtime\\.py$/"
       ],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+\\w+\\s*=\\s*[\"'](?<currentValue>[\\d.]+)[\"']"
       ],
       "depNameTemplate": "{{{depName}}}",
       "datasourceTemplate": "{{{datasource}}}"
+    },
+    {
+      "description": "linkedom, the DOM the component bundle ships for its card checks (bundle/linkedom.json)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^custom_components/ha_mcp_tools/bundle/linkedom\\.json$/"
+      ],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "linkedom",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "description": "core-js, the browser APIs QuickJS lacks (URL, structuredClone), which the component bundle ships for its card checks (bundle/core-js.json)",
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^custom_components/ha_mcp_tools/bundle/core-js\\.json$/"
+      ],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "core-js-bundle",
+      "datasourceTemplate": "npm"
     },
     {
       "description": "Core and its pytest-homeassistant test package in the dev group follow the e2e image's Core version, in the same update as the image pin",
@@ -126,8 +163,34 @@
   },
   "packageRules": [
     {
+      "description": "Resolve a component wheel update against the project requirements before regenerating all platform files.",
+      "matchManagers": ["custom.regex"],
+      "matchDatasources": ["pypi"],
+      "matchFileNames": ["custom_components/ha_mcp_tools/bundle/wheels.json"],
+      "constraints": {"python": ">=3.14.2,<3.15"},
+      "postUpgradeTasks": {
+        "commands": [
+          "uv lock --upgrade-package={{{depName}}}=={{{newValue}}}",
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
+        ],
+        "fileFilters": ["uv.lock", ".github/dependabot.yml", "custom_components/ha_mcp_tools/bundle/wheels.json"],
+        "executionMode": "update",
+        "installTools": {"python": {}, "uv": {}}
+      }
+    },
+    {
+      "description": "HA-MCP's code tool requires its exact Monty API. Regenerate both wheels when the project pin changes.",
+      "matchFileNames": ["custom_components/ha_mcp_tools/bundle/wheels.json"],
+      "matchPackageNames": ["pydantic_monty"],
+      "enabled": false
+    },
+    {
       "description": "Approve non-major updates through GitHub auto-merge after all required checks.",
-      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
       "automerge": true
     },
     {
@@ -145,23 +208,27 @@
         "src/ha_mcp/_vendor/requirements.txt"
       ],
       "constraints": {
-        "python": ">=3.13,<3.14"
+        "python": ">=3.14,<3.15"
       },
       "postUpgradeTasks": {
         "commands": [
-          "python3 -I scripts/vendor_websockets.py"
+          "python3 -I scripts/vendor_websockets.py",
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
-          "src/ha_mcp/_vendor/websockets/**"
+          "src/ha_mcp/_vendor/websockets/**",
+          ".github/dependabot.yml",
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "update",
         "installTools": {
-          "python": {}
+          "python": {},
+          "uv": {}
         }
       }
     },
     {
-      "description": "Regenerate the private FastMCP / MCP SDK trees with their pins; grouped because mcp pins mcp-types exactly.",
+      "description": "Regenerate the private FastMCP / MCP SDK trees with their pins; grouped because mcp pins mcp-types exactly. The generator also raises the pyproject.toml floors the new versions need, and uv lock re-locks for them, so the published package makes Home Assistant upgrade a dependency the vendored code outgrew. Python 3.14.2 or later because uv lock resolves the dev group's homeassistant, which requires it.",
       "matchManagers": [
         "custom.regex"
       ],
@@ -178,20 +245,27 @@
       ],
       "groupName": "vendored fastmcp",
       "constraints": {
-        "python": ">=3.13,<3.14"
+        "python": ">=3.14.2,<3.15"
       },
       "postUpgradeTasks": {
         "commands": [
-          "python3 -I scripts/vendor_fastmcp.py"
+          "uv run --no-project --with packaging python -I scripts/vendor_fastmcp.py",
+          "uv lock",
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
           "src/ha_mcp/_vendor/fastmcp/**",
           "src/ha_mcp/_vendor/mcp/**",
-          "src/ha_mcp/_vendor/mcp_types/**"
+          "src/ha_mcp/_vendor/mcp_types/**",
+          "pyproject.toml",
+          "uv.lock",
+          ".github/dependabot.yml",
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "update",
         "installTools": {
-          "python": {}
+          "python": {},
+          "uv": {}
         }
       }
     },
@@ -219,7 +293,7 @@
       "prConcurrentLimit": 0
     },
     {
-      "description": "Re-lock when the dev group's Core pins move: uv lock takes the new Core's requirement pins, and --sync-lock moves the runtime packages Core pins only in package_constraints.txt (pydantic, httpx), in the same update.",
+      "description": "When the dev group's Core pins move, in the same update: sync_dev_integration_pins.py rewrites the dev group's integration pins and their Dependabot ignores from the new Core's manifests, uv lock takes the new Core's requirement pins, and --sync-lock moves the runtime packages Core pins only in package_constraints.txt (pydantic, httpx).",
       "matchManagers": [
         "custom.regex"
       ],
@@ -234,11 +308,73 @@
       },
       "postUpgradeTasks": {
         "commands": [
+          "uv run --no-project --with packaging python -I scripts/sync_dev_integration_pins.py",
           "uv lock",
-          "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock"
+          "uv run --no-project --with packaging python -I scripts/check_ha_constraint_alignment.py --sync-lock",
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
         ],
         "fileFilters": [
-          "uv.lock"
+          "pyproject.toml",
+          ".github/dependabot.yml",
+          "scripts/component-image-pins.json",
+          "uv.lock",
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {},
+          "uv": {}
+        }
+      }
+    },
+    {
+      "description": "The page scripts (linkedom, core-js): the bundle script takes the new release's integrity from the registry into bundle/<name>.json, so the version and its hash move in one update; release builds download and verify the release itself.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "linkedom",
+        "core-js-bundle"
+      ],
+      "constraints": {
+        "python": ">=3.14,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
+        ],
+        "fileFilters": [
+          "custom_components/ha_mcp_tools/bundle/linkedom.json",
+          "custom_components/ha_mcp_tools/bundle/core-js.json"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {},
+          "uv": {}
+        }
+      }
+    },
+    {
+      "description": "quickjs-ng: the version the component installs (card_runtime.QUICKJS_VERSION) and the dev group's pin move in one update, re-locked, so the unit tests run the QuickJS users get. The component replaces an older quickjs-ng that no other installed package pins.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "quickjs-ng"
+      ],
+      "groupName": "quickjs-ng",
+      "constraints": {
+        "python": ">=3.14.2,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv lock",
+          "uv run --no-project --with packaging --with pyyaml python -I scripts/bundle_component.py"
+        ],
+        "fileFilters": [
+          "uv.lock",
+          ".github/dependabot.yml",
+          "custom_components/ha_mcp_tools/bundle/wheels.json"
         ],
         "executionMode": "branch",
         "installTools": {
@@ -266,7 +402,7 @@
       "allowedVersions": "/^3\\.14-slim$/"
     },
     {
-      "description": "Webhook proxy images change only through the dev-first promotion workflow",
+      "description": "The stable webhook proxy image changes only through the dev-first promotion workflow",
       "matchManagers": [
         "dockerfile"
       ],
@@ -275,10 +411,36 @@
         "public.ecr.aws/docker/library/python"
       ],
       "matchFileNames": [
-        "homeassistant-addon-webhook-proxy/Dockerfile",
-        "homeassistant-addon-webhook-proxy-dev/Dockerfile"
+        "homeassistant-addon-webhook-proxy/Dockerfile"
       ],
       "enabled": false
+    },
+    {
+      "description": "A dev webhook proxy base update bumps the dev app's version, which its version guard requires, and adds the release-notes entry Home Assistant shows for it",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchPackageNames": [
+        "python",
+        "public.ecr.aws/docker/library/python"
+      ],
+      "matchFileNames": [
+        "homeassistant-addon-webhook-proxy-dev/Dockerfile"
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          "python3 -I scripts/webhook_proxy_sync.py --direction bump --bump dev --base-image-refresh"
+        ],
+        "fileFilters": [
+          "homeassistant-addon-webhook-proxy-dev/config.yaml",
+          "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/manifest.json",
+          "homeassistant-addon-webhook-proxy-dev/CHANGELOG.md"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {}
+        }
+      }
     }
   ],
   "labels": [

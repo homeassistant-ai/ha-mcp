@@ -36,7 +36,7 @@ async def service_tools(
         severity=ir.IssueSeverity.WARNING,
         translation_key="test",
     )
-    return ServiceTools(core_client, MagicMock())
+    return ServiceTools(core_client)
 
 
 def issue_ignored(hass: HomeAssistant) -> bool:

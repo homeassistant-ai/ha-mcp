@@ -94,7 +94,7 @@ export function pushUiClientSteps(ctx, instructions) {
           </ol>
           <div class="bg-purple-900/20 border border-purple-700/50 rounded-lg p-3 mt-3">
             <p class="text-purple-300 text-sm font-medium">Why legacy OAuth mode</p>
-            <p class="text-purple-200/80 text-xs mt-1"><strong>legacy</strong> with pasted credentials is the verified path for Spark. As of component 2.0.0 the component accepts Spark's automatic registration (its two-origin redirect set) and validates its Client ID Metadata Document itself, so <strong>Home Assistant sign-in</strong> and <strong>secret-URL</strong> modes are expected to connect without any pasted credentials — live verification is in progress, and this page will lead with that path once confirmed. One limitation either way: Spark-shaped registrations cannot refresh and re-authorize when tokens expire. See the <a href="${base}/faq#google-spark-oauth" class="text-purple-300 hover:underline">FAQ</a> for details.</p>
+            <p class="text-purple-200/80 text-xs mt-1"><strong>legacy</strong> with pasted credentials is the verified path for Spark. The component accepts Spark's automatic registration (its two-origin redirect set) and validates its Client ID Metadata Document itself, so <strong>Home Assistant sign-in</strong> and <strong>secret-URL</strong> modes are expected to connect without any pasted credentials — live verification is in progress, and this page will lead with that path once confirmed. One limitation either way: Spark-shaped registrations cannot refresh and re-authorize when tokens expire. See the <a href="${base}/faq#google-spark-oauth" class="text-purple-300 hover:underline">FAQ</a> for details.</p>
           </div>
         </div>` : legacyMethodNotice('Gemini Spark');
   } else if (state.client.id === 'raycast') {
@@ -107,7 +107,7 @@ export function pushUiClientSteps(ctx, instructions) {
               <ul class="ml-6 mt-1 text-slate-400 list-disc list-inside space-y-1">
                 <li>Name: <code class="bg-slate-800 px-1 rounded">Home Assistant</code></li>
                 <li>Command: <code class="bg-slate-800 px-1 rounded">uvx</code></li>
-                <li>Arguments: <code class="bg-slate-800 px-1 rounded">ha-mcp@latest</code></li>
+                <li>Arguments: <code class="bg-slate-800 px-1 rounded">--python 3.14 ha-mcp@latest</code></li>
               </ul>
             </li>
             <li>Add environment variables:
@@ -154,12 +154,12 @@ export function pushUiClientSteps(ctx, instructions) {
           </div>
           <div class="bg-amber-900/20 border border-amber-700/50 rounded-lg p-3 mt-4">
             <p class="text-amber-300 text-sm font-medium">Using a smaller or local LLM (Ollama, etc.)?</p>
-            <p class="text-amber-200/80 text-xs mt-1">If the model can't see the tools or your Home Assistant, it may be getting handed all 87 tools at once. It's recommended to try the following to see if it helps:</p>
+            <p class="text-amber-200/80 text-xs mt-1">If the model can't see the tools or your Home Assistant, it may be getting handed all 85 tools at once. It's recommended to try the following to see if it helps:</p>
             <ul class="text-amber-200/80 text-xs mt-1 space-y-1 list-disc list-inside">
               <li>Enable tool search (app option <code class="bg-amber-900/30 px-1 rounded">enable_tool_search</code>, or <code class="bg-amber-900/30 px-1 rounded">ENABLE_TOOL_SEARCH=true</code>): the full catalog is deferred behind a search interface so tools load on demand instead of all at once.</li>
               <li>Raise your model's context window above the default (in Ollama, <code class="bg-amber-900/30 px-1 rounded">num_ctx</code>) so the tool definitions and your conversation fit.</li>
             </ul>
-            <p class="text-amber-200/80 text-xs mt-1"><a href="https://github.com/homeassistant-ai/ha-mcp#smaller-or-local-llms-ollama-etc" target="_blank" rel="noopener noreferrer" class="text-amber-300 hover:underline">Smaller or local LLM setup →</a></p>
+            <p class="text-amber-200/80 text-xs mt-1"><a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/tool-discovery.md#smaller-or-local-llms-ollama-etc" target="_blank" rel="noopener noreferrer" class="text-amber-300 hover:underline">Smaller or local LLM setup →</a></p>
           </div>
         </div>`;
   } else if (state.client.id === 'copilot-cli') {
@@ -173,7 +173,7 @@ export function pushUiClientSteps(ctx, instructions) {
                 <ul class="ml-6 mt-1 text-slate-400 list-disc list-inside space-y-1">
                   <li>Server Name: <code class="bg-slate-800 px-1 rounded">home-assistant</code></li>
                   <li>Server Type: Press <strong>2</strong> for STDIO</li>
-                  <li>Command: <code class="bg-slate-800 px-1 rounded">${isDocker ? 'docker run --rm -i -v ha-mcp-data:/home/mcpuser/.ha-mcp -e HOMEASSISTANT_URL={{HOMEASSISTANT_URL}} -e HOMEASSISTANT_TOKEN={{HOMEASSISTANT_TOKEN}} ghcr.io/homeassistant-ai/ha-mcp:latest' : 'uvx ha-mcp@latest'}</code></li>
+                  <li>Command: <code class="bg-slate-800 px-1 rounded">${isDocker ? 'docker run --rm -i -v ha-mcp-data:/home/mcpuser/.ha-mcp -e HOMEASSISTANT_URL={{HOMEASSISTANT_URL}} -e HOMEASSISTANT_TOKEN={{HOMEASSISTANT_TOKEN}} ghcr.io/homeassistant-ai/ha-mcp:latest' : 'uvx --python 3.14 ha-mcp@latest'}</code></li>
                   ${isDocker ? '' : `<li>Environment Variables: <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_URL={{HOMEASSISTANT_URL}} HOMEASSISTANT_TOKEN={{HOMEASSISTANT_TOKEN}}</code></li>`}
                   <li>Tools: <code class="bg-slate-800 px-1 rounded">*</code></li>
                 </ul>
@@ -218,9 +218,9 @@ export function pushUiClientSteps(ctx, instructions) {
               </ul>
             </div>
             <div class="bg-purple-900/20 border border-purple-700/50 rounded-lg p-3 mt-3">
-              <p class="text-purple-300 text-sm font-medium">Client ID required: ha_auth registers one automatically (2.0.0+); legacy as fallback</p>
-              <p class="text-purple-200/80 text-xs mt-1">Copilot CLI's remote MCP setup requires a Client ID and performs dynamic client registration. As of component 2.0.0 the <code class="bg-slate-800 px-1 rounded">ha_auth</code> mode serves a registration endpoint, so keep <strong>Authentication mode</strong> on <code class="bg-slate-800 px-1 rounded">ha_auth</code> — Copilot CLI registers a client automatically and signs in with your Home Assistant account.</p>
-              <p class="text-purple-200/80 text-xs mt-2">On older component versions (or if registration fails): on the HA-MCP Server entry's <strong>Configure</strong> screen, set <strong>Authentication mode</strong> to <code class="bg-slate-800 px-1 rounded">legacy</code> and restart Home Assistant when the repair prompts you. Then copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> from that screen into Copilot CLI's Client ID and secret fields. Use your <strong>built-in webhook URL</strong> (<code class="bg-slate-800 px-1 rounded">https://&lt;your-ha-domain&gt;/api/webhook/&lt;webhook-id&gt;</code>) as the server URL — legacy OAuth is served on your Home Assistant host, so a direct-port or tunnel URL won't complete the OAuth flow. See the <a href="${base}/faq#copilot-cli-oauth-legacy" class="text-purple-300 hover:underline">FAQ</a> for details.</p>
+              <p class="text-purple-300 text-sm font-medium">Client ID required: ha_auth registers one automatically; legacy as fallback</p>
+              <p class="text-purple-200/80 text-xs mt-1">Copilot CLI's remote MCP setup requires a Client ID and performs dynamic client registration. The <code class="bg-slate-800 px-1 rounded">ha_auth</code> mode serves a registration endpoint, so keep <strong>Authentication mode</strong> on <code class="bg-slate-800 px-1 rounded">ha_auth</code> — Copilot CLI registers a client automatically and signs in with your Home Assistant account.</p>
+              <p class="text-purple-200/80 text-xs mt-2">If registration fails: on the HA-MCP Server entry's <strong>Configure</strong> screen, set <strong>Authentication mode</strong> to <code class="bg-slate-800 px-1 rounded">legacy</code> and restart Home Assistant when the repair prompts you. Then copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> from that screen into Copilot CLI's Client ID and secret fields. Use your <strong>built-in webhook URL</strong> (<code class="bg-slate-800 px-1 rounded">https://&lt;your-ha-domain&gt;/api/webhook/&lt;webhook-id&gt;</code>) as the server URL — legacy OAuth is served on your Home Assistant host, so a direct-port or tunnel URL won't complete the OAuth flow. See the <a href="${base}/faq#copilot-cli-oauth-legacy" class="text-purple-300 hover:underline">FAQ</a> for details.</p>
             </div>
           </div>` : legacyMethodNotice('Copilot CLI');
     }

@@ -1,89 +1,113 @@
 # Custom component development
 
 Read this document before changing `custom_components/ha_mcp_tools/` or a
-server feature that depends on the component. The HACS component and the
-`ha-mcp` server ship through separate installation paths; see
-[Compatibility](#compatibility) for which version skew matters.
+server feature that depends on the component. The component (installed through
+the Marketplace) contains the embedded server; external servers install separately; see
+[Compatibility](#compatibility) for version mismatches.
 
 ## Version cycle
 
-The component shares the server's version and pins the server build it runs
-(#2427). `manifest.json`'s `version`, its `ha-mcp==` requirement and
-`COMPONENT_VERSION` in `const.py` always equal `pyproject.toml`'s version.
-Never edit them by hand: semantic-release stamps all four in each release
-commit (`version_variables` in `pyproject.toml`), and the PR **Component
-Version Gate** fails a pull request that moves any of them.
+The Marketplace component contains the server and shares its release version.
+Semantic-release stamps the manifest and `COMPONENT_VERSION` from
+`pyproject.toml` before building the release ZIP.
+The Component Version Gate checks the manifest and component versions. Never
+edit the stamped versions by hand. Git ignores the dependency wheels,
+`server.whl` and `private-imports.zip`: CI builds them for tests, and a
+release ships them in the `ha_mcp_tools.zip` that `hacs.json` names, which is
+what the Marketplace installs.
 
-HACS installs the component from this repository; the
-`homeassistant-ai/ha-mcp-integration` mirror stays for installs made from it and
-receives the same releases (#2763). Releases follow from that:
+The stable release and the distribution mirror's release carry the same ZIP.
+Publish Dev Channel stamps the server and component with the same version,
+`<next release>.dev<commit count>`. The mirror publishes the matching
+snapshot and ZIP as a pre-release. The manifest, the `ha_mcp_tools/info`
+handshake and the File & YAML Tools bootstrap all report the full version.
 
-- **Stable:** the SemVer Release commit carries the stamp, so this
-  repository's `vX.Y.Z` release is the component release. After it, the mirror
-  sync snapshots the release tag's component and tags the mirror `vX.Y.Z`
-  once PyPI serves `ha-mcp==X.Y.Z`. A server-only release is therefore also a
-  component release.
-- **Development:** **Publish Dev Channel** stamps the component with the next
-  release number and its `ha-mcp-dev` build on a commit only its
-  `v<next>.dev<N>` pre-release tag references, so master keeps its stable
-  pin. After it, the mirror sync stamps the
-  snapshot of the commit it built with the next release number (what
-  semantic-release would cut) and pins the exact build it uploaded,
-  `ha-mcp-dev==<next>.dev<N>` (the version `scripts/dev_version.sh` gave
-  that run, handed over as its `dev-version` artifact), and tags it
-  `v<next>-dev.<N>` as a HACS pre-release once PyPI serves that build. As
-  here, the stamp is on a commit only that tag references: the mirror's `main`
-  carries master's component unstamped. Both
-  repositories keep their newest five dev pre-releases, because HACS reads a
-  repository's 30 newest releases and installs the default branch when none
-  of them is stable (#2881).
-
-The component never reports a dev suffix: released servers parse the version
-segment by segment as integers, so the suffix lives only in the pre-release tag
-and the pin.
-
-When a change adds a component service or argument that the server depends
-on, raise `MIN_COMPONENT_VERSION` in `src/ha_mcp/tools/tools_filesystem.py`,
-in the same PR, to the release that will carry it: the number
-`scripts/dev_version.sh` prints without its `.devN` suffix (it computes the
-next release from `master` on any branch, so count the PR's own commit type:
-a `feat:` on a `master` that only has fixes pending raises the minor).
-
-The floor applies to every filesystem tool, so an optional feature must not
-raise it: users who don't need the feature would be forced to update. Such a
-feature gates on its own signal and prompts for the update only when it is used,
-as `ha_write_file(edits=...)` does by finding `edit_file` in the service registry
-(`_assert_file_edits_supported`). Prefer the registry over a version here,
-because a version is wrong in both directions: an unreleased build (master, E2E,
-the dev environment) reports the previous release's number while already
-carrying the service, and a dev pre-release reports the next release's number
-(see above), including one cut before the service existed.
-
-Every development pre-release cut while that release is pending reports the
-same plain number, so the floor cannot tell a pre-release that has the new
-service from an earlier one that lacks it. Only an external server (app,
-Docker, pip) is affected; the in-process server runs the build its component
-release pins. This gap is accepted: pre-release users update the component
-from HACS.
+The server compares the component's version with its own; see
+[Compatibility](#compatibility). An unstamped branch, E2E build or dev
+environment reports the last release's number for both server and component;
+the HAOS test harness builds its dev app's server with the component's
+version, and Supervisor's app version still carries the commit.
 
 ## Compatibility
 
-The embedded server always runs the build its component release pins. An
-external server (app, Docker, standalone) updates on its own, and in practice
-before the component, so the skew that matters is a newer server meeting an
-older component. The capability handshake covers it: the server asks the
-component only for what it advertises, and says so in its answer when a
-capability is missing.
+Server and component release in lockstep at one version. The embedded server is
+the build inside the component; an app (add-on), Docker or standalone server is
+updated with it. A different version on either side is not supported, and no
+code or test keeps one working: no automatic fallback, second code path, frozen
+schema, or request key or argument only the other version sends. The server
+compares the component's version with its own, and any difference is the
+**Outdated** error below.
 
-Running an outdated component is not supported. When a capability is missing
-the server tells the user to update the component (or to install it when none
-answered) and returns what it has without it. Do not rebuild the missing
-behaviour on the server side to keep an older component working.
+Use the same discovery and error handling for the app, Docker, standalone
+and embedded servers. Ask Home Assistant for `ha_mcp_tools/info` on the
+caller's WebSocket. Keep its answer or a confirmed absence for that user's
+connection. Ask again after a reconnect, and check an absent
+installation again after 30 seconds: enabling a disabled entry sets the
+component up without a restart. The component shares Home Assistant's URL,
+token and connection. A lost connection tells us nothing about installation.
+A rejected token stops the request.
 
-A component newer than the external server that calls it is unlikely and does
-not shape a design. Do not keep a server-side fallback, a second code path or a
-frozen schema for it. An old command may stay registered while it costs
-nothing; remove it once it gets in the way.
+- **Absent.** Only `unknown_command` for `info` with no enabled config entry
+  establishes absence. An external server then takes the tool's existing
+  no-component route and, where that route returns less, tells the user to
+  install the component and add its File & YAML Tools entry, or to enable
+  that entry: Core sets up no integration whose entries are all disabled, so
+  after a restart an installed component whose entries are all disabled looks
+  the same. The embedded server never takes that route (see the
+  [native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+- **Starting.** Core can answer before it registers the commands of an
+  enabled entry. Tell the user to try again within 60 seconds if Home
+  Assistant recently restarted. Include that note in a degraded read's
+  warning too. Probe again on the next call and keep the no-component route
+  closed throughout startup. A failed reconnect still cannot establish
+  absence. Keep registry settings already read, but omit exposure data
+  until Core registers the commands.
+- **Setup failed.** If all enabled entries have a setup or migration
+  error, point to Home Assistant's Repairs and setup log. Do the same when
+  Core's `state` is `RUNNING` and every enabled entry is still `not_loaded`:
+  the integration failed before Core reached its entries (an import or a
+  dependency). Core can still retry an entry in `setup_retry`, so keep the
+  startup advice for it.
+- **Not loaded.** In safe or recovery mode Core loads no custom
+  integration; say so and point to a normal restart instead of a retry.
+- **Outdated.** The component's version differs from the server's; in
+  practice the component is older, because an external server updates first.
+  Every call that needs the component fails with an error that says to update
+  it. Do not rebuild the missing behaviour on the server. The embedded server
+  ships with its component, so the two cannot mismatch: a failure there is
+  reported, never answered with update advice.
+- **Current.** Preserve Home Assistant's error code and message. Report a
+  malformed reply as an internal error with `ha_report_issue`. If Core
+  no longer knows a command it served, discard the cached handshake for
+  the next call. A route that skips a command has no evidence of a
+  failure. Never suggest installing, updating or repairing a current
+  component in either deployment.
+
+A step after a write Core already saved (a post-write lookup, optional
+time zone metadata or a recorder wait) reports its error as a warning.
+A retry would repeat the write. A step that only explains another error
+may fail with its own error.
+
+A case that needs the component to fail, the connection to drop mid-call, or
+Core's own API to fail is not a defect when the answer reports that failure.
+A write Core applied but reported as failed is.
+
+The `legacy_component_fallback` setting is off by default. It is an opt-in
+that turns on unsupported routes for external server users: an outdated
+component or a failed command then takes an existing no-component route with
+its notice. The embedded server does not
+offer the setting and ignores it. Those routes are frozen (see the
+[native contracts](native-core-contracts.md#choose-the-authoritative-path)).
+A case that arises only with the setting on, on any route, gets no fix, test
+or review finding.
+
+`ha_report_issue` works in any state. Its first warning describes the
+problem, and each section includes what Core can supply or says why the
+information is missing. With `legacy_component_fallback` on, a refused log
+command can appear in the notice above the log Core then serves.
+
+What a write does when its bridge command may have run is that tool's own
+rule, because such a write cannot simply be repeated.
 
 For component behavior changes, follow the
 [repository live-testing requirement](../../AGENTS.md#testing-and-verification)
@@ -99,34 +123,56 @@ environment is separate from automated CI.
 
 ## Dependencies shared with Core
 
-The embedded server installs into Home Assistant's Python environment using
-Core's `package_constraints.txt`. The standalone `uv.lock` is not the embedded
-installation contract. For libraries shared with HA, keep package requirements as
-bounded compatibility ranges that admit supported Core versions. Preserve the
-standalone lock's selected versions when widening a range; widen or raise a
-floor only with compatibility evidence. Pydantic follows its major-version
-boundary; HTTPX is pre-1.0, so its minor-version boundary remains capped.
+The component bundles the server and distributions absent from the official
+Home Assistant images. Its manifest has no Python requirements. Libraries
+present in the image stay at Core's versions, including when another
+integration has already imported them. Keep the server compatible with the
+image versions when updating shared dependencies. A dependency Core pins
+exactly gets a floor only in `pyproject.toml`: `uv.lock` follows Core's pin,
+and Fast Checks fail a ceiling or a pin of our own on it.
 
-Dependabot continues updating Pydantic and HTTPX for standalone, Docker, and
-app installations. Their standalone lock versions may advance independently
-of Core's pins while the package requirements still admit those pins. Review
-requirement changes against supported Core versions; an incompatible floor
-must fail alignment checks rather than silently strand embedded users.
-Renovate advances the Core E2E image, not these package requirements. Never
-fix an embedded resolver failure by dropping HA's constraints or eagerly
-upgrading its shared packages.
+Shared packages are Core's own runtime: Core's constraints hold the ones it
+pins exactly, and the `uv pip install --upgrade` Core runs for any
+integration's unsatisfied requirement can move the others (idna, certifi) on
+disk under the modules Core loaded. Those modules keep working; a submodule
+Core has not imported yet loads from the new files and can fail to import
+until the next restart (idna 3.21 loaded, 3.22 on disk: `import idna.codec`
+fails). Neither is a reason to refuse startup, so the server does not audit
+them: it fails only on an import that actually fails. During startup, a
+server that answers no request for `UNANSWERED_SECONDS` files the restart
+repair; nothing probes it once it has answered.
 
-Fast Checks verifies direct dependency alignment against both the current
-Core image and the `hacs.json` minimum, without adding E2E lanes. Existing
-current-Core embedded E2E on x64/ARM64 covers transitive installation and
-preinstall/runtime replacement of HA-governed packages; nightly beta E2E
-provides advance notice of upcoming Core regressions.
+Renovate regenerates the locked dependency wheels and inventory. PR checks
+build the server wheel and private-import overlay from the checkout, including
+the skills submodule. Neither archive is committed: a checkout holds them only
+after `uv run --locked python scripts/bundle_component.py --check --archives build`. Stable and dev
+release jobs build and verify them after stamping their versions and ship them
+in the release ZIP. The [dev environment](../dev-ha-env.md) builds the
+archives on its runner when the embedded server's switch ref moves.
+Native wheels target CPython 3.14 on musl x86-64 and ARM64.
+The scheduled compatibility workflow boots the released and master components
+on both the stable and beta images and checks every preinstalled distribution
+against its version before Core loaded the integration.
 
-The minimum-version check does not prove transitive installability or runtime
-behavior there. These checks also do not cover every intervening release,
-every installed third-party integration, or future API compatibility.
-Keep the HACS minimum honest; passing current-Core E2E alone does not justify
-raising a dependency floor past versions older supported Core releases need.
+The dashboard card checks, and every read that shows a frontend page on the
+page host (`page_host`), run on two npm builds the bundle carries too
+(`page_scripts`): core-js (`core-js-bundle`), for the browser APIs QuickJS
+lacks such as `URL`, and linkedom, the DOM. `bundle/core-js.json` and
+`bundle/linkedom.json` pin each one's version and the registry's integrity
+hash. Whenever the script fetches the wheels, it also downloads those
+releases, checks each against its hash and writes `bundle/core-js.js` and
+`bundle/linkedom.js`, which git ignores and the release ZIP ships. The
+component only reads those files and never downloads them; without them (a
+checkout whose bundle was not built), card checks and those reads are
+unavailable and say so.
+A version bump changes only the pinned version: the script without `--check`
+takes that release's integrity from the registry, and with `--check` it fails
+a pin whose integrity is not its version's.
+
+The `hacs.json` minimum is the oldest Core that HA-MCP installs and runs on, not
+a supported or tested version: support, fallbacks and tests follow the
+[repository's Home Assistant version policy](../../AGENTS.md#testing-and-verification).
+A user who keeps an older Home Assistant can install an older HA-MCP release.
 
 ## Two entries, one command surface
 
@@ -148,19 +194,36 @@ entry's `hass.data` caches so the next setup reads storage again.
 
 Privileged filesystem and YAML services remain tools-entry-only. The
 `ha_mcp_tools/info` command answers for either entry, so the server gates
-those services on the additive `tools_services` handshake field—not the
-general capability list.
+those services on Home Assistant's live service registry, not the
+handshake.
+
+Add a `ComponentCommand` to the feature module's `COMMANDS` tuple. Give it
+the short name, schema without `type` and async handler. Run blocking work in
+the executor. List new modules in `websocket_api.FEATURE_MODULES`. The
+registry supplies the prefix, admin gate, and caller context. A command needs
+no capability: the server calls any command of a component whose version
+equals its own.
 
 When changing component-backed behavior:
 
-- Update the component producer, server consumer, capability gate, and legacy
-  fallback in the same pull request.
+- Update the component producer and the server consumer in the same pull
+  request. A new component-backed feature gets no fallback; the
+  [native contracts](native-core-contracts.md#choose-the-authoritative-path)
+  freeze the no-component routes.
 - Serve shared commands identically from both entry types.
 - Gate privileged or beta behavior on an explicit tools-entry signal.
 - Exercise both topologies, including the no-tools lanes described in
   [`tests/AGENTS.md`](../../tests/AGENTS.md#no-tools-lanes-e2e_no_tools_entry1-2292).
 
 ## Embedded server security
+
+The server in `embedded_server.py` runs its own thread and event loop.
+Keep the WebSocket boundary even in that process. Core runs the handlers
+on its loop, checks the token and administrator status and supplies the
+caller's context. Direct calls would have to cross loops and reproduce
+those checks, including revocation, to preserve the
+[security model](../../SECURITY.md). Discovery already uses one successful
+probe per user and connection.
 
 The in-process server accepts active human Home Assistant administrators and
 makes upstream calls with an administrator's long-lived access token
@@ -179,7 +242,13 @@ The settings panel reverse-proxies the web UI through Home Assistant. Browser
 access uses a short-lived HttpOnly session cookie issued to an authenticated
 administrator. Every request revalidates that the session still maps to an
 active administrator. Never expose the loopback secret path or place a token or
-secret in a URL.
+secret in a URL. The administrator's settings export is the one deliberate
+exception: a file download that carries the connection secrets, never a URL. A
+pending approval token may also appear in a URL, when a notification link names
+a card (`/ha-mcp?tab=tool-security-policies&token=…`): it is not a credential —
+the policy endpoints still require the administrator session — and the same
+token travels in `ha_mcp_approval_requested` and in the
+`USER_APPROVAL_REQUIRED` error.
 
 The full threat model and route-ownership rules are in
 [`SECURITY.md`](../../SECURITY.md).

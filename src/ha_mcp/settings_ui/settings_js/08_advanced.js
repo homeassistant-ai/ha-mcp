@@ -2,61 +2,56 @@
 let _advancedFields = [];
 let _advancedDirty = {};  // {field: newValue} for unsaved edits
 
-async function loadAdvancedSettings() {
-  // Mirrors loadFeatureFlags' 3-arm error handling: surface network /
-  // HTTP / parse failures in the first section container so the user
-  // (and field debuggers reading the page) can see what went wrong.
-  // Console-log too so devtools has a stack.
-  // Connection section was removed; fall back to
-  // advSearch — the first remaining section — for error display.
-  const errSlot = document.getElementById('advSearch');
+// Redrawing the rows would discard text that has not fired `change` yet.
+function editingAdvancedField() {
+  return !!document.activeElement?.closest('[data-adv-field]');
+}
+
+// Returns {data}, or {errorHtml} saying what went wrong.
+async function fetchAdvancedSettings() {
   let resp;
   try {
     resp = await fetch('./api/settings/advanced');
   } catch (err) {
     console.error('loadAdvancedSettings fetch failed:', err);
-    if (errSlot) errSlot.innerHTML =
-      '<div class="adv-row"><div class="adv-help">' +
-      escapeHtml(t('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching /api/settings/advanced).')) +
-      '</div></div>';
-    return;
+    return {errorHtml: tHtml('advanced.errors.network', {}, 'Advanced settings unavailable (network error reaching <code>/api/settings/advanced</code>).')};
   }
   if (!resp.ok) {
-    if (errSlot) errSlot.innerHTML =
-      `<div class="adv-row"><div class="adv-help">` +
-      `${escapeHtml(t('advanced.errors.http', {status: resp.status}, `Advanced settings unavailable (HTTP ${resp.status}).`))}</div></div>`;
-    return;
+    console.error('loadAdvancedSettings failed: HTTP', resp.status);
+    return {errorHtml: escapeHtml(t('advanced.errors.http', {status: resp.status}, `Advanced settings unavailable (HTTP ${resp.status}).`))};
   }
-  let data;
   try {
-    data = await resp.json();
+    return {data: await resp.json()};
   } catch (err) {
     console.error('loadAdvancedSettings JSON parse failed:', err);
-    if (errSlot) errSlot.innerHTML =
-      '<div class="adv-row"><div class="adv-help">' +
-      escapeHtml(t('advanced.errors.json', {}, 'Advanced settings response was not valid JSON.')) + '</div></div>';
+    return {errorHtml: escapeHtml(t('advanced.errors.json', {}, 'Advanced settings response was not valid JSON.'))};
+  }
+}
+
+async function loadAdvancedSettings() {
+  const {data, errorHtml} = await fetchAdvancedSettings();
+  if (editingAdvancedField()) return;
+  if (errorHtml) {
+    // Shown in the first section, so the user can see what went wrong.
+    const errSlot = document.getElementById('advSearch');
+    if (errSlot) errSlot.innerHTML = `<div class="adv-row"><div class="adv-help">${errorHtml}</div></div>`;
     return;
   }
   _advancedFields = data.fields || [];
   if (typeof data.is_addon === 'boolean') {
     IS_ADDON_MODE = data.is_addon;
   }
-  // Do NOT clear _advancedDirty here. This runs on the post-save reload (and
-  // the feature-flag re-render below); clearing it would wipe edits the user
-  // made to OTHER fields while the save was in flight and reset their inputs
-  // to the server value — silent data loss. Pending edits are re-stamped onto
-  // the freshly-rendered inputs at the end of this function.
+  // Do NOT clear _advancedDirty here. This runs on the post-save reload;
+  // clearing it would wipe edits the user made to OTHER fields while the save
+  // was in flight and reset their inputs to the server value — silent data
+  // loss. Pending edits are re-stamped onto the freshly-rendered inputs at the
+  // end of this function.
   const bySection = {};
   _advancedFields.forEach(f => {
     (bySection[f.section] ||= []).push(f);
   });
-  // Render each section into its dedicated container. Sections from
-  // ADVANCED_SETTINGS_FIELDS that are NOT in the Server Settings tab
-  // (e.g. "beta_codemode" is rendered under the Beta master toggle by
-  // Chunk 3b, not here, and "connection" was removed from the panel
-  // per user feedback) are skipped at this surface — they have no
-  // container in panel-server. renderAdvancedSection is a no-op when
-  // its target container is missing.
+  // Each section has its own container, except those renderAdvancedSubRows
+  // draws below their toggles and "connection", which the page does not show.
   renderAdvancedSection('advSearch', bySection.search || []);
   renderAdvancedSection('advOperations', bySection.operations || []);
   renderAdvancedSection('advToolsSurface', bySection.tools_surface || []);
@@ -64,22 +59,65 @@ async function loadAdvancedSettings() {
   renderAdvancedSection('advSidecar', bySection.sidecar || []);
   renderAdvancedSection('advDeveloper', bySection.developer || []);
   applySidecarAvailability(data.is_stdio !== false);
-  // Re-render feature flags so the advanced-backed sub-rows (code_mode
-  // numerics, extra YAML write keys) show up beneath their parent toggles
-  // (race: loadFeatureFlags may have run before _advancedFields was
-  // populated). Cheap no-op if feature flags haven't loaded yet.
-  if (Object.keys(_lastFeatureFlags).length > 0) {
-    renderFeatureFlags(_lastFeatureFlags);
-  }
+  renderAdvancedSubRows();
   // Re-apply still-pending edits on top of the freshly-rendered (server-valued)
   // inputs so an edit made during an in-flight save isn't visually reverted.
-  Object.entries(_advancedDirty).forEach(([fname, val]) => {
-    const input = document.querySelector('[data-adv-field="' + fname + '"]');
-    if (!input) return;
-    if (input.type === 'checkbox') input.checked = !!val;
-    else input.value = val;
+  Object.entries(_advancedDirty).forEach(([fname, val]) => showAdvancedValue(fname, val));
+}
+
+function showAdvancedValue(field, value) {
+  const input = document.querySelector(`[data-adv-field="${field}"]`);
+  if (!input) return;
+  if (input.type === 'checkbox') input.checked = !!value;
+  else if (input.type === 'fieldset') tickTools(input, value);
+  else input.value = advancedText(field, value);
+}
+
+function advancedText(field, value) {
+  return LIST_EDITOR_FIELDS.has(field) ? listEditorText(value) : String(value ?? '');
+}
+
+// The text a row shows. A dropdown lists every choice and a textarea holds the
+// text it was drawn with, so neither counts.
+function shownText(row) {
+  const shown = row.cloneNode(true);
+  shown.querySelectorAll('.hidden, select, textarea').forEach(el => el.remove());
+  return shown.textContent.toLowerCase();
+}
+
+// Filters the Server Settings tab by the text each setting shows.
+function applyServerSearch() {
+  const q = document.getElementById('serverSearch').value.trim().toLowerCase();
+  document.querySelectorAll(
+    '#panel-server :is(.feature-row, .adv-row, #settingsTransfer, #sidecarStopRow)'
+  ).forEach(row => {
+    // A row without a setting name reports a failed load; it always shows.
+    if (row.matches('.feature-row, .adv-row') && !row.querySelector('.feature-name, .adv-name')) return;
+    // So does a named row whose own list failed to load.
+    const match = row.matches('.load-error:not(.dimmed)') || shownText(row).includes(q);
+    row.classList.toggle('hidden', !match);
+    // A match keeps the toggles it is nested under in view.
+    if (match) row.dataset.gates?.split(' ').forEach(gate =>
+      document.getElementsByName('feature:' + gate)[0]?.closest('.feature-row').classList.remove('hidden'));
+  });
+  document.querySelectorAll('#featuresBody, #betaBody, #panel-server .adv-section').forEach(section => {
+    const empty = q !== '' && !section.querySelector(':scope > :not(.hidden)');
+    section.classList.toggle('hidden', empty);
+    let el = section.previousElementSibling;
+    while (el && el.matches('.adv-section-title, .adv-section-note')) {
+      el.classList.toggle('hidden', empty);
+      el = el.previousElementSibling;
+    }
   });
 }
+
+document.getElementById('serverSearch').addEventListener('input', applyServerSearch);
+// Typing scrolls either search field back into view, but leaves it under the tabs.
+document.querySelectorAll('.search').forEach(field =>
+  field.addEventListener('input', () => field.scrollIntoView({block: 'nearest'})));
+// Loads and saves rebuild rows, so the filter is applied to the new ones.
+new MutationObserver(applyServerSearch)
+  .observe(document.getElementById('panel-server'), {childList: true, subtree: true});
 
 function applySidecarAvailability(isStdio) {
   // The sidecar-port setting only applies when this settings page is served
@@ -129,7 +167,7 @@ function renderAdvancedSection(containerId, fields) {
         ).join('') +
         '</select>';
     } else if (f.type === 'bool') {
-      controlHtml = `<input type="checkbox" name="adv:${escapeHtml(f.field)}" data-adv-field="${escapeHtml(f.field)}" aria-labelledby="label-adv-${escapeHtml(f.field)}" ${f.value ? 'checked' : ''} ${f.editable ? '' : 'disabled'}>`;
+      controlHtml = `<label class="switch"><input type="checkbox" name="adv:${escapeHtml(f.field)}" data-adv-field="${escapeHtml(f.field)}" aria-labelledby="label-adv-${escapeHtml(f.field)}" ${f.value ? 'checked' : ''} ${f.editable ? '' : 'disabled'}><span class="slider"></span></label>`;
     } else if (f.type === 'int' || f.type === 'float') {
       controlHtml = `<input type="number" name="adv:${escapeHtml(f.field)}" data-adv-field="${escapeHtml(f.field)}" aria-labelledby="label-adv-${escapeHtml(f.field)}" value="${Number(f.value)}" ` +
         (f.min !== undefined ? `min="${f.off_value ?? f.min}" ` : '') +
@@ -166,14 +204,14 @@ function renderAdvancedSection(containerId, fields) {
       const fname = input.dataset.advField;
       const f = _advancedFields.find(x => x.field === fname);
       if (!f) return;
-      // Dev mode arms tools that can rewrite server settings and swap
-      // the running server version — confirm before enabling, matching
-      // the stopSidecar / restart danger-action convention.
+      // Dev mode arms a tool that can rewrite server settings and
+      // restart the server — confirm before enabling, matching the
+      // stopSidecar / restart danger-action convention.
       if (fname === 'enable_dev_mode' && input.checked && !confirm(
         t(
           'advanced.enable_dev_mode.confirm',
           {},
-          '⚠ Enable developer mode?\n\nAfter the next restart, hidden developer tools are exposed to connected AI agents. They can change server settings and replace the running server version. Only enable this for development and testing.'
+          '⚠ Enable developer mode?\n\nAfter restart, a hidden developer tool will be exposed to connected AI agents. It can change server settings and restart the server. Enable only for development and testing.'
         )
       )) {
         input.checked = false;
@@ -187,7 +225,7 @@ function renderAdvancedSection(containerId, fields) {
         t(
           'advanced.dev_tools_security_policy_access.confirm',
           {},
-          '⚠ Let developer tools change security policies?\n\nWhile developer mode is on, connected AI agents will be able to rewrite tool security policies, add or remove per-tool approval gates, and approve or deny pending approvals — including their own gated calls. Enable only while testing policies.'
+          '⚠ Let the developer tool change security policies?\n\nWhile developer mode is on, connected AI agents will be able to rewrite tool security policies, add or remove per-tool approval gates, and approve or deny pending approvals — including their own gated calls. Enable only while testing policies.'
         )
       )) {
         input.checked = false;
@@ -207,9 +245,18 @@ function renderAdvancedSection(containerId, fields) {
 // (the Server Settings panel and the code-mode sub-rows). A NaN value (an
 // empty/garbage number field committing on blur) is dropped, and any prior
 // pending value for the field is cleared so a stale earlier edit can't be
-// persisted by the already-armed debounce.
+// persisted by the already-armed debounce. A number field then shows the number
+// that is sent, or the last saved one when it was emptied.
 function commitAdvancedEdit(field, value) {
-  if (typeof value === 'number' && Number.isNaN(value)) { delete _advancedDirty[field]; return; }
+  if (typeof value === 'number') {
+    const input = document.querySelector(`[data-adv-field="${field}"]`);
+    if (Number.isNaN(value)) {
+      input.value = _advancedFields.find(f => f.field === field).value;
+      delete _advancedDirty[field];
+      return;
+    }
+    input.value = value;
+  }
   _advancedDirty[field] = value;
   scheduleAdvancedSave();
 }
@@ -217,8 +264,7 @@ function commitAdvancedEdit(field, value) {
 // Advanced fields auto-save (Server Settings tab). scheduleAdvancedSave()
 // debounces edits the same way the Tools tab debounces toggle saves
 // (scheduleSave), so tabbing through several fields coalesces into one save
-// cycle and one toast. That cycle may be one or two POSTs — file-routed and
-// addon-routed fields go as separate batches (see saveAdvancedSettings).
+// cycle and one toast.
 let advancedSaveTimer = null;
 let _advSaving = false;
 function scheduleAdvancedSave() {
@@ -234,95 +280,54 @@ async function saveAdvancedSettings() {
   if (_advSaving) { scheduleAdvancedSave(); return; }
   if (Object.keys(_advancedDirty).length === 0) return;
   _advSaving = true;
+  const failures = [];
+  let anySaved = false;
+  let needsRestart = false;
   try {
-  // Partition the dirty fields into addon-routed and file-routed
-  // batches. The server rejects mixed batches with
-  // 500 so the UI splits them client-side: addon-synced fields go in
-  // their own POST (routes through Supervisor /addons/self/options),
-  // file-mode fields go in a separate POST (writes the override file).
-  // Both batches must succeed for the save to count.
-  const addonDirty = {};
-  const fileDirty = {};
-  Object.entries(_advancedDirty).forEach(([fname, val]) => {
-    const f = _advancedFields.find(x => x.field === fname);
-    if (f && f.origin === 'addon') {
-      addonDirty[fname] = val;
+    // One request per setting: the server refuses a request as a whole, so a bad
+    // value would take the others down with it. It also refuses to save app
+    // options and other settings in one request.
+    for (const [name, value] of Object.entries(_advancedDirty)) {
+      // Changed or emptied again while the settings before it were saved.
+      if (_advancedDirty[name] !== value) continue;
+      const failure = await postAdvancedSetting(name, value);
+      if (failure) {
+        failures.push(failure);
+        continue;
+      }
+      anySaved = true;
+      const field = _advancedFields.find(f => f.field === name);
+      if (field.restart_required) needsRestart = true;
+      const input = document.querySelector(`[data-adv-field="${name}"]`);
+      if (_advancedDirty[name] === value) {
+        delete _advancedDirty[name];
+      } else if (!(name in _advancedDirty) && input.value === String(field.value)) {
+        // Emptied during the save, which put the value before it back.
+        input.value = value;
+      }
+      field.value = value;
+    }
+  } catch (err) {
+    failures.push(t('errors.network', {message: String(err)}, 'Network error: ' + String(err)));
+  }
+  try {
+    if (needsRestart) markRestartRequired();
+    if (failures.length) {
+      showToast(failures.join(' '), {isError: true});
     } else {
-      fileDirty[fname] = val;
+      // The toast names the restart too, so the requirement is never silent.
+      showToast(needsRestart
+        ? t('status.saved_restart', {}, 'Saved. Restart required.')
+        : t('status.saved', {}, 'Saved.'));
     }
-  });
-  const batches = [];
-  if (Object.keys(fileDirty).length) batches.push(fileDirty);
-  if (Object.keys(addonDirty).length) batches.push(addonDirty);
-  const restartFields = Object.keys(_advancedDirty);
-  try {
-    for (const payload of batches) {
-      const resp = await fetch('./api/settings/advanced', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(payload),
-      });
-      // JSON parse can fail on a 200 with mangled body (proxy
-      // injection, truncated response). Default to
-      // ``{restart_required: true}`` on success-with-garbage so the
-      // user still gets the restart banner; surface "save returned
-      // non-JSON" on non-OK.
-      let data;
-      try {
-        data = await resp.json();
-      } catch (parseErr) {
-        console.error('saveAdvancedSettings JSON parse failed:', parseErr);
-        if (resp.ok) {
-          data = {restart_required: true};
-        } else {
-          showToast(t(
-            'errors.save_failed_non_json',
-            {status: resp.status},
-            `Save failed (HTTP ${resp.status}, non-JSON body)`
-          ), {isError: true});
-          return;
-        }
-      }
-      if (!resp.ok) {
-        let msg = t('errors.save_failed', {}, 'Save failed');
-        if (data && data.error) {
-          if (typeof data.error === 'string') msg = data.error;
-          else if (data.error.message) msg = data.error.message;
-        }
-        showToast(msg, {isError: true});
-        return;
-      }
-    }
-    // Confirm the save. When the saved field(s) need a restart, say so in
-    // the toast itself (the restartNotice banner also appears) so the
-    // requirement is never silent.
-    const needsRestart = restartFields.some(
-      f => _advancedFields.some(x => x.field === f && x.restart_required)
-    );
-    showToast(needsRestart
-      ? t('status.saved_restart', {}, 'Saved. Restart required.')
-      : t('status.saved', {}, 'Saved.'));
-    if (needsRestart) {
-      markRestartRequired();
-    }
-    // Clear only the fields we just saved — an edit that arrived while the
-    // POST was in flight stays pending for the next scheduled save.
-    restartFields.forEach(f => { delete _advancedDirty[f]; });
     // Refresh display so origins update (default -> file, etc.) — but ONLY
-    // when it is safe to rebuild the panel. renderAdvancedSection does
-    // innerHTML='', which drops focus and wipes typing in other fields. Skip
-    // the reload while either (a) an edit is still pending in _advancedDirty
-    // (e.g. arrived during the in-flight POST — its re-armed save reloads
-    // later), or (b) the user is actively typing in another advanced field
-    // whose change hasn't fired yet (not in _advancedDirty), which the reload
-    // would otherwise discard. A later save reloads once safe.
-    const editingAdvField = !!(
-      document.activeElement
-      && document.activeElement.closest
-      && document.activeElement.closest('[data-adv-field]')
-    );
-    if (Object.keys(_advancedDirty).length === 0 && !editingAdvField) {
-      // Await so a reload failure surfaces via toast rather than leaving stale data.
+    // when it is safe to rebuild the panel. Skip the reload while either (a) an
+    // edit is still pending in _advancedDirty (e.g. arrived during the
+    // in-flight POST — its re-armed save reloads later), or (b) the user is in
+    // an advanced field. A later save reloads once safe.
+    if (anySaved && Object.keys(_advancedDirty).length === 0 && !editingAdvancedField()) {
+      // A failed load shows its error in the first section; this toast is for an
+      // error while drawing.
       try {
         await loadAdvancedSettings();
       } catch (reloadErr) {
@@ -330,12 +335,54 @@ async function saveAdvancedSettings() {
         showToast(t('status.saved_reload_failed', {}, 'Saved (reload failed; refresh to verify).'));
       }
     }
-  } catch (err) {
-    showToast(t('errors.network', {message: String(err)}, 'Network error: ' + String(err)), {isError: true});
-  }
   } finally {
     _advSaving = false;
   }
+}
+
+// Returns the message of a failed save, or null when it worked. A refused value
+// is dropped and the field shows what the server holds. A save that may have
+// landed stays pending, so the next one sends it again.
+async function postAdvancedSetting(name, value) {
+  const resp = await fetch('./api/settings/advanced', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({[name]: value}),
+  });
+  if (resp.ok) return null;
+  let error;
+  try {
+    ({error} = await resp.json());
+  } catch (parseErr) {
+    console.error('saveAdvancedSettings JSON parse failed:', parseErr);
+    return t(
+      'errors.save_failed_non_json',
+      {status: resp.status},
+      `Save failed (HTTP ${resp.status}, non-JSON body)`
+    );
+  }
+  // CONNECTION_FAILED also covers a lost answer from the Supervisor.
+  if (error?.code !== 'CONNECTION_FAILED' && _advancedDirty[name] === value) {
+    delete _advancedDirty[name];
+    await showHeldValue(name, value);
+  }
+  return error?.message || (typeof error === 'string' && error)
+    || t('errors.save_failed', {}, 'Save failed');
+}
+
+// Puts the server's value back into a field after ``refused`` was, unless the
+// user has changed the field again. An earlier save whose answer was lost may have
+// landed, so the server is asked; if that fails, the last known value stands in.
+async function showHeldValue(name, refused) {
+  const {data} = await fetchAdvancedSettings();
+  const field = _advancedFields.find(f => f.field === name);
+  // With warnings, app options are the ones from the last start.
+  const held = !data?.warnings && data?.fields?.find(f => f.field === name);
+  if (held) field.value = held.value;
+  const input = document.querySelector(`[data-adv-field="${name}"]`);
+  const retyping = input === document.activeElement
+    && input.type !== 'checkbox' && input.value !== advancedText(name, refused);
+  if (!(name in _advancedDirty) && !retyping) showAdvancedValue(name, field.value);
 }
 
 loadFeatureFlags();

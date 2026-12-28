@@ -24,9 +24,9 @@
           "admin_password": "Het wachtwoord van dat account"
         },
         "data_description": {
-          "remote_access": "Hiermee kunnen MCP-clients verbinding maken via een Home Assistant webhook, die werkt waar Home Assistant ook bereikbaar is (inclusief Nabu Casa). Home Assistant aanmelding: clients zoals claude.ai loggen in met een Home Assistant-beheerdersaccount. Legacy OAuth: een Client ID en Secret om te plakken in clients die er een nodig hebben. Secret URL: de webhook-link zelf is de enige inloggegevens - iedereen die deze heeft, kan elk hulpprogramma gebruiken.",
+          "remote_access": "Hiermee kunnen MCP-clients verbinding maken via een Home Assistant-webhook, wat werkt waar Home Assistant ook bereikbaar is (inclusief Nabu Casa). Home Assistant-aanmelding: clients zoals claude.ai loggen in met een Home Assistant-beheerdersaccount. Legacy OAuth: een Client ID en Secret om te plakken in clients die er één nodig hebben. Geheime URL: de webhook-link zelf is het enige aanmeldingsgegeven - iedereen die deze heeft, kan elk hulpmiddel gebruiken. Claude Code vereist HTTPS voor Home Assistant-aanmelding (ha_auth) op elk adres behalve localhost of 127.0.0.1, inclusief een LAN-IP of hostnaam. Als je webhook-URL begint met http:// en je bevindt je op een vertrouwd LAN, kies dan Geheime URL. Als je Home Assistant-aanmelding wilt, gebruik dan een HTTPS-webhook-URL.",
           "bind_host": "Wie rechtstreeks verbinding kan maken met de eigen poort van de server. Alleen deze machine is de veilige standaardwaarde. Lokaal netwerk zorgt ervoor dat andere apparaten op je netwerk verbinding kunnen maken met de geheime URL voor directe toegang die wordt weergegeven op het configuratiescherm.",
-          "admin_token": "Een langdurig toegangstoken van een beheerdersaccount. Je eigen token werkt: open je profiel (je naam onderaan de zijbalk), selecteer het tabblad Beveiliging en selecteer Token maken onder Langdurige toegangstokens. Je eigen token werkt ook van buiten je thuisnetwerk als het ooit lekt, en Home Assistant legt de wijzigingen van de server vast onder je naam. Veiliger: een account dat speciaal is gemaakt voor HA-MCP, met Alleen lokale toegang ingeschakeld (zie de velden hieronder).",
+          "admin_token": "Een langdurig toegangstoken van een beheerdersaccount. Je eigen token werkt: open je profiel (je naam onderaan de zijbalk), selecteer het tabblad Beveiliging en selecteer Maak token aan onder Toegangstokens met lange levensduur. Je eigen token werkt ook van buiten je thuisnetwerk als het ooit lekt, en Home Assistant legt de wijzigingen van de server vast onder je naam. Veiliger: een account dat speciaal is gemaakt voor HA-MCP, met Alleen lokale toegang ingeschakeld (zie de velden hieronder).",
           "admin_username": "Alleen voor een account dat je specifiek hebt aangemaakt voor HA-MCP, onder Instellingen → Personen → Persoon toevoegen met Inloggen toestaan, Alleen lokale toegang en Beheerder ingeschakeld. Voer hier nooit je eigen login in: om je eigen account te gebruiken, plak je in plaats daarvan het token hierboven. HA-MCP maakt het token van dit account aan (genaamd HA-MCP Server), zodat niemand erop hoeft in te loggen en het wachtwoord niet wordt bewaard. Het token werkt alleen vanuit je lokale netwerk waar de server draait, en Home Assistant legt de wijzigingen van de server vast onder dit account.",
           "admin_password": "Eenmalig gebruikt om het token aan te maken. Nooit je eigen wachtwoord."
         }
@@ -34,6 +34,8 @@
     },
     "abort": {
       "already_configured": "Deze ingang is al ingesteld.",
+      "bundle_storage_unavailable": "HA-MCP kan de bijgeleverde bestanden niet uitpakken ({detail}). Maak ruimte vrij of herstel de schrijftoegang in de tijdelijke opslag van Home Assistant en in `.cache/ha_mcp_tools` in de configuratiemap en start Home Assistant vervolgens opnieuw op.",
+      "bundle_unavailable": "HA-MCP kan de bijgeleverde bestanden niet laden ({detail}). Download de geïnstalleerde HA-MCP-versie opnieuw vanuit de Marketplace en start Home Assistant daarna opnieuw op.",
       "unsupported_home_assistant": "De in-process HA-MCP Server vereist Home Assistant {required} of nieuwer, maar deze instantie draait {installed}. Je kunt nog steeds de HA-MCP File & YAML Tools-invoer van dit component gebruiken met een externe ha-mcp-server die als app (add-on) of Docker-container draait."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Legacy OAuth: aangepaste Client ID (optioneel)",
           "oauth_client_secret_override": "Legacy OAuth: aangepaste Client Secret (optioneel)",
           "oauth_regenerate": "Legacy OAuth: genereer nu Client ID/Secret opnieuw",
-          "pip_spec": "Ontwikkelaar: ha-mcp pakketoverheersing",
           "server_url": "Home Assistant URL (geavanceerd)",
           "external_url": "Externe URL (optioneel)",
           "webhook_id_override": "Aangepast webhook geheim (optioneel)",
@@ -100,11 +101,10 @@
         "data_description": {
           "server_port": "De poort waarop deze server luistert. De ha-mcp app (add-on) gebruikt 9583, dus de standaardwaarde is 9584 zodat beide naast elkaar kunnen draaien - als je de app (add-on) niet gebruikt, werkt elke vrije poort.",
           "bind_host": "Wie rechtstreeks verbinding kan maken met de MCP-serverpoort. Lokaal netwerk maakt deze bereikbaar vanaf je lokale netwerk, met het geheime pad als inloggegevens, net als de app (add-on). Alleen deze machine staat alleen verbindingen toe vanaf de Home Assistant-machine zelf - de webhook-URL en het zijbalkpaneel werken in beide gevallen.",
-          "webhook_auth": "Hoe MCP-clients zichzelf verifiëren bij de webhook-URL. Bij de geheime URL is de link zelf de enige inloggegevens - OAuth werkt nog steeds voor clients die het gebruiken, en een aanmelding die terugkeert naar een toegestane callback-URL (zie hieronder) wordt automatisch goedgekeurd: geen login en geen Client ID of Secret nodig. Met Home Assistant-aanmelding loggen clients zoals claude.ai in met een Home Assistant-beheerdersaccount (OAuth). Met legacy OAuth voert deze integratie haar eigen aanmeldingsservice uit en geeft deze een Client ID en Secret uit om te plakken in clients die er een vereisen - een herstart van Home Assistant kan nodig zijn om deze volledig in of uit te schakelen.",
+          "webhook_auth": "Hoe MCP-clients zichzelf identificeren bij de webhook-URL. Bij de geheime URL is de link zelf het enige aanmeldingsgegeven - OAuth werkt nog steeds voor clients die dit gebruiken, en een aanmelding die terugkeert naar een toegestane callback-URL (zie hieronder) wordt automatisch goedgekeurd: geen aanmelding en geen Client ID of Secret nodig. Bij Home Assistant-aanmelding loggen clients zoals claude.ai in met een Home Assistant-beheerdersaccount (OAuth). Bij legacy OAuth voert deze integratie een eigen aanmeldingsservice uit en geeft deze een Client ID en Secret uit om te plakken in clients die er een vereisen - het kan nodig zijn Home Assistant opnieuw op te starten om dit volledig in of uit te schakelen. Claude Code vereist HTTPS voor Home Assistant-aanmelding (ha_auth) op elk adres behalve localhost of 127.0.0.1, inclusief een LAN-IP of hostnaam. Als je webhook-URL begint met http:// en je bevindt je op een vertrouwd LAN, kies dan Geheime webhook-URL. Als je Home Assistant-aanmelding wilt, gebruik dan een HTTPS-webhook-URL.",
           "oauth_client_id_override": "Vervangt de automatisch gegenereerde legacy OAuth Client ID. Laat leeg om de huidige te behouden. Alleen gebruikt wanneer Authenticatiemodus is ingesteld op legacy OAuth.",
           "oauth_client_secret_override": "Vervangt de automatisch gegenereerde legacy OAuth Client Secret. Laat leeg om de huidige te behouden. Alleen gebruikt wanneer Authenticatiemodus is ingesteld op legacy OAuth.",
           "oauth_regenerate": "Eenmalige actie: genereert een nieuwe Client ID en Secret voor legacy OAuth-modus. Het wordt pas van kracht na de Home Assistant herstart waar de reparatieprompt om vraagt - totdat je herstart, blijven de vorige Client ID en Secret werken en de nieuwe niet. Maakt ook de twee overschrijvingsvelden hierboven leeg.",
-          "pip_spec": "Laat leeg om de ha-mcp-server uit te voeren die deze componentrelease heeft geïnstalleerd. Alleen voor het testen van een specifieke ha-mcp-build (een versiepining, een pull-request tarball of een wheel-URL); wordt toegepast door de server te herladen, zonder Home Assistant te herstarten. Wis dit om terug te keren naar de gekoppelde server.",
           "server_url": "De URL die de in-process server gebruikt om je Home Assistant te bereiken (meestal deze instantie zelf). Laat leeg om het af te leiden van de poort- en SSL-instellingen van deze instantie; stel alleen een waarde in wanneer de server een andere route nodig heeft.",
           "external_url": "Weergegeven als de primaire verbindings-URL - gebruik dit wanneer Home Assistant achter je eigen domein of reverse proxy zit. Voer het volledige basisadres in, inclusief het schema. Het moet direct naar Home Assistant wijzen - het openen in een browser zou je HA-inlogpagina moeten bereiken - en mag geen poort bevatten zoals :8123 (of enige andere poort), anders kunnen externe MCP-clients het niet bereiken. Laat leeg om Nabu Casa / het lokale adres automatisch te gebruiken.",
           "webhook_id_override": "Vervangt het willekeurige webhook-geheim in de verbindings-URL (/api/webhook/...). De URL is de referentie - gebruik een lange, moeilijk te raden waarde. Laat leeg om de huidige te behouden.",
@@ -117,9 +117,9 @@
           "enable_sidebar_panel": "Toon het HA-MCP instellingenpaneel in de zijbalk (alleen beheerders). Schakel uit om de zijbalkvermelding te verwijderen - serveropties blijven beschikbaar op dit scherm.",
           "access_off_after_restart": "De Access-schakelaar van de server behoudt normaal gesproken de laatste status na een herstart van Home Assistant. Schakel dit in om de toegang na elke herstart uit te laten starten; deze blijft uitgeschakeld totdat deze wordt ingeschakeld. Schakel eerst de schakelaar in (deze is standaard uitgeschakeld): zolang deze is uitgeschakeld, kan niets de toegang weer inschakelen.",
           "oauth_redirect_allowlist": "Wordt alleen gebruikt wanneer de authenticatiemodus de geheime webhook-URL is. Wanneer een client zich aanmeldt via OAuth, stuurt HA-MCP de aanmelding alleen terug naar een callback-URL op deze lijst; elke andere wordt geweigerd met een pagina waarop wordt uitgelegd hoe je deze kunt toevoegen. Voer elke callback precies in zoals de client deze verzendt. Een http:// loopback-callback (127.0.0.1, [::1] of localhost) komt ook overeen met elke poort. Clients die verbinding maken zonder OAuth-aanmelding hebben geen invoer nodig. Wordt van kracht zonder dat herstarten nodig is.",
-          "admin_token_replacement": "Laat leeg om de huidige toegang te behouden; de server wordt opnieuw opgestart wanneer je wisselt. Een langdurig toegangstoken van een beheerdersaccount. Je eigen token werkt: open je profiel (je naam onderaan de zijbalk), selecteer het tabblad Beveiliging en selecteer Token maken onder Langdurige toegangstokens. Je eigen token werkt ook van buiten je thuisnetwerk als het ooit lekt, en Home Assistant legt de wijzigingen van de server vast onder je naam. Veiliger: een account dat speciaal is gemaakt voor HA-MCP, met Alleen lokale toegang ingeschakeld (zie de velden hieronder).",
-          "admin_username": "Alleen voor een account dat je speciaal hebt aangemaakt voor HA-MCP, onder Instellingen → Personen → Persoon toevoegen met Inloggen toestaan, Alleen lokaal en Beheerder aan. Voer hier nooit je eigen inloggegevens in: om je eigen account te gebruiken, plak je de bijbehorende token hierboven. HA-MCP maakt de token van dit account aan (genaamd HA-MCP Server), zodat niemand hiermee hoeft in te loggen, en het wachtwoord wordt niet bewaard. De token werkt alleen vanaf je lokale netwerk waar de server draait, en Home Assistant registreert de wijzigingen van de server onder dit account.",
-          "admin_password": "Wordt eenmalig gebruikt om de token aan te maken. Nooit je eigen wachtwoord.",
+          "admin_token_replacement": "Laat leeg om de huidige toegang te behouden; de server wordt opnieuw opgestart wanneer je wisselt. Een langdurig toegangstoken van een beheerdersaccount. Je eigen token werkt: open je profiel (je naam onderaan de zijbalk), selecteer het tabblad Beveiliging en selecteer Maak token aan onder Toegangstokens met lange levensduur. Je eigen token werkt ook van buiten je thuisnetwerk als het ooit lekt, en Home Assistant legt de wijzigingen van de server vast onder je naam. Veiliger: een account dat speciaal is gemaakt voor HA-MCP, met Alleen lokale toegang ingeschakeld (zie de velden hieronder).",
+          "admin_username": "Alleen voor een account dat je specifiek hebt aangemaakt voor HA-MCP, onder Instellingen → Personen → Persoon toevoegen met Inloggen toestaan, Alleen lokale toegang en Beheerder ingeschakeld. Voer hier nooit je eigen login in: om je eigen account te gebruiken, plak je in plaats daarvan het token hierboven. HA-MCP maakt het token van dit account aan (genaamd HA-MCP Server), zodat niemand erop hoeft in te loggen en het wachtwoord niet wordt bewaard. Het token werkt alleen vanuit je lokale netwerk waar de server draait, en Home Assistant legt de wijzigingen van de server vast onder dit account.",
+          "admin_password": "Eenmalig gebruikt om het token aan te maken. Nooit je eigen wachtwoord.",
           "oauth_allow_any_callback": "Wordt alleen gebruikt wanneer de authenticatiemodus de geheime webhook-URL is. Accepteert een OAuth-aanmelding voor elke https:// callback, of http:// op 127.0.0.1, [::1] of localhost, in plaats van alleen de lijst hierboven, zodat je nooit een client hoeft toe te voegen. Het nadeel: je Home Assistant-adres stuurt dan een gefabriceerde aanmeldingslink door naar elke website die daarin wordt vermeld, wat een phishinglink kan gebruiken om te lijken alsof deze van je Home Assistant afkomstig is. Wordt van kracht zonder dat herstarten nodig is."
         }
       }
@@ -130,24 +130,32 @@
       "title": "De HA-MCP in-process server kon niet starten",
       "description": "De HA-MCP in-process server kon niet worden gestart binnen Home Assistant:\n\n{detail}\n\nControleer de Home Assistant-logboeken en herlaad vervolgens de integratie (of los het onderliggende probleem op en herlaad) om opnieuw te proberen."
     },
-    "server_package_install_failed": {
-      "title": "Het HA-MCP in-process serverpakket kon niet worden geïnstalleerd",
+    "server_restart_needed": {
+      "title": "Start Home Assistant opnieuw op om de in-process server van HA-MCP te starten",
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "De HA-MCP-server opnieuw installeren",
-            "description": "De in-process HA-MCP-server kon niet worden geïnstalleerd of gestart:\n\n{detail}\n\nBevestig om Home Assistant opnieuw te starten; het serverpakket wordt opnieuw geïnstalleerd voordat de server start, samen met eventuele afhankelijkheden waarvan de versie niet meer voldoet. Als de bovenstaande melding een andere integratie noemt die een van deze pakketten heeft gewijzigd, werk die integratie dan eerst bij of verwijder deze: anders zet Home Assistant de bijbehorende versie bij de volgende start weer terug. Als je **ha-mcp package (advanced)** hebt ingesteld in de HA-MCP Server-opties, controleer dan eerst die waarde: het opnieuw installeren van een pakket dat niet kan worden geïnstalleerd mislukt op dezelfde manier."
+            "title": "Home Assistant opnieuw opstarten?",
+            "description": "{detail}\n\nKlik op **Verzenden** om nu opnieuw op te starten."
           }
-        },
-        "abort": {
-          "entry_removed": "Het HA-MCP Server-item bestaat niet meer.",
-          "externally_managed": "Home Assistant is gestart met skip_pip, waardoor er geen Python-pakketten worden geïnstalleerd. Installeer het ha-mcp-pakket opnieuw met de pakketbeheerder van je systeem en laad de integratie daarna opnieuw."
         }
       }
     },
-    "component_outdated": {
-      "title": "Werk de HA-MCP-integratie bij",
-      "description": "De geïnstalleerde ha-mcp-server vereist de HA-MCP-integratie {required} of nieuwer, maar je hebt {installed}. Werk de integratie bij via Instellingen > Systeem > Updates (in HACS, of de Marketplace op Home Assistant 2026.11+, open de HA-MCP-integratie en gebruik 'Update-informatie' (HACS) of 'Informatie vernieuwen' (Marketplace) als er nog geen update wordt getoond) en start Home Assistant opnieuw op. De server blijft ondertussen doordraaien, maar sommige newer functies werken mogelijk pas nadat de integratie is bijgewerkt."
+    "server_dependency_conflict": {
+      "title": "Een Home Assistant-afhankelijkheid is in conflict met de HA-MCP-server",
+      "description": "{detail}"
+    },
+    "server_override_removed": {
+      "title": "HA-MCP heeft de opgeslagen serverpakketoverschrijving verwijderd",
+      "description": "De HA-MCP-server wordt nu meegeleverd in het component, waardoor elke componentversie zijn eigen server uitvoert en een andere serverbuild niet langer kan worden geïnstalleerd. De pakketoverschrijving die op het HA-MCP Server-item was opgeslagen, is verwijderd. De server draait nu versie {version}, degene die bij deze componentversie hoort."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP kan de bijgeleverde bestanden niet laden",
+      "description": "```\n{detail}\n```\n\nDownload de geïnstalleerde HA-MCP-versie opnieuw vanuit de Marketplace en start Home Assistant daarna opnieuw op."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP kan de bijgeleverde bestanden niet uitpakken",
+      "description": "```\n{detail}\n```\n\nHA-MCP pakt zijn bestanden uit in de tijdelijke opslag van Home Assistant en in `.cache/ha_mcp_tools` in de configuratiemap. Maak daar ruimte vrij of herstel de schrijftoegang en start Home Assistant vervolgens opnieuw op."
     },
     "legacy_oauth_restart": {
       "title": "Herstart Home Assistant om de legacy OAuth-instellingen toe te passen",
@@ -192,12 +200,12 @@
         "step": {
           "confirm": {
             "title": "Wil je HA-MCP op één winkelvermelding behouden?",
-            "description": "HA-MCP staat als geïnstalleerd gemarkeerd vanuit beide {records}. Ze bevatten dezelfde integratie (de tweede is de distributiespiegel waarvan eerdere installaties afkomstig zijn). De Marketplace in Home Assistant 2026.11 zorgt ervoor dat slechts één vermelding eigenaar kan zijn van een integratie, waardoor geen van beide daar HA-MCP kan bijwerken; HACS blijft updaten, maar de upgrade naar 2026.11 zou HA-MCP laten vastlopen.\n\nIndienen behoudt **{keep}**, de vermelding in de standaardcatalogus die geen aangepaste repository nodig heeft, en markeert de andere vermelding als niet geïnstalleerd. Er wordt niets verwijderd: je HA-MCP-vermeldingen, instellingen en bestanden blijven precies zoals ze zijn, en vanaf nu verschijnen updates zoals gebruikelijk onder {keep}."
+            "description": "HA-MCP is gemarkeerd als geïnstalleerd vanuit beide {records}. Ze bevatten dezelfde integratie (de tweede is de distributiespiegel waar eerdere installaties vandaan kwamen). De Marketplace staat toe dat slechts één vermelding eigenaar is van een integratie, dus geen van beide kan HA-MCP bijwerken.\n\nIndienen behoudt **{keep}**, de vermelding in de standaardcatalogus die geen aangepaste repository nodig heeft, en markeert de andere vermelding als niet geïnstalleerd. Er wordt niets verwijderd: je HA-MCP invoer, instellingen en bestanden blijven precies zoals ze zijn, en voortaan verschijnen updates zoals gebruikelijk onder {keep}."
           }
         },
         "abort": {
           "already_resolved": "HA-MCP is nu geïnstalleerd vanuit één winkelvermelding; er valt niets te repareren.",
-          "store_unavailable": "De winkel (HACS of de Marketplace) is nog niet geladen, dus de vermeldingen kunnen niet worden gecontroleerd. Probeer het over een paar minuten opnieuw."
+          "store_unavailable": "De Marketplace is nog niet geladen, dus de vermeldingen kunnen niet worden gecontroleerd. Probeer het over een paar minuten opnieuw."
         }
       }
     }
@@ -228,28 +236,34 @@
   },
   "common": {
     "connect_direct_access": "Directe toegang vanaf de Home Assistant-machine: {url}",
-    "connect_local_lan": "Lokaal/LAN (wanneer Netwerktoegang \"Local network\" is): {url}",
+    "network_access_loopback": "Alleen deze machine (loopback)",
+    "network_access_lan": "Lokaal netwerk",
+    "connect_local_lan": "Lokaal/LAN (wanneer Netwerktoegang \"{option}\" is): {url}",
     "connect_remote_url": "Verbindings-URL op afstand: {url}",
     "connect_urls_label": "Verbindings-URL('s):",
     "connect_urls_pending": "De verbindings-URL's verschijnen hier zodra de server is gestart.",
     "connect_webhook_disabled": "Toegang op afstand via webhook is uitgeschakeld (alleen-lokale modus).",
     "oauth_creds_pending": "De Client ID en Client Secret verschijnen hier zodra de server is gestart.",
     "oauth_not_serving": "Legacy OAuth levert deze nog niet — start Home Assistant opnieuw op wanneer je daarom wordt gevraagd, om ze te activeren.",
-    "oauth_select_legacy_mode": "Voor clients die geen moderne OAuth ondersteunen, wijzig je de modus naar legacy OAuth om een ID en secret te genereren. Als je verbindingsproblemen ondervindt bij de instelling \"Sign in with Home Assistant\", raden we aan te schakelen naar \"Secret webhook URL\" om eerst je verbinding te testen voordat je legacy OAuth probeert.",
+    "oauth_select_legacy_mode": "Voor clients die geen moderne OAuth ondersteunen, wijzig je de modus naar legacy OAuth om een ID en secret te genereren. Als je verbindingsproblemen ondervindt bij de instelling \"{sign_in_mode}\", raden we aan te schakelen naar \"{secret_url_mode}\" om eerst je verbinding te testen voordat je legacy OAuth probeert.",
     "panel_hint": "Open het [HA-MCP instellingenpaneel](/ha-mcp) voor toolbeheer en serverinstellingen.",
     "tools_module_installed": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Geïnstalleerd",
-    "tools_module_not_installed": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Niet geïnstalleerd — druk op \"Item toevoegen\" op de pagina van deze integratie en kies \"HA-MCP File & YAML Tools\" om deze toe te voegen",
+    "tools_module_not_installed": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Niet geïnstalleerd — druk op \"Item toevoegen\" op de pagina van deze integratie en kies \"HA-MCP Bestands- & YAML-hulpmiddelen (optioneel)\" (HA-MCP File & YAML Tools) om deze toe te voegen",
     "tools_module_not_loaded": "Bèta/geavanceerde bestands- & YAML-tools module (optioneel): Geïnstalleerd maar niet geladen — schakel het \"HA-MCP File & YAML Tools\" item op de pagina van deze integratie in of herlaad het",
-    "version_line": "Component {component_version} - Server ha-mcp {server_version} ({source})",
-    "server_source_paired": "geïnstalleerd met deze componentrelease",
-    "server_source_override": "pip-vereiste overschrijven",
-    "version_not_installed": "nog niet geïnstalleerd",
-    "version_unknown": "onbekend"
+    "component_version_line": "Component {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Versie"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Toegang"
+      },
+      "server_read_only_mode": {
+        "name": "Alleen-lezen modus"
       }
     }
   }

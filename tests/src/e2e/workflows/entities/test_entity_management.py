@@ -3,10 +3,15 @@ E2E tests for entity management tools.
 """
 
 import logging
+import uuid
 
 import pytest
 
-from ...utilities.assertions import assert_mcp_success, safe_call_tool
+from ...utilities.assertions import (
+    MCPAssertions,
+    assert_mcp_success,
+    safe_call_tool,
+)
 from ...utilities.cleanup import (
     TestEntityCleaner as EntityCleaner,
 )
@@ -179,7 +184,7 @@ class TestEntityManagement:
             {"entity_id": "sensor.nonexistent_entity_xyz", "name": "Test Name"},
         )
         assert not data.get("success", False), "Should fail for non-existent entity"
-        assert data["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert data["error"]["code"] == "ENTITY_NOT_FOUND"
 
         logger.info("Non-existent entity error handling verified")
 
@@ -329,6 +334,46 @@ class TestEntityManagement:
         # Cleanup
         await cleaner.cleanup_all()
 
+    async def test_set_entity_script_registry_disable(self, mcp_client) -> None:
+        """Registry-disables and re-enables a script entity: the registry is a
+        script's only disable, Home Assistant has no script enable service."""
+        cleaner = EntityCleaner(mcp_client)
+        # Core restores a deleted entry's disabled state on a recreated id, so
+        # each run uses its own.
+        script_id = f"e2e_registry_disable_{uuid.uuid4().hex[:8]}"
+        entity_id = f"script.{script_id}"
+        try:
+            create_result = await mcp_client.call_tool(
+                "ha_config_set_script",
+                {
+                    "script_id": script_id,
+                    "config": {
+                        "alias": "E2E Registry Disable Script",
+                        "sequence": [{"delay": {"seconds": 1}}],
+                    },
+                },
+            )
+            assert_mcp_success(create_result, "Create test script")
+            cleaner.track_entity("script", entity_id)
+
+            disable_result = await mcp_client.call_tool(
+                "ha_set_entity", {"entity_id": entity_id, "enabled": False}
+            )
+            disable_data = assert_mcp_success(disable_result, "Disable script")
+            assert disable_data.get("entity_entry", {}).get("disabled_by") == "user", (
+                f"Script not disabled: {disable_data}"
+            )
+
+            enable_result = await mcp_client.call_tool(
+                "ha_set_entity", {"entity_id": entity_id, "enabled": True}
+            )
+            enable_data = assert_mcp_success(enable_result, "Enable script")
+            assert enable_data.get("entity_entry", {}).get("disabled_by") is None, (
+                f"Script not enabled: {enable_data}"
+            )
+        finally:
+            await cleaner.cleanup_all()
+
     async def test_set_entity_hidden(self, mcp_client, cleanup_tracker):
         """Test hiding and unhiding entity via hidden parameter."""
         cleaner = EntityCleaner(mcp_client)
@@ -447,18 +492,12 @@ class TestEntityManagement:
             f"area_id mismatch: {entity_entry}"
         )
 
-        # Verify disabled_by/hidden_by and translated booleans
+        # Verify disabled_by/hidden_by
         assert entity_entry.get("disabled_by") is None, (
             f"disabled_by should be None: {entity_entry}"
         )
         assert entity_entry.get("hidden_by") is None, (
             f"hidden_by should be None: {entity_entry}"
-        )
-        assert entity_entry.get("enabled") is True, (
-            f"enabled should be True when disabled_by is None: {entity_entry}"
-        )
-        assert entity_entry.get("hidden") is False, (
-            f"hidden should be False when hidden_by is None: {entity_entry}"
         )
 
         # Verify aliases
@@ -540,8 +579,6 @@ class TestEntityManagement:
             assert "area_id" in entry, f"Missing area_id: {entry}"
             assert "disabled_by" in entry, f"Missing disabled_by: {entry}"
             assert "hidden_by" in entry, f"Missing hidden_by: {entry}"
-            assert "enabled" in entry, f"Missing enabled: {entry}"
-            assert "hidden" in entry, f"Missing hidden: {entry}"
             assert "aliases" in entry, f"Missing aliases: {entry}"
 
         logger.info("Multiple entity lookup verified")
@@ -551,17 +588,12 @@ class TestEntityManagement:
 
     async def test_get_entity_nonexistent(self, mcp_client):
         """Test error handling for non-existent entity in ha_get_entity."""
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_get_entity",
-            {"entity_id": "sensor.nonexistent_entity_xyz"},
+        data = await MCPAssertions(mcp_client).call_tool_failure(
+            "ha_get_entity", {"entity_id": "sensor.nonexistent_entity_xyz"}
         )
 
-        assert not data.get("success", True), "Should fail for non-existent entity"
-        assert "error" in data, f"Missing error field: {data}"
-        assert data.get("error", {}).get("suggestions"), (
-            f"Missing suggestions field: {data}"
-        )
+        assert data["error"]["code"] == "ENTITY_NOT_FOUND", data
+        assert data["error"]["suggestions"], data
 
         logger.info("Non-existent entity error handling verified")
 
@@ -577,9 +609,7 @@ class TestEntityManagement:
         assert data.get("entity_entries") == [], (
             f"Expected empty entity_entries: {data}"
         )
-        assert data.get("message") == "No entities requested", (
-            f"Expected 'No entities requested' message: {data}"
-        )
+        assert "message" not in data, f"Unexpected message next to count: {data}"
 
         logger.info("Empty list handling verified")
 
@@ -637,7 +667,8 @@ class TestEntityManagement:
 class TestSetEntityNegativeInputs:
     """Negative-input tests for ha_set_entity.
 
-    All cases exercise MCP-layer pre-flight guards — no WebSocket call is made.
+    All cases but the unknown area exercise MCP-layer pre-flight guards — no
+    write is sent.
     """
 
     async def test_set_entity_empty_list_rejected(self, mcp_client) -> None:
@@ -660,35 +691,38 @@ class TestSetEntityNegativeInputs:
         assert not data.get("success", False)
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
 
-    async def test_set_entity_invalid_area_id_rejected(self, mcp_client) -> None:
-        """Rejects unknown areas instead of creating a dangling assignment."""
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_set_entity",
-            {"entity_id": "light.test", "area_id": "unknown_area_id"},
-        )
+    async def test_set_entity_unknown_area_rejected(
+        self,
+        mcp_client,
+    ) -> None:
+        """Core refuses an unknown area on the registry write."""
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_failure(
+                "ha_set_entity",
+                # Registered: Core checks the registry entry before the area.
+                {"entity_id": "light.bed_light", "area_id": "unknown_area_id"},
+            )
 
-        assert not data.get("success", False)
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-        assert data["area_id"] == "unknown_area_id"
+        assert data["ha_error_code"] == "invalid_info"
+        assert any("ha_list_floors_areas" in s for s in data["error"]["suggestions"])
 
     async def test_set_entity_invalid_label_rejected(self, mcp_client) -> None:
-        """Rejects unknown labels instead of creating a dangling assignment."""
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_set_entity",
-            {"entity_id": "light.test", "labels": ["unknown_label_id"]},
-        )
+        """Rejects unknown labels: Core drops them and answers success."""
+        async with MCPAssertions(mcp_client) as mcp:
+            data = await mcp.call_tool_failure(
+                "ha_set_entity",
+                {"entity_id": "sun.sun", "labels": ["unknown_label_id"]},
+            )
 
-        assert not data.get("success", False)
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
         assert data["unknown_labels"] == ["unknown_label_id"]
 
     async def test_set_entity_automation_disable_rejected(self, mcp_client) -> None:
         """Rejects registry-disabling an automation entity.
 
-        Introduced in #796: automation and script entities cannot be registry-disabled
-        via ha_set_entity(enabled=False) because it removes them from the state machine.
+        Introduced in #796: automation entities cannot be registry-disabled via
+        ha_set_entity(enabled=False) because it removes them from the state machine.
         Use ha_config_set_automation(entity_id=..., enabled=False) instead.
         """
         data = await safe_call_tool(
@@ -705,22 +739,6 @@ class TestSetEntityNegativeInputs:
             mcp_client,
             "ha_set_entity",
             {"entity_id": "light.test", "expose_to": {"unknown_assistant": True}},
-        )
-        assert not data.get("success", False)
-        assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
-
-    async def test_set_entity_script_disable_rejected(self, mcp_client) -> None:
-        """Rejects registry-disabling a script entity.
-
-        Introduced in #796: script entities cannot be registry-disabled via
-        ha_set_entity(enabled=False). ha_config_set_script(run="stop") only stops a
-        currently running execution; Home Assistant has no script runtime
-        enable/disable service.
-        """
-        data = await safe_call_tool(
-            mcp_client,
-            "ha_set_entity",
-            {"entity_id": "script.test_script", "enabled": False},
         )
         assert not data.get("success", False)
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"

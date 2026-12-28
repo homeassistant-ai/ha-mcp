@@ -27,7 +27,7 @@ from __future__ import annotations
 import datetime
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Self, cast
 from urllib.parse import urlparse
 
 import httpx2
@@ -36,9 +36,10 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    PrivateAttr,
     model_validator,
 )
-from typing_extensions import Self, override
+from typing_extensions import override
 
 from ha_mcp._vendor.fastmcp import _install_hints
 
@@ -137,7 +138,7 @@ class _TransformingMCPServerMixin(BaseModel):
                 )
             ) from exc
 
-        transport = cast("ClientTransport", super().to_transport())  # ty: ignore[unresolved-attribute]
+        transport = cast("ClientTransport", super().to_transport())  # ty: ignore[missing-attribute]
         # The proxy that wraps this client forwards the initialize handshake and
         # server-initiated features, which require the legacy era.
         config = cast("MCPServerTypes", self)
@@ -147,14 +148,17 @@ class _TransformingMCPServerMixin(BaseModel):
         )
         wrapped_mcp_server = create_proxy(client, name=server_name)
 
-        if self.include_tags is not None:
-            wrapped_mcp_server.enable(tags=self.include_tags, only=True)
-        if self.exclude_tags is not None:
-            wrapped_mcp_server.disable(tags=self.exclude_tags)
+        # Add tool transforms FIRST - they may add/modify tags. Then add
+        # enabled filters - they filter based on tags. This mirrors the order
+        # used by the multi-server composite path.
         if self.tools:
             wrapped_mcp_server.add_transform(
                 ToolTransform(_coerce_tool_transform_configs(self.tools))
             )
+        if self.include_tags is not None:
+            wrapped_mcp_server.enable(tags=self.include_tags, only=True)
+        if self.exclude_tags is not None:
+            wrapped_mcp_server.disable(tags=self.exclude_tags)
 
         return wrapped_mcp_server, transport
 
@@ -245,6 +249,10 @@ class RemoteMCPServer(BaseModel):
 
     # Transport configuration
     transport: Literal["http", "streamable-http", "sse"] | None = None
+    # Alternative transport field name, as Claude Code and VS Code write it.
+    # Any string is accepted so configs from other clients keep loading; a
+    # value FastMCP has no transport for is inferred from the URL instead.
+    type: str | None = None
     headers: dict[str, str] = Field(default_factory=dict)
 
     # Authentication
@@ -254,6 +262,11 @@ class RemoteMCPServer(BaseModel):
             description='Either a string representing a Bearer token, the literal "oauth" to use OAuth authentication, or an httpx2.Auth instance for custom authentication.',
         ),
     ] = None
+
+    # Resolved `auth="oauth"` client, kept for the lifetime of this server
+    # config. See `_resolve_auth`.
+    _oauth_auth: Any = PrivateAttr(default=None)
+    _oauth_auth_url: str | None = PrivateAttr(default=None)
 
     # Timeout configuration
     sse_read_timeout: datetime.timedelta | int | float | None = None
@@ -276,6 +289,33 @@ class RemoteMCPServer(BaseModel):
         extra="allow", arbitrary_types_allowed=True
     )  # Preserve unknown fields
 
+    def _resolve_auth(self) -> Any:
+        """The auth object to hand to a newly built transport.
+
+        `auth="oauth"` makes the transport construct an `OAuth` client, and
+        that client's token store defaults to per-instance memory. A multi-server
+        `MCPConfig` proxy rebuilds its backend transports for every request, so
+        each rebuild discarded the collected token and sent the user through the
+        browser flow again. A single-server config builds its transport once,
+        which is why it logged in once.
+
+        Keeping the resolved client on the server config gives one token store
+        per configured server however many transports are built. Every other
+        form is returned unchanged: a bearer string still resolves per
+        transport, and a caller-supplied `httpx2.Auth` is already an object
+        whose lifetime the caller owns.
+        """
+        if self.auth != "oauth":
+            return self.auth
+        # The client is bound to the URL it was built for, so a config whose URL
+        # was rewritten in place must not keep sending the user to the old one.
+        if self._oauth_auth is None or self._oauth_auth_url != self.url:
+            from ha_mcp._vendor.fastmcp.client.auth.oauth import OAuth
+
+            self._oauth_auth = OAuth(self.url)
+            self._oauth_auth_url = self.url
+        return self._oauth_auth
+
     def to_transport(
         self,
     ) -> StreamableHttpTransport | SSETransport | FastMCPTransport:
@@ -284,16 +324,18 @@ class RemoteMCPServer(BaseModel):
             StreamableHttpTransport,
         )
 
-        if self.transport is None:
-            transport = infer_transport_type_from_url(self.url)
-        else:
+        if self.transport is not None:
             transport = self.transport
+        elif self.type in ("http", "streamable-http", "sse"):
+            transport = self.type
+        else:
+            transport = infer_transport_type_from_url(self.url)
 
         if transport == "sse":
             return SSETransport(
                 self.url,
                 headers=self.headers,
-                auth=self.auth,
+                auth=self._resolve_auth(),
                 sse_read_timeout=self.sse_read_timeout,
             )
         else:
@@ -301,7 +343,7 @@ class RemoteMCPServer(BaseModel):
             return StreamableHttpTransport(
                 self.url,
                 headers=self.headers,
-                auth=self.auth,
+                auth=self._resolve_auth(),
                 max_sse_event_size=self.max_sse_event_size,
             )
 
@@ -366,7 +408,7 @@ class MCPConfig(BaseModel):
     def from_file(cls, file_path: Path) -> Self:
         """Load configuration from JSON file."""
         if file_path.exists() and (
-            content := file_path.read_text(encoding="utf-8").strip()
+            content := file_path.read_text(encoding="utf-8-sig").strip()
         ):
             return cls.model_validate_json(content)
 
@@ -398,7 +440,7 @@ def update_config_file(
     This is used for updating the mcpServer configurations of third-party tools so we do not
     worry about transforming server objects here. A missing or empty file is treated as a
     config with no servers, so it is created on write."""
-    if file_path.exists() and file_path.read_text(encoding="utf-8").strip():
+    if file_path.exists() and file_path.read_text(encoding="utf-8-sig").strip():
         config = MCPConfig.from_file(file_path)
     else:
         config = MCPConfig()
@@ -410,6 +452,11 @@ def update_config_file(
         existing_dict = existing_server.model_dump()
 
         new_dict = server_config.model_dump(exclude_none=True)
+
+        # Environment variables merge key by key, so reinstalling with one new
+        # --env keeps the variables already configured for that server.
+        if isinstance(existing_dict.get("env"), dict) and "env" in new_dict:
+            new_dict["env"] = {**existing_dict["env"], **new_dict["env"]}
 
         # Merge, with new values taking precedence
         merged_config = server_config.model_validate({**existing_dict, **new_dict})

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from datetime import datetime
 
 import pytest
 from haos_runtime import HA_MCP_DEV_ADDON_SLUG
@@ -38,26 +39,20 @@ from ...utilities.assertions import MCPAssertions
 
 pytestmark = [pytest.mark.inaddon_only]
 
+# An hours_back reaching before 1970, which the window defines as the whole
+# journal, so it holds entries whenever the journal does.
+_WHOLE_JOURNAL = 10**12
+
 logger = logging.getLogger(__name__)
 
 
-# Real Supervisor system-service slugs that expose ``/logs`` on the
-# HAOS-17.3 / Supervisor-2026.05.0 baseline. Verified on PR #1375 CI
-# runs 287c5ced (``cli`` 404s) and c80006d9 (``observer`` 404s):
-# both are listed by Supervisor as known services but their
-# ``/<service>/logs`` endpoints return 404 ("Service 'X' not found
-# at http://supervisor/X/logs — Supervisor may not expose it on
-# this HA OS version"); the other 6 return parseable journald
-# content. Omitted here to keep CI green; if a future HAOS bump
-# exposes their logs, add back.
-# Kept as a tuple (not a frozenset) so parametrize id ordering is
-# stable across runs.
+# These journals exist on fresh and upgraded HAOS. Multicast is optional,
+# and CLI and Observer log endpoints were added in Supervisor 2026.11.1.
 SYSTEM_SERVICES: tuple[str, ...] = (
     "audio",
     "core",
     "dns",
     "host",
-    "multicast",
     "supervisor",
 )
 
@@ -88,6 +83,43 @@ class TestGetLogsSystemServiceReal:
         assert result.get("total_lines", 0) >= 1, (
             f"Expected total_lines >= 1 for service={service!r}, "
             f"got total_lines={result.get('total_lines')!r}"
+        )
+
+
+@pytest.mark.system
+class TestGetLogsHoursBackReal:
+    """hours_back sends the journal a time Range through Supervisor.
+
+    The page reads themselves run on every HAOS lane, in
+    ``haos_only/test_supervisor_log_window.py``; the dev app's own log is
+    only certain to have entries here, where it is the server under test.
+    """
+
+    @pytest.mark.parametrize(
+        ("source", "slug"),
+        [
+            ("system_service", "supervisor"),
+            ("supervisor", HA_MCP_DEV_ADDON_SLUG),
+        ],
+    )
+    async def test_a_whole_journal_window_has_entries(
+        self, mcp_client, source: str, slug: str
+    ) -> None:
+        """Supervisor and the dev app both have journal entries on a lane."""
+        async with MCPAssertions(mcp_client) as mcp:
+            result = await mcp.call_tool_success(
+                "ha_get_logs",
+                {
+                    "source": source,
+                    "slug": slug,
+                    "hours_back": _WHOLE_JOURNAL,
+                    "limit": 500,
+                },
+            )
+
+        assert result["log"], "Expected entries in the journal"
+        assert datetime.fromisoformat(result["window_start"]) < datetime.fromisoformat(
+            result["read_at"]
         )
 
 
@@ -264,6 +296,8 @@ class TestBugReportAddonLogsReal:
             f"Expected core_error_log to be a string, got "
             f"{type(core_error_log).__name__}"
         )
+        # The text that stands in for a log nobody served.
+        assert "did not serve the error log" not in core_error_log
 
 
 @pytest.mark.system
@@ -330,8 +364,7 @@ class TestMockResilienceReal:
         """Five+ parallel ha_get_logs calls against real Supervisor all succeed.
 
         Catches event-loop / socket-reuse bugs that serial-call tests
-        would miss. Uses the full SYSTEM_SERVICES tuple (8 services) so
-        the parallelism is meaningfully above the ``5+`` floor.
+        would miss. Each request reads a different service's journal.
         """
         async with MCPAssertions(mcp_client) as mcp:
             results = await asyncio.gather(

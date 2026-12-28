@@ -41,11 +41,6 @@ def policy_server(
         )
         return {"fake_dispatch": True}
 
-    @server.tool(name="ha_bulk_control", annotations={"readOnlyHint": False})
-    async def bulk(selector: dict[str, Any], action: str) -> dict[str, bool]:
-        dispatched.append({"selector": selector, "action": action})
-        return {"fake_dispatch": True}
-
     policy = Policy(rules=[Rule(tool_name="*", remember_minutes=remember_minutes)])
     server.add_middleware(
         PolicyMiddleware(

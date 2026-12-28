@@ -2,21 +2,23 @@ edit_yaml_config:
   name: Edit YAML Config
   description: >-
     Add, replace, or remove a top-level key in configuration.yaml,
-    package files, or theme files. Validates YAML, creates backups, and restricts edits
-    to a whitelist of allowed keys.
+    package files, or theme files. Validates YAML and restricts edits to a
+    whitelist of allowed keys.
   fields:
     file:
       name: File
       description: >-
         Relative path to the YAML file. Supports configuration.yaml,
-        packages/*.yaml, and themes/*.yaml.
+        themes/*.yaml, and the package files Home Assistant loads.
       required: true
       example: "configuration.yaml"
       selector:
         text:
     action:
       name: Action
-      description: "Action to perform: add, replace, or remove."
+      description: >-
+        Action to perform: add, replace, or remove. A fourth, replace_file, is
+        internal: ha-mcp restores a file from its backup with it.
       required: true
       example: "add"
       selector:
@@ -44,13 +46,6 @@ edit_yaml_config:
       selector:
         text:
           multiline: true
-    backup:
-      name: Backup
-      description: Create a backup before editing. Default is true.
-      required: false
-      default: true
-      selector:
-        boolean:
 
 list_files:
   name: List Files
@@ -148,13 +143,15 @@ read_file:
 
 write_file:
   name: Write File
-  description: Write a file to allowed directories (www/, themes/, custom_templates/, dashboards/).
+  description: Write a file in www/, themes/, custom_templates/, dashboards/ or a path added in the ha-mcp settings.
   fields:
     path:
       name: Path
       description: >-
         Relative path from config directory. Must be in www/, themes/,
-        custom_templates/, or dashboards/.
+        custom_templates/, dashboards/, or a path added in the ha-mcp
+        settings; an absolute path for a HAOS sibling volume (/share, /media,
+        /ssl) added there.
       required: true
       example: "www/custom.css"
       selector:
@@ -192,7 +189,7 @@ edit_file:
       name: Path
       description: >-
         Relative path from config directory. Must be in www/, themes/,
-        custom_templates/, dashboards/, or a directory added in the ha-mcp
+        custom_templates/, dashboards/, or a path added in the ha-mcp
         settings; an absolute path for a HAOS sibling volume (/share, /media,
         /ssl) added there.
       required: true
@@ -211,13 +208,15 @@ edit_file:
 
 delete_file:
   name: Delete File
-  description: Delete a file from allowed directories (www/, themes/, custom_templates/, dashboards/).
+  description: Delete a file in www/, themes/, custom_templates/, dashboards/ or a path added in the ha-mcp settings.
   fields:
     path:
       name: Path
       description: >-
         Relative path from config directory. Must be in www/, themes/,
-        custom_templates/, or dashboards/.
+        custom_templates/, dashboards/, or a path added in the ha-mcp
+        settings; an absolute path for a HAOS sibling volume (/share, /media,
+        /ssl) added there.
       required: true
       example: "www/old-file.css"
       selector:
@@ -262,6 +261,16 @@ set_allowed_paths:
       example: '["pyscript", "python_scripts"]'
       selector:
         object:
+    only_if:
+      name: Only if
+      description: >-
+        Lists the current value must equal one of for the write to happen;
+        otherwise nothing is written and the reply has kept true. A settings
+        import's undo uses it to keep a save made after the import.
+      required: false
+      example: '[["www"], ["pyscript"]]'
+      selector:
+        object:
 
 get_extra_yaml_keys:
   name: Get Extra YAML Write Keys (Internal)
@@ -290,5 +299,15 @@ set_extra_yaml_keys:
         on this install (e.g. "alert2"). Replaces the current list.
       required: false
       example: '["alert2"]'
+      selector:
+        object:
+    only_if:
+      name: Only if
+      description: >-
+        Lists the current value must equal one of for the write to happen;
+        otherwise nothing is written and the reply has kept true. A settings
+        import's undo uses it to keep a save made after the import.
+      required: false
+      example: '[["www"], ["pyscript"]]'
       selector:
         object:

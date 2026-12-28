@@ -3,8 +3,10 @@
 import logging
 from typing import Any
 
+from ..client.exceptions import HomeAssistantError
 from ..errors import ErrorCode, create_error_response
 from .coercion import parse_string_list_param
+from .core_refusals import failure_warning
 from .helpers import raise_tool_error
 from .response_helpers import build_pagination_metadata
 
@@ -14,28 +16,20 @@ logger = logging.getLogger(__name__)
 async def fetch_statistics_metadata(
     client: Any, statistic_ids: list[str]
 ) -> tuple[dict[str, dict[str, Any]], str | None]:
-    """Read native metadata without making the values query depend on its availability."""
+    """Read native metadata without making the values query depend on its
+    availability: why it was not read is the second value."""
     if not statistic_ids:
         return {}, None
     try:
-        response = await client.send_websocket_message(
+        records = await client.run_ws_command(
             {"type": "recorder/get_statistics_metadata", "statistic_ids": statistic_ids}
         )
-        if not response.get("success"):
-            return {}, "statistics_metadata_unavailable"
-        records = response.get("result")
-        if not isinstance(records, list):
-            return {}, "statistics_metadata_unavailable"
-        return {
-            record["statistic_id"]: record
-            for record in records
-            if isinstance(record, dict) and isinstance(record.get("statistic_id"), str)
-        }, None
-    except Exception:
+    except HomeAssistantError as failure:
         # Metadata is supplementary: preserve usable rows and explicitly leave
         # their units unresolved. Never silently substitute current state units.
         logger.warning("Recorder statistics metadata lookup failed", exc_info=True)
-        return {}, "statistics_metadata_unavailable"
+        return {}, failure_warning("Statistics metadata was not read", failure)
+    return {record["statistic_id"]: record for record in records}, None
 
 
 def statistics_unit(
@@ -49,8 +43,10 @@ def statistics_unit(
     state units. Stored units alone cannot establish the output unit.
     """
     unknown = {"unit_of_measurement": None, "unit_source": "unknown"}
-    if failure or metadata is None:
-        return {**unknown, "unit_reason": failure or "statistics_metadata_missing"}
+    if failure is not None:
+        return {**unknown, "unit_reason": "statistics_metadata_unavailable"}
+    if metadata is None:
+        return {**unknown, "unit_reason": "statistics_metadata_missing"}
     if "display_unit_of_measurement" not in metadata:
         return {**unknown, "unit_reason": "display_unit_not_reported"}
     unit = metadata["display_unit_of_measurement"]
@@ -102,52 +98,54 @@ def statistics_warnings(entities: list[dict[str, Any]]) -> list[str]:
     ]
 
 
-async def resolve_requested_units(
-    client: Any, entities: list[dict[str, Any]], units: dict[str, Any]
-) -> dict[str, dict[str, Any]]:
-    """Resolve explicit units and default converters absent from recorder metadata."""
+async def converter_records(
+    client: Any, statistic_ids: list[str], units: dict[str, Any], warnings: list[str]
+) -> dict[str, dict[str, Any]] | None:
+    """Core's converter choice and output unit for each statistic, through the
+    component; None when its answer was unavailable."""
     from ..client.websocket_client import get_websocket_client
+    from .component_advice import component_unusable_warning
     from .component_api import (
+        component_failed,
         component_supports,
         get_component_caps,
         invalidate_caps,
         is_unknown_command,
     )
 
-    if not units:
-        entities = [
-            entity
-            for entity in entities
-            if (record := entity.get("statistics_metadata"))
-            and record.get("unit_class") is None
-            and record.get("display_unit_of_measurement")
-            != record.get("statistics_unit_of_measurement")
-        ]
-    if not entities:
-        return {}
-    records: dict[str, dict[str, Any]] = {}
+    caps = await get_component_caps(client)
+    warning = component_unusable_warning(
+        caps, "Core's statistics converter could not be read"
+    )
+    if not component_supports(caps):
+        warnings.append(warning)
+        return None
     try:
-        caps = await get_component_caps(client)
-        if component_supports(caps, "core_contract"):
-            ws = await get_websocket_client(
-                url=client.base_url,
-                token=client.token,
-                verify_ssl=getattr(client, "verify_ssl", None),
-            )
-            response = await ws.send_command(
-                "ha_mcp_tools/statistics_units",
-                statistic_ids=[e["entity_id"] for e in entities],
-                units=units,
-            )
-            records = {r["statistic_id"]: r for r in response["result"]["records"]}
+        ws = await get_websocket_client(
+            url=client.base_url,
+            token=client.token,
+            verify_ssl=getattr(client, "verify_ssl", None),
+        )
+        response = await ws.send_command(
+            "ha_mcp_tools/statistics_units", statistic_ids=statistic_ids, units=units
+        )
+        return {r["statistic_id"]: r for r in response["result"]["records"]}
     except Exception as exc:
         if is_unknown_command(exc):
             invalidate_caps(client)
         logger.warning("Statistics converter resolution failed", exc_info=True)
-    if not units:
-        # Default labels already come from recorder metadata; this lookup only
-        # supplies converter classes needed to recover reset timestamps.
-        return records
+        component_failed("ha_mcp_tools/statistics_units", repr(exc), exc)
+        warnings.append(warning)
+        return None
+
+
+def label_requested_units(
+    entities: list[dict[str, Any]],
+    records: dict[str, dict[str, Any]],
+    units: dict[str, Any],
+) -> None:
+    """Label each entity from Core's converter ``records``; one it has no record
+    for loses its label only when ``units`` asked for its unit class."""
     for entity in entities:
         record = records.get(entity["entity_id"])
         if record is not None and "output_unit_of_measurement" in record:
@@ -156,14 +154,14 @@ async def resolve_requested_units(
             entity.pop("unit_reason", None)
         else:
             unit_class = (entity.get("statistics_metadata") or {}).get("unit_class")
-            if isinstance(unit_class, str) and unit_class not in units:
+            # Nothing was requested, or not for this statistic's unit class.
+            if not units or (isinstance(unit_class, str) and unit_class not in units):
                 continue
             entity.update(
                 unit_of_measurement=None,
                 unit_source="unknown",
                 unit_reason="requested_unit_resolution_unavailable",
             )
-    return records
 
 
 def _parse_statistic_types(

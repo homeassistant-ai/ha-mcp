@@ -20,6 +20,7 @@ import asyncio
 import fnmatch
 import json
 import logging
+import posixpath
 import re
 from typing import Annotated, Any
 
@@ -29,6 +30,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..errors import ErrorCode, create_error_response
+from .auto_backup import raise_file_read_failure
 from .config_file_visibility import refuse_reading_hidden_definitions
 from .helpers import (
     exception_to_structured_error,
@@ -117,7 +119,7 @@ def _failure_reason(err: Exception) -> str:
     """Readable resolver failure without the serialized error envelope."""
     try:
         payload = json.loads(str(err))
-    except (json.JSONDecodeError, TypeError):
+    except json.JSONDecodeError, TypeError:
         return str(err)
     if isinstance(payload, dict):
         return _failure_text(payload)
@@ -223,7 +225,7 @@ def _evaluate_read(
 
     if not unwrapped.get("success", True):
         if not is_expanded:
-            raise_tool_error(unwrapped)
+            raise_file_read_failure(unwrapped, target)
         return None, f"{target} was not searched: {_failure_text(unwrapped)}."
 
     parse_error = unwrapped.get("parse_error")
@@ -306,6 +308,8 @@ async def _resolve_all_targets(
     discovered_paths: set[str] = set()
     discovered: list[str] | None = None
     if _has_glob(file):
+        # Core names its files without a leading "./", and they are compared below.
+        file = posixpath.normpath(file)
         discovered = await _find_yaml_key_files(client, file, yaml_path)
         if discovered is None:
             warnings.append(
@@ -326,8 +330,10 @@ async def _resolve_all_targets(
             raise
         reason = _failure_reason(err).rstrip(". ")
         resolver_warnings = [
-            f"Glob expansion failed: {reason}. Files matching the pattern "
-            "may be missing from this result."
+            (
+                f"Glob expansion failed: {reason}. Files matching the pattern "
+                "may be missing from this result."
+            )
         ]
         if _names_a_file(file.rpartition("/")[2]) and file not in discovered_paths:
             resolver_warnings.append(
@@ -385,12 +391,16 @@ def _absent_literal_warnings(
         # Phrased for the degenerate case rather than reporting "the 0 file(s)
         # matching it as a pattern", which reads as a search that happened.
         return [
-            f"No file is literally named {file}, and nothing matched it as a "
-            f"pattern either."
+            (
+                f"No file is literally named {file}, and nothing matched it as a "
+                f"pattern either."
+            )
         ]
     return [
-        f"No file is literally named {file}; searched the {target_count} "
-        f"file(s) matching it as a pattern."
+        (
+            f"No file is literally named {file}; searched the {target_count} "
+            f"file(s) matching it as a pattern."
+        )
     ]
 
 

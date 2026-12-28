@@ -22,7 +22,7 @@ that override lasts only until the next weekly or release-driven rebuild.
 
 ## Setup Wizard (`site/src/pages/setup.astro` + `site/src/scripts/setup-wizard/`)
 
-`setup.astro` holds the picker markup and the page CSS; its `<script>` only imports and starts the wizard. The behaviour lives in ES modules under `site/src/scripts/setup-wizard/`, which Astro bundles with the page. They are plain JavaScript (the inline script they came from was not type-checked), and `tests/src/unit/test_module_size_ratchet.py` caps each at 1,000 lines, so a step that grows past that gets its own module.
+`setup.astro` holds the picker markup and the page CSS; its `<script>` only imports and starts the wizard. The behaviour lives in ES modules under `site/src/scripts/setup-wizard/`, which Astro bundles with the page. They are plain JavaScript (the inline script they came from was not type-checked), and `scripts/module_size_ratchet.py` caps each at 1,000 lines, so a step that grows past that gets its own module.
 
 | Module | Owns |
 |---|---|
@@ -40,7 +40,7 @@ that override lasts only until the next weekly or release-driven rebuild.
 2. Add a branch keyed off the new entry's `id` in the module that owns it. Match neighboring patterns: JSON clients add an `else if` in `client-configs.js`; CLI clients add a CLI command emit there; UI clients add an `instruction-block` div with click steps in `ui-clients.js`; a new server method or remote path touches `remotePathsForMethod` in `state.js`, the section logic in `wizard.js`, and the deployment / remote-path blocks in `instructions.js`. A `configFormat` shared by clients with incompatible schemas needs an `id` guard of its own — see the `hermes` branch, which would otherwise inherit Continue's YAML shape. See `cursor` / `chatgpt` / `claude-code` / `cloudflared` for examples.
 3. If the addition has cross-cutting troubleshooting content (PATH issues, restart requirements, version requirements), add it to `faq.astro`.
 
-`tests/src/unit/test_astro_setup_js_behavior.py` bundles the page's `<script>` with esbuild and drives every client through JSDOM: a branch that emits neither its config nor its instructions fails there, and the per-topic tests (YAML dialects, the stdio bridge config and its Node.js install step, platform-specific stdio commands in `test_astro_setup_wizard_platforms.py`, tunnel ports, legacy OAuth gating) pin the content that matters. Shared fixtures live in `tests/src/unit/_astro_setup_wizard.py`.
+`tests/src/unit/test_astro_setup_js_behavior.py` bundles the page's `<script>` with esbuild and drives every client through JSDOM: a branch that emits neither its config nor its instructions fails there, and the per-topic tests (YAML dialects, the stdio bridge config and its Node.js install step, Continue HTTP configuration in `test_astro_setup_wizard_platforms.py`, tunnel ports, legacy OAuth gating) pin the content that matters. Shared fixtures live in `tests/src/unit/_astro_setup_wizard.py`. The deprecated `stdio-local` method is covered only by the frozen tests in `tests/src/manual_stdio/`, which no pull-request job runs.
 
 ## Accessibility & checks
 

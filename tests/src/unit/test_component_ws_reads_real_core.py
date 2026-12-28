@@ -1,0 +1,515 @@
+"""The component's read commands on a real ``hass``: states, blueprints,
+overview and entity enrichment.
+
+Every state and registry row is Core's own; the commands run through Core's WebSocket
+API (``component_ws``).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant, State
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import label_registry as lr
+from homeassistant.helpers.entity import EntityCategory
+from homeassistant.helpers.json import json_dumps
+from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.typing import MockHAClientWebSocket
+
+from ._component_core import ws_result
+from ._core_setup import write_secrets
+from ._executor_spy import executor_jobs, jobs_from
+
+
+def _as_sent(value: Any) -> Any:
+    """``value`` as Core's JSON encoder puts it on the wire."""
+    return json.loads(json_dumps(value))
+
+
+# --- states -----------------------------------------------------------------
+async def test_states_splits_found_from_missing(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("light.a", "on", {"friendly_name": "A"})
+    hass.states.async_set("sensor.b", "21", {"friendly_name": "B"})
+
+    result = await ws_result(
+        component_ws,
+        "ha_mcp_tools/states",
+        entity_ids=["light.a", "sensor.b", "light.ghost"],
+    )
+
+    assert set(result["states"]) == {"light.a", "sensor.b"}
+    assert result["missing"] == ["light.ghost"]
+
+
+async def test_a_state_is_the_one_rest_sends(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """The body is Core's ``State.as_dict()``, timestamps included, with the
+    live ``last_reported``: the REST ``/api/states/<id>`` read until the entity
+    reports the unchanged state again."""
+    hass.states.async_set("light.a", "on", {"friendly_name": "A", "brightness": 128})
+    state = hass.states.get("light.a")
+    assert state is not None
+
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/states", entity_ids=["light.a"]
+    )
+
+    assert result["states"]["light.a"] == _as_sent(state.as_dict())
+
+
+async def test_states_for_no_ids_is_empty(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("light.a", "on")
+
+    result = await ws_result(component_ws, "ha_mcp_tools/states", entity_ids=[])
+
+    assert result == {"states": {}, "missing": []}
+
+
+async def test_a_repeated_id_is_returned_once(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    hass.states.async_set("light.a", "on")
+
+    result = await ws_result(
+        component_ws, "ha_mcp_tools/states", entity_ids=["light.a", "light.a"]
+    )
+
+    assert list(result["states"]) == ["light.a"]
+    assert result["missing"] == []
+
+
+async def test_a_state_core_cannot_serialize_is_reported_missing(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """A null body would be indistinguishable from a real value (#1813 F5)."""
+    hass.states.async_set("sensor.x", "1")
+    real = State.as_dict
+
+    def as_dict(state: State) -> Any:
+        return None if state.entity_id == "sensor.x" else real(state)
+
+    with patch.object(State, "as_dict", as_dict):
+        result = await ws_result(
+            component_ws, "ha_mcp_tools/states", entity_ids=["sensor.x"]
+        )
+
+    assert result == {"states": {}, "missing": ["sensor.x"]}
+
+
+# --- blueprint_get ----------------------------------------------------------
+_MOTION_LIGHT = (
+    "blueprint:\n"
+    "  name: Motion Light\n"
+    "  description: Turn on a light on motion.\n"
+    "  domain: automation\n"
+    "  input:\n"
+    "    motion_sensor:\n"
+    "      name: Motion Sensor\n"
+    "      selector:\n"
+    "        entity:\n"
+    "          domain: binary_sensor\n"
+    "trigger:\n"
+    "  - platform: state\n"
+    "    entity_id: !input motion_sensor\n"
+    "    to: 'on'\n"
+    "action:\n"
+    "  - service: light.turn_on\n"
+    "    entity_id: !input target_light\n"
+)
+
+
+def _write_blueprint(hass: HomeAssistant, domain: str, path: str, text: str) -> None:
+    target = Path(hass.config.path("blueprints", domain, path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
+@pytest.fixture
+async def blueprint_stores(hass: HomeAssistant) -> None:
+    """Core's automation and script blueprint stores, which the read is jailed to."""
+    assert await async_setup_component(hass, "automation", {})
+    assert await async_setup_component(hass, "script", {})
+
+
+async def _blueprint(
+    ws: MockHAClientWebSocket, path: str, domain: str = "automation"
+) -> Any:
+    return await ws_result(ws, "ha_mcp_tools/blueprint_get", domain=domain, path=path)
+
+
+async def test_blueprint_get_returns_the_body_blueprint_list_lacks(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    _write_blueprint(hass, "automation", "user/motion.yaml", _MOTION_LIGHT)
+
+    result = await _blueprint(component_ws, "user/motion.yaml")
+
+    assert result["metadata"]["name"] == "Motion Light"
+    assert result["config"]["blueprint"]["domain"] == "automation"
+    assert result["config"]["trigger"][0]["platform"] == "state"
+    assert result["config"]["action"][0]["service"] == "light.turn_on"
+
+
+async def test_blueprint_get_returns_the_file_text_byte_for_byte(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    """The server hands ``yaml`` straight back to ``blueprint/save``, so a
+    round trip keeps comments, key order and the ``!input`` tags."""
+    _write_blueprint(hass, "automation", "user/motion.yaml", _MOTION_LIGHT)
+
+    result = await _blueprint(component_ws, "user/motion.yaml")
+
+    assert result["yaml"] == _MOTION_LIGHT
+
+
+async def test_an_unparseable_blueprint_keeps_its_text(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    """Without the text a caller could not see, or repair, the file Home
+    Assistant refuses to load."""
+    _write_blueprint(hass, "automation", "broken.yaml", "blueprint: [unclosed\n")
+
+    result = await _blueprint(component_ws, "broken.yaml")
+
+    assert result == {
+        "metadata": None,
+        "config": None,
+        "yaml": "blueprint: [unclosed\n",
+    }
+
+
+async def test_an_input_tag_is_kept_as_a_marker(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    _write_blueprint(hass, "automation", "user/motion.yaml", _MOTION_LIGHT)
+
+    config = (await _blueprint(component_ws, "user/motion.yaml"))["config"]
+
+    assert config["trigger"][0]["entity_id"] == {"__input__": "motion_sensor"}
+    assert config["action"][0]["entity_id"] == {"__input__": "target_light"}
+
+
+async def test_a_secret_tag_is_never_resolved(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    write_secrets(hass, "my_api_token: hunter2\n")
+    _write_blueprint(
+        hass,
+        "automation",
+        "sneaky.yaml",
+        "blueprint:\n"
+        "  name: Has Secret\n"
+        "  domain: automation\n"
+        "action:\n"
+        "  - service: notify.notify\n"
+        "    data:\n"
+        "      token: !secret my_api_token\n",
+    )
+
+    result = await _blueprint(component_ws, "sneaky.yaml")
+
+    assert result["config"]["action"][0]["data"] == {"token": None}
+    assert "my_api_token" not in json.dumps(result["config"])
+    assert "hunter2" not in json.dumps(result)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../../secrets.yaml",
+        "../../../etc/passwd",
+        "/etc/passwd",
+        "user/../../escape.yaml",
+    ],
+)
+async def test_a_path_out_of_the_blueprint_folder_is_never_read(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    path: str,
+    blueprint_stores: None,
+) -> None:
+    """Neither the parsed body nor the raw text of a file outside the jail."""
+    write_secrets(hass, "db_pw: hunter2\n")
+
+    result = await _blueprint(component_ws, path)
+
+    assert result == {"metadata": None, "config": None, "yaml": None}
+
+
+async def test_a_domain_out_of_the_blueprint_folders_is_never_read(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    """The domain names the folder the read is jailed to, so only a domain
+    Core keeps blueprints for may name one: ``..`` would make the
+    configuration directory the jail."""
+    write_secrets(hass, "db_pw: hunter2\n")
+
+    result = await _blueprint(component_ws, "secrets.yaml", domain="..")
+
+    assert result == {"metadata": None, "config": None, "yaml": None}
+
+
+async def test_a_template_blueprint_is_read_from_cores_template_store(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """Every domain Core keeps blueprints for is readable, not a fixed few."""
+    assert await async_setup_component(hass, "template", {})
+    await hass.async_block_till_done()  # Core copies its bundled blueprints in a task
+
+    result = await _blueprint(
+        component_ws, "homeassistant/inverted_binary_sensor.yaml", domain="template"
+    )
+
+    assert result["metadata"]["domain"] == "template"
+    assert result["yaml"].startswith("blueprint:")
+
+
+async def test_a_missing_blueprint_returns_nothing(
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    result = await _blueprint(component_ws, "nope.yaml")
+
+    assert result == {"metadata": None, "config": None, "yaml": None}
+
+
+async def test_the_blueprint_file_is_read_off_the_event_loop(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    blueprint_stores: None,
+) -> None:
+    """One read in the executor serves both the parsed body and the text."""
+    source = "blueprint:\n  name: S\n  domain: script\nsequence:\n  - delay: 1\n"
+    _write_blueprint(hass, "script", "user/s.yaml", source)
+
+    with executor_jobs(hass) as spy:
+        result = await _blueprint(component_ws, "user/s.yaml", domain="script")
+
+    assert jobs_from(spy, "lookups") == 1
+    assert result["metadata"]["name"] == "S"
+    assert result["config"]["sequence"] == [{"delay": 1}]
+    assert result["yaml"] == source
+
+
+# --- overview ---------------------------------------------------------------
+@pytest.fixture
+async def home(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+    area_registry: ar.AreaRegistry,
+    floor_registry: fr.FloorRegistry,
+    label_registry: lr.LabelRegistry,
+) -> dict[str, Any]:
+    """A lamp in the office on its device and a service domain, all Core's own."""
+    assert await async_setup_component(hass, "input_boolean", {})
+    floor = floor_registry.async_create("Ground floor")
+    office = area_registry.async_create("Office", floor_id=floor.floor_id)
+    label = label_registry.async_create("Lighting")
+    config_entry = MockConfigEntry(domain="test")
+    config_entry.add_to_hass(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={("test", "lamp")},
+        name="Lamp Device",
+    )
+    device_registry.async_update_device(device.id, area_id=office.id)
+    lamp = entity_registry.async_get_or_create(
+        "light",
+        "test",
+        "lamp",
+        suggested_object_id="lamp",
+        device_id=device.id,
+        original_name="Lamp",
+        entity_category=EntityCategory.CONFIG,
+        hidden_by=er.RegistryEntryHider.USER,
+    )
+    entity_registry.async_update_entity(
+        lamp.entity_id, area_id=office.id, labels={label.label_id}
+    )
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    return {"office": office.id}
+
+
+async def test_overview_returns_each_raw_slice(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, home: dict[str, Any]
+) -> None:
+    """Core's own rows: states, the registry lists' rows (each entity with the
+    name and area Core resolves) and the service names."""
+    assert await async_setup_component(hass, "config", {})
+    result = await ws_result(component_ws, "ha_mcp_tools/overview")
+
+    lamp = hass.states.get("light.lamp")
+    assert lamp is not None
+    state = next(s for s in result["states"] if s["entity_id"] == "light.lamp")
+    assert state == json.loads(
+        json_dumps({**lamp.as_dict(), "last_reported": lamp.last_reported})
+    )
+    names = hass.services.async_services()["input_boolean"]
+    assert {
+        "domain": "input_boolean",
+        "services": {name: {} for name in names},
+    } in result["services"]
+    (core_entity,) = await ws_result(component_ws, "config/entity_registry/list")
+    (entity,) = result["entity_registry"]
+    lamp_entry = er.async_get(hass).async_get("light.lamp")
+    assert lamp_entry is not None
+    assert entity == {
+        **core_entity,
+        "full_name": er.async_get_full_entity_name(hass, lamp_entry),
+        "effective_area_id": home["office"],
+    }
+    assert result["area_registry"] == await ws_result(
+        component_ws, "config/area_registry/list"
+    )
+    assert result.keys() == {
+        "states",
+        "services",
+        "entity_registry",
+        "area_registry",
+    }
+
+
+# --- entity_enrich ----------------------------------------------------------
+@pytest.fixture
+def enrich_home(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    device_registry: dr.DeviceRegistry,
+    area_registry: ar.AreaRegistry,
+    floor_registry: fr.FloorRegistry,
+    label_registry: lr.LabelRegistry,
+) -> None:
+    """``light.lamp`` placed and labeled itself; ``switch.plug`` only through
+    its device."""
+    upstairs = floor_registry.async_create("Upstairs")
+    downstairs = floor_registry.async_create("Downstairs")
+    office = area_registry.async_create("Office", floor_id=upstairs.floor_id)
+    garage = area_registry.async_create("Garage", floor_id=downstairs.floor_id)
+    favorites = label_registry.async_create("Favorites")
+    auto = label_registry.async_create("Auto")
+    config_entry = MockConfigEntry(domain="test")
+    config_entry.add_to_hass(hass)
+    device = device_registry.async_get_or_create(
+        config_entry_id=config_entry.entry_id, identifiers={("test", "plug")}
+    )
+    device_registry.async_update_device(
+        device.id, area_id=garage.id, labels={auto.label_id}
+    )
+    lamp = entity_registry.async_get_or_create(
+        "light", "test", "lamp", suggested_object_id="lamp", original_name="Lamp"
+    )
+    entity_registry.async_update_entity(
+        lamp.entity_id,
+        area_id=office.id,
+        labels={favorites.label_id},
+    )
+    entity_registry.async_get_or_create(
+        "switch", "test", "plug", suggested_object_id="plug", device_id=device.id
+    )
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+
+
+def _full_name(hass: HomeAssistant, entity_id: str) -> str | None:
+    """The name Core composes for the entity, as the component serves it."""
+    entry = er.async_get(hass).async_get(entity_id)
+    return (er.async_get_full_entity_name(hass, entry) or None) if entry else None
+
+
+async def _enrich(ws: MockHAClientWebSocket, *entity_ids: str) -> Any:
+    return (
+        await ws_result(ws, "ha_mcp_tools/entity_enrich", entity_ids=list(entity_ids))
+    )["entities"]
+
+
+async def test_enrich_resolves_the_names_of_an_entitys_own_placement(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
+) -> None:
+    assert (await _enrich(component_ws, "light.lamp"))["light.lamp"] == {
+        "effective_area_id": "office",
+        "area": "Office",
+        "floor": "Upstairs",
+        "labels": ["Favorites"],
+        "full_name": _full_name(hass, "light.lamp"),
+        "has_entity_name": False,
+        "friendly_name": "Lamp",
+    }
+
+
+async def test_enrich_inherits_the_area_but_not_the_labels_of_the_device(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
+) -> None:
+    # A state without the friendly_name attribute.
+    hass.states.async_set("switch.plug", "on")
+
+    assert (await _enrich(component_ws, "switch.plug"))["switch.plug"] == {
+        "effective_area_id": "garage",
+        "area": "Garage",
+        "floor": "Downstairs",
+        "labels": [],
+        "full_name": _full_name(hass, "switch.plug"),
+        "has_entity_name": False,
+        "friendly_name": None,
+    }
+
+
+async def test_enrich_keeps_an_unknown_id_with_empty_fields(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket, enrich_home: None
+) -> None:
+    """The caller keys the result back to its request."""
+    assert (await _enrich(component_ws, "light.ghost"))["light.ghost"] == {
+        "effective_area_id": None,
+        "area": None,
+        "floor": None,
+        "labels": [],
+        "full_name": _full_name(hass, "light.ghost"),
+        "has_entity_name": None,
+        "friendly_name": None,
+    }
+
+
+async def test_enrich_of_no_ids_is_empty(
+    component_ws: MockHAClientWebSocket, enrich_home: None
+) -> None:
+    assert await _enrich(component_ws) == {}
+
+
+async def test_enrich_and_search_name_an_entity_alike(
+    component_ws: MockHAClientWebSocket, enrich_home: None
+) -> None:
+    enriched = (await _enrich(component_ws, "light.lamp"))["light.lamp"]
+    search = await ws_result(
+        component_ws, "ha_mcp_tools/search", query="light.lamp", search_types=["entity"]
+    )
+
+    (hit,) = search["entities"]
+    shared = enriched.keys() & hit.keys()
+    assert {key: hit[key] for key in shared} == {key: enriched[key] for key in shared}
+    # Both carry the name Core composes: search as name, enrich as full_name.
+    assert hit["name"] == enriched["full_name"]

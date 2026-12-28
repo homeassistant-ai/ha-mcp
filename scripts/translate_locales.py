@@ -17,9 +17,9 @@ is described to the engine by the catalog's own ``meta.native_name``):
   from the tool definitions via ``scripts/extract_tools.py``)
 - ``custom_components/ha_mcp_tools/translations/<code>.json``
 
-Locales listed in ``BEST_EFFORT_LOCALES`` are deliberately excluded from both
-authored surfaces. They remain hand-editable and use the normal English
-fallback without consuming translation quota or making this job fail.
+Locales listed in ``BEST_EFFORT_LOCALES`` are never queued. They remain
+hand-editable and use the normal English fallback without consuming
+translation quota or making this job fail.
 
 The engine is one function (``_call_gemini``): the Gemini API free tier,
 keyed by ``GEMINI_API_KEY``, with ``GEMINI_MODEL`` / ``GEMINI_API_URL``
@@ -29,9 +29,9 @@ down is a HUMAN: hand-edit the translations, run
 ``python scripts/update_locale_baseline.py``, and push — the next pipeline
 run sees nothing stale and no-ops. Hand-edits always win; the machine only
 touches strings whose English changed.
-Every returned string is validated (placeholder parity, the settings UI markup
-allowlist, formatting-tag parity, panel-link parity, and the on-screen names
-Python hardcodes staying untranslated) before it is written; a failure
+Every returned string is validated (placeholder parity, formatting-tag parity
+with English, and the entry titles Python hardcodes staying untranslated)
+before it is written; a failure
 leaves that string unwritten and the run red rather than shipping a broken
 translation.
 
@@ -76,13 +76,11 @@ from update_locale_baseline import (  # type: ignore[import-not-found]  # noqa: 
     _load_test_module,
 )
 
-from ha_mcp.settings_ui._i18n import (  # noqa: E402
-    _ALLOWED_TAGS_RE,
-    _PANEL_LINK_RE,
-    _PLACEHOLDER_RE,
+from ha_mcp.settings_ui.i18n import (  # noqa: E402
     _TAG_LIKE_RE,
+    PLACEHOLDER_RE,
 )
-from ha_mcp.settings_ui._locale_policy import is_best_effort_locale  # noqa: E402
+from ha_mcp.settings_ui.locale_policy import is_best_effort_locale  # noqa: E402
 
 LOCALES_DIR = REPO_ROOT / "src" / "ha_mcp" / "settings_ui" / "locales"
 COMPONENT_DIR = REPO_ROOT / "custom_components" / "ha_mcp_tools" / "translations"
@@ -398,7 +396,7 @@ def _plan_component(plan: Plan, changed: dict[str, set[str]]) -> None:
     changed_component = changed.get(COMPONENT_SURFACE, set())
     progress = _progress_load()
     for path in sorted(COMPONENT_DIR.glob("*.json")):
-        if path.stem == "en" or is_best_effort_locale(path.stem):
+        if path.stem == "en":
             continue
         flat = _flatten(_load_json(path))
         loc_changed = {
@@ -430,7 +428,6 @@ def build_plan(module: Any) -> Plan:
 
 _CONFIG_FLOW_PATH = REPO_ROOT / "custom_components" / "ha_mcp_tools" / "config_flow.py"
 _CONST_PATH = REPO_ROOT / "custom_components" / "ha_mcp_tools" / "const.py"
-_SELECTOR_LABEL_RE = re.compile(r'label="([^"]+)"')
 _ENTRY_TITLE_RE = re.compile(r'^_?[A-Z][A-Z_]*TITLE\s*=\s*"([^"]+)"', re.M)
 # English sources quote with straight or typographic marks — both already occur
 # in the shipped catalogs — and the check has to see the quoted text either
@@ -440,26 +437,18 @@ _QUOTED_RE = re.compile(r'["“”«»„]([^"“”«»„]+)["“”«»„]')
 
 @lru_cache(maxsize=1)
 def _hardcoded_ui_names() -> tuple[str, ...]:
-    """On-screen names Python hardcodes, which read English to every reader.
+    """The config-entry titles, which read English to every reader.
 
-    Quoting alone does not say whether a string may be translated: catalogs
-    correctly translate quoted cross-references to their own option labels,
-    and Home Assistant translates its own buttons ("Add entry"). What must
-    survive verbatim is the narrower class this returns — names our own code
-    fixes in Python, so no catalog can localise them and a reader told to pick
-    a translated one goes looking for something that is not on the screen.
-
-    Two kinds, one rule. Config-flow selector labels name a dropdown option;
-    entry titles name the config entry a reader is told to click. Both are
-    read from the source rather than listed here, so renaming one cannot
-    strand a stale copy; ``test_connect_local_lan_quotes_the_bind_host_option``
-    guards the selector rename against the catalogs.
+    Quoting alone does not say whether a string may be translated: Home
+    Assistant translates its own buttons ("Add entry"). A title our own code
+    fixes in Python has no catalog, so a reader told to pick a translated one
+    goes looking for something that is not on the screen. Read from the source
+    rather than listed here, so renaming one cannot strand a stale copy.
     """
-    flow = _CONFIG_FLOW_PATH.read_text("utf-8")
-    const = _CONST_PATH.read_text("utf-8")
-    labels: list[str] = _SELECTOR_LABEL_RE.findall(flow)
-    titles: list[str] = _ENTRY_TITLE_RE.findall(flow) + _ENTRY_TITLE_RE.findall(const)
-    return tuple(labels + titles)
+    titles: list[str] = _ENTRY_TITLE_RE.findall(
+        _CONFIG_FLOW_PATH.read_text("utf-8")
+    ) + _ENTRY_TITLE_RE.findall(_CONST_PATH.read_text("utf-8"))
+    return tuple(titles)
 
 
 def _untranslatable_name_dropped(english: str, translated: str) -> str | None:
@@ -495,24 +484,18 @@ def _validate(item: WorkItem, translated: Any) -> str | None:
             f"the on-screen name {dropped!r} is hardcoded in Python "
             "and has to stay untranslated"
         )
-    if set(_PLACEHOLDER_RE.findall(item.english)) != set(
-        _PLACEHOLDER_RE.findall(translated)
+    if set(PLACEHOLDER_RE.findall(item.english)) != set(
+        PLACEHOLDER_RE.findall(translated)
     ):
         return "placeholder set differs from English"
-    if item.section == "messages":
-        for tag in _TAG_LIKE_RE.findall(translated):
-            if _ALLOWED_TAGS_RE.fullmatch(tag) is None:
-                return f"markup {tag!r} not in the settings UI allowlist"
-        # Multiset parity, like panel links: a dropped </strong> or an
-        # invented <code> is all-allowlisted yet malforms what tHtml restores.
-        if Counter(_TAG_LIKE_RE.findall(translated)) != Counter(
-            _TAG_LIKE_RE.findall(item.english)
-        ):
-            return "formatting-tag set differs from English"
-        if Counter(_PANEL_LINK_RE.findall(translated)) != Counter(
-            _PANEL_LINK_RE.findall(item.english)
-        ):
-            return "panel-link targets differ from English"
+    # The same tags as English, as a multiset: a dropped </strong> or an
+    # invented <code> malforms what tHtml restores. English passed the settings
+    # UI's markup allowlist when i18n loaded it, and panel links are tags, so
+    # equal tags also keep the markup allowlisted and the panel links the same.
+    if item.section == "messages" and Counter(
+        _TAG_LIKE_RE.findall(translated)
+    ) != Counter(_TAG_LIKE_RE.findall(item.english)):
+        return "formatting-tag set differs from English"
     # The same comparison the merge gate runs, so the engine cannot produce
     # what that gate will later refuse. Without it a single dropped
     # identifier is accepted, lands as a backfilled key no later run
@@ -520,7 +503,7 @@ def _validate(item: WorkItem, translated: Any) -> str | None:
     # push is held back whole, the progress file is discarded, and the run
     # re-spends its quota planning the same work again. Rejecting the one
     # string instead costs one retry and leaves the key for tomorrow.
-    fault = locale_rules._parity_fault(item.english, translated)
+    fault = locale_rules.parity_fault(item.english, translated, locale=item.locale)
     if fault:
         return f"contradicts the English source: {fault}"
     return None
@@ -648,15 +631,19 @@ def _prompt(
         "- The keys are stable identifiers that also name where the string "
         "appears in the UI (section:dotted.key); use them as context for "
         "wording and grammatical agreement, and return them unchanged.\n"
-        "- Preserve every {placeholder} token exactly as written.\n"
+        "- Preserve every {placeholder} and [%key:...%] token exactly as "
+        "written. The page shows a button, tab or option label in place of "
+        "[%key:...%], always uninflected; word the sentence around that.\n"
         "- Preserve inline HTML tags exactly (<code>, <strong>, "
         '<a href="#" data-panel-link="...">, </a>); translate only the '
         "human-readable text around and inside them.\n"
         "- Do not translate: product and client names (Home Assistant, "
         "HA-MCP, Supervisor, claude.ai, Claude Desktop, ChatGPT, Gemini, "
         "GitHub Copilot), MCP tool names (ha_*), environment variables, "
-        "file paths, URLs, configuration keys, and any text in double "
-        "quotes that names an on-screen option or a literal value.\n"
+        "file paths, URLs, configuration keys, and values a reader types.\n"
+        "- Where a string names a screen, button or switch of Home Assistant "
+        "itself (Settings, People, Add entry), use the name Home Assistant "
+        "shows in that language.\n"
         f"{register_rule}"
         "- Keep the ⚠ and ⚠️ symbols where English has them.\n\n"
         f"{style}"
@@ -758,7 +745,7 @@ def _describe_unusable(payload: dict[str, Any], exc: Exception, body: str) -> st
     text = ""
     try:
         text = str(candidate["content"]["parts"][0]["text"])
-    except (KeyError, IndexError, TypeError):
+    except KeyError, IndexError, TypeError:
         pass  # no candidate text at all; the raw body stands in below
     shown = (
         f"text[{len(text)} chars] ends {text[-200:]!r}"

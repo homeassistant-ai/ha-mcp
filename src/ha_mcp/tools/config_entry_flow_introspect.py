@@ -1,4 +1,4 @@
-"""The flow-type vocabulary, a menu step's choices and the shielded flow aborts."""
+"""The flow-type vocabulary and the shielded flow aborts."""
 
 import asyncio
 import logging
@@ -97,14 +97,3 @@ class _FlowType(StrEnum):
     MENU = "menu"
     ABORT = "abort"
     CREATE_ENTRY = "create_entry"
-
-
-def menu_choices(step: dict[str, Any]) -> list[str]:
-    """A MENU step's branch names: a list of step ids, or the keys of a
-    ``{step_id: label}`` dict (HA allows both); malformed ones drop."""
-    options = step.get("menu_options")
-    if isinstance(options, dict):
-        options = list(options)
-    if not isinstance(options, list):
-        return []
-    return [opt for opt in options if isinstance(opt, str)]

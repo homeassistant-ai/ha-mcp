@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Nav from '../components/Nav.astro';
+import hacs from '../../../hacs.json';
 
 const base = import.meta.env.BASE_URL;
 
@@ -28,7 +29,6 @@ const withBase = (path: string) => {
       <ul class="space-y-2 text-sm">
         <li><a href="#general-questions" class="text-blue-400 hover:underline">General Questions</a></li>
         <li class="ml-4"><a href="#tool-settings-page" class="text-blue-400 hover:underline">The Settings Page (Tools, Backups &amp; More)</a></li>
-        <li><a href="#demo" class="text-blue-400 hover:underline">Try Without Your Own Home Assistant</a></li>
         <li><a href="#troubleshooting" class="text-blue-400 hover:underline">Troubleshooting</a></li>
         <li class="ml-4"><a href="#sse-removed" class="text-blue-400 hover:underline">ha-mcp-sse Removed (SSE configs)</a></li>
         <li class="ml-4"><a href="#macos-connection" class="text-blue-400 hover:underline">macOS Connection Issues</a></li>
@@ -48,7 +48,6 @@ const withBase = (path: string) => {
         <li class="ml-4"><a href="#claude-ai-hosted-requirements" class="text-blue-400 hover:underline">Claude.ai Hosted Connector Requirements</a></li>
         <li class="ml-4"><a href="#google-spark-oauth" class="text-blue-400 hover:underline">Google Gemini Spark OAuth</a></li>
         <li class="ml-4"><a href="#copilot-cli-oauth-legacy" class="text-blue-400 hover:underline">Copilot CLI: Remote OAuth Requires Legacy Mode</a></li>
-        <li class="ml-4"><a href="#quick-test" class="text-blue-400 hover:underline">Test ha-mcp Without Configuring a Client</a></li>
         <li class="ml-4"><a href="#uvx-background" class="text-blue-400 hover:underline">Keep ha-mcp-web Running in the Background</a></li>
         <li class="ml-4"><a href="#docker-port" class="text-blue-400 hover:underline">Docker: Changing the Port</a></li>
         <li><a href="#custom-component" class="text-blue-400 hover:underline">Custom Component (ha_mcp_tools)</a></li>
@@ -70,10 +69,10 @@ const withBase = (path: string) => {
         </div>
 
         <div class="faq-item" id="app-vs-stdio">
-          <h3 class="text-lg font-medium text-white mb-2">Do I need the Home Assistant App?</h3>
-          <p class="text-slate-300"><strong class="text-green-400">No.</strong> The HA app is just one installation method. Most users run ha-mcp directly on their computer using <code class="bg-slate-800 px-1 rounded">uvx</code> (recommended for Claude Desktop). To run ha-mcp inside Home Assistant itself, you can install it as the app (Home Assistant OS / Supervised) or via the <a href="#custom-component" class="text-blue-400 hover:underline">HA-MCP custom component</a>'s in-process server, which works on every installation type.</p>
-          <p class="text-slate-400 text-sm mt-2">If you <em>do</em> run the app, you don't also need <code class="bg-slate-800 px-1 rounded">uvx</code> — that would be a second, separate instance. HTTP-native clients (Codex, Cursor, Windsurf, Claude Code) connect straight to the app's URL, no proxy needed. One caveat: as of early 2026, Codex's HTTP MCP support has a <a href="https://github.com/openai/codex/issues/11284" class="text-blue-400 hover:underline">known initialization bug</a> where it loads no tools; if you hit that, run ha-mcp locally over stdio with <code class="bg-slate-800 px-1 rounded">uvx</code> instead.</p>
-          <p class="text-slate-400 text-sm mt-2"><strong class="text-amber-300">Don't run both for the same client.</strong> If you switch to the app, remove any local/stdio entry from your client config — a Claude Desktop server running <code class="bg-slate-800 px-1 rounded">uvx ha-mcp@latest</code> with <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_URL</code> / <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_TOKEN</code> is the local version and bypasses the app entirely. Pointing both at the same Home Assistant can leave the connection wedged until you restart. The app's Claude Desktop config uses <code class="bg-slate-800 px-1 rounded">npx mcp-remote</code> with the app's URL and <strong>no</strong> token.</p>
+          <h3 class="text-lg font-medium text-white mb-2">Do I need the Home Assistant app (add-on)?</h3>
+          <p class="text-slate-300"><strong class="text-green-400">No.</strong> The app is one installation method. The recommended one is the <a href="#custom-component" class="text-blue-400 hover:underline">HA-MCP integration</a>'s in-process server, which runs inside Home Assistant on every installation type. The app also runs inside Home Assistant (Home Assistant OS / Supervised). For advanced setups, Docker and the Python package run a standalone HTTP server.</p>
+          <p class="text-slate-400 text-sm mt-2">If you <em>do</em> run the app, you don't also need <code class="bg-slate-800 px-1 rounded">uvx</code> — that would be a second, separate instance. HTTP-native clients can connect directly to the server URL. If the client has trouble connecting, use the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> for its connection options.</p>
+          <p class="text-slate-400 text-sm mt-2"><strong class="text-amber-300">Don't run both for the same client.</strong> If you switch to the app, remove any local/stdio entry from your client config — a Claude Desktop server running <code class="bg-slate-800 px-1 rounded">uvx --python 3.14 ha-mcp@latest</code> with <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_URL</code> / <code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_TOKEN</code> is the local version and bypasses the app entirely. Pointing both at the same Home Assistant can leave the connection wedged until you restart. The app's Claude Desktop config uses <code class="bg-slate-800 px-1 rounded">npx mcp-remote</code> with the app's URL and <strong>no</strong> token.</p>
         </div>
 
         <div class="faq-item">
@@ -90,22 +89,22 @@ const withBase = (path: string) => {
               <tbody class="text-slate-400">
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Tools</td>
-                  <td class="py-2">~15 basic tools</td>
-                  <td class="py-2 text-brand">87 comprehensive tools</td>
+                  <td class="py-2">Two built-in sets: Device control, and Home Assistant for administrators</td>
+                  <td class="py-2 text-brand">85 comprehensive tools</td>
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Focus</td>
-                  <td class="py-2">Device control</td>
+                  <td class="py-2">Controlling, checking and organizing your home</td>
                   <td class="py-2 text-brand">Full system administration</td>
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Automations</td>
-                  <td class="py-2">Limited</td>
+                  <td class="py-2">Read, run and trace</td>
                   <td class="py-2 text-brand">Create, edit, debug, trace</td>
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2">Dashboards</td>
-                  <td class="py-2">No</td>
+                  <td class="py-2">Energy settings only</td>
                   <td class="py-2 text-brand">Full dashboard management</td>
                 </tr>
                 <tr>
@@ -116,21 +115,23 @@ const withBase = (path: string) => {
               </tbody>
             </table>
           </div>
-          <p class="text-slate-400 text-sm mt-3">Built-in = operate devices. ha-mcp = administer your system.</p>
+          <p class="text-slate-400 text-sm mt-3">Compared with Home Assistant 2026.12.</p>
+          <p class="text-slate-300 mt-3">Using Home Assistant’s built-in MCP server (<code class="bg-slate-800 px-1 rounded">/api/mcp</code> or <code class="bg-slate-800 px-1 rounded">/api/mcp/&lt;api-id&gt;</code>) to connect an external client to ha-mcp is unsupported. The ha-mcp tools listed under <strong>Settings → System → AI</strong> are intended for Home Assistant conversation agents, including Assist chat and voice.</p>
+          <p class="text-slate-300 mt-3">If you installed the ha-mcp app, use the MCP server URL from the app logs. For the embedded server, copy the connect URL from the <strong>HA-MCP Server</strong> entry’s <strong>Configure</strong> screen. For Docker and other installations, follow the <a href={withBase('/setup')} class="text-blue-400 hover:underline">Setup Wizard</a>.</p>
         </div>
 
         <div class="faq-item" id="tool-settings-page">
           <h3 class="text-lg font-medium text-white mb-2">How do I open the ha-mcp settings page?</h3>
           <p class="text-slate-300">ha-mcp ships a web settings page where you can enable, disable, and pin individual MCP tools, toggle feature flags and advanced (beta) settings, manage automatic backups, and review tool-approval requests. How you reach it depends on how ha-mcp is running:</p>
           <ul class="list-disc pl-6 text-slate-300 mt-3 space-y-2">
-            <li><strong>Claude Desktop / Claude Code / any stdio install (<code class="bg-slate-800 px-1 rounded">uvx ha-mcp</code>):</strong> a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to <strong>ask the AI</strong> something like <em>"how do I open the ha-mcp settings page?"</em> — the URL is included in <code class="bg-slate-800 px-1 rounded">ha_get_overview</code>'s response. You can also read it directly from <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code> (Windows: <code class="bg-slate-800 px-1 rounded">%USERPROFILE%\.ha-mcp\ui.url</code>). The URL is bound to <code class="bg-slate-800 px-1 rounded">127.0.0.1</code> only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the <strong>Permanently disable settings server</strong> button at the bottom of the settings page's Server tab, then delete <strong>both</strong> <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.state</code> and <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code>, and remove the <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/settings_ui_disabled</code> sentinel that button writes so the next launch spawns again. Deleting <code class="bg-slate-800 px-1 rounded">ui.state</code> alone is not enough: the next startup re-seeds it from a surviving <code class="bg-slate-800 px-1 rounded">ui.url</code> and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.</li>
+            <li><strong>Existing deprecated Python Local stdio install (<code class="bg-slate-800 px-1 rounded">uvx ha-mcp</code>):</strong> a localhost settings server spawns automatically alongside the MCP process. The easiest way to find the URL is to <strong>ask the AI</strong> something like <em>"how do I open the ha-mcp settings page?"</em> — the URL is included in <code class="bg-slate-800 px-1 rounded">ha_get_overview</code>'s response. You can also read it directly from <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code> (Windows: <code class="bg-slate-800 px-1 rounded">%USERPROFILE%\.ha-mcp\ui.url</code>). The URL is bound to <code class="bg-slate-800 px-1 rounded">127.0.0.1</code> only and gated by a random secret path generated on first launch and reused afterwards, so the URL stays stable. To rotate it, stop the sidecar with the <strong>Permanently disable settings server</strong> button at the bottom of the settings page's Server tab, then delete <strong>both</strong> <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.state</code> and <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/ui.url</code>, and remove the <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/settings_ui_disabled</code> sentinel that button writes so the next launch spawns again. Deleting <code class="bg-slate-800 px-1 rounded">ui.state</code> alone is not enough: the next startup re-seeds it from a surviving <code class="bg-slate-800 px-1 rounded">ui.url</code> and serves the same secret path, and since the sidecar outlives the client that spawned it, quitting your client does not stop it.</li>
             <li><strong>Docker as a stdio server (<code class="bg-slate-800 px-1 rounded">docker run --rm -i …</code> in a client config):</strong> the settings server starts inside the container, bound to the container's own <code class="bg-slate-800 px-1 rounded">127.0.0.1</code>, and writes its URL into the <code class="bg-slate-800 px-1 rounded">ha-mcp-data</code> volume, so it is not reachable from your machine. Run ha-mcp as an HTTP server instead (the <code class="bg-slate-800 px-1 rounded">ha-mcp-web</code> / Docker bullet below) to use the settings page.</li>
             <li><strong>HA Custom Component (in-process server):</strong> open the admin-only <strong>HA-MCP</strong> panel in the Home Assistant sidebar &mdash; it serves the settings page through Home Assistant itself, no URL or secret needed.</li>
             <li><strong>HA App:</strong> easiest is the <strong>"Open Web UI"</strong> button on the app page (served over Home Assistant ingress — no secret needed). For direct access outside the HA UI <strong>on your trusted LAN</strong>, the page lives behind the app's secret path: <code class="bg-slate-800 px-1 rounded">http://&lt;home-assistant-ip&gt;:9583/&lt;secret-path&gt;/settings</code>. That URL is plain HTTP, so it carries the secret path in cleartext &mdash; don't use it across an untrusted network. Reach it remotely through ingress or an HTTPS reverse proxy instead (see the Remote bullet below). Find <code class="bg-slate-800 px-1 rounded">&lt;secret-path&gt;</code> in the app's <strong>Configuration</strong> tab ("Secret path override") or in <code class="bg-slate-800 px-1 rounded">/data/secret_path.txt</code>. The bare <code class="bg-slate-800 px-1 rounded">:9583/settings</code> without the secret path is rejected for non-ingress callers.</li>
             <li><strong><code class="bg-slate-800 px-1 rounded">ha-mcp-web</code> / Docker (HTTP):</strong> append <code class="bg-slate-800 px-1 rounded">/settings</code> to your MCP secret-path URL. The default <code class="bg-slate-800 px-1 rounded">MCP_SECRET_PATH</code> is <code class="bg-slate-800 px-1 rounded">/mcp</code>, so the page is at <code class="bg-slate-800 px-1 rounded">http://&lt;host&gt;:8086/mcp/settings</code>; if you set a custom secret path, use that instead (e.g. <code class="bg-slate-800 px-1 rounded">http://&lt;host&gt;:8086/private_xxx/settings</code>).</li>
             <li><strong>Remote (Cloudflare Tunnel / reverse proxy):</strong> same as Docker/HTTP — the page sits under your secret path wherever the MCP endpoint is reachable, e.g. <code class="bg-slate-800 px-1 rounded">https://&lt;your-host&gt;/&lt;secret-path&gt;/settings</code>.</li>
           </ul>
-          <p class="text-slate-400 text-sm mt-3">Tool enable/disable and the server-wide feature flags apply on the next MCP-server restart, after which your client needs its tool list refreshed. Entity Visibility edits apply on the next call, and tool-approval decisions apply immediately. To stop the stdio sidecar entirely, click the "Permanently disable settings server" button on the page, set <code class="bg-slate-800 px-1 rounded">HA_MCP_DISABLE_SETTINGS_UI=1</code> in your MCP client config, or create an empty <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/settings_ui_disabled</code> file.</p>
+          <p class="text-slate-400 text-sm mt-3">Tool enable/disable and most server-wide feature flags apply on the next MCP-server restart, after which your client needs its tool list refreshed. Entity Visibility edits and the Tool Security Policies switch apply on the next call, and tool-approval decisions apply immediately. To stop the stdio sidecar entirely, click the "Permanently disable settings server" button on the page, set <code class="bg-slate-800 px-1 rounded">HA_MCP_DISABLE_SETTINGS_UI=1</code> in your MCP client config, or create an empty <code class="bg-slate-800 px-1 rounded">~/.ha-mcp/settings_ui_disabled</code> file.</p>
         </div>
 
         <div class="faq-item" id="docker-settings-not-persisted">
@@ -159,30 +160,6 @@ volumes:
       </div>
     </section>
 
-    <!-- Try Without Your Own HA -->
-    <section class="mb-12" id="demo">
-      <h2 class="text-2xl font-semibold text-white mb-6">Try Without Your Own Home Assistant</h2>
-      <p class="text-slate-300 mb-4">Want to test before connecting to your own Home Assistant? Use our public demo:</p>
-
-      <div class="bg-slate-800/50 rounded-xl p-6 border border-slate-700">
-        <div class="space-y-3">
-          <div class="flex justify-between items-center">
-            <span class="text-slate-400">URL</span>
-            <code class="bg-slate-900 px-2 py-1 rounded text-brand">https://ha-mcp-demo-server.qc-h.net</code>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-400">Token</span>
-            <code class="bg-slate-900 px-2 py-1 rounded text-brand">demo</code>
-          </div>
-          <div class="flex justify-between items-center">
-            <span class="text-slate-400">Web UI</span>
-            <span class="text-slate-300">Login with <code class="bg-slate-900 px-1 rounded">mcp</code> / <code class="bg-slate-900 px-1 rounded">mcp</code></span>
-          </div>
-        </div>
-        <p class="text-slate-500 text-sm mt-4">The demo environment resets weekly. Your changes won't persist.</p>
-      </div>
-    </section>
-
     <!-- Troubleshooting -->
     <section class="mb-12" id="troubleshooting">
       <h2 class="text-2xl font-semibold text-white mb-6">Troubleshooting</h2>
@@ -206,13 +183,13 @@ docker run -d -p 8086:8086 \
 # uvx
 HOMEASSISTANT_URL=https://your-ha-instance.example.com \
 MCP_BASE_URL=https://your-mcp-server.example.com \
-uvx --from=ha-mcp@latest ha-mcp-oauth</code></pre>
+uvx --python 3.14 --from=ha-mcp@latest ha-mcp-oauth</code></pre>
           <p class="text-slate-400 text-sm mt-3">The consent form now accepts only the token. See the <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/OAUTH.md#migrating-from-v6x" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">full migration guide</a> for details.</p>
         </div>
 
         <div class="faq-item" id="macos-connection">
           <h3 class="text-lg font-medium text-white mb-2">macOS: "All connection attempts failed" to local Home Assistant</h3>
-          <p class="text-slate-300 mb-4">If ha-mcp connects to the demo server but fails to reach your local Home Assistant (<code class="bg-slate-800 px-1 rounded">192.168.x.x</code>, <code class="bg-slate-800 px-1 rounded">10.x.x.x</code>, etc.) on macOS, check the following. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/867" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#867</a> (Local Network Privacy), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/630" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#630</a> (env vars), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/773" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#773</a> (Python version) for related reports.</p>
+          <p class="text-slate-300 mb-4">If ha-mcp fails to reach your local Home Assistant (<code class="bg-slate-800 px-1 rounded">192.168.x.x</code>, <code class="bg-slate-800 px-1 rounded">10.x.x.x</code>, etc.) on macOS, check the following. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/867" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#867</a> (Local Network Privacy), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/630" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#630</a> (env vars), <a href="https://github.com/homeassistant-ai/ha-mcp/issues/773" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#773</a> (Python version) for related reports.</p>
 
           <h4 class="font-medium text-white mt-4 mb-2">1. macOS Local Network Privacy (Sequoia 15+)</h4>
           <p class="text-slate-300 mb-3">macOS Sequoia silently blocks subprocess connections to local network IPs. Claude Desktop spawns <code class="bg-slate-800 px-1 rounded">uvx</code> as a child process, and macOS may block its outbound LAN connections without showing a permission dialog.</p>
@@ -232,12 +209,10 @@ uvx --from=ha-mcp@latest ha-mcp-oauth</code></pre>
           <p class="text-slate-300 mb-3">Home Assistant running in container mode (Docker, K3s) uses HTTP by default. Using <code class="bg-slate-800 px-1 rounded">https://</code> causes a TLS handshake error. Use <code class="bg-slate-800 px-1 rounded">http://</code> unless you have explicitly configured SSL/TLS or a reverse proxy.</p>
 
           <h4 class="font-medium text-white mt-4 mb-2">4. Python version too old</h4>
-          <p class="text-slate-300 mb-3">ha-mcp requires Python 3.13+. If you are on Python 3.12 or older, <code class="bg-slate-800 px-1 rounded">uvx</code> installs an outdated version with known bugs (including read-only filesystem errors). Upgrade Python:</p>
-          <pre class="code-block mb-2"><code>brew install python@3.13</code></pre>
+          <p class="text-slate-300 mb-3">ha-mcp requires Python 3.14+. If you are on Python 3.13 or older, <code class="bg-slate-800 px-1 rounded">uvx</code> installs an outdated version with known bugs (including read-only filesystem errors). Upgrade Python:</p>
+          <pre class="code-block mb-2"><code>brew install python@3.14</code></pre>
           <p class="text-slate-400 text-sm mb-1">Then force a refresh:</p>
-          <pre class="code-block"><code>uvx --refresh ha-mcp@latest</code></pre>
-          <p class="text-slate-400 text-sm mt-3">If <code class="bg-slate-800 px-1 rounded">uvx</code> still uses the old Python after installing 3.13, explicitly pin it by adding <code class="bg-slate-800 px-1 rounded">--python 3.13</code> to your config args:</p>
-          <pre class="code-block mt-2"><code>"args": ["--python", "3.13", "ha-mcp@latest"]</code></pre>
+          <pre class="code-block"><code>uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
         </div>
 
         <div class="faq-item" id="ssl-certificates">
@@ -248,22 +223,7 @@ uvx --from=ha-mcp@latest ha-mcp-oauth</code></pre>
             <li>Create a combined CA bundle:
               <pre class="code-block mt-2"><code>cat $(python3 -m certifi) /path/to/your-ca.crt &gt; combined-ca-bundle.crt</code></pre>
             </li>
-            <li>Mount it and set <code class="bg-slate-800 px-1 rounded">SSL_CERT_FILE</code> in your client config. The bind source must be an <strong>absolute</strong> host path &mdash; your MCP client spawns <code class="bg-slate-800 px-1 rounded">docker</code> from its own working directory, not the one you built the bundle in, so a <code class="bg-slate-800 px-1 rounded">./</code> relative source resolves somewhere else:
-              <pre class="code-block mt-2"><code>{`{
-  "mcpServers": {
-    "home-assistant": {
-      "command": "docker",
-      "args": [
-        "run", "--rm", "-i",
-        "-e", "HOMEASSISTANT_URL=https://your-ha:8123",
-        "-e", "HOMEASSISTANT_TOKEN=your_token",
-        "-e", "SSL_CERT_FILE=/certs/ca-bundle.crt",
-        "-v", "/absolute/path/to/combined-ca-bundle.crt:/certs/ca-bundle.crt:ro",
-        "ghcr.io/homeassistant-ai/ha-mcp:latest"
-      ]
-    }
-  }
-}`}</code></pre>
+            <li>In the standalone Docker command from the <a href={withBase('/setup/')} class="underline">Setup Wizard</a>, add <code>-v /absolute/path/to/combined-ca-bundle.crt:/certs/ca-bundle.crt:ro</code> and <code>-e SSL_CERT_FILE=/certs/ca-bundle.crt</code> before the image name.
             </li>
           </ol>
         </div>
@@ -281,21 +241,7 @@ uvx --from=ha-mcp@latest ha-mcp-oauth</code></pre>
   invalid peer certificate: UnknownIssuer</code></pre>
           <p class="text-slate-300 mb-3">In Claude Desktop this often shows up as the server briefly connecting, then "transport closed unexpectedly" — <code class="bg-slate-800 px-1 rounded">uvx</code> exits when it can't fetch the package.</p>
           <p class="text-slate-300 mb-3"><strong class="text-white">Cause:</strong> <code class="bg-slate-800 px-1 rounded">uv</code> (which backs <code class="bg-slate-800 px-1 rounded">uvx</code>) ships its own bundled root-certificate store and ignores the operating-system certificate store by default. If anything on your machine intercepts HTTPS — a corporate proxy, Zscaler, or antivirus with HTTPS/SSL scanning (Kaspersky, ESET, Bitdefender, etc.) — it presents a certificate chained to a root your OS trusts but <code class="bg-slate-800 px-1 rounded">uv</code>'s bundled store does not, producing <code class="bg-slate-800 px-1 rounded">UnknownIssuer</code>. This is most common on Windows.</p>
-          <p class="text-slate-300 mb-2"><strong class="text-white">Fix:</strong> point <code class="bg-slate-800 px-1 rounded">uv</code> at the OS native certificate store by adding <code class="bg-slate-800 px-1 rounded">UV_NATIVE_TLS=1</code> to the server's <code class="bg-slate-800 px-1 rounded">env</code> block:</p>
-          <pre class="code-block"><code>{`{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "uvx",
-      "args": ["ha-mcp@latest"],
-      "env": {
-        "HOMEASSISTANT_URL": "http://homeassistant.local:8123",
-        "HOMEASSISTANT_TOKEN": "your_long_lived_token",
-        "UV_NATIVE_TLS": "1"
-      }
-    }
-  }
-}`}</code></pre>
-          <p class="text-slate-400 text-sm mt-3">The equivalent <code class="bg-slate-800 px-1 rounded">--native-tls</code> flag also works, but it is a global <code class="bg-slate-800 px-1 rounded">uv</code> option, so it must come before the package name. See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/1506" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#1506</a>.</p>
+          <p class="text-slate-300 mb-2"><strong class="text-white">Fix:</strong> follow the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> steps for uvx (Python). Set the Home Assistant URL and token in the same terminal, then start the server with <code>uvx --native-tls --python 3.14 --from ha-mcp@latest ha-mcp-web</code>.</p>
           <p class="text-slate-400 text-sm mt-3">Connecting to the HA app through <code class="bg-slate-800 px-1 rounded">npx mcp-remote</code> instead? Node.js also ignores the operating-system certificate store by default. Set <code class="bg-slate-800 px-1 rounded">NODE_EXTRA_CA_CERTS</code> in that config's <code class="bg-slate-800 px-1 rounded">env</code> block to the path of the intercepting proxy's root certificate (a <code class="bg-slate-800 px-1 rounded">.pem</code> file), as described in <a href="https://github.com/punkpeye/mcp-remote#vpn-certs" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">mcp-remote's VPN certificate notes</a>.</p>
         </div>
 
@@ -306,21 +252,7 @@ uvx --from=ha-mcp@latest ha-mcp-oauth</code></pre>
             <li>The MCP Python SDK requires <code class="bg-slate-800 px-1 rounded">pywin32</code> on Windows even though server-only users don't need it (<a href="https://github.com/modelcontextprotocol/python-sdk/issues/2233" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">python-sdk#2233</a>)</li>
             <li><code class="bg-slate-800 px-1 rounded">uv</code> has a known issue installing <code class="bg-slate-800 px-1 rounded">pywin32</code> on Windows (<a href="https://github.com/astral-sh/uv/issues/17679" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">uv#17679</a>)</li>
           </ol>
-          <p class="text-slate-300 mb-2"><strong class="text-white">Workaround &mdash; use Docker:</strong></p>
-          <pre class="code-block"><code>{`{
-  "mcpServers": {
-    "Home Assistant": {
-      "command": "docker",
-      "args": [
-        "run", "--rm", "-i",
-        "-v", "ha-mcp-data:/home/mcpuser/.ha-mcp",
-        "-e", "HOMEASSISTANT_URL=http://host.docker.internal:8123",
-        "-e", "HOMEASSISTANT_TOKEN=your_token",
-        "ghcr.io/homeassistant-ai/ha-mcp:latest"
-      ]
-    }
-  }
-}`}</code></pre>
+          <p class="text-slate-300 mb-2"><strong class="text-white">Workaround:</strong> Choose Docker in the <a href={withBase('/setup/')} class="underline">Setup Wizard</a> and connect your client to its HTTP URL.</p>
           <p class="text-slate-400 text-sm mt-3">See <a href="https://github.com/homeassistant-ai/ha-mcp/issues/672" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#672</a> for details.</p>
         </div>
 
@@ -458,7 +390,7 @@ source ~/.zshrc
           <h3 class="text-lg font-medium text-white mb-2">ChatGPT behind a firewall? Try the community OpenAI Tunnel integration</h3>
           <p class="text-slate-300 mb-3">ChatGPT connectors require a URL reachable from the public internet. If your Home Assistant sits behind a firewall or CGNAT and you don't want to expose it, the community-maintained <a href="https://github.com/norpol/hass-codex-tunnel-mcp" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">OpenAI Tunnel for HA-MCP</a> integration by <a href="https://github.com/norpol" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">@norpol</a> is an outbound-only alternative:</p>
           <ul class="text-slate-300 space-y-2 list-disc list-inside mb-3">
-            <li>It downloads, verifies, and supervises OpenAI's <a href="https://github.com/openai/tunnel-client" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer"><code class="bg-slate-800 px-1 rounded">tunnel-client</code></a> as a Home Assistant subprocess (installed as a HACS custom repository; Linux <code class="bg-slate-800 px-1 rounded">amd64</code>/<code class="bg-slate-800 px-1 rounded">aarch64</code> on HA OS / Supervised initially).</li>
+            <li>It downloads, verifies, and supervises OpenAI's <a href="https://github.com/openai/tunnel-client" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer"><code class="bg-slate-800 px-1 rounded">tunnel-client</code></a> as a Home Assistant subprocess (installed as a Marketplace custom repository; Linux <code class="bg-slate-800 px-1 rounded">amd64</code>/<code class="bg-slate-800 px-1 rounded">aarch64</code> on HA OS / Supervised initially).</li>
             <li>The client connects your MCP server URL to an OpenAI-hosted tunnel, so ChatGPT, Codex, and other OpenAI products can reach it — no port forwarding, reverse proxy, or public URL needed.</li>
             <li>Create a tunnel on the <a href="https://platform.openai.com/settings/organization/tunnels" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">Tunnels page</a> and a runtime API key with <strong>Tunnels Read</strong> and <strong>Tunnels Use</strong> permissions on the <a href="https://platform.openai.com/settings/organization/api-keys" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">API keys page</a>, point the integration at your local ha-mcp URL, and add the ChatGPT connector using the same tunnel ID.</li>
           </ul>
@@ -467,13 +399,13 @@ source ~/.zshrc
 
         <div class="faq-item" id="stale-tool-list">
           <h3 class="text-lg font-medium text-white mb-2">A tool rejects as unknown a parameter your client's tool list shows (stale tool list)</h3>
-          <p class="text-slate-300 mb-3">An AI client stores the server's tool list and keeps using it until the connection is refreshed. After an update renames a tool parameter, the client still offers the old name. Where the change is a plain rename, ha-mcp still serves the call and adds a warning to the result saying the tool list is stale: 9.1.0 renamed <code class="bg-slate-800 px-1 rounded">identifier</code> to <code class="bg-slate-800 px-1 rounded">entity_id</code> on the automation tools, and releases after 9.1.0 accept <code class="bg-slate-800 px-1 rounded">identifier</code> this way. Otherwise the tool rejects the old name with <code class="bg-slate-800 px-1 rounded">VALIDATION_FAILED</code> and <code class="bg-slate-800 px-1 rounded">unknown parameter</code>, listing the current names under <code class="bg-slate-800 px-1 rounded">Valid parameters</code>. Newly enabled tools stay missing for the same reason. Restarting ha-mcp or Home Assistant does not refresh the client.</p>
+          <p class="text-slate-300 mb-3">An AI client stores the server's tool list and usually keeps using it until the connection is refreshed. After an update renames a tool parameter, the client still offers the old name. Where the change is a plain rename, ha-mcp still serves the call and adds a warning to the result saying the tool list is stale: 9.1.0 renamed <code class="bg-slate-800 px-1 rounded">identifier</code> to <code class="bg-slate-800 px-1 rounded">entity_id</code> on the automation tools, and releases after 9.1.0 accept <code class="bg-slate-800 px-1 rounded">identifier</code> this way. Otherwise the tool rejects the old name with <code class="bg-slate-800 px-1 rounded">VALIDATION_FAILED</code> and <code class="bg-slate-800 px-1 rounded">unknown parameter</code>, listing the current names under <code class="bg-slate-800 px-1 rounded">Valid parameters</code>. Newly enabled tools stay missing for the same reason. Restarting ha-mcp or Home Assistant does not refresh the client.</p>
           <p class="text-slate-300 mb-2"><strong>Solution:</strong> refresh the connection in the client, then start a new conversation:</p>
           <ul class="text-slate-300 space-y-2 list-disc list-inside">
             <li>Claude Desktop custom connector: disconnect and reconnect it. Claude Desktop does not refetch the list on its own, not even for a new conversation (<a href="https://github.com/anthropics/claude-ai-mcp/issues/1182" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">anthropics/claude-ai-mcp#1182</a>).</li>
             <li>claude.ai custom connector: use <strong>Refresh tools list</strong> in the connector's settings. A conversation that is already open keeps its old list, so start a new one.</li>
             <li>A server in <code class="bg-slate-800 px-1 rounded">claude_desktop_config.json</code>: quit and reopen Claude Desktop.</li>
-            <li>Claude Code: run <code class="bg-slate-800 px-1 rounded">/mcp</code> and reconnect the server.</li>
+            <li>Claude Code: run <code class="bg-slate-800 px-1 rounded">/mcp</code> and reconnect the server. Current versions also refresh on their own after a call that uses a removed or renamed tool or parameter.</li>
             <li>ChatGPT: see the <a href="#chatgpt-stale-tools" class="text-blue-400 hover:underline">next entry</a>.</li>
           </ul>
         </div>
@@ -509,9 +441,9 @@ source ~/.zshrc
 uv cache clean
 
 # Force refresh to latest version
-uvx --refresh ha-mcp@latest</code></pre>
+uvx --python 3.14 --refresh --from ha-mcp@latest ha-mcp-web</code></pre>
           <p class="text-slate-400 mt-3 mb-2">Verify the version:</p>
-          <pre class="code-block"><code>uvx ha-mcp@latest --version</code></pre>
+          <pre class="code-block"><code>uvx --python 3.14 ha-mcp@latest --version</code></pre>
           <p class="text-slate-400 text-sm mt-3">The version should match the <a href="https://github.com/homeassistant-ai/ha-mcp/releases/latest" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">latest release</a>. If you see a much older version, the cache needs clearing.</p>
         </div>
 
@@ -522,10 +454,10 @@ uvx --refresh ha-mcp@latest</code></pre>
 
         <div class="faq-item" id="desktop-busy-after-http-call">
           <h3 class="text-lg font-medium text-white mb-2">Claude Desktop stays busy after an HTTP tool call</h3>
-          <p class="text-slate-300 mb-3">For HTTP connections (including a local stdio-to-HTTP bridge), <strong>Settings &rarr; Advanced &rarr; Diagnostics</strong> offers two independent experiments. Both default to <strong>off</strong> and require a server restart:</p>
+          <p class="text-slate-300 mb-3">For HTTP connections (including a local stdio-to-HTTP bridge), <strong>Server Settings &rarr; Diagnostics</strong> offers two independent experiments. Both default to <strong>off</strong> and require a server restart:</p>
           <ul class="text-slate-300 space-y-3 list-disc list-inside mb-3">
-            <li><strong>HTTP transport diagnostics</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_TRANSPORT_DIAGNOSTICS=true</code>): logs request/response byte counts, elapsed time, body completion, observed disconnects and exception types at INFO level. Each request gets a server-generated trace identifier. No bodies, credentials, secret paths or client request IDs are logged. The toggle automatically enables INFO for this diagnostic logger, including when Home Assistant defaults to WARNING, and restores the previous level when the HTTP app stops. Other loggers are unchanged. Explicit Home Assistant overrides for <code class="bg-slate-800 px-1 rounded">ha_mcp.http_transport</code> and logging filters still apply.</li>
-            <li><strong>JSON responses instead of streaming</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_JSON_RESPONSE=true</code>): asks FastMCP to return a single JSON response instead of an SSE stream. This affects all HTTP clients connected to that server and removes streamed progress notifications from those responses. Tool results are unchanged.</li>
+            <li><strong>HTTP transport diagnostics</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_TRANSPORT_DIAGNOSTICS=true</code>): logs request/response byte counts, elapsed time, body completion, observed disconnects and exception types at INFO level. Each request gets a server-generated trace identifier. No bodies, credentials, secret paths or client request IDs are logged. The toggle automatically enables INFO for this diagnostic logger, including when Home Assistant defaults to WARNING, and restores the previous level when the HTTP app stops. Other loggers are unchanged. Explicit Home Assistant overrides for the in-process server's logger (<code class="bg-slate-800 px-1 rounded">custom_components.ha_mcp_tools._bundled.ha_mcp.http_transport</code>) and logging filters still apply.</li>
+            <li><strong>JSON responses instead of streaming</strong> (<code class="bg-slate-800 px-1 rounded">HAMCP_HTTP_JSON_RESPONSE=true</code>): asks FastMCP to return a single JSON response instead of an SSE stream. This affects all HTTP clients connected to that server and removes streamed notifications from those responses: progress, and the notice that makes some clients refresh an outdated tool list. Tool results are unchanged.</li>
           </ul>
           <p class="text-slate-400 text-sm">Diagnostics can help distinguish an incomplete upload from an incomplete response. <code class="bg-slate-800 px-1 rounded">response_complete=True</code> means the ASGI server accepted the final body event; it does <strong>not</strong> prove the client received or processed the result. These options are experiments, not a confirmed fix for Claude Desktop hangs. They do not affect a direct stdio server or require a custom component update. Turn them off and restart to restore the previous HTTP behavior, including any existing FastMCP JSON-response configuration.</p>
         </div>
@@ -534,19 +466,10 @@ uvx --refresh ha-mcp@latest</code></pre>
           <h3 class="text-lg font-medium text-white mb-2">Antigravity client troubleshooting</h3>
           <ul class="text-slate-300 space-y-3 list-disc list-inside">
             <li>
-              <strong>"Unexpected server output" error:</strong> Add <code class="bg-slate-800 px-1 rounded">FASTMCP_SHOW_SERVER_BANNER=false</code> to your stdio env config. This disables the startup banner that Antigravity misinterprets as unexpected output.
-            </li>
-            <li>
               <strong>"EOF" errors:</strong> Use absolute paths for the command, not relative paths.
             </li>
             <li>
-              <strong>First run timeout:</strong> Run <code class="bg-slate-800 px-1 rounded">uvx ha-mcp@latest --version</code> in your terminal first to download and cache the package before Antigravity tries to start it.
-            </li>
-            <li>
               <strong><code class="bg-slate-800 px-1 rounded">sending "subscriptions/listen": failed to connect (session ID: ): session not found</code>:</strong> A bug in Antigravity's built-in MCP client, not a server or config problem: it opens a <code class="bg-slate-800 px-1 rounded">subscriptions/listen</code> stream the server never offered, then misreads the spec-mandated <code class="bg-slate-800 px-1 rounded">404 Method not found</code> reply as a lost session (request sequence in <a href="https://github.com/homeassistant-ai/ha-mcp/issues/2545" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#2545</a>; fixed in Go MCP SDK v1.8.0 by <a href="https://github.com/modelcontextprotocol/go-sdk/pull/1193" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">modelcontextprotocol/go-sdk#1193</a>, which Antigravity has not shipped yet; the same error is reported in <a href="https://github.com/google-antigravity/antigravity-cli/issues/877" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">google-antigravity/antigravity-cli#877</a>). Until Antigravity ships a fix, connect through the <code class="bg-slate-800 px-1 rounded">mcp-remote</code> stdio bridge: <code class="bg-slate-800 px-1 rounded">"command": "npx", "args": ["-y", "mcp-remote", "&lt;your MCP server URL&gt;"]</code> (append <code class="bg-slate-800 px-1 rounded">"--allow-http"</code> for a LAN <code class="bg-slate-800 px-1 rounded">http://</code> URL).
-            </li>
-            <li>
-              <strong>Tools load but fail when called:</strong> Try switching to stdio mode instead of HTTP. HTTP mode can experience "connection closed" or reconnection errors with this client.
             </li>
             <li>
               <strong>Connection issues after config changes:</strong> Restart the Agent session in Antigravity after saving any config changes.
@@ -608,24 +531,17 @@ uvx --refresh ha-mcp@latest</code></pre>
         </div>
 
         <div class="faq-item" id="google-spark-oauth">
-          <h3 class="text-lg font-medium text-white mb-2">Google Gemini Spark: legacy mode is verified; ha_auth expected as of component 2.0.0</h3>
+          <h3 class="text-lg font-medium text-white mb-2">Google Gemini Spark: legacy mode is verified; ha_auth expected</h3>
           <p class="text-slate-300 mb-3">Gemini Spark's custom connected apps are OAuth-only, and they authenticate using a cross-origin redirect URI (a Client ID Metadata Document). Home Assistant core's native OAuth provider only fetches these from 2026.9 onward (<a href="https://github.com/home-assistant/core/pull/176286" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">home-assistant/core#176286</a>, fixing <a href="https://github.com/home-assistant/core/issues/176282" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">#176282</a>); older cores reject Spark's authorization request with <strong>"Invalid redirect URI"</strong>.</p>
-          <p class="text-slate-300 mb-3">As of component 2.0.0, the HA-MCP component validates Client ID Metadata Documents itself and hands Home Assistant core an identity it accepts on any core version, so <strong>ha_auth</strong> mode is expected to work with Spark (live verification in progress). <strong>Legacy</strong> mode remains the verified fallback: a self-hosted authorization server with a static Client ID and Client Secret you paste into Spark's Advanced settings. One limitation of the automatic path: registrations without exactly one stable web redirect origin — multiple origins (as Spark's), loopback-only callbacks (CLI clients), or a mix — sign in normally but cannot refresh; the client must re-authorize when the token expires, which most handle automatically but some surface to the user. See the <a href={withBase('/setup')} class="text-blue-400 hover:underline">Setup Wizard</a> and pick <strong>Gemini Spark</strong> for the full walkthrough.</p>
+          <p class="text-slate-300 mb-3">The HA-MCP component validates Client ID Metadata Documents itself and hands Home Assistant core an identity it accepts on any core version, so <strong>ha_auth</strong> mode is expected to work with Spark (live verification in progress). <strong>Legacy</strong> mode remains the verified fallback: a self-hosted authorization server with a static Client ID and Client Secret you paste into Spark's Advanced settings. One limitation of the automatic path: registrations without exactly one stable web redirect origin — multiple origins (as Spark's), loopback-only callbacks (CLI clients), or a mix — sign in normally but cannot refresh; the client must re-authorize when the token expires, which most handle automatically but some surface to the user. See the <a href={withBase('/setup')} class="text-blue-400 hover:underline">Setup Wizard</a> and pick <strong>Gemini Spark</strong> for the full walkthrough.</p>
           <p class="text-slate-400 text-sm">This page will be updated once ha_auth mode is verified end-to-end with Spark.</p>
         </div>
 
         <div class="faq-item" id="copilot-cli-oauth-legacy">
-          <h3 class="text-lg font-medium text-white mb-2">Copilot CLI: remote OAuth works with ha_auth as of component 2.0.0; legacy for older setups</h3>
-          <p class="text-slate-300 mb-3">Copilot CLI's remote MCP setup requires an OAuth <strong>Client ID</strong> — its <code class="bg-slate-800 px-1 rounded">/mcp add</code> form won't accept a blank field — and it tries to get one via dynamic client registration. Before component 2.0.0, <code class="bg-slate-800 px-1 rounded">ha_auth</code> mode advertised no registration endpoint, so that registration failed (<code class="bg-slate-800 px-1 rounded">MCPOAuthError: Failed to register OAuth client</code>). As of 2.0.0 the component serves a registration endpoint in <code class="bg-slate-800 px-1 rounded">ha_auth</code> mode, so registration succeeds; legacy mode remains the verified alternative if your setup predates it.</p>
-          <p class="text-slate-300 mb-3">On component 2.0.0 or newer: keep <strong>Authentication mode</strong> on <code class="bg-slate-800 px-1 rounded">ha_auth</code> — Copilot CLI registers automatically and signs in with your Home Assistant account. On older versions (or as a fallback): set <strong>Authentication mode</strong> to <code class="bg-slate-800 px-1 rounded">legacy</code>, restart Home Assistant when the repair prompts you, and copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> from the entry's <strong>Configure</strong> screen into Copilot CLI's required fields.</p>
-          <p class="text-slate-400 text-sm">This is the same self-hosted authorization path used for <a href="#google-spark-oauth" class="text-blue-400 hover:underline">Google Gemini Spark</a>, which can also use it as a fallback.</p>
-        </div>
-
-        <div class="faq-item" id="quick-test">
-          <h3 class="text-lg font-medium text-white mb-2">Test ha-mcp without configuring a client</h3>
-          <p class="text-slate-300 mb-3">Before setting up a client, you can run a quick smoke test against the public demo server to confirm <code class="bg-slate-800 px-1 rounded">uvx</code> is installed and ha-mcp launches correctly:</p>
-          <pre class="code-block"><code>HOMEASSISTANT_URL=https://ha-mcp-demo-server.qc-h.net HOMEASSISTANT_TOKEN=demo uvx ha-mcp@latest</code></pre>
-          <p class="text-slate-400 text-sm mt-3">This starts ha-mcp in stdio mode connected to the public demo Home Assistant instance. Press <strong>Ctrl+C</strong> to stop. If it launches without errors, your environment is ready — replace the URL and token with your own values to connect to your Home Assistant.</p>
+          <h3 class="text-lg font-medium text-white mb-2">Copilot CLI: remote OAuth works with ha_auth; legacy as a fallback</h3>
+          <p class="text-slate-300 mb-3">Copilot CLI's remote MCP setup requires an OAuth <strong>Client ID</strong> — its <code class="bg-slate-800 px-1 rounded">/mcp add</code> form won't accept a blank field — and it gets one via dynamic client registration, which the component serves in <code class="bg-slate-800 px-1 rounded">ha_auth</code> mode.</p>
+          <p class="text-slate-300 mb-3">Keep <strong>Authentication mode</strong> on <code class="bg-slate-800 px-1 rounded">ha_auth</code> — Copilot CLI registers automatically and signs in with your Home Assistant account. If registration fails: set <strong>Authentication mode</strong> to <code class="bg-slate-800 px-1 rounded">legacy</code>, restart Home Assistant when the repair prompts you, and copy the generated <strong>Client ID</strong> and <strong>Client Secret</strong> from the entry's <strong>Configure</strong> screen into Copilot CLI's required fields.</p>
+          <p class="text-slate-400 text-sm">The legacy fallback is the same self-hosted authorization path used for <a href="#google-spark-oauth" class="text-blue-400 hover:underline">Google Gemini Spark</a>, which can also use it as a fallback.</p>
         </div>
 
         <div class="faq-item" id="uvx-background">
@@ -633,7 +549,7 @@ uvx --refresh ha-mcp@latest</code></pre>
           <p class="text-slate-300 mb-3">To run the ha-mcp HTTP server detached from the terminal so it survives logout:</p>
           <pre class="code-block"><code>HOMEASSISTANT_URL=http://homeassistant.local:8123 \
 HOMEASSISTANT_TOKEN=your_long_lived_token \
-nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code></pre>
+nohup uvx --python 3.14 --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code></pre>
           <p class="text-slate-300 text-sm mt-3">Both variables are required: without them ha-mcp-web exits immediately, and because this command sends output to <code class="bg-slate-800 px-1 rounded">/dev/null</code> the error explaining why is discarded with it. Drop them only if they are already exported in that shell.</p>
           <p class="text-slate-400 text-sm mt-3"><code class="bg-slate-800 px-1 rounded">nohup</code> detaches the process from the terminal and redirects output to <code class="bg-slate-800 px-1 rounded">/dev/null</code>. The trailing <code class="bg-slate-800 px-1 rounded">&amp;</code> sends it to the background. For more robust setups (auto-restart on crash, start on boot), use <strong>systemd</strong> or the <strong>Home Assistant app</strong> instead.</p>
         </div>
@@ -667,7 +583,7 @@ nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code
       <div class="space-y-6">
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">What is the custom component and why do I need it?</h3>
-          <p class="text-slate-300 mb-3">Some tools require a companion custom component installed in Home Assistant. Standard HA APIs do not expose file system access or YAML config editing. This component provides both.</p>
+          <p class="text-slate-300 mb-3">Some tools require a companion custom component installed in Home Assistant. Standard HA APIs do not expose file system access, YAML config editing or Assist's device control tools. This component provides them.</p>
           <p class="text-slate-300 mb-2"><strong class="text-white">Tools that require the component:</strong></p>
           <ul class="list-disc list-inside text-slate-300 space-y-1 ml-2">
             <li><code class="bg-slate-800 px-1 rounded">ha_config_set_yaml</code> — Safely add, replace, or remove top-level YAML keys in configuration.yaml and package files (automatic backup, validation, and config check)</li>
@@ -678,21 +594,21 @@ nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code
             <li><code class="bg-slate-800 px-1 rounded">ha_delete_file</code> — Delete files from the allowed directories</li>
           </ul>
           <p class="text-slate-400 text-sm mt-3">The allowed directories are not repeated here — they differ between read and write, are extensible per install, and each tool's own description carries the current list.</p>
-          <p class="text-slate-400 text-sm mt-3">Template helper edit backups and restores also require the component, using either its Server entry or File &amp; YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.</p>
+          <p class="text-slate-400 text-sm mt-3"><code class="bg-slate-800 px-1 rounded">ha_call_assist</code> and template helper edit backups and restores also require the component, using either its Server entry or File &amp; YAML Tools entry. The tools listed above return an error with installation instructions if the component is missing.</p>
         </div>
 
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">How do I install it?</h3>
-          <p class="text-slate-300 mb-3"><strong class="text-white">Using HACS (recommended), or the Marketplace on Home Assistant 2026.11+:</strong></p>
+          <p class="text-slate-300 mb-3"><strong class="text-white">Using the Marketplace (recommended, Home Assistant {hacs.homeassistant} or newer):</strong></p>
           <p class="text-slate-300 mb-3">
-            <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration" class="inline-block" target="_blank" rel="noopener noreferrer">
-              <img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open your Home Assistant instance and open a repository inside the Home Assistant Community Store." />
+            <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration" class="inline-block" target="_blank" rel="noopener noreferrer">
+              <img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open your Home Assistant instance and open a repository in the Marketplace." />
             </a>
           </p>
-          <p class="text-slate-300 mb-3">On Home Assistant 2026.8 through 2026.10: open <strong class="text-white">HACS</strong>, search for <strong>HA-MCP</strong>, and <strong class="text-white">Download</strong>. On Home Assistant 2026.11 or newer, open the built-in <strong>Marketplace</strong>: accept its first-run warning, search for <strong>HA-MCP</strong>, and <strong>Install</strong>. The main repository is in the default catalog for both; Marketplace installs and updates need no connected GitHub account or custom repository.</p>
-          <p class="text-slate-300 mb-3">On Home Assistant 2026.7, use the manual install below and select <strong>HA-MCP File &amp; YAML Tools</strong> with an external server. The in-process server requires 2026.8.0 or newer. Earlier Home Assistant versions cannot load the integration.</p>
+          <p class="text-slate-300 mb-3">Open the built-in <strong>Marketplace</strong>: accept its first-run warning, search for <strong>HA-MCP</strong>, and <strong>Install</strong>. The main repository is in the default catalog; installs and updates need no connected GitHub account or custom repository.</p>
+          <p class="text-slate-300 mb-3">The current stable Home Assistant release is officially supported, and the <a href="https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dev-channel.md" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">dev channel</a> usually supports the current beta.</p>
           <p class="text-slate-300 mb-3">After installing, restart Home Assistant. Then open <strong class="text-white">Settings</strong> &gt; <strong class="text-white">Devices &amp; Services</strong> &gt; <strong class="text-white">Add Integration</strong> and search for <strong class="text-white">HA-MCP</strong>, then pick the entry type: <strong class="text-white">HA-MCP Server</strong> (the in-process server &mdash; the recommended install) or <strong class="text-white">HA-MCP File &amp; YAML Tools</strong> (the file/YAML services described above).</p>
-          <p class="text-slate-300"><strong class="text-white">Manual install:</strong> Copy <code class="bg-slate-800 px-1 rounded">custom_components/ha_mcp_tools/</code> from the <a href="https://github.com/homeassistant-ai/ha-mcp" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">repository</a> into your HA config's <code class="bg-slate-800 px-1 rounded">custom_components/</code> directory. Restart Home Assistant, then add the integration as described above.</p>
+          <p class="text-slate-300"><strong class="text-white">Manual install:</strong> Download <code class="bg-slate-800 px-1 rounded">ha_mcp_tools.zip</code> from the <a href="https://github.com/homeassistant-ai/ha-mcp/releases/latest" class="text-blue-400 hover:underline" target="_blank" rel="noopener noreferrer">latest release</a> and extract it into <code class="bg-slate-800 px-1 rounded">custom_components/ha_mcp_tools/</code> in your HA config directory. Don't copy the folder from the repository: files it needs are only in the ZIP. The file <code class="bg-slate-800 px-1 rounded">manifest.json</code> must end up directly in <code class="bg-slate-800 px-1 rounded">ha_mcp_tools</code>. Restart Home Assistant, then add the integration as described above.</p>
         </div>
 
         <div class="faq-item">
@@ -718,13 +634,14 @@ nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code
               </tbody>
             </table>
           </div>
-          <p class="text-slate-400 text-sm mt-3">The component itself is installed through HACS (the Marketplace on Home Assistant 2026.11+) &mdash; search for <strong>HA-MCP</strong> in the catalog (no feature flag required). An AI agent can drive that install with the generic HACS tools; then add the <strong class="text-white">HA-MCP File &amp; YAML Tools</strong> entry from <strong class="text-white">Settings &gt; Devices &amp; Services &gt; Add Integration</strong>.</p>
+          <p class="text-slate-300 mt-3"><code class="bg-slate-800 px-1 rounded">ENABLE_BETA_FEATURES=true</code> must be on as well, otherwise neither flag has an effect. You can also switch all of them on the <a href="#tool-settings-page" class="text-blue-400 hover:underline">settings page</a>.</p>
+          <p class="text-slate-400 text-sm mt-3">The component itself is installed through the Marketplace &mdash; search for <strong>HA-MCP</strong> in the catalog (no feature flag required). An AI agent can drive that install with the generic store tools; then add the <strong class="text-white">HA-MCP File &amp; YAML Tools</strong> entry from <strong class="text-white">Settings &gt; Devices &amp; Services &gt; Add Integration</strong>.</p>
         </div>
 
         <div class="faq-item">
           <h3 class="text-lg font-medium text-white mb-2">Do I still need the app or the webhook proxy if I use the custom component?</h3>
           <p class="text-slate-300"><strong class="text-green-400">No.</strong> The custom component's <strong class="text-white">HA-MCP Server</strong> entry runs the whole ha-mcp server inside Home Assistant and is completely independent of the Home Assistant app. For remote access it registers its own built-in Home Assistant webhook, so you do not need the separate Webhook Proxy app either.</p>
-          <p class="text-slate-400 text-sm mt-2">The app remains a fully supported alternative on Home Assistant OS and Supervised &mdash; pick whichever install you prefer; you never need to run both.</p>
+          <p class="text-slate-400 text-sm mt-2">The app remains a supported alternative on Home Assistant OS and Supervised, together with the component: add its HA-MCP File &amp; YAML Tools entry there. Without it, HA-MCP can do much less. Pick whichever install you prefer; you never need to run both.</p>
         </div>
       </div>
     </section>
@@ -753,7 +670,7 @@ nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code
                 </tr>
                 <tr class="border-b border-slate-800">
                   <td class="py-2"><code class="bg-slate-800 px-1 rounded">HOMEASSISTANT_TOKEN</code></td>
-                  <td class="py-2">Long-lived access token (or <code class="bg-slate-800 px-1 rounded">demo</code>)</td>
+                  <td class="py-2">Long-lived access token from your Home Assistant profile</td>
                   <td class="py-2 text-amber-400">Yes</td>
                 </tr>
                 <tr>
@@ -792,7 +709,7 @@ nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code
             <li><strong>Hard excludes.</strong> <code class="bg-slate-800 px-1 rounded">deny_entity_ids</code> and concrete <code class="bg-slate-800 px-1 rounded">exclude_areas</code> / <code class="bg-slate-800 px-1 rounded">exclude_labels</code> entries always hide a matching entity, even if an allowlist also matches it. These settings represent an explicit conflict resolution: deny/exclude wins.</li>
             <li><strong>Broad filters.</strong> <code class="bg-slate-800 px-1 rounded">exclude_categories</code> hides Home Assistant's <code class="bg-slate-800 px-1 rounded">diagnostic</code> and <code class="bg-slate-800 px-1 rounded">config</code> categories; unknown values are ignored and surfaced as a <code class="bg-slate-800 px-1 rounded">warnings</code> entry on the next read. Set <code class="bg-slate-800 px-1 rounded">exclude_hidden: true</code> to also hide entities marked hidden in Home Assistant. These broad filters apply normally when no allowlist is active.</li>
             <li><strong>Allowlist.</strong> The moment any of <code class="bg-slate-800 px-1 rounded">allow_entity_ids</code> / <code class="bg-slate-800 px-1 rounded">allow_areas</code> / <code class="bg-slate-800 px-1 rounded">allow_labels</code> is non-empty, the filter enters <em>restrict</em> mode: nonmatching entities are hidden, including entities added later. A matching entity is authorized past the broad category, Home Assistant hidden-state, and Assist exposure filters. Hard <code class="bg-slate-800 px-1 rounded">deny_entity_ids</code>, <code class="bg-slate-800 px-1 rounded">exclude_areas</code>, and <code class="bg-slate-800 px-1 rounded">exclude_labels</code> conflicts still win. Leave all three allowlist fields empty to disable restrict mode.</li>
-            <li><strong>Respect Assist exposure.</strong> With <code class="bg-slate-800 px-1 rounded">respect_assist_exposure: true</code> the filter hides entities not effectively exposed to Home Assistant's Assist (<code class="bg-slate-800 px-1 rounded">conversation</code>) assistant, mirroring <code class="bg-slate-800 px-1 rounded">async_should_expose</code> (an explicit per-entity exposure override wins; otherwise, if the instance exposes new entities, the entity's domain and device-class defaults decide). This broad filter is not fetched or applied while an effective allowlist remains active. If an area/label allowlist degrades open because the entity registry is empty and no <code class="bg-slate-800 px-1 rounded">allow_entity_ids</code> are configured, no allow match remains to authorize past Assist, so this filter applies again. Because HA offers no single "effective exposure" API, the decision is reconstructed client-side from two extra websocket reads per search &mdash; the set of entities explicitly exposed to the assistant (<code class="bg-slate-800 px-1 rounded">expose_entity/list</code>, which reports only the <em>exposed</em> ones) and the "expose new entities" flag that drives the default branch; if either read fails the dimension is skipped with a <code class="bg-slate-800 px-1 rounded">warnings</code> note rather than hiding everything. A registry entity's explicit override &mdash; exposed <em>or</em> un-exposed &mdash; is read directly from the entity-registry <code class="bg-slate-800 px-1 rounded">options</code> the registry list already carries, so an explicit un-expose is honored. One residual limit: for an entity that lives only in the state machine (a YAML/template entity with no entity-registry entry), HA surfaces it through <code class="bg-slate-800 px-1 rounded">expose_entity/list</code> only when it is <em>exposed</em>; an explicit un-expose cannot be observed there, so such an entity falls to its domain/device-class default and stays visible (fail-open).</li>
+            <li><strong>Respect Assist exposure.</strong> With <code class="bg-slate-800 px-1 rounded">respect_assist_exposure: true</code> the filter hides entities not effectively exposed to Home Assistant's Assist (<code class="bg-slate-800 px-1 rounded">conversation</code>) assistant, mirroring <code class="bg-slate-800 px-1 rounded">async_should_expose</code> (an explicit per-entity exposure override wins; otherwise, if the instance exposes new entities, the entity's domain and device-class defaults decide). This broad filter is not fetched or applied while an effective allowlist remains active. If an area/label allowlist degrades open because the entity registry is empty and no <code class="bg-slate-800 px-1 rounded">allow_entity_ids</code> are configured, no allow match remains to authorize past Assist, so this filter applies again. With the <code class="bg-slate-800 px-1 rounded">ha_mcp_tools</code> component installed, an entity's exposure is read inside Home Assistant from the settings it stores, an explicit un-expose included. Without the component, the decision is reconstructed client-side from two extra websocket reads per search &mdash; the set of entities explicitly exposed to the assistant (<code class="bg-slate-800 px-1 rounded">expose_entity/list</code>, which reports only the <em>exposed</em> ones) and the "expose new entities" flag that drives the default branch; if either read fails the dimension is skipped with a <code class="bg-slate-800 px-1 rounded">warnings</code> note rather than hiding everything. A registry entity's explicit override &mdash; exposed <em>or</em> un-exposed &mdash; is read directly from the entity-registry <code class="bg-slate-800 px-1 rounded">options</code> the registry list already carries, so an explicit un-expose is honored. One limit without the component: for an entity that lives only in the state machine (a YAML/template entity with no entity-registry entry), HA surfaces it through <code class="bg-slate-800 px-1 rounded">expose_entity/list</code> only when it is <em>exposed</em>; an explicit un-expose cannot be observed there, so such an entity falls to its domain/device-class default and stays visible (fail-open).</li>
           </ul>
           <p class="text-slate-400 text-sm"><code class="bg-slate-800 px-1 rounded">version</code> drives optimistic-concurrency for the settings UI (it bumps on each save so two tabs can't clobber each other); when hand-editing the file, leave it as-is. The config is read live per request, so edits apply on the next call. A missing file leaves the filter off; an <em>invalid</em> one leaves the filter off for search/overview (with a <code class="bg-slate-800 px-1 rounded">warnings</code> note) while enforce-mode safety falls back to the session's last good config &mdash; with none, tool calls are refused until the file is fixed (see <a href="#enforce-mode" class="text-blue-400 hover:underline">Enforce mode</a> below). When the filter is enabled but the registry read degrades, registry-derived dimensions (categories, hidden-state, areas, labels, Assist) are skipped with a <code class="bg-slate-800 px-1 rounded">warnings</code> note; <code class="bg-slate-800 px-1 rounded">deny_entity_ids</code> and <code class="bg-slate-800 px-1 rounded">allow_entity_ids</code>, which need no registry data, still apply.</p>
 
@@ -809,7 +726,7 @@ nohup uvx --from ha-mcp@latest ha-mcp-web &gt; /dev/null 2&gt;&amp;1 &amp;</code
           <p class="text-slate-300 mb-3">One image surface is deliberately <strong>exempt</strong>: <code class="bg-slate-800 px-1 rounded">ha_get_camera_image</code>. A camera the filter does not hide returns physical-world imagery &mdash; a photograph, not a rendering of Home Assistant entity data &mdash; so its frames are not gated (a hidden camera is concealed like any other entity). The residual case is a visible camera whose view happens to include a display showing a hidden entity's state; if a camera can see something sensitive, hide the camera too (denylist or its area).</p>
           <p class="text-slate-300 mb-3"><code class="bg-slate-800 px-1 rounded">ha_get_skill_guide</code> and <code class="bg-slate-800 px-1 rounded">ha_search_tools</code> are always <strong>exempt</strong>: they return bundled docs and tool schemas, never Home Assistant data, and their examples can name an entity_id you have hidden. The developer-mode <code class="bg-slate-800 px-1 rounded">ha_dev_*</code> tools are exempt too: developer mode is a development and testing override that can change settings and replace the running server, and it may bypass entity visibility, so a stored security-policy rule naming a hidden entity_id is returned as written.</p>
           <p class="text-slate-300 mb-3">Another surface is deliberately <strong>exempt by default</strong>: <code class="bg-slate-800 px-1 rounded">ha_report_issue</code>. While <code class="bg-slate-800 px-1 rounded">"restrict_report_issue": false</code>, it bypasses both visibility scans on every call &mdash; not only during a registry failure &mdash; and can return diagnostic fields such as core, app/add-on, recent, and startup logs that contain hidden entity_ids. This keeps the troubleshooting path available when visibility configuration or Home Assistant registry inputs are the problem. Set <code class="bg-slate-800 px-1 rounded">"restrict_report_issue": true</code> to scan and refuse it like other tool reads.</p>
-          <p class="text-slate-300 mb-3">Except for those always-exempt tools and that default diagnostic escape hatch, enforce mode <strong>fails closed</strong>: if the entity registry (or the config file itself) cannot be loaded, the server falls back to the last good read from this session &mdash; and with none available, tool calls are refused rather than risk leaking a restricted entity. If no config can be read, <code class="bg-slate-800 px-1 rounded">ha_report_issue</code> follows its safe unrestricted default; if a last-good config opted it in, it fails closed too. The hidden set is cached for ~30s, so an area/label membership change in Home Assistant can take up to that long to take effect for the area/label dimensions (a config edit in the settings UI applies on the next call).</p>
+          <p class="text-slate-300 mb-3">Except for those always-exempt tools and that default diagnostic escape hatch, enforce mode <strong>fails closed</strong>: if the entity registry (or the config file itself) cannot be loaded, the server falls back to the last good read from this session &mdash; and with none available, tool calls are refused rather than risk leaking a restricted entity. A failing or outdated <code class="bg-slate-800 px-1 rounded">ha_mcp_tools</code> component gets no such fallback: that state can last, so tool calls are refused with the component's own error. If no config can be read, <code class="bg-slate-800 px-1 rounded">ha_report_issue</code> follows its safe unrestricted default; if a last-good config opted it in, it fails closed too. The hidden set is cached for ~30s, so an area/label membership change in Home Assistant can take up to that long to take effect for the area/label dimensions (a config edit in the settings UI applies on the next call).</p>
           <p class="text-slate-300 mb-3">Because refuse-on-contact applies to the <em>whole</em> hidden set, broad hide dimensions make refusals frequent: with the default <code class="bg-slate-800 px-1 rounded">diagnostic</code>/<code class="bg-slate-800 px-1 rounded">config</code> category excludes still active, any log, automation, or dashboard read that mentions a diagnostic entity is refused wholesale. Enforce mode works best with a <em>targeted</em> deny &mdash; the private areas, labels, or entity_ids you actually need concealed &mdash; rather than broad decluttering dimensions.</p>
           <p class="text-slate-400 text-sm"><strong class="text-slate-300">Honest residual limits.</strong> This is a strong barrier against <em>incidental</em> exposure, not a cryptographic guarantee. A Jinja template (or code) that <em>derives</em> a hidden entity's state without ever naming its entity_id &mdash; e.g. <code class="bg-slate-800 px-1 rounded">{`{{ states | selectattr('state','eq','on') | list | count }}`}</code> &mdash; cannot be caught by a text scan. Treat enforce mode as robust protection against an agent stumbling onto hidden entities, not as a boundary against an adversarial prompt author who is deliberately trying to exfiltrate a hidden entity's state.</p>
         </div>

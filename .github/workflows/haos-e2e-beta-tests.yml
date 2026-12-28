@@ -141,6 +141,10 @@ jobs:
           # Full history so merge-ref git operations resolve cleanly.
           fetch-depth: 0
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
+
       - name: Resolve current beta OS, Supervisor, and Core versions
         id: versions
         run: |
@@ -213,10 +217,10 @@ jobs:
             --output /tmp/haos-beta-test-image.qcow2
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.7"
+          version: "0.13.11"
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -246,17 +250,53 @@ jobs:
         # parallel run excludes them; a single-worker phase runs them after,
         # when nothing else can be in flight.
         run: |
+          # Each phase sets its own -m and worker count, and pytest keeps the
+          # last of either, so the dispatch arguments may not set them. The
+          # loop splits them as the pytest commands below do, and reads a
+          # short-option cluster such as -vn2 the way pytest does. An @file
+          # argument would add options the loop cannot see.
+          set -f
+          # shellcheck disable=SC2086
+          for argument in $PYTEST_ARGS; do
+            case "$argument" in
+              @*|--markexpr*|--numprocesses*) refused=$argument ;;
+              --*) ;;
+              -?*)
+                cluster=${argument#-}
+                while [ -n "$cluster" ]; do
+                  case "$cluster" in
+                    [mn]*) refused=$argument; break ;;
+                    # These take a value: the rest of the cluster is that value.
+                    [cokprW]*) break ;;
+                  esac
+                  cluster=${cluster#?}
+                done ;;
+            esac
+            if [ -n "${refused:-}" ]; then
+              echo "::error::pytest_args cannot set $refused here; narrow with -k or pytest_paths."
+              exit 1
+            fi
+          done
+          # pytest_paths may hold filename patterns, expanded after cd tests.
+          set +f
           cd tests
           # Inputs are data, intentionally word-split into pytest arguments.
           # shellcheck disable=SC2086
           uv run pytest $PYTEST_PATHS \
-            -n2 --dist loadscope -v --tb=short --maxfail=0 \
-            -m "not addon_disruptive" $PYTEST_ARGS
+            -n2 --dist loadscope -v --tb=short \
+            -m "not addon_disruptive" $PYTEST_ARGS || parallel=$?
+          # Exit 5 is an empty selection: a -k can pick only disruptive tests,
+          # or none. Either phase may be empty, not both.
+          [ "${parallel:-0}" -eq 0 ] || [ "$parallel" -eq 5 ] || exit "$parallel"
           # shellcheck disable=SC2086
           uv run pytest $PYTEST_PATHS \
-            -n0 -v --tb=short --maxfail=0 \
-            -m addon_disruptive $PYTEST_ARGS \
-            || { rc=$?; [ "$rc" -eq 5 ] && echo "no disruptive tests in selection"; [ "$rc" -eq 5 ]; }
+            -n0 -v --tb=short \
+            -m addon_disruptive $PYTEST_ARGS || serial=$?
+          [ "${serial:-0}" -eq 0 ] || [ "$serial" -eq 5 ] || exit "$serial"
+          if [ "${parallel:-0}" -eq 5 ] && [ "${serial:-0}" -eq 5 ]; then
+            echo "::error::The selection matched no tests."
+            exit 5
+          fi
         env:
           HAMCP_ENV_FILE: "tests/.env.test"
           HAOS_TEST_IMAGE_PATH: /tmp/haos-beta-test-image.qcow2
@@ -267,10 +307,6 @@ jobs:
           PYTEST_PATHS: ${{ github.event.inputs.pytest_paths || 'src/e2e/' }}
           PYTEST_ARGS: ${{ github.event.inputs.pytest_args }}
           HAOS_EXPECTED_CORE_VERSION: ${{ steps.versions.outputs.core_version }}
-          # Feeds _conftest_haos.py's HACS token injection (qcow2 pre-boot edit)
-          # so HACS repo adds don't hit the unauthenticated shared-IP
-          # GitHub rate limit — the recurring HACS-install flake.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract HAOS + app diagnostics from booted qcow2 (always)
         if: always()
@@ -341,10 +377,9 @@ jobs:
             cat "$outdir/config.yaml" || true
           done
           ls -laR /tmp/haos-inaddon-beta-diagnostics/ || true
-          # The HACS token injection (_conftest_haos.py pre-boot edit) puts GITHUB_TOKEN
-          # into core.config_entries inside the extracted storage.tar files.
-          # Redact them (fail-closed: an unredactable tar is deleted) so no
-          # credential persists into the downloadable artifact.
+          # Redact credential values in core.config_entries inside the
+          # extracted storage.tar files (fail-closed: an unredactable tar is
+          # deleted) so no credential persists into the downloadable artifact.
           python3 scripts/redact_diagnostics_secrets.py /tmp/haos-inaddon-beta-diagnostics
 
       - name: Upload HAOS inaddon diagnostics
@@ -381,6 +416,10 @@ jobs:
           submodules: true
           # Full history so merge-ref git operations resolve cleanly.
           fetch-depth: 0
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "${{ env.PYTHON_VERSION }}"
 
       - name: Resolve current beta OS, Supervisor, and Core versions
         id: versions
@@ -455,10 +494,10 @@ jobs:
             --output /tmp/haos-beta-test-image.qcow2
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # renovate: datasource=github-releases depName=astral-sh/uv
-          version: "0.13.7"
+          version: "0.13.11"
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -472,22 +511,20 @@ jobs:
       - name: Run full E2E suite against the HAOS embedded server
         # HAOS_TEST_MODE=embedded flips conftest.py's HAOS dispatch into the
         # embedded branch: pre-boot it stages the feature-flag override next to
-        # the wheel staging, then the session fixture enables the baked-disabled
+        # the component staging, then the session fixture enables the baked-disabled
         # in-process server entry once, waits for the in-process server's webhook, and
         # mcp_client drives that webhook for the whole suite. external_only tests
         # (out-of-process server unreachable by test-process env/monkeypatch) and
         # the self-referential haos_only embedded smoke module skips automatically.
         #
         # -n2 --dist loadscope: same per-worker QEMU/overlay parallelism as the
-        # other HAOS lanes (#1350); --maxfail=0 overrides
-        # pyproject.toml's --maxfail=3
-        # so triage sees the full failure surface.
+        # other HAOS lanes (#1350).
         run: |
           cd tests
           # Inputs are data, intentionally word-split into pytest arguments.
           # shellcheck disable=SC2086
           uv run pytest $PYTEST_PATHS \
-            -n2 --dist loadscope -v --tb=short --maxfail=0 $PYTEST_ARGS
+            -n2 --dist loadscope -v --tb=short $PYTEST_ARGS
         env:
           HAMCP_ENV_FILE: "tests/.env.test"
           HAOS_TEST_IMAGE_PATH: /tmp/haos-beta-test-image.qcow2
@@ -498,10 +535,6 @@ jobs:
           HAOS_EXPECTED_CORE_VERSION: ${{ steps.versions.outputs.core_version }}
           PYTEST_PATHS: ${{ github.event.inputs.pytest_paths || 'src/e2e/' }}
           PYTEST_ARGS: ${{ github.event.inputs.pytest_args }}
-          # Feeds _conftest_haos.py's HACS token injection (qcow2 pre-boot edit) so HACS
-          # repo adds don't hit the unauthenticated shared-IP GitHub rate limit —
-          # the recurring HACS-install flake.
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract HA diagnostics from booted qcow2 (always)
         if: always()
@@ -555,10 +588,9 @@ jobs:
             cat "$outdir/config-dir-listing.txt" || true
           done
           ls -laR /tmp/haos-embedded-beta-diagnostics/ || true
-          # The HACS token injection (_conftest_haos.py pre-boot edit) puts GITHUB_TOKEN
-          # into core.config_entries inside the extracted storage.tar files.
-          # Redact them (fail-closed: an unredactable tar is deleted) so no
-          # credential persists into the downloadable artifact.
+          # Redact credential values in core.config_entries inside the
+          # extracted storage.tar files (fail-closed: an unredactable tar is
+          # deleted) so no credential persists into the downloadable artifact.
           python3 scripts/redact_diagnostics_secrets.py /tmp/haos-embedded-beta-diagnostics
 
       - name: Upload HAOS embedded diagnostics

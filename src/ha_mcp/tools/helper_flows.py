@@ -1,4 +1,5 @@
-"""The helper types Home Assistant creates through a config flow, read from Core.
+"""Home Assistant's helper types, read from Core: its config-flow helpers
+(cached) and its storage helpers.
 
 ``flow_handlers?type=helper`` lists Core's own helper flows plus custom
 integrations of ``integration_type: "helper"`` — the list the HA UI offers under
@@ -22,16 +23,16 @@ from ..client.rest_client import (
     HomeAssistantConnectionError,
 )
 from ..errors import ErrorCode, create_error_response
-from .config_helpers.schemas import SIMPLE_HELPER_TYPES
 from .helpers import exception_to_structured_error, raise_tool_error
 
 _TTL_SECONDS = 300.0
 _Cache = weakref.WeakKeyDictionary[Any, tuple[float, frozenset[str]]]
 _CACHE: _Cache = weakref.WeakKeyDictionary()
 _CORE_CACHE: _Cache = weakref.WeakKeyDictionary()
+_HELPER_CACHE: _Cache = weakref.WeakKeyDictionary()
 
 
-async def _fetch_helper_flow_types(client: Any) -> frozenset[str]:
+async def fetch_helper_flow_types(client: Any) -> frozenset[str]:
     domains = await client._request(
         "GET", "/config/config_entries/flow_handlers", params={"type": "helper"}
     )
@@ -45,31 +46,43 @@ async def _fetch_helper_flow_types(client: Any) -> frozenset[str]:
     return frozenset(str(domain) for domain in domains)
 
 
-async def _fetch_core_helper_domains(client: Any) -> frozenset[str]:
-    """Core's own helper flows: the ``core.helper`` domains of
-    ``integration/descriptions``, the frontend's integration catalog.
+async def integration_descriptions(client: Any) -> dict[str, Any]:
+    """Core's ``integration/descriptions``, the frontend's integration catalog.
 
     The command is admin-only, and only a REST 401 latches the client's
     refused-admin-route flag, so the token is checked first: a non-admin
     token is refused here, which is what tells the search to name the token.
+    Core's refusal raises as ``HomeAssistantCommandError`` with Core's code.
     """
     if await client.token_is_admin() is False:
         raise HomeAssistantAdminRequiredError(
             "integration/descriptions is admin-only in Home Assistant and this "
             "token's user is not an administrator"
         )
-    answer = await client.send_websocket_message({"type": "integration/descriptions"})
-    result = answer.get("result") if isinstance(answer, dict) else None
-    helpers = (
-        (result or {}).get("core", {}).get("helper")
-        if isinstance(result, dict)
-        else None
-    )
-    if not isinstance(helpers, dict):
+    result = await client.run_ws_command({"type": "integration/descriptions"})
+    if not isinstance(result, dict) or not isinstance(
+        (result.get("core") or {}).get("helper"), dict
+    ):
         raise HomeAssistantConnectionError(
             "integration/descriptions returned an unexpected response shape: "
-            f"{answer!r}"[:300]
+            f"{result!r}"[:300]
         )
+    return result
+
+
+async def _fetch_helper_integration_domains(client: Any) -> frozenset[str]:
+    described = await integration_descriptions(client)
+    return frozenset(
+        str(domain)
+        for side in ("core", "custom")
+        for domain in described[side]["helper"]
+    )
+
+
+async def _fetch_core_helper_domains(client: Any) -> frozenset[str]:
+    """Core's own helper integrations: the ``core.helper`` domains of
+    ``integration/descriptions``, with or without a config flow."""
+    helpers = (await integration_descriptions(client))["core"]["helper"]
     return frozenset(str(domain) for domain in helpers)
 
 
@@ -99,11 +112,19 @@ async def _read(
 
 async def helper_flow_types(client: Any, *, refresh: bool = False) -> frozenset[str]:
     """The helper types the connected Home Assistant offers as config flows."""
-    return await _read(_CACHE, _fetch_helper_flow_types, client, refresh=refresh)
+    return await _read(_CACHE, fetch_helper_flow_types, client, refresh=refresh)
+
+
+async def helper_integration_domains(client: Any) -> frozenset[str]:
+    """Every helper integration, Home Assistant's own and the custom ones."""
+    return await _read(
+        _HELPER_CACHE, _fetch_helper_integration_domains, client, refresh=False
+    )
 
 
 async def core_helper_domains(client: Any) -> frozenset[str]:
-    """The helper flows that are Home Assistant's own, not a custom integration's."""
+    """The helper integrations that are Home Assistant's own, not a custom
+    integration's."""
     return await _read(_CORE_CACHE, _fetch_core_helper_domains, client, refresh=False)
 
 
@@ -120,9 +141,14 @@ async def require_helper_type(client: Any, helper_type: str, *also: str) -> None
     """Refuse a helper_type that is neither a storage helper, one of ``also``,
     nor a helper flow this Home Assistant lists. A failed read of that list is
     raised as a structured tool error, never as the raw exception."""
-    if helper_type in SIMPLE_HELPER_TYPES or helper_type in also:
+    if helper_type in also:
         return
     try:
+        from .component_helper_collections import storage_helper_types  # import cycle
+
+        storage_types = await storage_helper_types(client)
+        if helper_type in storage_types:
+            return
         flow_types = await listed_helper_flows(client, helper_type)
     except ToolError:
         raise
@@ -135,11 +161,11 @@ async def require_helper_type(client: Any, helper_type: str, *also: str) -> None
             },
         )
     if helper_type not in flow_types:
-        _raise_unknown_helper_type(helper_type, flow_types)
+        _raise_unknown_helper_type(helper_type, flow_types, storage_types)
 
 
 def _raise_unknown_helper_type(
-    helper_type: str, flow_types: frozenset[str]
+    helper_type: str, flow_types: frozenset[str], storage_types: frozenset[str]
 ) -> NoReturn:
     raise_tool_error(
         create_error_response(
@@ -148,8 +174,9 @@ def _raise_unknown_helper_type(
             "nor one of the helper flows this Home Assistant lists.",
             context={"helper_type": helper_type},
             suggestions=[
-                "Storage helpers: " + ", ".join(sorted(SIMPLE_HELPER_TYPES)),
+                "Storage helpers: " + ", ".join(sorted(storage_types)),
                 "Helper flows on this instance: " + ", ".join(sorted(flow_types)),
+                "Zones: ha_get_zone, ha_set_zone and ha_remove_zone",
             ],
         )
     )

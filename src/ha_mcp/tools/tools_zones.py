@@ -15,39 +15,27 @@ from ha_mcp._vendor.fastmcp.tools import tool
 
 from ..backup_helper_target import stored_target
 from ..client.rest_client import (
-    _NO_ANSWER_ERRORS,
     HomeAssistantAPIError,
-    HomeAssistantAuthError,
     HomeAssistantCommandError,
-    HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
-from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from .auto_backup import with_auto_backup
-from .component_api import (
-    component_supports,
-    get_component_caps,
-    invalidate_caps,
-    is_unknown_command,
-)
-from .config_helpers.create import _execute_create_simple_helper
-from .config_helpers.update import _execute_update_simple_helper
+from .config_helpers.create import _created_entity_id
+from .config_helpers.icon_route import note_hidden_icon
+from .core_refusals import failure_text, raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
     register_tool_methods,
     validate_identifier_not_empty,
-    ws_failure_code,
 )
 from .tool_hints import read_only_hints, write_hints
-from .ws_waiters import wait_for_entity_removed
+from .ws_waiters import verify_entity_removed
+from .zone_home import HOME_ZONE, send_zone_write, write_home_zone
 
 logger = logging.getLogger(__name__)
-
-# The zone state attributes that say who is in the zone.
-_OCCUPANCY_ATTRS = ("persons", "device_trackers")
 
 
 def _build_zone_result(
@@ -55,12 +43,11 @@ def _build_zone_result(
 ) -> dict[str, Any]:
     """Assemble the ha_get_zone response from a list of zone records.
 
-    Shared by the legacy ``zone/list`` path and the component ``helpers_list``
-    path so the two produce an identical envelope. Without ``zone_id`` returns
-    the full list; with one (a zone_id or an entity_id), returns that single
-    zone or raises RESOURCE_NOT_FOUND. ``gaps`` names parts of the listing that
-    could not be read: they become warnings, and a zone missing from such a
-    listing is a read failure, not an absent zone.
+    Without ``zone_id`` returns the full list; with one (a zone_id or an
+    entity_id), returns that single zone or raises RESOURCE_NOT_FOUND. ``gaps``
+    names parts of the listing that could not be read: they become warnings,
+    and a zone missing from such a listing is a read failure, not an absent
+    zone.
     """
     if zone_id is None:
         response: dict[str, Any] = {
@@ -109,29 +96,15 @@ def _build_zone_result(
     return response
 
 
-def _shape_component_zone_record(rec: dict[str, Any]) -> dict[str, Any]:
-    """Map one component ``helpers_list`` zone record onto the legacy zone row.
-
-    The component supplies each zone entity's config as ``config``: the stored
-    body for a storage zone, and the YAML or core-configuration body for the
-    YAML and home zones that ``zone/list`` omits. The row is that body plus
-    ``entity_id`` and an ``editable`` / ``source`` discriminator.
-    """
-    config = rec.get("config")
-    out: dict[str, Any] = dict(config) if isinstance(config, dict) else {}
-    # The component reads each zone entity's _config, so a zone outside the
-    # storage (the home zone, a YAML zone) shows as one without a storage id.
-    # Without a _config it falls back to the state attributes and fills the
-    # storage id in; Core's editable attribute then marks a YAML zone.
-    storage_id = rec.get("storage_id")
-    is_yaml = storage_id is None or out.get("editable") is False
-    # Storage zones keep their storage id (the key ha_get_zone matches on);
-    # YAML zones get their object_id so they can still be fetched by zone_id.
-    out["id"] = storage_id if storage_id is not None else rec.get("object_id")
-    out["entity_id"] = rec.get("entity_id")
-    out["editable"] = not is_yaml
-    out["source"] = "yaml" if is_yaml else "storage"
-    return out
+def _is_settings_home(state: Any) -> bool:
+    """Whether a state is the home zone of the general settings. A YAML zone
+    named Home takes the entity_id zone.home in its place; Core's ``editable``
+    attribute is false for a YAML zone and true for its own home zone."""
+    return (
+        isinstance(state, dict)
+        and state.get("entity_id") == HOME_ZONE
+        and (state.get("attributes") or {}).get("editable") is True
+    )
 
 
 def _with_registry_icons(
@@ -149,30 +122,48 @@ def _with_registry_icons(
     ]
 
 
-def _with_occupancy(
+def _with_state(
     rows: list[dict[str, Any]], states: list[dict[str, Any]]
 ) -> list[dict[str, Any]]:
-    """The rows with who is in each zone, from the zone entity's state: Core
-    puts it there for every zone, stored or not, as the Map panel shows it."""
-    occupancy = {
-        s.get("entity_id"): {
-            key: attrs[key] for key in _OCCUPANCY_ATTRS if key in attrs
-        }
-        for s in states
-        if isinstance(s, dict) and isinstance(attrs := s.get("attributes"), dict)
-    }
-    return [{**row, **occupancy.get(row.get("entity_id"), {})} for row in rows]
+    """The rows with their zone entity's state (how many persons are in it)
+    and each state attribute the row does not already hold (who is in it among
+    them), as Core serves them for every zone, stored or not. A stored zone
+    takes no ``icon`` from there: a registry override would read as stored."""
+    served = {s.get("entity_id"): s for s in states if isinstance(s, dict)}
+    shown = []
+    for row in rows:
+        state = served.get(row.get("entity_id"))
+        if state is None:
+            shown.append(row)
+            continue
+        attributes = dict(state.get("attributes") or {})
+        if row["source"] == "storage":
+            attributes.pop("icon", None)
+        shown.append({**attributes, **row, "state": state.get("state")})
+    return shown
 
 
-def _shape_component_zone_rows(result: dict[str, Any]) -> list[dict[str, Any]]:
-    """Reshape the component's zone ``helpers_list`` result into legacy rows."""
-    raw = result.get("helpers")
-    records = raw if isinstance(raw, list) else []
-    return [
-        _shape_component_zone_record(rec)
-        for rec in records
-        if isinstance(rec, dict) and rec.get("helper_type") == "zone"
-    ]
+def _rows_outside_storage(
+    states: list[dict[str, Any]], stored_entities: set[str]
+) -> list[dict[str, Any]]:
+    """A row for each zone state no stored zone has: the home zone and the YAML
+    zones, which ``zone/list`` leaves out."""
+    rows = []
+    for state in states:
+        entity_id = state.get("entity_id", "") if isinstance(state, dict) else ""
+        if not entity_id.startswith("zone.") or entity_id in stored_entities:
+            continue
+        object_id = entity_id.split(".", 1)[1]
+        rows.append(
+            {
+                "name": (state.get("attributes") or {}).get("friendly_name", object_id),
+                "id": object_id,
+                "entity_id": entity_id,
+                "editable": False,
+                "source": "home" if _is_settings_home(state) else "yaml",
+            }
+        )
+    return rows
 
 
 class ZoneTools:
@@ -202,15 +193,24 @@ class ZoneTools:
         Without a zone_id: Lists all Home Assistant zones with their coordinates and radius.
         With a zone_id: Returns detailed configuration for a specific zone.
 
+        WHEN NOT TO USE:
+        - Which zone a person or tracker is in: ha_get_state.
+        - Finding entities by name, area or label: ha_search.
+
         EXAMPLES:
         - List all zones: ha_get_zone()
         - Get specific zone: ha_get_zone(zone_id="office")
         - Same zone by entity_id: ha_get_zone(zone_id="zone.office")
 
-        Zones outside the zone storage, the home zone (from the general
-        settings) and YAML zones, are listed with ``editable=false`` /
-        ``source="yaml"``; editable means ha_set_zone and ha_remove_zone can
-        change the zone. Each zone carries its entity_id.
+        Each zone carries its entity_id and a ``source``: ``storage`` (a zone
+        ha_set_zone and ha_remove_zone change, ``editable=true``), ``home``
+        (the home zone, from the general settings) or ``yaml``, both
+        ``editable=false``. The home zone's latitude, longitude and radius
+        can be changed with ha_set_zone; a YAML zone cannot be changed.
+
+        Each zone also carries its zone entity's ``state`` (how many persons
+        are in it) and the attributes of that state (``persons`` and
+        ``device_trackers`` among them) as Home Assistant serves them.
 
         A stored zone's ``icon`` is the one stored in the zone, which the
         Zones editor shows. ``entity_icon`` is an icon override in the zone
@@ -218,17 +218,8 @@ class ZoneTools:
         Set or clear the override with ha_set_entity.
         """
         try:
-            # Prefer the ha_mcp_tools component's helpers_list, one call for
-            # storage and YAML zones. Without it, Core's zone/list (storage
-            # only) is joined with the registry and the YAML zones' states;
-            # the fallback taxonomy lives in ``_get_zone_via_component``.
-            caps = await get_component_caps(self._client)
-            if component_supports(caps, "helpers_list"):
-                component_response = await self._get_zone_via_component(zone_id)
-                if component_response is not None:
-                    return component_response
-
-            return await self._legacy_zone_result(zone_id)
+            rows, gaps = await self._zone_rows()
+            return _build_zone_result(rows, zone_id, gaps)
 
         except ToolError:
             raise
@@ -239,166 +230,22 @@ class ZoneTools:
                 context={"zone_id": zone_id},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                     "Use ha_get_zone() without zone_id to see all available zones",
                 ],
             )
             return None  # unreachable: exception_to_structured_error always raises
 
-    async def _get_zone_via_component(
-        self, zone_id: str | None
-    ) -> dict[str, Any] | None:
-        """Serve ha_get_zone from the component's helpers_list; ``None`` ⇒ legacy.
+    async def _zone_rows(self) -> tuple[list[dict[str, Any]], list[str]]:
+        """Every zone, and the parts of the listing that could not be read.
 
-        Error taxonomy mirrors ``_list_helpers_via_component`` in
-        tools_config_helpers (§ 4). ``zone`` is always in the collection
-        universe, so there is a legacy fallback for every failure:
-
-        - ``unknown_command`` (cached caps went stale after a component
-          downgrade): invalidate the caps and return ``None`` so the caller
-          serves the legacy listing, silently.
-        - any other ``HomeAssistantCommandError`` / ``HomeAssistantCommandTimeout``:
-          serve the result from the legacy listing, append a ``warnings[]``
-          entry, and ``log.warning``.
-        - a response that does not authoritatively enumerate ``zone`` (an older
-          component with no ``covered_types``): fall back to legacy silently.
-        - ``HomeAssistantConnectionError`` (pooled-WS drop or a failed (re)connect
-          in ``get_websocket_client()``): served from the legacy listing (its
-          reads ride the ``send_websocket_message`` bridge, so a transport
-          failure surfaces there as a structured error or a listing gap rather
-          than dying identically), with a ``warnings[]`` entry + ``log.warning``.
-          A token HA rejects (``HomeAssistantAuthError``) takes this branch too,
-          but the legacy reads use the same token and fail with it.
+        Core's ``zone/list`` serves the stored zones, and the registry links
+        each to its entity (its ``unique_id`` is the zone_id); a zone state
+        without such an entry is the home zone's or a YAML zone's.
         """
         try:
-            raw = await self._send_component_zone_list()
-        except (HomeAssistantCommandError, HomeAssistantCommandTimeout) as exc:
-            if is_unknown_command(exc):
-                invalidate_caps(self._client)
-                return None
-            response = await self._legacy_zone_result(zone_id)
-            response.setdefault("warnings", []).append(
-                f"component zone listing failed ({exc}); served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/helpers_list (zone) failed; fell back to legacy: %r",
-                exc,
-            )
-            return response
-        except Exception as exc:  # noqa: BLE001
-            response = await self._legacy_zone_result(zone_id)
-            response.setdefault("warnings", []).append(
-                f"component zone listing connection error ({exc}); "
-                "served via legacy path"
-            )
-            logger.warning(
-                "ha_mcp_tools/helpers_list (zone) connection error; "
-                "fell back to legacy: %r",
-                exc,
-            )
-            return response
-        result = raw.get("result") or {}
-        covered = result.get("covered_types")
-        if not (isinstance(covered, list) and "zone" in covered):
-            # The component did not authoritatively enumerate zones (older
-            # component with no covered_types): don't trust its list — fall back
-            # to the legacy listing silently.
-            return None
-        rows = _shape_component_zone_rows(result)
-        try:
-            entries, registry_error = await self._zone_registry()
-        except HomeAssistantConnectionError as exc:
-            entries, registry_error = [], str(exc)
-        states_error = None
-        try:
-            states = await self._zone_states(
-                [row["entity_id"] for row in rows if row.get("entity_id")]
-            )
-        except (HomeAssistantAPIError, HomeAssistantConnectionError) as exc:
-            states, states_error = [], str(exc)
-        # The listing is complete without the registry and the states; only
-        # their icons and persons are missing.
-        rows = _with_occupancy(_with_registry_icons(rows, entries), states)
-        response = _build_zone_result(rows, zone_id)
-        if registry_error:
-            response.setdefault("warnings", []).append(
-                f"Icons set in the entity registry are missing: {registry_error}"
-            )
-        if states_error:
-            response.setdefault("warnings", []).append(
-                f"Who is in each zone (persons) is missing: {states_error}"
-            )
-        return response
-
-    async def _component_ws(self) -> Any:
-        """The per-client WebSocket the component commands go over."""
-        return await get_websocket_client(
-            url=self._client.base_url,
-            token=self._client.token,
-            verify_ssl=getattr(self._client, "verify_ssl", None),
-        )
-
-    async def _send_component_zone_list(self) -> dict[str, Any]:
-        """Send one ``ha_mcp_tools/helpers_list`` zone query over the per-client WS."""
-        ws = await self._component_ws()
-        result: dict[str, Any] = await ws.send_command(
-            "ha_mcp_tools/helpers_list",
-            helper_types=["zone"],
-            include_flow_helpers=False,
-        )
-        return result
-
-    async def _zone_states(self, entity_ids: list[str]) -> list[dict[str, Any]]:
-        """The zones' states through the component's targeted read, or every
-        state when the component has no ``states`` command or it fails."""
-        caps = await get_component_caps(self._client)
-        if component_supports(caps, "states"):
-            try:
-                ws = await self._component_ws()
-                raw = await ws.send_command(
-                    "ha_mcp_tools/states", entity_ids=entity_ids
-                )
-                found = (raw.get("result") or {}).get("states")
-                if isinstance(found, dict):
-                    return list(found.values())
-                logger.warning("ha_mcp_tools/states returned a malformed payload")
-            # A raw socket reset reaches here unwrapped (send_command keeps
-            # writes at-most-once), and every state is still readable.
-            except (HomeAssistantCommandError, *_NO_ANSWER_ERRORS) as exc:
-                if is_unknown_command(exc):
-                    invalidate_caps(self._client)
-                logger.warning(
-                    "ha_mcp_tools/states failed; reading all states: %r", exc
-                )
-        states: list[dict[str, Any]] = await self._client.get_states()
-        return states
-
-    async def _legacy_zone_result(self, zone_id: str | None) -> dict[str, Any]:
-        """Serve ha_get_zone from Core's own commands."""
-        rows, gaps = await self._legacy_zone_rows()
-        return _build_zone_result(rows, zone_id, gaps)
-
-    async def _legacy_zone_rows(self) -> tuple[list[dict[str, Any]], list[str]]:
-        """Storage zones from Core's ``zone/list``, then every other zone state.
-
-        A storage row is the stored body with its registry icon; the home
-        zone's and YAML zones' rows are their state attributes, with
-        ``friendly_name`` as ``name``. Every row carries who is in the zone
-        (``persons``, ``device_trackers``) from its state, ``entity_id``,
-        ``editable`` and ``source``, like the component's. The registry links a
-        storage zone to its entity (its ``unique_id`` is the zone_id); a zone
-        state without such an entry is not stored. Returns the rows and the
-        parts that could not be read.
-        """
-        result = await self._client.send_websocket_message({"type": "zone/list"})
-        if not result.get("success"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    result.get("error", "Failed to get zones"),
-                    context={},
-                )
-            )
+            stored = await self._client.run_ws_command({"type": "zone/list"})
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal("Failed to list zones", refusal)
         entries, registry_error = await self._zone_registry()
         entity_ids = {e["unique_id"]: e["entity_id"] for e in entries}
         rows = [
@@ -408,61 +255,39 @@ class ZoneTools:
                 "editable": True,
                 "source": "storage",
             }
-            for item in result.get("result") or []
-            if isinstance(item, dict)
+            for item in stored
         ]
-        rows = _with_registry_icons(rows, entries)
         if registry_error:
             # Without the registry no zone state can be told apart from a stored zone.
             return rows, [
-                "Zone entity_ids, icons set in the entity registry, and zones "
-                f"outside the zone storage such as 'home', are missing: {registry_error}"
+                (
+                    "Zone entity_ids and states, icons set in the entity registry, "
+                    "and zones outside the zone storage such as 'home', are "
+                    f"missing: {registry_error}"
+                )
             ]
+        rows = _with_registry_icons(rows, entries)
         try:
             states = await self._client.get_states()
         except (HomeAssistantAPIError, HomeAssistantConnectionError) as exc:
             return rows, [
-                "Zones outside the zone storage such as 'home', and who is in "
-                f"each zone, are missing: {exc}"
+                (
+                    "Zones outside the zone storage such as 'home', and each zone's "
+                    f"state, are missing: {exc}"
+                )
             ]
-        rows = _with_occupancy(rows, states)
-        stored = set(entity_ids.values())
-        for state in states:
-            entity_id = state.get("entity_id", "") if isinstance(state, dict) else ""
-            if not entity_id.startswith("zone.") or entity_id in stored:
-                continue
-            attrs = dict(state.get("attributes") or {})
-            object_id = entity_id.split(".", 1)[1]
-            name = attrs.pop("friendly_name", object_id)
-            rows.append(
-                {
-                    **attrs,
-                    "name": name,
-                    "id": object_id,
-                    "entity_id": entity_id,
-                    "editable": False,
-                    "source": "yaml",
-                }
-            )
-        return rows, []
+        rows += _rows_outside_storage(states, set(entity_ids.values()))
+        return _with_state(rows, states), []
 
     async def _zone_registry(self) -> tuple[list[dict[str, Any]], str | None]:
         """The zone integration's registry entries, or the reason they are missing."""
-        listed = await self._client.send_websocket_message(
-            {"type": "config/entity_registry/list"}
-        )
-        if not listed.get("success"):
-            return [], (
-                "the entity registry could not be read: "
-                f"{listed.get('error', 'Unknown error')}"
+        try:
+            entries = await self._client.run_ws_command(
+                {"type": "config/entity_registry/list"}
             )
-        return [
-            e
-            for e in listed.get("result") or []
-            if isinstance(e, dict)
-            and e.get("platform") == "zone"
-            and e.get("unique_id")
-        ], None
+        except HomeAssistantCommandError as refusal:
+            return [], f"the entity registry could not be read: {failure_text(refusal)}"
+        return [e for e in entries if e.get("platform") == "zone"], None
 
     async def _zone_state(self, entity_id: str) -> dict[str, Any] | None:
         try:
@@ -481,9 +306,12 @@ class ZoneTools:
             )
         return state
 
-    async def _resolve_zone(self, zone_id: str) -> tuple[str | None, str]:
+    async def _resolve_zone(
+        self, zone_id: str, *, allow_home: bool = False
+    ) -> tuple[str | None, str | None]:
         """The entity_id and storage zone_id of a stored zone, given its
-        entity_id or zone_id.
+        entity_id or zone_id; with ``allow_home``, ``(zone.home, None)`` for
+        the home zone, which is not stored.
 
         Resolved as ``stored_target`` resolves it, and so as the zone backups
         do: a bare ``zone_id`` is a storage id from ``zone/list``, and
@@ -494,15 +322,11 @@ class ZoneTools:
         home zone and YAML zones are not in the storage; Core gives them no
         ``unique_id``, so they have no registry entry.
         """
-        listed = await self._client.send_websocket_message({"type": "zone/list"})
-        if not listed.get("success"):
-            raise_tool_error(
-                create_error_response(
-                    ErrorCode.SERVICE_CALL_FAILED,
-                    f"Could not find zone {zone_id}: "
-                    f"{listed.get('error', 'Failed to get zones')}",
-                    context={"zone_id": zone_id},
-                )
+        try:
+            zones = await self._client.run_ws_command({"type": "zone/list"})
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(
+                f"Could not find zone {zone_id}", refusal, {"zone_id": zone_id}
             )
         entries, registry_error = await self._zone_registry()
         if registry_error:
@@ -513,7 +337,7 @@ class ZoneTools:
                     context={"zone_id": zone_id},
                 )
             )
-        stored = {str(zone.get("id")) for zone in listed.get("result") or []}
+        stored = {str(zone["id"]) for zone in zones}
         storage_id, entity = stored_target("zone", zone_id, stored, entries)
         if storage_id in stored:
             return entity, storage_id
@@ -521,18 +345,26 @@ class ZoneTools:
         # A registry entry links a stored zone, so only a state without one is
         # a YAML or the home zone.
         linked = any(entry.get("entity_id") == entity_id for entry in entries)
-        if not linked and await self._zone_state(entity_id) is not None:
+        state = None if linked else await self._zone_state(entity_id)
+        if allow_home and _is_settings_home(state):
+            return entity_id, None
+        if _is_settings_home(state):
             raise_tool_error(
                 create_error_response(
                     ErrorCode.RESOURCE_NOT_FOUND,
-                    f"Zone {entity_id} is not a stored zone: it is defined in YAML "
-                    "or, for the default zone.home, by the home location in the "
-                    "general settings, so the zone tools cannot change or remove it.",
+                    f"Zone {entity_id} is the home zone, not a stored zone, so "
+                    "ha_remove_zone cannot remove it; ha_set_zone("
+                    f"zone_id='{entity_id}') writes it with config/core/update.",
                     context={"zone_id": zone_id, "entity_id": entity_id},
-                    suggestions=[
-                        "Edit a YAML zone in configuration.yaml",
-                        "Change the home location under Settings > System > General",
-                    ],
+                )
+            )
+        if state is not None:
+            raise_tool_error(
+                create_error_response(
+                    ErrorCode.RESOURCE_NOT_FOUND,
+                    f"Zone {entity_id} is not a stored zone: it is defined in "
+                    "YAML, so the zone tools cannot change or remove it.",
+                    context={"zone_id": zone_id, "entity_id": entity_id},
                 )
             )
         raise_tool_error(
@@ -543,12 +375,25 @@ class ZoneTools:
                 suggestions=[
                     "Use ha_get_zone() without zone_id to see all available zones",
                     (
-                        "A zone_id without 'zone.' is a storage id; name a zone "
-                        "by its entity with the full entity_id"
+                        "A zone_id without 'zone.' is read as a storage id first; "
+                        "name a zone by its entity with the full entity_id"
                     ),
                 ],
             )
         )
+        # CodeQL (py/mixed-returns) reads raise_tool_error as returning.
+        raise AssertionError("unreachable: raise_tool_error always raises")
+
+    async def _write_zone(self, command: str, fields: dict[str, Any]) -> dict[str, Any]:
+        """Send ``command`` with ``fields``; the zone as Core stored it."""
+        context = {"zone_id": fields.get("zone_id"), "name": fields.get("name")}
+        try:
+            stored = await send_zone_write(
+                self._client, {**fields, "type": command}, context
+            )
+        except HomeAssistantCommandError as refusal:
+            raise_core_refusal(f"{command} failed", refusal, context)
+        return stored
 
     @tool(
         name="ha_set_zone",
@@ -599,7 +444,7 @@ class ZoneTools:
         icon: Annotated[
             str | None,
             Field(
-                description="Material Design Icon (e.g., 'mdi:briefcase'), stored in the zone as the Home Assistant zone dialog stores it. Home Assistant keeps a zone's stored icon on update: it can be changed but not removed, so '' leaves it. An icon override in the entity registry (ha_get_zone's entity_icon) is set or cleared with ha_set_entity",
+                description="Material Design Icon (e.g., 'mdi:briefcase'), stored in the zone as the Home Assistant zone dialog stores it. Home Assistant refuses an empty icon, so a stored icon can be changed but not removed. An icon override in the entity registry (ha_get_zone's entity_icon) is set or cleared with ha_set_entity",
                 default=None,
             ),
         ] = None,
@@ -613,7 +458,7 @@ class ZoneTools:
         wait: Annotated[
             bool,
             Field(
-                description="Wait for the zone to be queryable before returning. Set to False for bulk operations.",
+                description="For the home zone: wait until its state shows the new values. Home Assistant answers for any other zone once its state is up to date.",
                 default=True,
             ),
         ] = True,
@@ -622,12 +467,20 @@ class ZoneTools:
 
         Omit zone_id to create a new zone (name, latitude, longitude required).
         Provide zone_id to update an existing zone (only specified fields change).
-        Zones defined in YAML, and the home zone, cannot be changed here.
+        The home zone (zone_id 'zone.home', or 'home' when no stored zone has
+        that id) is written to Home Assistant's general settings with
+        config/core/update, whose schema refuses a field they do not take.
+        A YAML zone cannot be changed.
+
+        WHEN NOT TO USE:
+        - A zone entity's area, labels, entity_id or icon override: ha_set_entity.
+        - Removing a zone: ha_remove_zone.
 
         EXAMPLES:
         - Create: ha_set_zone(name="Office", latitude=40.7128, longitude=-74.0060, radius=150, icon="mdi:briefcase")
         - Update: ha_set_zone(zone_id="office", radius=200)
         - Update by entity_id: ha_set_zone(zone_id="zone.office", radius=200)
+        - Move the home zone: ha_set_zone(zone_id="zone.home", radius=250)
         """
         operation = "create"
         try:
@@ -645,77 +498,50 @@ class ZoneTools:
                     ],
                     context={"action": "set"},
                 )
-            fields = {
-                key: value
-                for key, value in (
-                    ("latitude", latitude),
-                    ("longitude", longitude),
-                    ("radius", radius),
-                    ("passive", passive),
-                )
-                if value is not None
+            given = {
+                "name": name,
+                "latitude": latitude,
+                "longitude": longitude,
+                "radius": radius,
+                "icon": icon,
+                "passive": passive,
             }
-            if name is not None and not name.strip():
-                raise_tool_error(
-                    create_validation_error(
-                        "name cannot be blank.", context={"zone_id": zone_id}
-                    )
+            fields = {k: v for k, v in given.items() if v is not None}
+            if not zone_id:
+                # Core's zone/create names a missing field itself.
+                zone = await self._write_zone("zone/create", fields)
+                entity_id, registry_error = await _created_entity_id(
+                    self._client, "zone", zone
                 )
-            if zone_id:
+                response = _zone_write_response(
+                    zone, entity_id, "created", registry_error
+                )
+            else:
                 operation = "update"
-                updated = [
-                    key
-                    for key, value in (
-                        ("name", name),
-                        ("latitude", latitude),
-                        ("longitude", longitude),
-                        ("radius", radius),
-                        ("icon", icon),
-                        ("passive", passive),
-                    )
-                    if value is not None
-                ]
-                if not updated:
+                if not fields:
                     raise_tool_error(
                         create_validation_error(
                             "No fields to update. Provide at least one field to change.",
                             context={"zone_id": zone_id},
                         )
                     )
-                entity_id, storage_id = await self._resolve_zone(zone_id)
-                # The helper write path takes the storage id first.
-                result = await _execute_update_simple_helper(
-                    self._client,
-                    "zone",
-                    entity_id or storage_id,
-                    storage_id,
-                    name,
-                    icon,
-                    None,
-                    None,
-                    None,
-                    wait,
-                    False,
-                    fields,
+                entity_id, storage_id = await self._resolve_zone(
+                    zone_id, allow_home=True
                 )
-                response = _zone_write_response(result, storage_id, "updated")
-                response["updated_fields"] = updated
-                return response
-
-            # Core's zone/create names a missing field itself, the name included.
-            result = await _execute_create_simple_helper(
-                self._client,
-                "zone",
-                name,
-                icon,
-                None,
-                None,
-                None,
-                wait,
-                False,
-                fields,
-            )
-            return _zone_write_response(result, None, "created")
+                if storage_id is None:
+                    return await write_home_zone(
+                        self._client, zone_id, fields, wait=wait
+                    )
+                zone = await self._write_zone(
+                    "zone/update", {"zone_id": storage_id, **fields}
+                )
+                response = _zone_write_response(zone, entity_id, "updated")
+                response["updated_fields"] = list(fields)
+            warnings = response.pop("warnings", [])
+            await note_hidden_icon(self._client, entity_id, icon, warnings)
+            if warnings:
+                response["warnings"] = warnings
+            return response
 
         except ToolError:
             raise
@@ -761,6 +587,10 @@ class ZoneTools:
         """
         Remove a Home Assistant zone.
 
+        WHEN NOT TO USE:
+        - Changing or renaming a zone: ha_set_zone.
+        - Removing only a zone's registry entry: ha_remove_entity.
+
         EXAMPLES:
         - Remove zone: ha_remove_zone("office")
         - Remove by entity_id: ha_remove_zone("zone.office")
@@ -779,20 +609,17 @@ class ZoneTools:
                 context={"operation": "remove_zone"},
             )
             entity_id, storage_id = await self._resolve_zone(zone_id)
-            result = await self._client.send_websocket_message(
-                {"type": "zone/delete", "zone_id": storage_id}
-            )
-            if not result.get("success"):
-                raise_tool_error(
-                    create_error_response(
-                        ws_failure_code(result),
-                        f"Failed to remove zone {entity_id or storage_id}: "
-                        f"{result.get('error', 'Unknown error')}",
-                        context={"zone_id": zone_id, "entity_id": entity_id},
-                        suggestions=[
-                            "Use ha_get_zone() without zone_id to see all available zones",
-                        ],
-                    )
+            try:
+                await send_zone_write(
+                    self._client,
+                    {"type": "zone/delete", "zone_id": storage_id},
+                    {"zone_id": zone_id, "entity_id": entity_id},
+                )
+            except HomeAssistantCommandError as refusal:
+                raise_core_refusal(
+                    f"Failed to remove zone {entity_id or storage_id}",
+                    refusal,
+                    {"zone_id": zone_id, "entity_id": entity_id},
                 )
             response: dict[str, Any] = {
                 "success": True,
@@ -808,16 +635,7 @@ class ZoneTools:
                 return response
             if not wait:
                 return response
-            try:
-                if not await wait_for_entity_removed(self._client, entity_id):
-                    response["warnings"] = [
-                        f"Deletion confirmed but {entity_id} is still present "
-                        "after the wait window."
-                    ]
-            except (HomeAssistantConnectionError, HomeAssistantAuthError) as e:
-                response["warnings"] = [
-                    f"Deletion confirmed but removal verification failed: {e}"
-                ]
+            await verify_entity_removed(self._client, entity_id, response)
             return response
 
         except ToolError:
@@ -836,19 +654,23 @@ class ZoneTools:
 
 
 def _zone_write_response(
-    result: dict[str, Any], storage_id: str | None, verb: str
+    data: dict[str, Any],
+    entity_id: str | None,
+    verb: str,
+    registry_error: str | None = None,
 ) -> dict[str, Any]:
-    """Reshape the helper write path's response into ha_set_zone's."""
-    data = result.get("data") or {}
+    """ha_set_zone's response for the zone as Core stored it."""
+    storage_id = data["id"]
     response: dict[str, Any] = {
         "success": True,
         "zone_data": data,
-        "zone_id": data.get("id", storage_id),
-        "entity_id": result.get("entity_id"),
+        "zone_id": storage_id,
+        "entity_id": entity_id,
         "message": f"Successfully {verb} zone: {data.get('name', storage_id)}",
     }
-    if result.get("warnings"):
-        response["warnings"] = result["warnings"]
+    if entity_id is None:
+        reason = f": {registry_error}" if registry_error else ""
+        response["warnings"] = [f"No entity was found for zone {storage_id}{reason}"]
     return response
 
 

@@ -53,7 +53,7 @@ from .stdio_settings_sidecar import _TRUTHY  # shared HA_MCP_DISABLE_* truthy se
 logger = logging.getLogger(__name__)
 
 DISABLE_ENV = "HA_MCP_DISABLE_UPDATE_CHECK"
-_PYPI_JSON_URL = "https://pypi.org/pypi/{package}/json"
+PYPI_JSON_URL = "https://pypi.org/pypi/{package}/json"
 _STABLE_PACKAGE = "ha-mcp"
 _DEV_PACKAGE = "ha-mcp-dev"
 # Tight timeout so the once-per-process check can never add more than a blip of
@@ -96,7 +96,7 @@ def _is_disabled() -> bool:
 def is_update_check_disabled() -> bool:
     """Public accessor for the HA_MCP_DISABLE_UPDATE_CHECK opt-out.
 
-    The HACS auto-refresh nudge gates on the same switch: an operator who
+    The Marketplace auto-refresh nudge gates on the same switch: an operator who
     opted out of update phone-home should not get update-driven side
     effects either.
     """
@@ -123,7 +123,7 @@ def _fetch_latest_from_pypi(package: str) -> PyPIRelease | None:
         # follow_redirects=True mirrors the sibling fetch in tools_updates.py and
         # survives any future PyPI redirect (the JSON API serves 200 directly today).
         resp = httpx.get(
-            _PYPI_JSON_URL.format(package=package),
+            PYPI_JSON_URL.format(package=package),
             timeout=_HTTP_TIMEOUT_SECONDS,
             follow_redirects=True,
         )
@@ -151,12 +151,18 @@ def _fetch_supervisor_addon_info() -> dict[str, Any] | None:
     token = os.environ.get("SUPERVISOR_TOKEN")
     if not token:
         return None
+    from .client.supervisor_client import supervisor_socket
+
+    base_url = get_supervisor_base_url()
+    # Over the app's socket Supervisor knows the app and reads no token.
+    socket_path = supervisor_socket()
     try:
-        resp = httpx.get(
-            f"{get_supervisor_base_url()}/addons/self/info",
-            headers={"Authorization": f"Bearer {token}"},
+        with httpx.Client(
+            transport=httpx.HTTPTransport(uds=socket_path) if socket_path else None,
+            headers={} if socket_path else {"Authorization": f"Bearer {token}"},
             timeout=_HTTP_TIMEOUT_SECONDS,
-        )
+        ) as supervisor:
+            resp = supervisor.get(f"{base_url}/addons/self/info")
         resp.raise_for_status()
         body = resp.json()
         # Supervisor REST envelope is {"result": "ok", "data": {...}}; some mocks
@@ -302,35 +308,6 @@ def required_python(info: UpdateInfo) -> str | None:
     return _python_floor(info.requires_python)
 
 
-# The Python the next stable release requires; this release still runs on 3.13
-# so a 3.13 install can be told before the floor moves.
-_NEXT_PYTHON = (3, 14)
-
-
-def python_upgrade_hint() -> str | None:
-    """What to tell a pip/uvx user on a Python the next release drops, else None.
-
-    Docker, app (add-on) and in-process installs get their Python from the
-    image or Home Assistant, so they need no action.
-    """
-    if (
-        sys.version_info[:2] >= _NEXT_PYTHON
-        or is_embedded()
-        or is_running_in_addon()
-        or _running_in_docker()
-    ):
-        return None
-    python = ".".join(map(str, _NEXT_PYTHON))
-    return (
-        f"This ha-mcp runs on Python {_running_python()}. The next release "
-        f"needs Python {python}, and pip and uvx keep a {_running_python()} "
-        "install on the last release that supports it without saying so. "
-        f"Tell the user to move this server to Python {python}: with uvx, add "
-        f'"--python", "{python}" before the package in the MCP client config '
-        "(uvx downloads that Python if it is missing)."
-    )
-
-
 def _package_for(current: str) -> str:
     """The PyPI package that tracks ``current``'s channel; also its uvx command."""
     return _DEV_PACKAGE if is_dev_version(current) else _STABLE_PACKAGE
@@ -414,15 +391,12 @@ def update_command_hint(current: str, info: UpdateInfo | None = None) -> str:
         # In-process (custom component) server: each component release
         # installs its own server build when Home Assistant restarts.
         return (
-            "Update the HA-MCP integration in HACS (the Marketplace on "
-            "Home Assistant 2026.11+), then restart Home Assistant."
+            "Update the HA-MCP integration in the Marketplace, then restart "
+            "Home Assistant."
         )
     if is_running_in_addon():
         # Add-on users update through the Supervisor UI, not pip/docker.
-        return (
-            "Update from Settings -> Apps -> Home Assistant MCP Server "
-            "(Settings -> Add-ons before Home Assistant 2026.2)."
-        )
+        return "Update from Settings -> Apps -> Home Assistant MCP Server."
     dev = is_dev_version(current)
     if _running_in_docker():
         # Dev images are tagged :dev (rolling); :stable is the stable channel.

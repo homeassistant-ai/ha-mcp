@@ -1,114 +1,170 @@
 """Energy orchestration keeps native fields, locking and mutation safeguards.
 
-Real Core schema acceptance belongs in E2E. These tests intentionally do not
-implement a second battery/grid schema in a fake server.
+The tool runs on the server's own client connected to a real ``hass`` with
+Core's ``energy`` integration: Core validates and normalizes every save and
+answers every read, so these tests pin what HA-MCP adds on top (optimistic
+locking, previews, post-save reporting) against Core's real
+behaviour rather than a second schema in a fake server.
 """
 
-from copy import deepcopy
+from __future__ import annotations
+
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.components.energy import websocket_api as energy_ws
+from homeassistant.components.recorder import Recorder
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.tools import tools_energy as module
-from ha_mcp.tools.energy_preferences import compute_per_key_hashes
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_energy import EnergyTools
 from ha_mcp.utils.config_hash import compute_config_hash
 
+from ._client_spies import sent_messages
+
+_FRIDGE = {"stat_consumption": "sensor.fridge"}
+_PREFS: dict[str, Any] = {
+    "energy_sources": [],
+    "device_consumption": [_FRIDGE],
+    "device_consumption_water": [],
+}
+
+
+async def _set_up_energy(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    prefs: dict[str, Any] | None = None,
+) -> None:
+    """Core's energy integration, holding ``prefs`` as its saved preferences."""
+    if prefs is not None:
+        hass_storage["energy"] = {
+            "version": 1,
+            "minor_version": 3,
+            "key": "energy",
+            "data": prefs,
+        }
+    assert await async_setup_component(hass, "energy", {})
+
+
+async def _core_prefs(client: HomeAssistantClient) -> dict[str, Any]:
+    prefs: dict[str, Any] = await client.run_ws_command({"type": "energy/get_prefs"})
+    return prefs
+
+
+async def _save_elsewhere(client: HomeAssistantClient, **prefs: Any) -> None:
+    """Another client saves preferences directly in Core."""
+    await client.run_ws_command({"type": "energy/save_prefs", **prefs})
+
+
+def _sent(spy: AsyncMock, command: str) -> list[dict[str, Any]]:
+    return [c.args[0] for c in spy.call_args_list if c.args[0]["type"] == command]
+
+
+async def _save_key(tool: EnergyTools, key: str, value: list[Any]) -> dict[str, Any]:
+    """Save one top-level key under its per-key hash from a fresh read."""
+    current = await tool.ha_manage_energy_prefs(mode="get")
+    return await tool.ha_manage_energy_prefs(
+        mode="set",
+        config={key: value},
+        config_hash={key: current["config_hash_per_key"][key]},
+    )
+
 
 @pytest.fixture
-def world() -> tuple[EnergyTools, dict[str, Any]]:
-    state: dict[str, Any] = {
-        "prefs": {
-            "device_consumption": [{"stat_consumption": "sensor.fridge"}],
-            "energy_sources": [],
-            "device_consumption_water": [],
-            "future_preference": {"nested": "native"},
-        },
-        "calls": [],
-        "validation": {"success": True, "result": {}},
+async def energy(
+    recorder_mock: Recorder, hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """Core's energy integration with ``_PREFS`` saved."""
+    await _set_up_energy(hass, hass_storage, _PREFS)
+
+
+async def test_get_preserves_and_hashes_every_native_field(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    core_client: HomeAssistantClient,
+) -> None:
+    """A preference slot this repository does not know (stored by another Core
+    version) is returned and gets its own per-key hash: no hardcoded slots."""
+    await _set_up_energy(
+        hass, hass_storage, {**_PREFS, "future_preference": {"nested": "native"}}
+    )
+
+    result = await EnergyTools(core_client).ha_manage_energy_prefs(mode="get")
+
+    assert result["config"] == await _core_prefs(core_client)
+    assert result["config"]["future_preference"] == {"nested": "native"}
+    assert set(result["config_hash_per_key"]) == set(result["config"])
+
+
+@pytest.mark.usefixtures("energy")
+async def test_save_uses_native_normalized_state_for_next_hash(
+    core_client: HomeAssistantClient,
+) -> None:
+    tool = EnergyTools(core_client)
+    before = await tool.ha_manage_energy_prefs(mode="get")
+    grid = {
+        "type": "grid",
+        "stat_energy_from": "sensor.grid",
+        "cost_adjustment_day": "1",
     }
 
-    async def dispatch(message: dict[str, Any]) -> dict[str, Any]:
-        state["calls"].append(deepcopy(message))
-        if message["type"] == "energy/get_prefs":
-            return {"success": True, "result": deepcopy(state["prefs"])}
-        if message["type"] == "energy/validate":
-            return state["validation"]
-        if message["type"] == "energy/save_prefs":
-            if "save_failure" in state:
-                return {"success": False, "error": state["save_failure"]}
-            state["prefs"].update({k: v for k, v in message.items() if k != "type"})
-            state["prefs"].update(state.get("normalized", {}))
-            return {"success": True, "result": deepcopy(state["prefs"])}
-        raise AssertionError(f"Unexpected request: {message}")
-
-    client = MagicMock(
-        base_url=None,
-        token=None,
-        send_websocket_message=AsyncMock(side_effect=dispatch),
-    )
-    return EnergyTools(client), state
-
-
-def saves(state: dict[str, Any]) -> list[dict[str, Any]]:
-    return [c for c in state["calls"] if c["type"] == "energy/save_prefs"]
-
-
-@pytest.mark.asyncio
-async def test_get_preserves_and_hashes_future_native_fields(world) -> None:
-    tool, state = world
-    result = await tool.ha_manage_energy_prefs(mode="get")
-    assert result["config"] == state["prefs"]
-    assert result["config_hash"] == compute_config_hash(state["prefs"])
-    assert result["config_hash_per_key"]["future_preference"] == compute_config_hash(
-        {"future_preference": state["prefs"]["future_preference"]}
-    )
-
-
-@pytest.mark.asyncio
-async def test_save_uses_native_normalized_state_for_next_hash(world) -> None:
-    tool, state = world
-    state["normalized"] = {"future_preference": {"coerced": 1.0, "default": "Core"}}
-    before = await tool.ha_manage_energy_prefs(mode="get")
-    result = await tool.ha_manage_energy_prefs(
-        mode="set",
-        config={"future_preference": {"coerced": "1"}},
-        config_hash=before["config_hash"],
-    )
+    with sent_messages(core_client) as spy:
+        result = await tool.ha_manage_energy_prefs(
+            mode="set",
+            config={"energy_sources": [grid]},
+            config_hash=before["config_hash"],
+        )
     after = await tool.ha_manage_energy_prefs(mode="get")
+
+    # Core coerced and defaulted the source; the next hash follows Core's state.
+    assert result["config"]["energy_sources"][0] != grid
     assert result["config"] == after["config"]
     assert result["config_hash"] == after["config_hash"]
     assert result["config_hash_per_key"] == after["config_hash_per_key"]
-    assert saves(state) == [
-        {"type": "energy/save_prefs", "future_preference": {"coerced": "1"}}
+    assert _sent(spy, "energy/save_prefs") == [
+        {"type": "energy/save_prefs", "energy_sources": [grid]}
     ]
 
 
-@pytest.mark.asyncio
+@pytest.mark.usefixtures("energy")
 @pytest.mark.parametrize("per_key", [False, True])
-async def test_stale_hash_never_saves(world, per_key: bool) -> None:
-    tool, state = world
+async def test_stale_hash_never_saves(
+    core_client: HomeAssistantClient, per_key: bool
+) -> None:
+    tool = EnergyTools(core_client)
     before = await tool.ha_manage_energy_prefs(mode="get")
-    state["prefs"]["device_consumption"] = []
+    await _save_elsewhere(core_client, device_consumption=[])
     lock = (
         {"device_consumption": before["config_hash_per_key"]["device_consumption"]}
         if per_key
         else before["config_hash"]
     )
-    with pytest.raises(ToolError, match="RESOURCE_LOCKED"):
+
+    with (
+        sent_messages(core_client) as spy,
+        pytest.raises(ToolError, match="RESOURCE_LOCKED"),
+    ):
         await tool.ha_manage_energy_prefs(
-            mode="set", config={"device_consumption": []}, config_hash=lock
+            mode="set", config={"device_consumption": [_FRIDGE]}, config_hash=lock
         )
-    assert not saves(state)
+
+    assert not _sent(spy, "energy/save_prefs")
 
 
-@pytest.mark.asyncio
-async def test_per_key_lock_preserves_unrelated_concurrent_change(world) -> None:
-    tool, state = world
+@pytest.mark.usefixtures("energy")
+async def test_per_key_lock_preserves_unrelated_concurrent_change(
+    core_client: HomeAssistantClient,
+) -> None:
+    tool = EnergyTools(core_client)
     before = await tool.ha_manage_energy_prefs(mode="get")
-    state["prefs"]["future_preference"] = "changed by someone else"
+    concurrent = [{"stat_consumption": "sensor.tap"}]
+    await _save_elsewhere(core_client, device_consumption_water=concurrent)
+
     await tool.ha_manage_energy_prefs(
         mode="set",
         config={"device_consumption": []},
@@ -116,256 +172,277 @@ async def test_per_key_lock_preserves_unrelated_concurrent_change(world) -> None
             "device_consumption": before["config_hash_per_key"]["device_consumption"]
         },
     )
-    assert state["prefs"]["future_preference"] == "changed by someone else"
+
+    prefs = await _core_prefs(core_client)
+    assert prefs["device_consumption"] == []
+    assert prefs["device_consumption_water"] == concurrent
 
 
+@pytest.mark.usefixtures("energy")
 @pytest.mark.parametrize(
-    "config,lock",
+    ("config", "lock"),
     [
         ({}, {}),
         ({"device_consumption": []}, {}),
         ({"device_consumption": []}, {"device_consumption": "x", "extra": "x"}),
     ],
+    ids=["nothing_submitted", "key_without_lock", "lock_without_key"],
 )
-def test_per_key_locks_cover_exactly_the_nonempty_submission(config, lock) -> None:
-    with pytest.raises(ToolError, match="VALIDATION_FAILED"):
-        EnergyTools._check_config_hash(config, lock, {})
-
-
-def test_absent_key_cannot_be_authorized_with_a_fabricated_empty_hash() -> None:
-    with pytest.raises(ToolError, match="RESOURCE_LOCKED"):
-        EnergyTools._check_config_hash(
-            {"new": []}, {"new": compute_config_hash({"new": []})}, {}
+async def test_per_key_locks_cover_exactly_the_nonempty_submission(
+    core_client: HomeAssistantClient, config: dict[str, Any], lock: dict[str, str]
+) -> None:
+    with (
+        sent_messages(core_client) as spy,
+        pytest.raises(ToolError, match="VALIDATION_FAILED"),
+    ):
+        await EnergyTools(core_client).ha_manage_energy_prefs(
+            mode="set", config=config, config_hash=lock
         )
 
+    assert not _sent(spy, "energy/save_prefs")
 
-@pytest.mark.asyncio
+
+async def test_absent_key_cannot_be_authorized_with_a_fabricated_empty_hash(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    core_client: HomeAssistantClient,
+) -> None:
+    """On a never-configured install the key is absent: a hash of an empty value
+    made up by the caller is not a lock on it."""
+    await _set_up_energy(hass, hass_storage)
+    fabricated = {"device_consumption": compute_config_hash({"device_consumption": []})}
+
+    with (
+        sent_messages(core_client) as spy,
+        pytest.raises(ToolError, match="RESOURCE_LOCKED"),
+    ):
+        await EnergyTools(core_client).ha_manage_energy_prefs(
+            mode="set", config={"device_consumption": []}, config_hash=fabricated
+        )
+
+    assert not _sent(spy, "energy/save_prefs")
+
+
+@pytest.mark.usefixtures("energy")
 @pytest.mark.parametrize("field", ["id", "type"])
-async def test_config_cannot_override_command_envelope(world, field: str) -> None:
-    tool, state = world
-    with pytest.raises(ToolError, match="reserved"):
-        await tool.ha_manage_energy_prefs(
+async def test_config_cannot_override_command_envelope(
+    core_client: HomeAssistantClient, field: str
+) -> None:
+    with sent_messages(core_client) as spy, pytest.raises(ToolError, match="reserved"):
+        await EnergyTools(core_client).ha_manage_energy_prefs(
             mode="set", config={field: "call_service"}, config_hash="anything"
         )
-    assert not state["calls"]
+
+    spy.assert_not_awaited()
 
 
-@pytest.mark.asyncio
-async def test_missing_component_preview_never_claims_validity(world) -> None:
-    tool, state = world
-    result = await tool.ha_manage_energy_prefs(
-        mode="set", config={"future_native_field": 123}, dry_run=True
-    )
+@pytest.mark.usefixtures("energy")
+async def test_missing_component_preview_never_claims_validity(
+    core_client: HomeAssistantClient,
+) -> None:
+    with sent_messages(core_client) as spy:
+        result = await EnergyTools(core_client).ha_manage_energy_prefs(
+            mode="set", config={"device_consumption": []}, dry_run=True
+        )
+
     assert result["proposal_validation"]["status"] == "unavailable"
     assert result["partial"] is True
     assert result["warnings"]
-    assert not saves(state)
+    assert not _sent(spy, "energy/save_prefs")
 
 
-@pytest.mark.asyncio
-async def test_native_proposal_rejection_prevents_convenience_preview(
-    world, monkeypatch
+@pytest.mark.usefixtures("energy")
+async def test_component_preview_validates_with_cores_schema(
+    component_core_client: HomeAssistantClient,
 ) -> None:
-    tool, state = world
-    validator = AsyncMock(
-        side_effect=ToolError("VALIDATION_FAILED: native validator rejected payload")
+    """With the component, a preview Core accepts is reported validated."""
+    result = await EnergyTools(component_core_client).ha_manage_energy_prefs(
+        mode="set", config={"device_consumption": []}, dry_run=True
     )
-    monkeypatch.setattr(module, "validate_energy_proposal", validator)
-    with pytest.raises(ToolError, match="VALIDATION_FAILED"):
-        await tool.ha_manage_energy_prefs(
-            mode="add_device", stat_consumption="sensor.new", dry_run=True
-        )
-    proposal = validator.call_args.args[1]
-    assert proposal["device_consumption"] == [
-        {"stat_consumption": "sensor.fridge"},
-        {"stat_consumption": "sensor.new"},
-    ]
-    assert not saves(state)
+
+    assert result["proposal_validation"]["status"] == "validated"
+    assert result["proposal_validation"]["valid"] is True
+    assert "partial" not in result
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "validation",
-    [
-        {"success": False, "error": "offline"},
-        {
-            "success": True,
-            "result": {
-                "future_preference": [[{"type": "native_issue", "future_detail": 7}]]
-            },
-        },
-    ],
-)
-async def test_post_save_problems_remain_visible_without_reporting_failed_save(
-    world, validation
+@pytest.mark.usefixtures("energy")
+async def test_post_save_issues_remain_visible_without_reporting_failed_save(
+    core_client: HomeAssistantClient,
 ) -> None:
-    tool, state = world
-    state["validation"] = validation
-    result = await tool.ha_manage_energy_prefs(
-        mode="add_device", stat_consumption="sensor.new"
+    """Core's energy/validate flags the new device's missing entity; the save
+    still stands and the issue is reported."""
+    result = await _save_key(
+        EnergyTools(core_client),
+        "device_consumption",
+        [_FRIDGE, {"stat_consumption": "sensor.new"}],
     )
+
     assert result["success"] is True
-    assert result["warnings"]
-    assert saves(state)
-    if validation["success"]:
-        assert "native_issue" in str(result["post_save_validation_errors"])
+    assert "sensor.new" in str(result["post_save_validation_errors"])
+    assert {"stat_consumption": "sensor.new"} in (await _core_prefs(core_client))[
+        "device_consumption"
+    ]
 
 
-@pytest.mark.asyncio
-async def test_core_save_rejection_is_not_silently_accepted(world) -> None:
-    tool, state = world
-    state["save_failure"] = "native rejection"
-    with pytest.raises(ToolError, match="native rejection"):
-        await tool.ha_manage_energy_prefs(mode="add_source", source={"type": "future"})
-    assert not any(c["type"] == "energy/validate" for c in state["calls"])
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("water", [False, True])
-async def test_device_convenience_roundtrip_preserves_siblings(
-    world, water: bool
+@pytest.mark.usefixtures("energy")
+async def test_post_save_validate_failure_remains_visible_without_failing_save(
+    core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    tool, state = world
-    before = deepcopy(state["prefs"])
-    await tool.ha_manage_energy_prefs(
-        mode="add_device",
-        stat_consumption="sensor.new",
-        name="New",
-        included_in_stat="sensor.parent",
-        water=water,
+    # Core's validation fails; Core answers energy/validate with an error.
+    monkeypatch.setattr(
+        energy_ws,
+        "async_validate",
+        AsyncMock(side_effect=HomeAssistantError("offline")),
     )
-    key = "device_consumption_water" if water else "device_consumption"
-    assert state["prefs"][key][-1] == {
-        "stat_consumption": "sensor.new",
-        "name": "New",
-        "included_in_stat": "sensor.parent",
+
+    result = await _save_key(
+        EnergyTools(core_client),
+        "device_consumption",
+        [_FRIDGE, {"stat_consumption": "sensor.new"}],
+    )
+
+    assert result["success"] is True
+    assert result["partial"] is True
+    assert any("offline" in w for w in result["warnings"])
+    assert {"stat_consumption": "sensor.new"} in (await _core_prefs(core_client))[
+        "device_consumption"
+    ]
+
+
+@pytest.mark.usefixtures("energy")
+async def test_core_save_refusal_keeps_cores_code_and_saves_nothing(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Core's refusal reaches the caller with Core's code and message, not as a
+    generic service failure."""
+    tool = EnergyTools(core_client)
+    before = await _core_prefs(core_client)
+    with sent_messages(core_client) as spy, pytest.raises(ToolError) as exc_info:
+        await _save_key(tool, "energy_sources", [{"type": "future"}])
+
+    error = str(exc_info.value)
+    assert "Got 'future'" in error  # Core's own refusal text
+    assert "VALIDATION_INVALID_PARAMETER" in error
+    assert '"ha_error_code": "invalid_format"' in error
+    assert _sent(spy, "energy/save_prefs")
+    assert not _sent(spy, "energy/validate")
+    assert await _core_prefs(core_client) == before
+
+
+async def test_saved_list_reaches_core_verbatim(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    core_client: HomeAssistantClient,
+) -> None:
+    existing = {
+        "type": "battery",
+        "stat_energy_from": "sensor.battery_out",
+        "stat_energy_to": "sensor.battery_in",
+        "capacity": 10.0,
     }
-    await tool.ha_manage_energy_prefs(
-        mode="remove_device", stat_consumption="sensor.new", water=water
-    )
-    assert state["prefs"] == before
+    await _set_up_energy(hass, hass_storage, {**_PREFS, "energy_sources": [existing]})
+    new = {
+        "type": "solar",
+        "stat_energy_from": "sensor.solar",
+        "config_entry_solar_forecast": None,
+    }
+
+    with sent_messages(core_client) as spy:
+        await _save_key(EnergyTools(core_client), "energy_sources", [existing, new])
+
+    assert _sent(spy, "energy/save_prefs")[0]["energy_sources"] == [existing, new]
+    assert (await _core_prefs(core_client))["energy_sources"] == [existing, new]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("dry_run", [False, True])
-@pytest.mark.parametrize(
-    "mode,kwargs,code",
-    [
-        (
-            "add_device",
-            {"stat_consumption": "sensor.fridge"},
-            "RESOURCE_ALREADY_EXISTS",
-        ),
-        ("remove_device", {"stat_consumption": "sensor.absent"}, "RESOURCE_NOT_FOUND"),
-        ("add_device", {}, "VALIDATION_MISSING_PARAMETER"),
-        ("remove_device", {}, "VALIDATION_MISSING_PARAMETER"),
-        ("add_source", {}, "VALIDATION_MISSING_PARAMETER"),
-    ],
-)
-async def test_invalid_convenience_operation_never_saves(
-    world, dry_run, mode, kwargs, code
+async def test_never_configured_install_reads_as_empty_prefs(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    core_client: HomeAssistantClient,
 ) -> None:
-    tool, state = world
-    with pytest.raises(ToolError, match=code):
-        await tool.ha_manage_energy_prefs(mode=mode, dry_run=dry_run, **kwargs)
-    assert not saves(state)
+    """Core's "No prefs" (never configured) is not a read failure."""
+    await _set_up_energy(hass, hass_storage)
+
+    result = await EnergyTools(core_client).ha_manage_energy_prefs(mode="get")
+
+    assert result["config"] == {}
+    assert "never been configured" in result["note"]
+    assert any("Core contract" in w for w in result["warnings"])
 
 
-@pytest.mark.asyncio
-async def test_future_source_fields_reach_core_and_existing_siblings_survive(
-    world,
+async def test_read_failure_is_not_mistaken_for_unconfigured(
+    core_client: HomeAssistantClient,
 ) -> None:
-    tool, state = world
-    state["prefs"]["energy_sources"] = [
-        {"type": "future", "opaque_native_config": {"nested": True}}
-    ]
-    await tool.ha_manage_energy_prefs(
-        mode="add_source", source={"type": "another_future", "native": [1]}
-    )
-    assert saves(state)[0]["energy_sources"] == [
-        {"type": "future", "opaque_native_config": {"nested": True}},
-        {"type": "another_future", "native": [1]},
-    ]
+    """Core refusing energy/get_prefs (energy not loaded) is an error that keeps
+    Core's code."""
+    with pytest.raises(ToolError, match="Failed to get energy prefs") as refused:
+        await EnergyTools(core_client).ha_manage_energy_prefs(mode="get")
+
+    assert '"ha_error_code": "unknown_command"' in str(refused.value)
 
 
-@pytest.mark.parametrize(
-    "kind,duplicate", [("battery", True), ("future", True), ("grid", False)]
-)
-def test_source_duplicate_guard_is_a_wrapper_policy(kind: str, duplicate: bool) -> None:
-    source = {"type": kind, "stat_energy_from": "sensor.energy"}
-    if duplicate:
-        with pytest.raises(ToolError, match="RESOURCE_ALREADY_EXISTS"):
-            EnergyTools._append_unique_source([source], source)
-    else:
-        assert len(EnergyTools._append_unique_source([source], source)) == 2
-
-
-@pytest.mark.asyncio
-async def test_convenience_preview_does_not_write(world) -> None:
-    tool, state = world
-    before = deepcopy(state["prefs"])
-    result = await tool.ha_manage_energy_prefs(
-        mode="add_device", stat_consumption="sensor.new", dry_run=True
-    )
-    assert result["new_count"] == 2
-    assert result["proposal_validation"]["status"] == "unavailable"
-    assert state["prefs"] == before
-    assert not saves(state)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failures", [1, 2])
-async def test_convenience_retries_conflict_once_with_a_fresh_read(
-    world, monkeypatch, failures: int
+@pytest.mark.usefixtures("energy")
+async def test_save_without_a_hash_is_refused_and_saves_nothing(
+    core_client: HomeAssistantClient,
 ) -> None:
-    tool, state = world
-    real_set = tool._set_prefs
-    attempts = 0
-
-    async def conflict(*args, **kwargs):
-        nonlocal attempts
-        attempts += 1
-        if attempts <= failures:
-            state["prefs"]["future_preference"] = {"concurrent": attempts}
-            raise ToolError('{"error":{"code":"RESOURCE_LOCKED"}}')
-        return await real_set(*args, **kwargs)
-
-    monkeypatch.setattr(tool, "_set_prefs", conflict)
-    if failures == 2:
-        with pytest.raises(ToolError, match="RESOURCE_LOCKED"):
-            await tool.ha_manage_energy_prefs(
-                mode="add_device", stat_consumption="sensor.new"
-            )
-    else:
-        await tool.ha_manage_energy_prefs(
-            mode="add_device", stat_consumption="sensor.new"
+    """Every list is saved whole, so a save without the caller's lock would
+    overwrite a list the caller never read."""
+    with (
+        sent_messages(core_client) as spy,
+        pytest.raises(ToolError, match="VALIDATION_MISSING_PARAMETER"),
+    ):
+        await EnergyTools(core_client).ha_manage_energy_prefs(
+            mode="set", config={"device_consumption": []}
         )
-        assert state["prefs"]["future_preference"] == {"concurrent": 1}
-    assert attempts == 2
+
+    assert not _sent(spy, "energy/save_prefs")
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("error", ["Command failed: No prefs", "unrelated error"])
-async def test_unconfigured_state_is_distinguished_from_read_failure(
-    error: str,
+@pytest.mark.parametrize(
+    "submitted",
+    [
+        [_FRIDGE, _FRIDGE],
+        [
+            {"stat_consumption": "sensor.a", "stat_rate": "sensor.p"},
+            {"stat_consumption": "sensor.b", "stat_rate": "sensor.p"},
+        ],
+    ],
+    ids=["meter_twice", "power_twice"],
+)
+@pytest.mark.parametrize("dry_run", [False, True], ids=["save", "preview"])
+@pytest.mark.usefixtures("energy")
+async def test_a_device_list_using_a_meter_twice_goes_to_core(
+    core_client: HomeAssistantClient,
+    submitted: list[dict[str, Any]],
+    dry_run: bool,
 ) -> None:
-    client = MagicMock(
-        base_url=None,
-        token=None,
-        send_websocket_message=AsyncMock(
-            return_value={"success": False, "error": error}
-        ),
-    )
-    tool = EnergyTools(client)
-    if error.endswith("No prefs"):
-        result = await tool.ha_manage_energy_prefs(mode="get")
-        assert result["config"] == {}
-        assert "unavailable" in result["note"]
+    """Core's device schema has no uniqueness check, so such a list is
+    previewed and saved as Core takes it."""
+    tool = EnergyTools(core_client)
+
+    if dry_run:
+        result = await tool.ha_manage_energy_prefs(
+            mode="set", dry_run=True, config={"device_consumption": submitted}
+        )
+        assert result["success"] is True
     else:
-        with pytest.raises(ToolError, match="unrelated error"):
-            await tool.ha_manage_energy_prefs(mode="get")
+        await _save_key(tool, "device_consumption", submitted)
+        assert (await _core_prefs(core_client))["device_consumption"] == submitted
 
 
-def test_per_key_hashes_have_no_hardcoded_preference_slots() -> None:
-    prefs = {"future": {"field": 7}}
-    assert compute_per_key_hashes(prefs) == {"future": compute_config_hash(prefs)}
+@pytest.mark.usefixtures("energy")
+async def test_a_malformed_device_reaches_cores_refusal(
+    core_client: HomeAssistantClient,
+) -> None:
+    """A device whose meter is not a string is refused by Core with its own
+    code, not by a crash in the tool's repeat check."""
+    with pytest.raises(ToolError) as refused:
+        await _save_key(
+            EnergyTools(core_client),
+            "device_consumption",
+            [{"stat_consumption": ["sensor.a"]}, {"stat_consumption": ["sensor.a"]}],
+        )
+
+    assert '"ha_error_code": "invalid_format"' in str(refused.value)

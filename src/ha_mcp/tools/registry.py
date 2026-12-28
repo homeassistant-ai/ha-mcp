@@ -44,14 +44,12 @@ class _ServerLike(Protocol):
 
     Only ``client`` is narrowed to its real type: it is the one attribute
     every ``register_*_tools(mcp, client, **kwargs)`` plugin function reads
-    ``.get_states()``/``.send_websocket_message()``/etc. from, and a
+    ``.get_states()``/``.run_ws_command()``/etc. from, and a
     dict-shaped response from the WRONG client implementation (e.g.
     ``HomeAssistantWebSocketClient.get_states() -> dict[str, Any]``, vs.
     the REST client's ``list[dict[str, Any]]``) silently fails open
-    downstream instead of raising -- see
-    ``_find_group_member_conflicts`` in ``tools_service.py``.
-    ``mcp``/``smart_tools``/``device_tools`` stay ``Any``, matching their
-    own already-``Any`` typing on ``HomeAssistantSmartMCPServer`` itself.
+    downstream instead of raising. ``mcp``/``smart_tools`` stay ``Any``,
+    matching their own typing on ``HomeAssistantSmartMCPServer`` itself.
 
     Declared as read-only ``@property`` methods, not plain attributes: a
     bare ``client: HomeAssistantClient`` class-level annotation implies a
@@ -71,10 +69,6 @@ class _ServerLike(Protocol):
     @property
     def smart_tools(self) -> Any:
         """The lazily-created SmartSearchTools instance."""
-
-    @property
-    def device_tools(self) -> Any:
-        """The lazily-created DeviceControlTools instance."""
 
 
 # Preset module groups for common use cases
@@ -118,7 +112,6 @@ class ToolsRegistry:
         self._enabled_modules = enabled_modules
         # These are now lazily initialized via server properties
         self._smart_tools = None
-        self._device_tools = None
         self._modules_registered = False
         # Discover modules at init time (fast - no imports)
         self._discovered_modules = self._discover_tool_modules()
@@ -129,13 +122,6 @@ class ToolsRegistry:
         if self._smart_tools is None:
             self._smart_tools = self.server.smart_tools
         return self._smart_tools
-
-    @property
-    def device_tools(self) -> Any:
-        """Lazily get device_tools from server."""
-        if self._device_tools is None:
-            self._device_tools = self.server.device_tools
-        return self._device_tools
 
     def _get_enabled_module_list(self) -> set[str] | None:
         """Parse enabled_modules config into a set of module names.
@@ -239,11 +225,7 @@ class ToolsRegistry:
         which happens after the MCP server is ready to accept connections.
 
         A module that fails to import or register is SKIPPED (logged loudly),
-        not fatal: the in-process server can swap the ha-mcp package inside a
-        running Home Assistant (a pip-spec override), and a mixed old/new
-        module generation — or a module needing a newer custom component —
-        previously took the whole
-        server down over one module (issues #1783/#1785). Only a TOTAL failure
+        rather than aborting discovery of unrelated modules. Only a total failure
         (zero modules registered) still raises: a tool-less server "running"
         would hide a genuinely broken install.
         """
@@ -259,7 +241,6 @@ class ToolsRegistry:
         # the modules that don't need it.
         kwargs = {
             "smart_tools": self.smart_tools,
-            "device_tools": self.device_tools,
             "server": self.server,
         }
 

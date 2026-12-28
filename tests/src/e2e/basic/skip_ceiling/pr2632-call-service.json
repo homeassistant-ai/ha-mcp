@@ -1,0 +1,7 @@
+{
+  "reason": "#2632 adds one requires_component_surface test (tests/src/e2e/workflows/services/test_call_service_targets.py): ha_call_service takes a target only through the ha_mcp_tools component, so the test skips at collection on the two no-tools lanes without an active server entry (plain container, HAOS inaddon) and runs everywhere else.",
+  "deltas": {
+    "container_no_tools": 1,
+    "haos_inaddon_no_tools": 1
+  }
+}

@@ -24,16 +24,18 @@
           "admin_password": "Heslo tohoto účtu"
         },
         "data_description": {
-          "remote_access": "Umožňuje klientům MCP připojit se přes webhook Home Assistanta, což funguje všude, kde je Home Assistant dosažitelný (včetně Nabu Casa). Přihlášení přes Home Assistanta: klienti jako claude.ai se přihlašují pomocí účtu administrátora Home Assistanta. Legacy OAuth: ID klienta a tajný klíč k vložení do klientů, které je vyžadují. Tajná adresa URL: samotný odkaz webhooku je jediným přihlašovacím údajem – každý, kdo ho má, může používat všechny nástroje.",
+          "remote_access": "Umožňuje klientům MCP připojit se přes webhook Home Assistantu, který funguje všude, kde je Home Assistant dostupný (včetně Nabu Casa). Přihlášení přes Home Assistant: klienti jako claude.ai se přihlašují pomocí účtu správce Home Assistantu. Legacy OAuth: Client ID a Secret, které se vkládají do klientů, je vyžadují. Tajná URL: samotný odkaz na webhook je jediným přihlašovacím údajem – kdokoliv ho má, může používat všechny nástroje. Claude Code vyžaduje HTTPS pro přihlášení přes Home Assistant (ha_auth) na jakékoliv adrese kromě localhost nebo 127.0.0.1, včetně LAN IP nebo hostname. Pokud vaše URL webhooku začíná na http:// a nacházíte se v důvěryhodné LAN, zvolte Tajná URL. Pokud chcete přihlášení přes Home Assistant, použijte URL webhooku s HTTPS.",
           "bind_host": "Kdo se může připojit přímo k portu serveru. Bezpečným výchozím nastavením je pouze tento stroj. Místní síť umožňuje zařízením ve vaší síti připojit se pomocí tajné adresy URL pro přímý přístup zobrazené na obrazovce Konfigurace.",
-          "admin_token": "Dlouhodobý přístupový token účtu administrátora. Funguje i váš vlastní: otevřete svůj profil (vaše jméno v dolní části bočního panelu), vyberte kartu Zabezpečení a v části Dlouhodobé přístupové tokeny vyberte Vytvořit token. Váš vlastní token funguje i mimo vaši domácí síť, pokud by někdy unikl, a Home Assistant zaznamenává změny prováděné serverem pod vaším jménem. Bezpečnější: účet vytvořený speciálně pro HA-MCP se zapnutou volbou Pouze místní přístup (viz pole níže).",
-          "admin_username": "Pouze pro účet, který jste vytvořili speciálně pro HA-MCP, v části Nastavení → Lidé → Přidat osobu se zapnutými volbami Povolit přihlášení, Pouze místní přístup a Administrátor. Sem nikdy nezadávejte své vlastní přihlašovací údaje: chcete-li použít svůj vlastní účet, vložte místo toho jeho token výše. HA-MCP vytvoří token tohoto účtu (s názvem HA-MCP Server), takže se jako on nikdo nemusí přihlašovat a heslo se neuchovává. Jeho token funguje pouze z vaší místní sítě, kde server běží, a Home Assistant zaznamenává změny serveru pod tímto účtem.",
+          "admin_token": "Dlouhodobý přístupový token účtu administrátora. Funguje i váš vlastní: otevřete svůj profil (vaše jméno v dolní části bočního panelu), vyberte kartu Zabezpečení a v části Tokeny s dlouhou životností vyberte Vytvořit token. Váš vlastní token funguje i mimo vaši domácí síť, pokud by někdy unikl, a Home Assistant zaznamenává změny prováděné serverem pod vaším jménem. Bezpečnější: účet vytvořený speciálně pro HA-MCP se zapnutou volbou Jen místní přístup (viz pole níže).",
+          "admin_username": "Pouze pro účet, který jste vytvořili speciálně pro HA-MCP, v části Nastavení → Osoby → Přidat osobu se zapnutými volbami Povolit přihlášení, Jen místní přístup a Správce. Sem nikdy nezadávejte své vlastní přihlašovací údaje: chcete-li použít svůj vlastní účet, vložte místo toho jeho token výše. HA-MCP vytvoří token tohoto účtu (s názvem HA-MCP Server), takže se jako on nikdo nemusí přihlašovat a heslo se neuchovává. Jeho token funguje pouze z vaší místní sítě, kde server běží, a Home Assistant zaznamenává změny serveru pod tímto účtem.",
           "admin_password": "Použije se jednou k vytvoření tokenu. Nikdy nezadávejte své vlastní heslo."
         }
       }
     },
     "abort": {
       "already_configured": "Tato položka je již nastavena.",
+      "bundle_storage_unavailable": "HA-MCP nemohl rozbalit přiložené soubory ({detail}). Uvolněte místo nebo obnovte oprávnění k zápisu v dočasném úložišti Home Assistanta a v adresáři `.cache/ha_mcp_tools` v konfiguračním adresáři a poté restartujte Home Assistanta.",
+      "bundle_unavailable": "HA-MCP nemohl načíst přiložené soubory ({detail}). Stáhněte si nainstalovanou verzi HA-MCP z Marketplace znovu a poté restartujte Home Assistanta.",
       "unsupported_home_assistant": "In-process HA-MCP Server vyžaduje Home Assistant {required} nebo novější, ale tato instance běží na verzi {installed}. Záznam HA-MCP File & YAML Tools této komponenty můžete stále používat s externím serverem ha-mcp běžícím jako app (add-on) nebo kontejner Docker."
     },
     "error": {
@@ -79,7 +81,6 @@
           "oauth_client_id_override": "Legacy OAuth: vlastní ID klienta (volitelné)",
           "oauth_client_secret_override": "Legacy OAuth: vlastní tajný klíč klienta (volitelné)",
           "oauth_regenerate": "Legacy OAuth: vygenerovat ID/tajný klíč klienta nyní",
-          "pip_spec": "Vývojář: přepsání balíčku ha-mcp",
           "server_url": "URL Home Assistanta (pokročilé)",
           "external_url": "Externí URL (volitelné)",
           "webhook_id_override": "Vlastní tajný klíč webhooku (volitelné)",
@@ -100,11 +101,10 @@
         "data_description": {
           "server_port": "Port, na kterém tento server naslouchá. Aplikace (doplněk) ha-mcp používá port 9583, takže ve výchozím nastavení je nastaveno 9584, aby mohly oba běžet vedle sebe – pokud aplikaci (doplněk) nepoužíváte, funguje jakýkoliv volný port.",
           "bind_host": "Kdo se může připojit přímo k portu serveru MCP. Místní síť umožňuje přístup z vaší místní sítě pomocí tajné cesty jako přihlašovacího údaje, podobně jako u aplikace (doplňku). Pouze tento stroj umožňuje připojení pouze ze samotného stroje s Home Assistantem – adresa URL webhooku a boční panel fungují v obou případech.",
-          "webhook_auth": "Jak se klienti MCP ověřují na adrese URL webhooku. V případě tajné adresy URL je samotný odkaz jediným přihlašovacím údajem – OAuth stále běží pro klienti, kteří jej používají, a přihlášení, které se vrátí na povolenou adresu URL zpětného volání (viz níže), se schválí automaticky: není potřeba žádné přihlášení ani ID klienta či tajný klíč. Při přihlášení přes Home Assistanta se klienti jako claude.ai přihlašují pomocí administrátorského účtu Home Assistanta (OAuth). V režimu Legacy OAuth tato integrace spouští vlastní přihlašovací službu a vydává ID klienta a tajný klíč k vložení do klientů, které je vyžadují – k úplnému zapnutí nebo vypnutí může být nutný restart Home Assistanta.",
+          "webhook_auth": "Jak se klienti MCP prokazují na adrese URL webhooku. U tajné URL je samotný odkaz jediným přihlašovacím údajem – OAuth stále běží pro klienty, kteří jej používají, a přihlášení, které se vrací na povolenou adresu pro zpětné volání (viz níže), je schváleno automaticky: není potřeba žádné přihlášení ani Client ID či Secret. S přihlášením přes Home Assistant se klienti jako claude.ai přihlašují pomocí účtu správce Home Assistantu (OAuth). S legacy OAuth tato integrace spouští vlastní přihlašovací službu a vydává Client ID a Secret, které se vkládají do klientů, jež je vyžadují – k úplnému zapnutí nebo vypnutí může být nutný restart Home Assistantu. Claude Code vyžaduje HTTPS pro přihlášení přes Home Assistant (ha_auth) na jakékoliv adrese kromě localhost nebo 127.0.0.1, včetně LAN IP nebo hostname. Pokud vaše URL webhooku začíná na http:// a nacházíte se v důvěryhodné LAN, zvolte Tajná URL webhooku. Pokud chcete přihlášení přes Home Assistant, použijte URL webhooku s HTTPS.",
           "oauth_client_id_override": "Nahrazuje automaticky generované legacy OAuth ID klienta. Ponechte prázdné, abyste zachovali stávající. Používá se pouze, když je režim ověřování nastaven na legacy OAuth.",
           "oauth_client_secret_override": "Nahrazuje automaticky generovaný legacy OAuth tajný klíč klienta. Ponechte prázdné, abyste zachovali stávající. Používá se pouze, když je režim ověřování nastaven na legacy OAuth.",
           "oauth_regenerate": "Jednorázová akce: vytvoří nové ID klienta a tajný klíč pro režim legacy OAuth. Projeví se až po restartu Home Assistanta, o který požádá výzva k opravě – dokud nerestartujete, předchozí ID klienta a tajný klíč fungují a nové ne. Také vymaže dvě pole pro přepsání výše.",
-          "pip_spec": "Ponechte prázdné pro spuštění serveru ha-mcp nainstalovaného touto verzí komponenty. Pouze pro testování konkrétního sestavení ha-mcp (konkrétní verze, archivu tarball žádosti o pull-request nebo adresy URL kola/wheel); použije se opětovným načtením serveru bez restartu Home Assistanta. Vymazáním se vrátíte k spárovanému serveru.",
           "server_url": "Adresa URL, kterou server běžící ve stejném procesu používá k připojení k vašemu Home Assistantovi (obvykle k této instanci samotné). Ponechte prázdné, aby se odvodila z portu a nastavení SSL této instance; hodnotu nastavte pouze tehdy, když server potřebuje jinou cestu.",
           "external_url": "Zobrazeno jako primární URL pro připojení – použijte toto, když Home Assistant běží za vaší vlastní doménou nebo reverzním proxy. Zadejte celou základní adresu včetně schématu. Musí směřovat přímo na Home Assistanta – otevření v prohlížeči by mělo vést na vaši přihlašovací stránku HA – a nesmí obsahovat port, jako je :8123 (nebo jakýkoli jiný port), jinak jej vzdálení klienti MCP nebudou moci dosáhnout. Ponechte prázdné pro automatické použití Nabu Casa / místní adresy.",
           "webhook_id_override": "Nahrazuje náhodný tajný klíč webhooku v URL pro připojení (/api/webhook/...). URL je pověření – použijte dlouhou, těžko uhodnutelnou hodnotu. Ponechte prázdné, abyste zachovali stávající.",
@@ -117,8 +117,8 @@
           "enable_sidebar_panel": "Zobrazit panel nastavení HA-MCP v postranním panelu (pouze pro administrátory). Vypněte pro odstranění položky z postranního panelu – možnosti serveru zůstanou dostupné na této obrazovce.",
           "access_off_after_restart": "Přepínač Přístup serveru obvykle zachovává svůj poslední stav po restartu Home Assistanta. Zapněte tuto možnost, chcete-li, aby byl přístup po každém restartu ve výchozím stavu vypnutý; zůstane vypnutý, dokud jej nezapnete. Nejprve přepínač zapněte (ve výchozím nastavení je zakázaný): dokud je zakázaný, nic nemůže přístup znovu zapnout.",
           "oauth_redirect_allowlist": "Použije se pouze v případě, že je režim ověřování nastaven na tajnou adresu URL webhooku. Když se klient přihlásí pomocí OAuth, HA-MCP vrátí přihlášení pouze na adresu URL zpětného volání z tohoto seznamu; jakákoliv jiná bude odmítnuta stránkou vysvětlující, jak ji přidat. Zadejte každé zpětné volání přesně tak, jak ho klient odesílá. Zpětné volání typu loopback http:// (127.0.0.1, [::1] nebo localhost) odpovídá také libovolnému portu. Klienti, kteří se připojují bez přihlášení přes OAuth, žádný záznam nepotřebují. Projeví se ihned bez nutnosti restartu.",
-          "admin_token_replacement": "Ponechte prázdné pro zachování současného přístupu; server se při přepnutí restartuje. Dlouhodobý přístupový token administrátorského účtu. Funguje i váš vlastní: otevřete svůj profil (vaše jméno v dolní části bočního panelu), vyberte kartu Zabezpečení a v části Dlouhodobé přístupové tokeny vyberte Vytvořit token. Váš vlastní token funguje i mimo vaši domácí síť, pokud by někdy unikl, a Home Assistant zaznamenává změny prováděné serverem pod vaším jménem. Bezpečnější: účet vytvořený speciálně pro HA-MCP se zapnutou volbou Pouze místní přístup (viz pole níže).",
-          "admin_username": "Pouze pro účet, který jste vytvořili přímo pro HA-MCP v nabídce Nastavení → Lidé → Přidat osobu se zapnutými možnostmi Povolit přihlášení, Pouze místní přístup a Správce. Nikdy zde nezadávejte své vlastní přihlašovací údaje: pokud chcete použít svůj vlastní účet, vložte raději jeho token výše. HA-MCP vytvoří token tohoto účtu (s názvem HA-MCP Server), takže se za něj nikdo nemusí přihlašovat a heslo se neukládá. Jeho token funguje pouze z vaší místní sítě, kde server běží, a Home Assistant zaznamenává změny serveru pod tímto účtem.",
+          "admin_token_replacement": "Ponechte prázdné pro zachování současného přístupu; server se při přepnutí restartuje. Dlouhodobý přístupový token administrátorského účtu. Funguje i váš vlastní: otevřete svůj profil (vaše jméno v dolní části bočního panelu), vyberte kartu Zabezpečení a v části Tokeny s dlouhou životností vyberte Vytvořit token. Váš vlastní token funguje i mimo vaši domácí síť, pokud by někdy unikl, a Home Assistant zaznamenává změny prováděné serverem pod vaším jménem. Bezpečnější: účet vytvořený speciálně pro HA-MCP se zapnutou volbou Jen místní přístup (viz pole níže).",
+          "admin_username": "Pouze pro účet, který jste vytvořili speciálně pro HA-MCP, v části Nastavení → Osoby → Přidat osobu se zapnutými volbami Povolit přihlášení, Jen místní přístup a Správce. Sem nikdy nezadávejte své vlastní přihlašovací údaje: chcete-li použít svůj vlastní účet, vložte místo toho jeho token výše. HA-MCP vytvoří token tohoto účtu (s názvem HA-MCP Server), takže se jako on nikdo nemusí přihlašovat a heslo se neuchovává. Jeho token funguje pouze z vaší místní sítě, kde server běží, a Home Assistant zaznamenává změny serveru pod tímto účtem.",
           "admin_password": "Použije se jednou k vytvoření tokenu. Nikdy nezadávejte své vlastní heslo.",
           "oauth_allow_any_callback": "Použije se pouze v případě, že je režim ověřování nastaven na tajnou adresu URL webhooku. Namísto použití pouze výše uvedeného seznamu přijímá přihlášení přes OAuth pro libovolnou adresu URL zpětného volání https:// nebo http:// na adrese 127.0.0.1, [::1] či localhost, takže nikdy nemusíte přidávat klienta. Nevýhoda: adresa vašeho Home Assistanta pak předá vytvořený přihlašovací odkaz na libovolnou webovou stránku, kterou uvede, což může phishingový odkaz zneužít, aby vypadal, že pochází z vašeho Home Assistanta. Projeví se ihned bez nutnosti restartu."
         }
@@ -130,24 +130,32 @@
       "title": "Server HA-MCP běžící ve stejném procesu se nepodařilo spustit",
       "description": "Server HA-MCP běžící ve stejném procesu se nepodařilo spustit uvnitř Home Assistanta:\n\n{detail}\n\nZkontrolujte protokoly Home Assistanta a poté znovu načtěte integraci (nebo opravte základní problém a znovu načtěte) pro opakování."
     },
-    "server_package_install_failed": {
-      "title": "Balíček serveru HA-MCP běžícího ve stejném procesu se nepodařilo nainstalovat",
+    "server_restart_needed": {
+      "title": "Restartujte Home Assistanta pro spuštění in-process serveru HA-MCP",
       "fix_flow": {
         "step": {
           "confirm": {
-            "title": "Přeinstalovat server HA-MCP",
-            "description": "Server HA-MCP běžící ve stejném procesu se nepodařilo nainstalovat nebo spustit:\n\n{detail}\n\nOdesláním formuláře restartujete Home Assistanta; balíček serveru se před spuštěním serveru přeinstaluje spolu s každou závislostí, jejíž verze již nevyhovuje. Pokud v nastavení serveru HA-MCP máte nastavenou položku **ha-mcp package (advanced)**, zkontrolujte nejprve tuto hodnotu: přeinstalace balíčku, který nelze nainstalovat, skončí stejnou chybou."
+            "title": "Restartovat Home Assistanta?",
+            "description": "{detail}\n\nKlepnutím na **Odeslat** restartujte nyní."
           }
-        },
-        "abort": {
-          "entry_removed": "Záznam serveru HA-MCP již neexistuje.",
-          "externally_managed": "Home Assistant byl spuštěn s parametrem skip_pip, takže neinstaluje balíčky Pythonu. Přeinstalujte balíček ha-mcp pomocí správce balíčků vašeho systému a poté integraci znovu načtěte."
         }
       }
     },
-    "component_outdated": {
-      "title": "Aktualizujte integraci HA-MCP",
-      "description": "Nainstalovaný server ha-mcp vyžaduje integraci HA-MCP {required} nebo novější, ale máte nainstalovanou verzi {installed}. Aktualizujte integraci v části Nastavení > Systém > Aktualizace (v HACS nebo v Marketplace v Home Assistantu 2026.11+ otevřete integraci HA-MCP a použijte možnost 'Update information' (v HACS) nebo 'Refresh information' (v Marketplace), pokud se aktualizace ještě nezobrazuje) a restartujte Home Assistanta. Server mezitím běží dál, ale některé novější funkce nemusí fungovat, dokud integraci neaktualizujete."
+    "server_dependency_conflict": {
+      "title": "Závislost Home Assistanta je v konfliktu se serverem HA-MCP",
+      "description": "{detail}"
+    },
+    "server_override_removed": {
+      "title": "HA-MCP odstranil uložené přepsání balíčku serveru",
+      "description": "Server HA-MCP je nyní součástí komponenty, takže každá verze komponenty spouští vlastní server a jinou sestavu serveru již nelze nainstalovat. Přepsání balíčku uložené na záznamu serveru HA-MCP bylo odstraněno. Server nyní běží ve verzi {version}, kterou tato verze komponenty obsahuje."
+    },
+    "server_package_install_failed": {
+      "title": "HA-MCP nemohl načíst přiložené soubory",
+      "description": "```\n{detail}\n```\n\nStáhněte si nainstalovanou verzi HA-MCP z Marketplace znovu a poté restartujte Home Assistanta."
+    },
+    "bundle_storage_unavailable": {
+      "title": "HA-MCP nemohl rozbalit přiložené soubory",
+      "description": "```\n{detail}\n```\n\nHA-MCP rozbaluje své soubory do dočasného úložiště Home Assistanta a do adresáře `.cache/ha_mcp_tools` v konfiguračním adresáři. Uvolněte tam místo nebo obnovte oprávnění k zápisu a poté restartujte Home Assistanta."
     },
     "legacy_oauth_restart": {
       "title": "Restartujte Home Assistanta pro použití nastavení legacy OAuth",
@@ -192,12 +200,12 @@
         "step": {
           "confirm": {
             "title": "Ponechat HA-MCP v jednom obchodě?",
-            "description": "HA-MCP je označen jako nainstalovaný z obou zdrojů ({records}). Obsahují stejnou integraci (druhý je distribuční zrcadlo, ze kterého pocházejí dřívější instalace). Obchod v Home Assistant 2026.11 umožňuje, aby integraci vlastnil pouze jeden záznam, takže tam ji ani jeden z nich nemůže aktualizovat; HACS ji sice stále aktualizuje, ale přechod na verzi 2026.11 by zanechal HA-MCP zaseknutý.\n\nOdesláním ponecháte **{keep}**, záznam ve výchozím katalogu, který nevyžaduje vlastní úložiště, a druhý záznam označíte jako nenainstalovaný. Nic se neodstraní: vaše položky, nastavení a soubory HA-MCP zůstanou přesně tak, jak jsou, a odteď se aktualizace budou zobrazovat pod {keep} jako obvykle."
+            "description": "HA-MCP je označen jako nainstalovaný ze dvou zdrojů: {records}. Obsahují stejnou integraci (druhý zdroj je distribuční zrcadlo, ze kterého pocházejí dřívější instalace). Marketplace umožňuje vlastnit integraci pouze jednomu záznamu, takže ani jeden z nich nemůže provést aktualizaci HA-MCP.\n\nOdesláním zachováte **{keep}**, což je záznam ve výchozím katalogu, který nevyžaduje vlastní úložiště, a druhý záznam označíte jako nenainstalovaný. Nic se neodstraní: vaše záznamy, nastavení a soubory HA-MCP zůstanou přesně tak, jak jsou, a aktualizace se od této chvíle budou standardně zobrazovat u položky {keep}."
           }
         },
         "abort": {
           "already_resolved": "HA-MCP je nyní nainstalován z jednoho obchodu; není co opravovat.",
-          "store_unavailable": "Obchod (HACS nebo Marketplace) ještě není načten, takže záznamy nelze zkontrolovat. Zkuste to za několik minut znovu."
+          "store_unavailable": "Marketplace ještě není načten, proto nelze záznamy ověřit. Zkuste to za několik minut znovu."
         }
       }
     }
@@ -228,28 +236,34 @@
   },
   "common": {
     "connect_direct_access": "Přímý přístup ze stroje Home Assistanta: {url}",
-    "connect_local_lan": "Lokální/LAN (když je „Network access“ „Local network“): {url}",
+    "network_access_loopback": "Pouze tento stroj (loopback)",
+    "network_access_lan": "Místní síť",
+    "connect_local_lan": "Lokální/LAN (když je „Síťový přístup“ „{option}“): {url}",
     "connect_remote_url": "Vzdálená připojovací URL: {url}",
     "connect_urls_label": "Připojovací URL:",
     "connect_urls_pending": "Adresy URL pro připojení se zobrazí zde, jakmile se server spustí.",
     "connect_webhook_disabled": "Vzdálený přístup přes webhook je zakázán (režim pouze lokální).",
     "oauth_creds_pending": "ID klienta a tajný klíč klienta se zde objeví, jakmile se server spustí.",
     "oauth_not_serving": "Legacy OAuth je zatím neposkytuje — restartujte Home Assistanta, až vás o to požádá, abyste je aktivovali.",
-    "oauth_select_legacy_mode": "Pro klienty, kteří nepodporují moderní OAuth, změňte režim na legacy OAuth pro vygenerování ID a secret. Pokud máte problémy s připojením při nastavení na možnost \"Sign in with Home Assistant\", doporučujeme nejprve přepnout na \"Secret webhook URL\" a otestovat připojení, než vyzkoušíte legacy OAuth.",
+    "oauth_select_legacy_mode": "Pro klienty, kteří nepodporují moderní OAuth, změňte režim na legacy OAuth pro vygenerování ID a secret. Pokud máte problémy s připojením při nastavení na možnost \"{sign_in_mode}\", doporučujeme nejprve přepnout na \"{secret_url_mode}\" a otestovat připojení, než vyzkoušíte legacy OAuth.",
     "panel_hint": "Otevřete [panel nastavení HA-MCP](/ha-mcp) pro správu nástrojů a nastavení serveru.",
     "tools_module_installed": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Nainstalováno",
-    "tools_module_not_installed": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Není nainstalováno – stiskněte „Add entry“ na stránce této integrace a vyberte „HA-MCP File & YAML Tools“ pro jeho přidání",
+    "tools_module_not_installed": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Není nainstalováno – stiskněte „Přidat položku“ na stránce této integrace a vyberte „Nástroje souborů a YAML HA-MCP (volitelné)“ (HA-MCP File & YAML Tools) pro jeho přidání",
     "tools_module_not_loaded": "Modul beta/pokročilých nástrojů pro soubory a YAML (volitelné): Nainstalováno, ale nenačteno – povolte nebo znovu načtěte položku „HA-MCP File & YAML Tools“ na stránce této integrace",
-    "version_line": "Komponenta {component_version} - Server ha-mcp {server_version} ({source})",
-    "server_source_paired": "nainstalováno s touto verzí komponenty",
-    "server_source_override": "potlačení požadavku pip",
-    "version_not_installed": "zatím nenainstalováno",
-    "version_unknown": "neznámá"
+    "component_version_line": "Komponenta {component_version}"
   },
   "entity": {
+    "sensor": {
+      "component_version": {
+        "name": "Verze"
+      }
+    },
     "switch": {
       "server_access": {
         "name": "Přístup"
+      },
+      "server_read_only_mode": {
+        "name": "Režim pouze pro čtení"
       }
     }
   }

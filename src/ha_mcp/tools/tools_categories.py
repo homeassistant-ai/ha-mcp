@@ -16,18 +16,42 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import (
+    HomeAssistantCommandError,
+    HomeAssistantError,
+)
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
+from .component_registries import category_list_rows
+from .core_refusals import raise_core_refusal
 from .helpers import (
+    clearable_value,
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
+    refuse_blank_name,
     register_tool_methods,
     validate_identifier_not_empty,
 )
 from .tool_hints import read_only_hints, write_hints
 
 logger = logging.getLogger(__name__)
+
+
+async def _missing_after_update(
+    client: Any, scope: str, category_id: str | None, refusal: HomeAssistantCommandError
+) -> bool:
+    """Core uses invalid_info for an absent ID and for a refused rename."""
+    if category_id is None or refusal.code != "invalid_info":
+        return False
+    try:
+        categories = await category_list_rows(client, scope)
+    except HomeAssistantError, ToolError:
+        # The update already received a refusal. An optional lookup may
+        # refine that answer only if Core supplies the registry.
+        logger.debug("Category list unavailable after a refused update", exc_info=True)
+        return False
+    return all(entry["category_id"] != category_id for entry in categories)
 
 
 class CategoryTools:
@@ -85,23 +109,7 @@ class CategoryTools:
                     ],
                     context={"action": "get", "scope": scope},
                 )
-            message: dict[str, Any] = {
-                "type": "config/category_registry/list",
-                "scope": scope,
-            }
-
-            result = await self._client.send_websocket_message(message)
-
-            if not result.get("success"):
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        result.get("error", "Failed to get categories"),
-                        context={"scope": scope, "category_id": category_id},
-                    )
-                )
-
-            categories = result.get("result", [])
+            categories = await category_list_rows(self._client, scope)
 
             if category_id is None:
                 return {
@@ -151,7 +159,6 @@ class CategoryTools:
                 context={"scope": scope, "category_id": category_id},
                 suggestions=[
                     "Check Home Assistant connection",
-                    "Verify WebSocket connection is active",
                     "Ensure scope is valid (e.g., 'automation', 'script', 'scene', 'helpers')",
                 ],
             )
@@ -182,13 +189,19 @@ class CategoryTools:
     @log_tool_usage
     async def ha_config_set_category(
         self,
-        name: Annotated[str, Field(description="Display name for the category")],
         scope: Annotated[
             str,
             Field(
                 description="Domain scope for the category (e.g., 'automation', 'script', 'scene', 'helpers').",
             ),
         ],
+        name: Annotated[
+            str | None,
+            Field(
+                description="Display name. Required to create; omit on update to keep it.",
+                default=None,
+            ),
+        ] = None,
         category_id: Annotated[
             str | None,
             Field(
@@ -199,7 +212,7 @@ class CategoryTools:
         icon: Annotated[
             str | None,
             Field(
-                description="Material Design Icon (e.g., 'mdi:tag', 'mdi:label')",
+                description="Material Design Icon (e.g., 'mdi:tag', 'mdi:label'); '' or ' ' clears it",
                 default=None,
             ),
         ] = None,
@@ -214,9 +227,9 @@ class CategoryTools:
         specific to a single domain scope.
 
         EXAMPLES:
-        - Create automation category: ha_config_set_category("Lighting", scope="automation")
-        - Create with icon: ha_config_set_category("Security", scope="automation", icon="mdi:shield")
-        - Update category: ha_config_set_category("Updated Name", scope="automation", category_id="my_category_id")
+        - Create automation category: ha_config_set_category(scope="automation", name="Lighting")
+        - Create with icon: ha_config_set_category(scope="automation", name="Security", icon="mdi:shield")
+        - Update category: ha_config_set_category(scope="automation", category_id="my_category_id", name="Updated Name")
 
         After creating a category, use ha_set_entity(categories={"automation": "category_id"}) to assign it.
         """
@@ -234,63 +247,60 @@ class CategoryTools:
                     ],
                     context={"action": "set", "scope": scope, "name": name},
                 )
+            refuse_blank_name(
+                name, {"action": "set", "scope": scope, "category_id": category_id}
+            )
             action = "update" if category_id else "create"
 
             message: dict[str, Any] = {
                 "type": f"config/category_registry/{action}",
                 "scope": scope,
-                "name": name,
             }
-
             if action == "update":
                 message["category_id"] = category_id
-
+            if name is not None:
+                message["name"] = name
             if icon is not None:
-                message["icon"] = icon
+                message["icon"] = clearable_value(icon, "icon")
 
-            result = await self._client.send_websocket_message(message)
-
-            if result.get("success"):
-                category_data = result.get("result", {})
-                action_past = "created" if action == "create" else "updated"
-                return {
-                    "success": True,
-                    "category_id": category_data.get("category_id"),
-                    "category_data": category_data,
-                    "scope": scope,
-                    "message": f"Successfully {action_past} category: {name}",
-                }
-            else:
-                error_str = str(result.get("error", "")).lower()
-                if "not found" in error_str or "doesn't exist" in error_str:
-                    raise_tool_error(
-                        create_error_response(
-                            ErrorCode.RESOURCE_NOT_FOUND,
-                            f"Category not found: {category_id}",
-                            context={
-                                "name": name,
-                                "scope": scope,
-                                "category_id": category_id,
-                            },
-                            suggestions=[
-                                f"Use ha_config_get_category('{scope}') without category_id to see all categories",
-                            ],
-                        )
-                    )
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        f"Failed to {action} category: {result.get('error', 'Unknown error')}",
-                        context={
-                            "name": name,
-                            "scope": scope,
-                            "category_id": category_id,
-                        },
-                    )
-                )
+            category_data = await self._client.run_ws_command(message)
+            action_past = "created" if action == "create" else "updated"
+            return {
+                "success": True,
+                "category_id": category_data.get("category_id"),
+                "category_data": category_data,
+                "scope": scope,
+                "message": f"Successfully {action_past} category: {category_data.get('name')}",
+            }
 
         except ToolError:
             raise
+        except HomeAssistantCommandError as refusal:
+            context = {"name": name, "scope": scope, "category_id": category_id}
+            if await _missing_after_update(self._client, scope, category_id, refusal):
+                raise_core_refusal(
+                    f"Category {category_id!r} not found in scope {scope!r}",
+                    refusal,
+                    context,
+                    [
+                        f"Use ha_config_get_category('{scope}') without category_id to see all categories",
+                        "Check the scope: a category exists only in the scope it was created in",
+                    ],
+                    code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            suggestions = [
+                f"Use ha_config_get_category('{scope}') to see the existing categories and their IDs"
+            ]
+            if action == "create" and name is None:
+                suggestions.insert(
+                    0, "Pass name to create a category, or category_id to update one"
+                )
+            raise_core_refusal(
+                f"Failed to {action} category",
+                refusal,
+                context=context,
+                suggestions=suggestions,
+            )
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error setting category {name!r}: {e}")
             exception_to_structured_error(
@@ -340,16 +350,17 @@ class CategoryTools:
         """
         Delete a Home Assistant category.
 
-        Removes the category from the category registry for the given scope.
-        This will also remove the category assignment from all entities in that scope.
+        Removes the category from the category registry for the given scope, and
+        from every entity in that scope that had it. The auto-backup of this call
+        restores the category itself, under a new id, not the entities that had it.
+
+        To move one entity to another category or out of its category and keep the
+        category, use ha_set_entity(categories=...) instead.
 
         EXAMPLES:
         - Delete category: ha_config_remove_category("automation", "my_category_id")
 
         Use ha_config_get_category() to find category IDs.
-
-        **WARNING:** Deleting a category will remove it from all assigned entities.
-        This action cannot be undone.
         """
         try:
             # Empty/whitespace would surface as a misleading HA delete-failure.
@@ -367,38 +378,30 @@ class CategoryTools:
                 "category_id": category_id,
             }
 
-            result = await self._client.send_websocket_message(message)
-
-            if result.get("success"):
-                return {
-                    "success": True,
-                    "category_id": category_id,
-                    "scope": scope,
-                    "message": f"Successfully deleted category: {category_id}",
-                }
-            else:
-                error_str = str(result.get("error", "")).lower()
-                if "not found" in error_str or "doesn't exist" in error_str:
-                    raise_tool_error(
-                        create_error_response(
-                            ErrorCode.RESOURCE_NOT_FOUND,
-                            f"Category not found: {category_id}",
-                            context={"category_id": category_id, "scope": scope},
-                            suggestions=[
-                                f"Use ha_config_get_category('{scope}') without category_id to see all categories",
-                            ],
-                        )
-                    )
-                raise_tool_error(
-                    create_error_response(
-                        ErrorCode.SERVICE_CALL_FAILED,
-                        f"Failed to delete category: {result.get('error', 'Unknown error')}",
-                        context={"category_id": category_id, "scope": scope},
-                    )
-                )
+            await self._client.run_ws_command(message)
+            return {
+                "success": True,
+                "category_id": category_id,
+                "scope": scope,
+                "message": f"Successfully deleted category: {category_id}",
+            }
 
         except ToolError:
             raise
+        except HomeAssistantCommandError as refusal:
+            context = {"category_id": category_id, "scope": scope}
+            # Core uses invalid_info only for a missing ID on delete.
+            if refusal.code == "invalid_info":
+                raise_core_refusal(
+                    f"Failed to delete category {category_id!r}",
+                    refusal,
+                    context,
+                    [
+                        f"Use ha_config_get_category('{scope}') without category_id to see all categories"
+                    ],
+                    code=ErrorCode.RESOURCE_NOT_FOUND,
+                )
+            raise_core_refusal("Failed to delete category", refusal, context=context)
         except Exception as e:  # noqa: BLE001
             logger.error(f"Error removing category {category_id!r}: {e}")
             exception_to_structured_error(

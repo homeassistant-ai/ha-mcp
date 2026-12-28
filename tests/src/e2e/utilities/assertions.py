@@ -59,11 +59,9 @@ def parse_mcp_result(result) -> dict[str, Any]:
     if isinstance(result, dict):
         return result
 
-    # Check if this is an error response (from ToolError). fastmcp's
-    # CallToolResult spells the flag ``is_error``; the raw MCP CallToolResult
-    # spells it ``isError``. Accept either so the gate holds whichever type
-    # reaches this helper.
-    if getattr(result, "is_error", False) or getattr(result, "isError", False):
+    # Check if this is an error response (from ToolError). fastmcp's and the
+    # vendored MCP CallToolResult both carry the flag as ``is_error``.
+    if getattr(result, "is_error", False):
         return _parse_error_result(result)
 
     # Tools that return a FastMCP ``ToolResult`` with a non-text content block
@@ -139,8 +137,7 @@ def looks_like_success(data: dict[str, Any]) -> bool:
 
     Shared by ``assert_mcp_success`` and ``assert_mcp_failure`` so the two
     cannot disagree about what "success" means. Several tools succeed
-    WITHOUT a ``success`` key (``pending_restart``, bulk-operation
-    payloads), so a bare ``data.get("success")`` check treats those as
+    WITHOUT a ``success`` key (such as ``pending_restart``), so a bare ``data.get("success")`` check treats those as
     failures -- which is fine for the success assertion (it lists them
     explicitly) but silently accepted them as failures on the other side.
     """
@@ -216,7 +213,7 @@ def assert_mcp_failure(
 
     # Check that operation actually failed. Uses the shared success
     # predicate, not a bare data.get("success"): a tool that succeeds
-    # without a success key (pending_restart, bulk-operation payloads)
+    # without a success key (such as pending_restart)
     # would otherwise be accepted here as a failure, so a regression that
     # made an expected-failure call SUCCEED could pass unnoticed.
     if looks_like_success(data):

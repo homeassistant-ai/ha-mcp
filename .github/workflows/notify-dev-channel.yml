@@ -71,17 +71,17 @@ jobs:
 
           Your PR has been merged to master and is available for testing in the **dev channel**.
 
-          **Test your changes before the next stable release (biweekly Wednesday):**
+          **Test your changes before the next stable release (1st and 15th of each month, and after each monthly Home Assistant release):**
           📖 **[Dev Channel Documentation](https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dev-channel.md)**
 
           ### Quick start
 
           ```bash
           # Run dev version
-          uvx ha-mcp-dev
+          uvx --python 3.14 ha-mcp-dev
 
           # Check version
-          uvx ha-mcp-dev --version
+          uvx --python 3.14 ha-mcp-dev --version
           ```
 
           **Docker:**
@@ -115,17 +115,17 @@ jobs:
 
           A fix for this issue has been merged to master (PR #${PR_NUM}) and is available for testing in the **dev channel**.
 
-          **Test the fix before the next stable release (biweekly Wednesday):**
+          **Test the fix before the next stable release (1st and 15th of each month, and after each monthly Home Assistant release):**
           📖 **[Dev Channel Documentation](https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dev-channel.md)**
 
           ### Quick start
 
           \`\`\`bash
           # Run dev version
-          uvx ha-mcp-dev
+          uvx --python 3.14 ha-mcp-dev
 
           # Check version
-          uvx ha-mcp-dev --version
+          uvx --python 3.14 ha-mcp-dev --version
           \`\`\`
 
           **Docker:**
