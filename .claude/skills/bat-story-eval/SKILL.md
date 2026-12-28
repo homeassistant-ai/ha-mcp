@@ -4,6 +4,8 @@ description: Compare MCP tool behavior between target and baseline versions usin
 disable-model-invocation: true
 argument-hint: --baseline v6.6.1 [--agents gemini] [--stories s01,s02]
 allowed-tools: Bash, Read, Write, Glob, Grep, Task
+metadata:
+  internal: true
 ---
 
 # BAT Story Evaluation

@@ -1,6 +1,8 @@
 ---
 name: contributors-update
 description: Find merged PR authors missing from README and update the contributors list after approval
+metadata:
+  internal: true
 ---
 
 # Contributors Update

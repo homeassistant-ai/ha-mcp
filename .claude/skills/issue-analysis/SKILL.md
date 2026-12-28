@@ -4,6 +4,8 @@ description: Deep analysis of a single GitHub issue with codebase exploration, i
 argument-hint: "<issue-number>"
 allowed-tools: Bash, Read, Glob, Grep, WebFetch, WebSearch
 model: opus
+metadata:
+  internal: true
 ---
 
 # Issue Analysis
