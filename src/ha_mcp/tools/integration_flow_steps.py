@@ -332,12 +332,12 @@ _FAILED_IN_HOME_ASSISTANT = (
 
 
 def _raise_with_progress(
-    refused: ToolError, *, applied: int, step: dict[str, Any]
+    refused: ToolError, *, applied: int, step: dict[str, Any], warnings: list[str]
 ) -> NoReturn:
     """Re-raise a refusal met after earlier answers of the same call went
     through, saying how many did and which step the refused one was sent to:
     a caller resending the whole list would answer that step with its first
-    answer."""
+    answer. ``warnings`` are the applied answers' own."""
     try:
         body = json.loads(str(refused))
     except ValueError:
@@ -357,6 +357,8 @@ def _raise_with_progress(
     ]
     error["suggestion"] = progress
     body["answers_applied"] = applied
+    if warnings:
+        body["warnings"] = [*warnings, *(body.get("warnings") or [])]
     raise tool_error_from_response(body) from refused
 
 
@@ -419,7 +421,9 @@ async def advance_flow(
             left_out += _hidden_warnings(current, values, outcome)
         except ToolError as refused:
             applied = sum(1 for kept, _ in pending[:index] if kept is None)
-            _raise_with_progress(refused, applied=applied, step=current)
+            _raise_with_progress(
+                refused, applied=applied, step=current, warnings=left_out
+            )
     outcome.new_flows = opened
     outcome.warnings = [*route.warnings, *left_out, *outcome.warnings]
     outcome.step = redacted_step(outcome.step)
