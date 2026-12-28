@@ -23,7 +23,7 @@
   "src/ha_mcp/tools/tools_entities.py": 1679,
   "src/ha_mcp/tools/tools_integrations.py": 1957,
   "src/ha_mcp/tools/tools_system.py": 1279,
-  "tests/haos_image_build/build_image.py": 2552,
+  "tests/haos_image_build/build_image.py": 2544,
   "tests/src/e2e/tools/test_create_custom_tool.py": 1963,
   "tests/src/e2e/tools/test_search_entities.py": 2298,
   "tests/src/e2e/utilities/wait_helpers.py": 1082,
