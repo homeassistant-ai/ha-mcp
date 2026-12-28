@@ -96,16 +96,16 @@ For an accepted inline finding, implement the fix, reply with evidence, resolve 
 Testing behavior belongs in this root because it applies to every code change:
 
 - Complete applicable live testing before merge per the [live-review procedure](docs/agents/github-workflow.md#live-testing-in-pr-reviews); static review and CI cannot replace it.
-- Only current stable HA is officially supported; the next beta may be, with a fallback to stable. While a beta is out, test every change on it and on stable. Releases down to the `hacs.json` minimum run but get no new fallbacks or tests; test an older release only for an update path.
+- Only current stable HA is officially supported; the next beta may be, with a fallback to stable. While a beta is out, test every change on it and on stable. Releases down to the `hacs.json` minimum run but get no new fallbacks or tests; test an older release only for an update path. A configuration HA cannot load is unsupported: report HA's error; no workarounds.
 - Bug fixes need a failing regression test first, then the minimal fix, unless it would restate a freely chosen configuration value ([rule 4](tests/AGENTS.md)).
 - New MCP tools, and existing tools without tests, need [E2E coverage](tests/AGENTS.md#what-an-e2e-test-is), also for a tool outside this pull request. Core changes in `client/`, `server.py`, or `errors.py` need focused coverage.
 - Refactors with strong existing coverage, documentation-only changes, minor parameters on well-tested tools, and utilities whose behaviour an existing test already asserts may not need a new test; assess live testing separately.
 - Run the smallest relevant tests after changes; follow the [test rules](tests/AGENTS.md) and [commands](docs/agents/development.md#test-commands).
 - Before E2E, ask the user to choose local execution or a GitHub runner on a fork branch, unless already chosen; check resources there. Establish missing prerequisites from pytest's skip reasons, not by assumption.
-- Claim full-suite success only after running it; a focused file is partial evidence.
+- Claim full-suite success only after running the full suite.
 - Fix unrelated CI test failures, even when time-consuming, under the Boy Scout scope rules below.
 - Match verification to risk: documentation-only work needs structural checks (links, generated-file drift, size, workflow syntax), not unrelated application E2E.
-- Never state that tests, lint, builds, CI, or review are clean without fresh evidence from the relevant command or current pull-request head.
+- Never call tests, lint, builds, CI or review clean without fresh evidence from the command or current head.
 
 ### Boy Scout Rule — Handling Discovered Improvements
 
