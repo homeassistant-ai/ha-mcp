@@ -3,6 +3,66 @@
 <!-- version list -->
 
 
+## 10.0.1
+
+_Released 2026-12-28_
+
+### Changed
+
+- Say that secret redaction is opt-in in SECURITY.md
+  ([#3544](https://github.com/homeassistant-ai/ha-mcp/pull/3544))
+- Make the README and landing page easier for newcomers
+  ([#3536](https://github.com/homeassistant-ai/ha-mcp/pull/3536))
+- Update contributors list [contributors-updated]
+  ([#3534](https://github.com/homeassistant-ai/ha-mcp/pull/3534))
+
+### Fixed
+
+- Stop warning about the TLS choice the component makes itself (#3545)
+  ([#3547](https://github.com/homeassistant-ai/ha-mcp/pull/3547))
+- Explain an app's refused request without exposing its options
+  ([#3542](https://github.com/homeassistant-ai/ha-mcp/pull/3542))
+- Refresh a client's tool list after a call made from an outdated one
+  ([#3541](https://github.com/homeassistant-ai/ha-mcp/pull/3541))
+- Keep clients connected across a Home Assistant restart
+  ([#3539](https://github.com/homeassistant-ai/ha-mcp/pull/3539))
+- **settings**: Remove five settings that have no effect
+  ([#3535](https://github.com/homeassistant-ai/ha-mcp/pull/3535))
+
+---
+<details>
+<summary>Internal Changes</summary>
+
+
+### Changed
+
+- Say a configuration Home Assistant cannot load is unsupported
+  ([#3546](https://github.com/homeassistant-ai/ha-mcp/pull/3546))
+- **skills**: Fix approval gate and story ids in two skills
+  ([#3537](https://github.com/homeassistant-ai/ha-mcp/pull/3537))
+
+### Chores
+
+- Machine-translate locale updates
+  ([`ec0369d`](https://github.com/homeassistant-ai/ha-mcp/commit/ec0369d6412df97a7bd4982ad4b6d43d9bc8eeef))
+- Sync ratchet baselines after merge [skip ci]
+  ([`11bbc66`](https://github.com/homeassistant-ai/ha-mcp/commit/11bbc663e78d4ea88999716dff7a236ea814bdbe))
+- Sync ratchet baselines after merge [skip ci]
+  ([`dfccd55`](https://github.com/homeassistant-ai/ha-mcp/commit/dfccd554f2f72acfddb9314cb602e3fdecbc53db))
+- Sync tool docs after merge [skip ci]
+  ([`b21d82b`](https://github.com/homeassistant-ai/ha-mcp/commit/b21d82b1700e08cc0a447b3c67fec8b2aa5c7549))
+- Machine-translate locale updates
+  ([`e65ee6b`](https://github.com/homeassistant-ai/ha-mcp/commit/e65ee6b2b576c4fb2d1ae84e2b3d10ea7fb9343e))
+- **addon**: Publish version 10.0.0 [skip ci]
+  ([`ca654a5`](https://github.com/homeassistant-ai/ha-mcp/commit/ca654a5651ec6b8dc84b6904a7163c1c714cc115))
+
+### Continuous Integration
+
+- **deps**: Bump the github-actions group with 2 updates
+  ([#3550](https://github.com/homeassistant-ai/ha-mcp/pull/3550))
+</details>
+
+
 ## 10.0.0
 
 _Released 2026-12-26_
