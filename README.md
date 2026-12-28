@@ -1,468 +1,262 @@
-<div align="center">
-  <img src="https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/ha-mcp-logo.png" alt="Home Assistant MCP Server Logo" width="300"/>
+# ⚡ NEXUS 4D — AI Smart Home Command Center
 
-  # HA-MCP — Manage Home Assistant with AI
+\<p align="center">   \<img src="[https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/ha-mcp-logo.png](https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/ha-mcp-logo.png)" width="140" alt="HA-MCP Logo"/> \</p>
 
-  <!-- mcp-name: io.github.homeassistant-ai/ha-mcp -->
+\<h3 align="center">THE FUTURE OF INTELLIGENT LIVING\</h3>
 
-  <p align="center">
-    <img src="https://img.shields.io/badge/tools-85-blue" alt="85 Tools">
-    <a href="https://github.com/homeassistant-ai/ha-mcp/releases"><img src="https://img.shields.io/github/v/release/homeassistant-ai/ha-mcp" alt="Release"></a>
-    <a href="https://github.com/homeassistant-ai/ha-mcp/actions/workflows/e2e-tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/homeassistant-ai/ha-mcp/e2e-tests.yml?branch=master&label=E2E%20Tests" alt="E2E Tests"></a>
-    <a href="LICENSE"><img src="https://img.shields.io/github/license/homeassistant-ai/ha-mcp.svg" alt="License"></a>
-    <br>
-    <a href="https://github.com/homeassistant-ai/ha-mcp/commits/master"><img src="https://img.shields.io/github/commit-activity/m/homeassistant-ai/ha-mcp.svg" alt="Activity"></a>
-    <a href="https://github.com/jlowin/fastmcp"><img src="https://img.shields.io/badge/Built%20with-FastMCP-purple" alt="Built with FastMCP"></a>
-    <img src="https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fhomeassistant-ai%2Fha-mcp%2Fmaster%2Fpyproject.toml" alt="Python Version">
-    <a href="https://github.com/sponsors/julienld"><img src="https://img.shields.io/badge/GitHub_Sponsors-☕-blueviolet" alt="GitHub Sponsors"></a>
-    <a href="https://homeassistant-ai.github.io/ha-mcp/"><img src="https://img.shields.io/badge/Website-docs-teal" alt="Website"></a>
-  </p>
+\<p align="center">   An immersive 3D smart home experience powered by AI, Home Assistant and Model Context Protocol. \</p>
 
-  <p align="center"><b>HA-MCP connects your AI assistant to Home Assistant.</b></p>
-  <p align="center">Say what you want in plain words, and Claude, ChatGPT or another assistant builds, changes and troubleshoots your smart home for you.</p>
-
-  <p align="center">
-    <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&amp;repository=ha-mcp&amp;category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open HA-MCP in the Home Assistant Marketplace" height="40"></a>
-  </p>
-  <p align="center">Other ways to install, and setup steps for your AI app:</p>
-  <p align="center">
-    <a href="https://homeassistant-ai.github.io/ha-mcp/setup/"><img src="https://img.shields.io/badge/Open_Setup_Wizard-4A90D9?style=for-the-badge" alt="Open Setup Wizard"></a>
-  </p>
-</div>
-
-<!-- How this page is built. Please keep it friendly, inviting and simple.
-Top: one paragraph each for the key sentence, the explanation, the main button and the second way.
-Sections: a heading, one or two plain sentences, then the content. Details go into a collapsed block, long ones into docs/.
-The integration always comes before other ways to install. Every main section starts after a horizontal line. A sentence above a button says what the button is for. -->
+\<p align="center">   \<img src="[https://img.shields.io/badge/EXPERIENCE-IMMERSIVE_3D-8A2BE2?style=for-the-badge](https://img.shields.io/badge/EXPERIENCE-IMMERSIVE_3D-8A2BE2?style=for-the-badge)"/>   \<img src="[https://img.shields.io/badge/AI-POWERED-00D4FF?style=for-the-badge](https://img.shields.io/badge/AI-POWERED-00D4FF?style=for-the-badge)"/>   \<img src="[https://img.shields.io/badge/PLATFORM-HOME_ASSISTANT-41BDF5?style=for-the-badge](https://img.shields.io/badge/PLATFORM-HOME_ASSISTANT-41BDF5?style=for-the-badge)"/>   \<img src="[https://img.shields.io/badge/STATUS-IN_DEVELOPMENT-orange?style=for-the-badge](https://img.shields.io/badge/STATUS-IN_DEVELOPMENT-orange?style=for-the-badge)"/> \</p>
 
 ---
 
-![Demo with Claude Desktop](https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/demo.webp)
+## 🌌 01. Vision
 
----
+**NEXUS 4D** is a futuristic smart home control experience that transforms traditional dashboards into an interactive digital environment.
 
-## 💬 What Can You Do With It?
+Instead of navigating ordinary device lists, users explore a 3D representation of their home, interact with rooms, monitor connected devices and manage their smart home through AI.
 
-Just talk to your AI assistant. Some examples:
+Our mission is simple:
 
-| You Say | What Happens |
-|---------|--------------|
-| *"Create an automation that turns on the porch light at sunset"* | Creates the automation with proper triggers and actions |
-| *"Add a weather card to my dashboard"* | Adds the card to your dashboard |
-| *"The motion sensor automation isn't working, debug it"* | Analyzes execution traces, identifies the issue, suggests fixes |
-| *"Make my morning routine automation also turn on the coffee maker"* | Reads the existing automation, adds the new action, updates it |
-| *"Create a script that sets movie mode: dim lights, close blinds, turn on TV"* | Creates a reusable script with the sequence of actions |
+> Transform your home into an intelligent, interactive digital universe.
 
-Spend less time configuring, more time enjoying your smart home.
+## 🚀 02. Core Features
 
----
+| Feature              | Description                                    |
+| -------------------- | ---------------------------------------------- |
+| 🌐 3D Environment    | Interactive 3D smart home visualization        |
+| 🏠 Smart Rooms       | Explore living room, bedroom, kitchen and more |
+| 🤖 AI Assistant      | Natural-language smart home commands           |
+| 💡 Lighting Control  | Interactive light management                   |
+| 🌡️ Climate Control  | Monitor and control temperature                |
+| 📷 Camera Monitoring | View supported camera entities                 |
+| ⚡ Energy Monitoring  | Visualize available energy information         |
+| 🔄 Live Status       | Display Home Assistant entity states           |
+| 🎬 Smart Scenes      | Activate predefined home scenes                |
+| 🛡️ Security Center  | Monitor sensors and security devices           |
 
-## 🧩 How It Works
+## 🎨 03. Visual Experience
 
-![You ask for a phone alert when a leak sensor goes offline. Your AI app uses HA-MCP to create an automation. Home Assistant sends the alert even after you close the chat.](https://raw.githubusercontent.com/homeassistant-ai/ha-mcp/master/docs/img/how-it-works.svg)
+The interface follows a premium futuristic cyber aesthetic.
 
-You keep using the AI app you already know. HA-MCP gives it the tools to work with your Home Assistant. The two talk over **MCP** (Model Context Protocol), an open standard for connecting AI apps to other software, so any AI app that supports MCP will do.
+- Deep black background.
+- Neon purple and electric blue highlights.
+- Glassmorphism interface panels.
+- Animated lighting effects.
+- Interactive 3D room navigation.
+- Floating device controls.
+- Smooth camera transitions.
+- Real-time status indicators.
 
----
+### Design Direction
 
-<!-- The configuration error message links to this old section name. -->
-<a name="-installation"></a>
+**NEXUS 4D — Beyond the Smart Home**
 
-## 🚀 Get Started
+## 🧠 04. Technology Stack
 
-The **HA-MCP integration** runs the full server inside Home Assistant, on every installation type. You need **Home Assistant 2026.12.1 or newer** and an **administrator account**. You can also [try it in a test environment](docs/test-environment.md) first.
+| Technology             | Purpose                          |
+| ---------------------- | -------------------------------- |
+| React                  | User interface                   |
+| TypeScript             | Type-safe development            |
+| Vite                   | Development environment          |
+| Three.js               | 3D rendering                     |
+| React Three Fiber      | 3D React integration             |
+| Drei                   | 3D utilities                     |
+| Tailwind CSS           | Interface styling                |
+| Framer Motion          | UI animations                    |
+| Lucide React           | Interface icons                  |
+| Home Assistant         | Smart home platform              |
+| HA-MCP                 | AI-to-Home Assistant integration |
+| Model Context Protocol | AI tool communication            |
 
-Start with this button, then follow the three steps:
-
-<p>
-<a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&amp;repository=ha-mcp&amp;category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open HA-MCP in the Home Assistant Marketplace" height="40"></a>
-</p>
-
-1. **Install and restart.** [Open HA-MCP in the Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=homeassistant-ai&repository=ha-mcp&category=integration), select **Install**, then restart Home Assistant. Already reading this in the Marketplace? Select **Install** right there.
-2. **Add HA-MCP Server and follow the prompts.** Go to **Settings → Devices & Services → Add Integration**, search for **HA-MCP** and choose **HA-MCP Server**. The form first asks for an access token, a kind of password for programs, and explains how to create one. It also asks how your AI app may connect. Both ways start disabled, so pick at least one:
-   - **Network access: Local network** for an app on a device in your home network.
-   - **Remote access through Home Assistant** for an app that connects over the internet, such as claude.ai or ChatGPT. **Secret URL** is the simplest choice. This needs Nabu Casa (a paid subscription) or another way to reach your Home Assistant from outside.
-3. **Connect your AI app.** Copy the connect URL from the entry's **Configure** screen and treat it like a password. For an app at home, take the one marked **(direct access)**; it needs **Network access: Local network** from step 2. For remote access, take the `https://` one with the address you use away from home. With your own domain instead of Nabu Casa, first enter it there under **External URL**, save, and open the screen again. The [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/?method=ha-component) shows where to paste it. Then ask your assistant: *"Can you see my Home Assistant?"*
-
-Prefer to be guided? The **Setup Wizard** shows these steps for your AI app: Claude, ChatGPT, Gemini CLI, Open WebUI, VS Code, Cursor and more.
-
-<p>
-<a href="https://homeassistant-ai.github.io/ha-mcp/setup/?method=ha-component"><img src="https://img.shields.io/badge/Open_Setup_Wizard-4A90D9?style=for-the-badge" alt="Open Setup Wizard" height="40"></a>
-</p>
-
-<details>
-<summary><b>Installation details: safer account, connect URLs, versions, manual install</b></summary>
-
-**A separate account is safer.** A token on your own account works from anywhere if it leaks, and the server's changes show under your name. Instead, you can create an account just for HA-MCP under **Settings → People → Add person** with **Allow login**, **Local access only** and **Administrator** on. In step 2, enter its user name and password instead of a token; HA-MCP creates its token. Never use your own login for this.
-
-**Supported versions.** HA-MCP needs Home Assistant 2026.12.1 or newer. The current stable Home Assistant release is officially supported, and the [dev channel](docs/dev-channel.md) usually supports the current beta. See [compatibility details](docs/in-process-server.md#requirements).
-
-**Marketplace.** Accept its first-run warning when you open it for the first time. HA-MCP is in the default catalog, so installing it and receiving its updates do not require connecting GitHub or adding a custom repository. Already installed from the earlier `homeassistant-ai/ha-mcp-integration` repository? It keeps receiving the same releases. Keep GitHub connected in the Marketplace for its background checks on that custom repository. Older installed releases may still appear as **HA-MCP Custom Component**; searching for **HA-MCP** matches both names.
-
-**Remote sign-in.** With **Secret URL**, the URL itself is the credential. Choose **Home Assistant sign-in** under **Remote access through Home Assistant** to require a Home Assistant account login instead. You can change this later on the Configure screen under **Authentication mode** (`ha_auth`).
-
-**Configure screen.** You find it under **Settings → Devices & Services → “HA-MCP — Manage Home Assistant with AI” → HA-MCP Server → Configure**. A notification confirms the server started and points you there.
-
-**Connect URL.** The Configure screen gives you a Home Assistant webhook URL for remote clients — `https://<your-ha-domain>/api/webhook/<webhook-id>` through Nabu Casa or any reverse proxy already pointed at Home Assistant (locally, `http://<ha-host>:8123/api/webhook/<webhook-id>`). For clients on the same network, the server is also reachable directly at `http://<ha-ip>:9584/private_<random>`.
-
-- **Replaces other install methods:** the in-process server is a complete, standalone ha-mcp install — it takes the place of the app (add-on), Docker, and standalone Python and Local stdio methods.
-- **Local only?** Leave remote access disabled at setup (or turn off **Remote access via webhook** in the entry options) — no webhook is registered at all, while the direct port and sidebar panel keep working.
-- **Settings panel:** while the server runs, an admin-only **HA-MCP** panel appears in the Home Assistant sidebar for managing tools, feature flags, backups, and themes. You can export and import your settings there to [move between the mirror and catalog installations](docs/FAQ.md#do-i-need-to-move-from-homeassistant-aiha-mcp-integration-to-the-catalog-listing) or [from the app, Docker or a standalone server](docs/FAQ.md#can-i-move-my-settings-between-the-app-docker-standalone-and-the-in-process-server).
-- **Manual install (no Marketplace):** download `ha_mcp_tools.zip` from the [latest release](https://github.com/homeassistant-ai/ha-mcp/releases/latest) and extract it into `config/custom_components/ha_mcp_tools/`, then restart and add the integration as above. Don't copy the folder from this repository: files it needs are only in the ZIP. The file `manifest.json` must end up directly in `ha_mcp_tools`. To update, delete that folder first.
-
-The component's second entry type, the **File & YAML services entry** (**HA-MCP File & YAML Tools**), is only needed here if you enable ha-mcp's opt-in file and YAML editing tools (feature flags, off by default) — skip it otherwise; you can add it later at any time.
-
-</details>
-
-[Full in-process server documentation →](docs/in-process-server.md)
-
-<details>
-<summary><b>Supported setups: one server, several clients, simultaneous edits</b></summary>
-
-- **One server per Home Assistant.** The component's in-process server entry, the app, and the Docker and PyPI HTTP servers are independent ways to run the same server. Running two against one instance is not supported; the component's File & YAML Tools entry next to an external server is fine. Keeping two entries for the same server in one client (for example a local `uvx --python 3.14 ha-mcp@latest` entry alongside an app or component URL) is a known cause of connection hangs.
-- **No per-client Home Assistant access.** ha-mcp has no accounts of its own: clients that share one server share its Home Assistant access, even when a remote-access sign-in decides who may connect. [OAuth mode](docs/OAUTH.md) (`ha-mcp-oauth`) lets each user enter their own Home Assistant token instead; it runs on the standalone Docker/PyPI server only and is an advanced beta feature, not recommended for regular use.
-- **Concurrent writes.** Several clients writing at once, and parallel calls to the same write tool, are not officially supported, even where the server allows them. `ha_tool_concurrency` (`HA_TOOL_CONCURRENCY`) caps Home Assistant tool calls across the whole server; it cannot tell clients apart and does not make simultaneous edits safe.
-
-</details>
-
-### Other installation methods
-
-The integration is the recommended way. If you prefer the **app (add-on)**, **Docker** or **uvx**, the [Setup Wizard](https://homeassistant-ai.github.io/ha-mcp/setup/) has the steps. Run only one HA-MCP server per Home Assistant.
-
-> **Install the integration with these too.** Without it, HA-MCP can do much less. When you add it in Home Assistant, choose **HA-MCP File & YAML Tools**, not **HA-MCP Server**. [How the two work together](docs/FAQ.md#using-it-next-to-the-app-docker-or-another-server)
-
-Running your own server and want people to sign in through an identity provider such as Authentik or Keycloak? See [OIDC Mode](docs/oidc.md).
-
-### Settings
-
-HA-MCP has its own settings page. There you choose which tools your assistant may use, turn on Read Only Mode, tool approvals and beta features, and manage automatic backups. Where you find it depends on the installation:
-
-| Installation | Settings page | More settings |
-|---|---|---|
-| **Integration** | **HA-MCP** in the Home Assistant sidebar (administrators only) | **Settings → Devices & Services → HA-MCP → HA-MCP Server → Configure**: network and remote access, sign-in, connect URLs |
-| **App (add-on)** | **Open Web UI** on the app's page | The app's **Configuration** tab |
-| **Docker or PyPI** | Your MCP URL with `/settings` at the end | Environment variables |
-
-[More about the settings page](docs/FAQ.md#how-do-i-open-the-ha-mcp-settings-page). Having issues? The **[FAQ & Troubleshooting](https://homeassistant-ai.github.io/ha-mcp/faq/)** page can help.
-
----
-
-## 🧪 Try HA-MCP in a Test Environment
-
-Rather not start with your own home? An AI coding agent can set up a separate Home Assistant with demo devices for you. You need a coding agent such as Claude Code or Codex, plus Docker or a free GitHub account.
-
-<details>
-<summary><b>Show the prompt for Claude Code, Codex or another coding agent</b></summary>
-
-It checks what you already have and tells you what is missing.
+## 🏗️ 05. System Architecture
 
 ```text
-Help me try HA-MCP on a throwaway Home Assistant. Follow
-https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/test-environment.md
-Ask me before you install anything, create an account or fork, or start it.
-Do not connect to my real Home Assistant.
+                 USER
+                   |
+                   v
+          NEXUS 4D INTERFACE
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+     3D SMART HOME      AI ASSISTANT
+          |                 |
+          |                 v
+          |              HA-MCP
+          |                 |
+          +--------+--------+
+                   |
+                   v
+             HOME ASSISTANT
+                   |
+          +--------+--------+
+          |        |        |
+          v        v        v
+        LIGHTS   SENSORS  CAMERAS
+          |        |        |
+          +--------+--------+
+                   |
+                   v
+             LIVE HOME DATA
 ```
 
-</details>
+## 📂 06. Project Structure
 
-[Set it up yourself with Docker or on GitHub →](docs/test-environment.md)
+```text
+nexus-4d/
+│
+├── public/
+│   ├── models/
+│   │   └── smart-home.glb
+│   ├── textures/
+│   └── icons/
+│
+├── src/
+│   ├── components/
+│   │   ├── 3d/
+│   │   │   ├── SmartHome.tsx
+│   │   │   ├── Room.tsx
+│   │   │   ├── DeviceModel.tsx
+│   │   │   └── SceneEnvironment.tsx
+│   │   │
+│   │   ├── dashboard/
+│   │   │   ├── Dashboard.tsx
+│   │   │   ├── DevicePanel.tsx
+│   │   │   ├── EnergyPanel.tsx
+│   │   │   └── WeatherPanel.tsx
+│   │   │
+│   │   └── ui/
+│   │
+│   ├── services/
+│   │   ├── homeAssistant.ts
+│   │   └── deviceService.ts
+│   │
+│   ├── hooks/
+│   ├── store/
+│   ├── types/
+│   ├── assets/
+│   ├── App.tsx
+│   ├── main.tsx
+│   └── index.css
+│
+├── .env.example
+├── package.json
+├── tsconfig.json
+└── README.md
+```
 
----
+## ⚙️ 07. Installation
 
-## ✨ Features
+### Requirements
 
-| Category | Capabilities |
-|----------|--------------|
-| **🔍 Search** | Fuzzy entity search, deep config search, system overview |
-| **🏠 Control** | Any service, bulk device control, real-time states |
-| **🔧 Manage** | Automations, scripts, helpers, [dashboards](docs/dashboard-edits.md), areas, zones, groups, calendars, blueprints |
-| **📊 Monitor** | History, statistics, camera snapshots and image entities, automation traces, ZHA devices |
-| **💾 System** | Backup/restore, updates, apps, device registry |
-| **🔒 Safety** | Read Only Mode toggle, per-tool enable/disable, tool security policies (user approval), automatic edit backups |
+- Node.js (LTS)
+- npm
+- Home Assistant
+- HA-MCP integration
+- Git
+- VS Code
 
-<details>
-<!-- TOOLS_TABLE_START -->
+### Step 1 — Clone the project
 
-<summary><b>Complete Tool List (85 tools)</b></summary>
+```bash
+git clone YOUR_GITHUB_REPOSITORY_URL
+cd nexus-4d
+```
 
-| Category | Tools |
-|----------|-------|
-| **Apps (add-ons)** | `ha_get_app`, `ha_manage_app` |
-| **Areas & Floors** | `ha_list_floors_areas`, `ha_remove_area_or_floor`, `ha_set_area_or_floor` |
-| **Assist** | `ha_manage_pipeline` |
-| **Automations** | `ha_config_get_automation`, `ha_config_remove_automation`, `ha_config_set_automation` |
-| **Blueprints** | `ha_manage_blueprints` |
-| **Calendar** | `ha_config_get_calendar_events`, `ha_config_remove_calendar_event`, `ha_config_set_calendar_event` |
-| **Camera** | `ha_get_camera_image` |
-| **Dashboard** | `ha_get_dashboard_screenshot` *(beta)* |
-| **Dashboards** | `ha_config_delete_dashboard_resource`, `ha_config_delete_dashboard`, `ha_config_get_dashboard`, `ha_config_list_dashboard_resources`, `ha_config_set_dashboard_resource`, `ha_config_set_dashboard` |
-| **Developer** | `ha_dev_manage_mcp_server` |
-| **Device Registry** | `ha_get_device`, `ha_remove_device`, `ha_set_device` |
-| **Energy** | `ha_manage_energy_prefs` |
-| **Entity Registry** | `ha_get_entity`, `ha_remove_entity`, `ha_set_entity` |
-| **Files** | `ha_delete_file` *(beta)*, `ha_list_files` *(beta)*, `ha_read_file` *(beta)*, `ha_write_file` *(beta)* |
-| **Groups** | `ha_config_list_groups`, `ha_config_remove_group`, `ha_config_set_group` |
-| **HACS** | `ha_get_hacs_info`, `ha_manage_hacs` |
-| **Helper Entities** | `ha_config_list_helpers`, `ha_config_set_helper`, `ha_remove_helpers_integrations` |
-| **History & Statistics** | `ha_get_automation_traces`, `ha_get_history`, `ha_get_logs`, `ha_manage_logs` |
-| **Integrations** | `ha_get_integration`, `ha_get_system_health`, `ha_set_integration` |
-| **Labels & Categories** | `ha_config_get_category`, `ha_config_get_label`, `ha_config_remove_category`, `ha_config_remove_label`, `ha_config_set_category`, `ha_config_set_label` |
-| **Matter** | `ha_manage_radio` |
-| **Scenes** | `ha_config_get_scene`, `ha_config_remove_scene`, `ha_config_set_scene` |
-| **Scripts** | `ha_config_get_script`, `ha_config_remove_script`, `ha_config_set_script` |
-| **Search & Discovery** | `ha_get_overview`, `ha_get_state`, `ha_search` |
-| **Service & Device Control** | `ha_call_assist`, `ha_call_event`, `ha_call_service`, `ha_list_services` |
-| **System** | `ha_config_get_yaml` *(beta)*, `ha_config_set_yaml` *(beta)*, `ha_manage_backup`, `ha_manage_custom_tool` *(beta)*, `ha_manage_security_policy`, `ha_manage_theme`, `ha_manage_updates`, `ha_reload_core`, `ha_restart` |
-| **Todo Lists** | `ha_get_todo`, `ha_remove_todo_item`, `ha_set_todo_item` |
-| **Utilities** | `ha_eval_template`, `ha_report_issue` |
-| **Zones** | `ha_get_zone`, `ha_remove_zone`, `ha_set_zone` |
+### Step 2 — Install dependencies
 
-<!-- TOOLS_TABLE_END -->
-</details>
+```bash
+npm install
+```
 
----
+### Step 3 — Configure environment
 
-## 🆚 HA-MCP vs. Home Assistant's built-in MCP Server
+Create a `.env.local` file.
 
-Home Assistant has its own [MCP server](https://www.home-assistant.io/integrations/mcp_server/). With an administrator account, it can do much more than voice control. HA-MCP goes further when you want your assistant to **build** things.
+```env
+VITE_HA_URL=http://YOUR_HOME_ASSISTANT_IP:8123
+```
 
-| What your assistant can do | Built-in MCP Server | HA-MCP |
-|------------|:-------------------:|:------:|
-| Control devices and read their states | Yes | Yes |
-| Reach devices you have not exposed to Assist | Only with an administrator account | Yes |
-| Read logs and automation traces | Yes | Yes |
-| Look up past states and values | Only long-term statistics, for example of temperature sensors | Yes |
-| Organize areas, floors, labels, devices and entities | Yes | Yes |
-| Add integrations and fix repair issues | Yes | Yes |
-| Create and edit automations, scripts and scenes | No, only read and run them | Yes |
-| Build and edit dashboards | Only the Energy settings | Yes |
-| Create helpers | Some, such as groups and templates | Yes, also toggles, timers and schedules |
-| Look at camera pictures | No | Yes |
-| Install apps and Marketplace downloads | No | Yes |
-| Wait for your approval before it uses certain tools | No | Yes, if you turn it on |
+Do not expose your Home Assistant access token in frontend environment variables. Use a secure backend or an appropriately authenticated connection.
 
-*Compared with Home Assistant 2026.12.*
+### Step 4 — Start development
 
-**Rule of thumb:** The built-in server is a good start for controlling, checking and organizing your home. Choose HA-MCP when your assistant should also build automations and dashboards for you.
+```bash
+npm run dev
+```
 
----
+### Step 5 — Build production
 
-## 🧠 Built-in Best Practices
+```bash
+npm run build
+```
 
-HA-MCP brings the [Home Assistant Agent Skills](https://github.com/homeassistant-ai/skills) with it: guidance that teaches your assistant to prefer native options over templates, pick the right helper and choose the right automation mode. There is nothing to install.
+## 🔌 08. Home Assistant + HA-MCP Integration
 
-Your assistant reads them with the `ha_get_skill_guide` tool. By default, calling services and writing automations, scripts, scenes, helpers, dashboards, YAML or Assist pipelines stay blocked until it has done so. The settings page lists these tools under **Strict best-practices mode**. Apps that support MCP resources can also read the skills as `skill://` resources.
+NEXUS 4D uses Home Assistant as its smart home platform and HA-MCP as its AI integration layer.
 
----
+Official HA-MCP repository:
 
-<!-- Released versions link to these two old section names. -->
-<a name="smaller-or-local-llms-ollama-etc"></a><a name="per-url-tool-catalog"></a>
+[https://github.com/homeassistant-ai/ha-mcp](https://github.com/homeassistant-ai/ha-mcp)
 
-## 🔍 Smaller or Local LLMs
+Installation requirements:
 
-If a smaller or local model (Ollama, for example) can't see the tools or your Home Assistant, it may be struggling with the whole tool list at once. Turn on **tool search** on the settings page, and raise the model's context window above its default.
+1. Install HA-MCP through the Home Assistant Marketplace.
+2. Restart Home Assistant.
+3. Add the HA-MCP Server integration.
+4. Configure an access token and connection method.
+5. Enable only the required tools.
+6. Connect a compatible AI client.
+7. Verify that the assistant can access Home Assistant.
 
-[Tool search, a separate tool list per app, and read-only connections →](docs/tool-discovery.md)
+**Important:** HA-MCP is an MCP server, not a generic browser REST endpoint. The frontend must use a suitable authenticated Home Assistant connection for device controls, while AI operations must go through a connected MCP client or backend.
 
----
+Official setup guide:
 
-## 🧪 Dev Channel
+[https://homeassistant-ai.github.io/ha-mcp/setup/](https://homeassistant-ai.github.io/ha-mcp/setup/)
 
-Want early access to new features and fixes? Dev releases (`.devN`) are published on every push to master.
+## 🛡️ 09. Security
 
-**[Dev Channel Documentation](docs/dev-channel.md)** — Instructions for pip/uvx, Docker, and Home Assistant app.
+Security is a core part of NEXUS 4D.
 
----
+- Never expose access tokens in frontend code.
+- Keep credentials in secure server-side storage.
+- Use HTTPS for remote connections.
+- Enable read-only mode during initial development.
+- Require confirmation for sensitive device actions.
+- Maintain backups before configuration changes.
+- Restrict access to trusted users.
 
-## 🤝 Contributing
+## 🗺️ 10. Development Roadmap
 
-For development setup, testing instructions, and contribution guidelines, see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+- [ ] Build premium cyber dashboard.
+- [ ] Create interactive 3D home environment.
+- [ ] Add clickable rooms and device models.
+- [ ] Connect Home Assistant entity states.
+- [ ] Implement live lighting controls.
+- [ ] Add climate and sensor monitoring.
+- [ ] Integrate AI assistant through MCP.
+- [ ] Add camera monitoring.
+- [ ] Build automation management.
+- [ ] Implement security and approval controls.
+- [ ] Optimize 3D performance.
+- [ ] Prepare production deployment.
 
-For comprehensive testing documentation, see **[tests/README.md](tests/README.md)**.
+## 🌟 11. Project Goals
 
----
+NEXUS 4D aims to make smart home management more visual, intelligent and intuitive.
 
-## 🔒 Privacy
-
-HA-MCP runs on your own hardware. What your AI assistant reads through it, such as device names, states and automations, goes to your AI app. With a cloud assistant like Claude or ChatGPT, that data leaves your network and is subject to the provider's privacy policy.
-
-- **No telemetry today** — anonymous usage stats are a planned future feature (as of June 2026); when it lands it will follow your Home Assistant analytics/telemetry setting (which you can override), announced prominently in the release notes and the web Settings UI at least one month beforehand
-- **No personal data collection** — we never collect entity names, configs, or device data
-- **User-controlled bug reports** — only sent with your explicit approval
-
-For full details, see our [Privacy Policy](PRIVACY.md).
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
----
-
-## 🙏 Acknowledgments
-
-- **[Home Assistant](https://home-assistant.io/)**: Amazing smart home platform (!)
-- **[FastMCP](https://github.com/jlowin/fastmcp)**: Excellent MCP server framework
-- **[Model Context Protocol](https://modelcontextprotocol.io/)**: Standardized AI-application communication
-- **[Claude Code](https://github.com/anthropics/claude-code)**: AI-powered coding assistant
-- **[PolicyLayer](https://policylayer.com/)**: Argument-path predicate DSL shape (`args.domain in [...]` with `eq`/`in`/`regex`/`contains`/`exists`/...) inspired the per-tool approval rule schema (#966).
-
----
-
-## 👥 Contributors
-
-### Maintainers
-
-- **[@julienld](https://github.com/julienld)** — Project creator.
-- **[@sergeykad](https://github.com/sergeykad)** — Core maintainer.
-- **[@kingpanther13](https://github.com/kingpanther13)** — Core maintainer.
-- **[@Patch76](https://github.com/Patch76)** — Core maintainer.
-
-### Contributors
-
-- **[@bigeric08](https://github.com/bigeric08)** — Explicit `mcp` dependency for protocol version 2025-11-25 support.
-- **[@airlabno](https://github.com/airlabno)** — Support for `data` field in schedule time blocks.
-- **[@ryphez](https://github.com/ryphez)** — Codex Desktop UI MCP quick setup guide.
-- **[@Danm72](https://github.com/Danm72)** — Entity registry tools (`ha_set_entity`, `ha_get_entity`) for managing entity properties.
-- **[@Raygooo](https://github.com/Raygooo)** — SOCKS proxy support.
-- **[@cj-elevate](https://github.com/cj-elevate)** — Integration & entity management tools (enable/disable/delete); person/zone/tag config store routing.
-- **[@maxperron](https://github.com/maxperron)** — Beta testing.
-- **[@kingbear2](https://github.com/kingbear2)** — Windows UV setup guide.
-- **[@konradwalsh](https://github.com/konradwalsh)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
-- **[@knowald](https://github.com/knowald)** — Area resolution via device registry in `ha_get_system_overview` for entities assigned through their parent device. Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
-- **[@zorrobyte](https://github.com/zorrobyte)** — Per-client WebSocket credentials in OAuth mode, fixing WebSocket tool failures.
-- **[@deanbenson](https://github.com/deanbenson)** — Fixed `ha_deep_search` timeout on large Home Assistant instances with many automations.
-- **[@saphid](https://github.com/saphid)** — Config entry options flow tools (initial design, #590).
-- **[@adraguidev](https://github.com/adraguidev)** — Fix menu-based config entry flows for group helpers (#647).
-- **[@transportrefer](https://github.com/transportrefer)** — Integration options inspection (`ha_get_integration` schema support, #689).
-- **[@teh-hippo](https://github.com/teh-hippo)** — Fix blueprint import missing save step.
-- **[@smenzer](https://github.com/smenzer)** — Documentation fix.
-- **[@The-Greg-O](https://github.com/The-Greg-O)** — REST API for config entry deletion.
-- **[@restriction](https://github.com/restriction)** — Responsible disclosure: python_transform sandbox missing call target validation.
-- **[@lcrostarosa](https://github.com/lcrostarosa)** — Diagnostic and health monitoring tools concept (#675), inspiring system/error logs, repairs, and ZHA radio metrics integration.
-- **[@roysha1](https://github.com/roysha1)** — Copilot CLI support in the installation wizard; replaced placeholder logo SVGs with real brand icons on the documentation site.
-- **[@teancom](https://github.com/teancom)** — Fix add-on stats endpoint (`/addons/{slug}/stats`).
-- **[@TomasDJo](https://github.com/TomasDJo)** — Category support for automations, scripts, and scenes.
-- **[@bzelch](https://github.com/bzelch)** — `python_transform` support for automations and scripts.
-- **[@gcormier](https://github.com/gcormier)** — Windows installer improvements: removed unused variable and fixed terminal closing after install.
-- **[@ekobres](https://github.com/ekobres)** — Feature flags for `HAMCP_ENABLE_FILESYSTEM_TOOLS` and the (since removed) `HAMCP_ENABLE_CUSTOM_COMPONENT_INTEGRATION` in the app config, with beta tagging in source and docs.
-- **[@w3z315](https://github.com/w3z315)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
-- **[@griffinmartin](https://github.com/griffinmartin)** — Added OpenCode (by Anomaly) as a selectable AI client in the setup wizard, with both stdio and streamable HTTP support.
-- **[@hhopke](https://github.com/hhopke)** — Fixed app (add-on) API calls to route through HA Core ingress proxy instead of direct container connections, fixing `ha_manage_addon` (now `ha_manage_app`) proxy mode on app installs.
-- **[@tomwilkie](https://github.com/tomwilkie)** — JMESPath middleware exploration (#1147) whose review-time token-measurement data informed the design of #1199 and #1225.
-- **[@SealKan](https://github.com/SealKan)** — `fields=`/`attribute_keys=` projection on six read-heavy tools (#1225), `ha_call_event` tool (#1239), dashboards-list helper refactor (#1207), `for:`-field duration-math detector in the best-practice checker (#1264), persistent DCR OAuth client registrations across restarts (#1265), and issue-triage prompt token-budgeting (#1522).
-- **[@KarelTestSpecial](https://github.com/KarelTestSpecial)** — Cached YAML instance to prevent CPU spikes during bulk edits (#1371).
-- **[@corgan2222](https://github.com/corgan2222)** — HA brand assets for custom integration (#1317).
-- **[@drseanwing](https://github.com/drseanwing)** — Progress emission via FastMCP `Context` in long-running tools (#1124); tool-discovery / categorized-search docs (#1123).
-- **[@fnordpig](https://github.com/fnordpig)** — Config subentry support (#1393) and Assist pipeline management tool (#1392).
-- **[@paul43210](https://github.com/paul43210)** — `array_patch` mode in `ha_manage_app` for atomic GET-modify-POST (#1063).
-- **[@L1AD](https://github.com/L1AD)** — Filed #966 proposing tool security policies; pointed to PolicyLayer's MCP-security work as prior art that inspired the predicate DSL shape.
-- **[@nightcityblade](https://github.com/nightcityblade)** — Updated stale Home Assistant Advanced Mode references after HA 2026.6 made formerly advanced options available by default (#1533).
-- **[@emmelutzer](https://github.com/emmelutzer)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
-- **[@pkkr](https://github.com/pkkr)** — `ha_knx_get_project` tool exposing KNX group addresses from an uploaded ETS project file.
-- **[@cbowns](https://github.com/cbowns)** — Fixed inconsistent hyphen in setup.astro Codex CLI docs.
-- **[@Shaan-alpha](https://github.com/Shaan-alpha)** — Extended `ha_restart` known-good error patterns to cover 502/503 responses from reverse proxies.
-- **[@rebelancap](https://github.com/rebelancap)** — Fixed UTC-to-local timezone conversion in `add_timezone_metadata`.
-- **[@avienor](https://github.com/avienor)** — Fixed blueprint import E2E test to use local URL instead of host-to-container networking.
-- **[@jasonjhofmann](https://github.com/jasonjhofmann)** — Recurring calendar events via `rrule` support in `ha_config_set_calendar_event`.
-- **[@vpciii](https://github.com/vpciii)** — Coerce JSON-encoded strings on dict/list tool params.
-- **[@pburtchaell](https://github.com/pburtchaell)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
-- **[@norpol](https://github.com/norpol)** — Built the [OpenAI Tunnel for HA-MCP](https://github.com/norpol/hass-codex-tunnel-mcp) companion integration, connecting ChatGPT to a firewalled Home Assistant MCP server (#1811).
-- **[@JohnBarton27](https://github.com/JohnBarton27)** — Added the Linux installer and setup guide.
-- **[@kbuck1](https://github.com/kbuck1)** — Clarified helper state restoration and the filesystem and YAML settings.
-- **[@loganrosen](https://github.com/loganrosen)** — Fixed nested helper options and upgrades from older embedded server versions.
-- **[@ghhamcp](https://github.com/ghhamcp)** — Automated Codex review requests for pull requests.
-- **[@FWSpider](https://github.com/FWSpider)** — Added an optional `/healthz` endpoint for uptime monitoring.
-- **[@SHAREN](https://github.com/SHAREN)** — Added settings UI localization, Russian translations and checks for translated tool placeholders.
-- **[@shbatm](https://github.com/shbatm)** — Added external OpenID Connect authentication for standalone deployments.
-- **[@nofuturekid](https://github.com/nofuturekid)** — Excluded inactive repair issues from `ha_get_overview`.
-- **[@whoamiTM](https://github.com/whoamiTM)** — Included a sample error when deep search fails to fetch individual items.
-- **[@Sanjays2402](https://github.com/Sanjays2402)** — Fixed overlapping results across overview pages.
-- **[@partymola](https://github.com/partymola)** — Documented the authentication package in the architecture overview.
-- **[@C3H3-AI](https://github.com/C3H3-AI)** — Added Simplified Chinese translations for the settings UI.
-- **[@cyphercodes](https://github.com/cyphercodes)** — Preserved defaults in required sections of integration setup forms.
-- **[@Locodice67](https://github.com/Locodice67)** — Added French translations.
-- **[@crs2007](https://github.com/crs2007)** — Added structured error log summaries and kept release notes within GitHub’s size limit.
-- **[@cnotin](https://github.com/cnotin)** — Added area ID validation to `ha_set_entity`.
-- **[@jeter-1](https://github.com/jeter-1)** — Fixed updates to existing dashboards with hyphenless URLs and added child device area support.
-- **[@LINEdev-ipc](https://github.com/LINEdev-ipc)** — Added support for reconfiguring existing integrations through Home Assistant’s own setup flow.
-- **[@swissmo](https://github.com/swissmo)** — Added group membership and floor filters to search, bulk selectors and faster feedback for unavailable targets.
-- **[@hyeok-yoo](https://github.com/hyeok-yoo)** — Added Korean translations.
-- **[@Elioooon](https://github.com/Elioooon)** — Limited Supervisor log fetch times, reduced tool metadata and improved private key redaction.
-- **[@grinco](https://github.com/grinco)** — Added concise tool descriptions for `ha_manage_backup` and `ha_report_issue`.
-- **[@justadityaraj](https://github.com/justadityaraj)** — Fixed custom sizing for dashboard screenshots.
-- **[@vishalhabib99](https://github.com/vishalhabib99)** — Documented missing `ha_call_service` parameters.
-- **[@MasterDevwi](https://github.com/MasterDevwi)** — Added concurrency limits and history query safeguards, and reduced work for partial overview requests.
-- **[@JasonPeng99](https://github.com/JasonPeng99)** — Added Traditional Chinese translations.
-- **[@ItsColby](https://github.com/ItsColby)** — Added backup and restore support for Template helper options.
-- **[@harbinresearcher](https://github.com/harbinresearcher)** — Consolidated pytest configuration in `pyproject.toml`.
-- **[@davidcoulson](https://github.com/davidcoulson)** — Added the `check_updates` action to refresh the Home Assistant app store.
-- **[@tarzan77cz](https://github.com/tarzan77cz)** — Added support for assigning labels to areas.
-- **[@jamalkamaladdin](https://github.com/jamalkamaladdin)** — Added Azerbaijani translations.
-- **[@Tethys0](https://github.com/Tethys0)** — Added support for enabling and disabling automations at runtime.
-- **[@lzyruc](https://github.com/lzyruc)** — Prevented unintended password autofill and validated direct access paths and webhook IDs.
-- **[@rmaher001](https://github.com/rmaher001)** — Limited oversized system log entries in compact responses.
-- **[@ziptbm](https://github.com/ziptbm)** — Added Z-Wave parameter reads for devices without configuration entities.
-- **[@matiasmacera](https://github.com/matiasmacera)** — Added object key matching to tool security policies.
-- **[@joshstewart](https://github.com/joshstewart)** — Preserved the caller’s context in service calls from the integration.
-- **[@plevart](https://github.com/plevart)** — Added snapshot size and retrieval time to camera image results.
-- **[@akshatshahh](https://github.com/akshatshahh)** — Made automation and script validation errors explain how to correct the request.
-- **[@levoniust](https://github.com/levoniust)** — Fixed false dashboard validation warnings for `custom:button-card` styles.
-- **[@MatScheifi](https://github.com/MatScheifi)** — Added the `custom_instructions` setting for server owners.
-- **[@Mattheinrichs](https://github.com/Mattheinrichs)** — Used native Home Assistant data for logs, services and traces, preserved YAML `!input` tags and improved container tests.
-- **[@jpav88](https://github.com/jpav88)** — Added safe mode restarts and blocked embedded restarts during database upgrades.
-- **[@zfz2005](https://github.com/zfz2005)** — Made backup diffs show changes to the final newline.
-- **[@janvt](https://github.com/janvt)** — Fixed visibility checks for hidden scripts, scenes and automations, and aligned pending approval cards.
-- **[@Nischay-Pro](https://github.com/Nischay-Pro)** — Added discovery of the WPE Screenshot Engine for dashboard screenshots.
-- **[@zollak](https://github.com/zollak)** — Restricted usage log permissions and blocked raw WebSocket commands that manage users or credentials.
-- **[@bulldoguk](https://github.com/bulldoguk)** — Removed the unavailable `/backup` directory from the embedded file tools’ root choices.
-- **[@felldo](https://github.com/felldo)** — Added exact search and replace for stored text files and inline dashboard resources.
-- **[@jlapenna](https://github.com/jlapenna)** — Added separate endpoint URLs for full and searchable tool catalogs.
-- **[@Apeksha9389](https://github.com/Apeksha9389)** — Switched webhook proxy liveness tests to real Home Assistant Core.
-- **[@viwe-monai](https://github.com/viwe-monai)** — Fixed the README license badge link.
-- **[@cpmarexel2f](https://github.com/cpmarexel2f)** — Added Serbian translations in Cyrillic and Latin scripts.
-- **[@FenjuFu](https://github.com/FenjuFu)** — Clarified how to leave missing translations for the automatic sync.
-- **[@benjamin-m-holden](https://github.com/benjamin-m-holden)** — Fixed time filtering for Supervisor and system service logs.
-- **[@Totopo27](https://github.com/Totopo27)** — Migrated server credential tests to real Home Assistant Core.
-- **[@cpruijsen](https://github.com/cpruijsen)** — Built `ha_get_system_health` on Home Assistant’s health, repair and configuration data.
-- **[@xunguangzlj-cloud](https://github.com/xunguangzlj-cloud)** — Fixed edit backups for long identifiers by limiting filename length.
-- **[@cyberthreed](https://github.com/cyberthreed)** — Added support for `image.*` entities to `ha_get_camera_image`.
-- **[@rwlove](https://github.com/rwlove)** — Marked the static tool catalog as publicly cacheable.
-- **[@Edenglish92](https://github.com/Edenglish92)** — Added shortcuts to settings tabs, individual approvals and the pending approvals list.
-- **[@Bsector](https://github.com/Bsector)** — Added Brazilian Portuguese translations.
-- **[@A1phaCat](https://github.com/A1phaCat)** — Added a read-only mode switch for the embedded server.
-- **[@Burakceliks](https://github.com/Burakceliks)** — Added Turkish translations.
-- **[@daswass](https://github.com/daswass)** — Added a hash-only option for reading automation configurations.
-- **[@GitDakky](https://github.com/GitDakky)** — Fixed tools rejecting `BestPracticeKey` when the key does not apply.
-- **[@rril](https://github.com/rril)** — Added Hebrew translations.
-- **[@SeLavi7](https://github.com/SeLavi7)** — Made long argument lists in pending approvals scrollable and accessible.
-- **[@AbsSadhu](https://github.com/AbsSadhu)** — Split backup adapters into dedicated modules and unified WebSocket error mapping.
-- **[@lumpen-mya](https://github.com/lumpen-mya)** — Excluded templated targets from automation reference lookups.
-- **[@moamen-ui](https://github.com/moamen-ui)** — Added Arabic translations.
-- **[@mariomaz87](https://github.com/mariomaz87)** — Financial support via [GitHub Sponsors](https://github.com/sponsors/julienld). Thank you! ☕
-- **[@shloksangwan](https://github.com/shloksangwan)** — Fixed blocking-call warnings when Home Assistant shuts down.
-- **[@ukanuk](https://github.com/ukanuk)** — Added an optional instance digit in tool names to tell multiple Home Assistant servers apart.
-- **[@Goldloli](https://github.com/Goldloli)** — Fitted the settings page to phone screens and showed full tool summaries.
-- **[@balloob](https://github.com/balloob)** — Stopped the Renovate workflow from running on forks (#2991).
-- **[@JoAdo07](https://github.com/JoAdo07)** — Original work on folding `ha_bulk_control` into `ha_call_service` (#3430).
-- **[@Space-Venom](https://github.com/Space-Venom)** — Fixed OAuth sign-in behind reverse proxies that block unencoded callback URLs (#2318).
-- **[@Tipo-4ek](https://github.com/Tipo-4ek)** — Original work on consolidating the HACS tools (#1045).
-- **[@bharat](https://github.com/bharat)** — Responsible disclosures: `python_transform` sandbox hardening (#1462), unauthenticated access to app settings routes and to YAML backups under `www/`.
-- **[@lavkumarv](https://github.com/lavkumarv)** — Responsible disclosure: `python_transform` sandbox hardening (#1462).
----
-
-## 💬 Community
-
-- **[GitHub Discussions](https://github.com/homeassistant-ai/ha-mcp/discussions)** — Ask questions, share ideas
-- **[Issue Tracker](https://github.com/homeassistant-ai/ha-mcp/issues)** — Report bugs, request features, or suggest tool behavior improvements. Bug reports need the report the `ha_report_issue` tool generates, or a reason why there is none; without either they are closed after 24 hours.
+**One home. One interface. One intelligent experience.**
 
 ---
 
-## Star History
+\<p align="center">
+&#x20; \<b>⚡ NEXUS 4D\</b>
+&#x20; \<br/>
+&#x20; \<i>Experience the Future of Intelligent Living.\</i>
+\</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://homeassistant-ai.github.io/ha-mcp/star-history/dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="https://homeassistant-ai.github.io/ha-mcp/star-history/light.svg" />
-  <img alt="Star history chart for homeassistant-ai/ha-mcp" src="https://homeassistant-ai.github.io/ha-mcp/star-history/light.svg" />
-</picture>
+\<p align="center">
+&#x20; Built with ❤️ using React, Three.js, Home Assistant and AI.
+\</p>
