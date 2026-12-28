@@ -5,8 +5,8 @@
   "description": "The Z-Wave JS server packages the dev environment's Z-Wave emulator runs on, in the dev environment and the radio E2E tests, and a plain mock controller server. Not shipped.",
   "type": "module",
   "dependencies": {
-    "@zwave-js/server": "3.12.0",
-    "@zwave-js/testing": "15.32.3",
-    "zwave-js": "15.32.3"
+    "@zwave-js/server": "3.13.0",
+    "@zwave-js/testing": "15.34.1",
+    "zwave-js": "15.34.1"
   }
 }

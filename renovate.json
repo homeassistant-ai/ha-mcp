@@ -39,7 +39,8 @@
   "enabledManagers": [
     "custom.regex",
     "dockerfile",
-    "git-submodules"
+    "git-submodules",
+    "npm"
   ],
   "git-submodules": {
     "description": "The git-submodules manager ships enabled=false by default; enabledManagers only filters the manager list and does not flip that default, so both are required (#1729)",
@@ -162,6 +163,18 @@
     }
   },
   "packageRules": [
+    {
+      "description": "Of the npm packages, only the Z-Wave mock's: every other package.json keeps its own pins.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["!tests/zwave_mock/package.json"],
+      "enabled": false
+    },
+    {
+      "description": "The Z-Wave mock follows zwave-js, so that its server speaks the schema a new Core's client asks for. One update, since the server's peer dependency names the driver version.",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["tests/zwave_mock/package.json"],
+      "groupName": "Z-Wave mock"
+    },
     {
       "description": "Resolve a component wheel update against the project requirements before regenerating all platform files.",
       "matchManagers": ["custom.regex"],

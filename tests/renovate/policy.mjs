@@ -67,6 +67,17 @@ try {
     assert.equal(checkMinimumReleaseAge(config, age(1)).isPending, true,
       'Automerge must not bypass ordinary age gates');
   }
+  // Core raises the schema its Z-Wave client asks for: the mock must follow.
+  assert.ok(repository.enabledManagers.includes('npm'));
+  for (const [packageFile, enabled] of [
+    ['tests/zwave_mock/package.json', true], ['tests/js/package.json', false],
+  ]) {
+    const config = await applyPackageRules({
+      ...getConfig(), ...repository, depName: '@zwave-js/server', packageName: '@zwave-js/server',
+      datasource: 'npm', manager: 'npm', packageFile,
+    });
+    assert.equal(config.enabled !== false, enabled, `${packageFile}: npm updates`);
+  }
   // Renovate merges this object into each alert-driven update; keep native
   // ungrouped security fixes eligible even if the fix requires a major bump.
   const security = { ...getConfig().vulnerabilityAlerts, ...repository.vulnerabilityAlerts };
