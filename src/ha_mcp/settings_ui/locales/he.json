@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "אבחון תעבורת HTTP",
     "advanced.http_transport_diagnostics.help": "ניסיוני. מפעיל אוטומטית רישום ברמת INFO לאבחון HTTP כשהשרת פועל, בלי לרשום את תוכן ההודעות או את פרטי האימות. שאר היומנים אינם מושפעים, והגדרות מפורשות ומסננים של יומן Home Assistant עדיין חלים. הרישום אינו מאשר קבלה בצד הלקוח. זמין ב־HTTP בלבד.",
     "advanced.http_json_response.label": "תגובות JSON במקום הזרמה",
-    "advanced.http_json_response.help": "ניסיוני. מחזיר תגובת JSON אחת במקום זרם SSE. משפיע על כל לקוחות HTTP בשרת זה ומבטל הזרמת עדכוני התקדמות עבור תגובות אלה. זמין ב־HTTP בלבד.",
+    "advanced.http_json_response.help": "ניסיוני. החזרת תגובת JSON יחידה במקום זרם SSE. משפיע על כל לקוחות ה-HTTP בשרת זה ומבית את ההתקדמות המוזרמת ואת הודעות רענון רשימת הכלים עבור תגובות אלו. HTTP בלבד.",
     "advanced.log_level.label": "רמת רישום ביומן",
     "advanced.log_level.help": "רמות זמינות: DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "משך מרבי להרצת קוד (שניות)",

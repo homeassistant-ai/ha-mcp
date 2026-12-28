@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "Diagnostiko de HTTP-transporto",
     "advanced.http_transport_diagnostics.help": "Eksperimenta. Aŭtomate ebligi INFO-protokoladon por HTTP-diagnozoj dum la servilo rulas, sen pagŝarĝoj aŭ akreditaĵoj. Aliaj protokoliloj estas senŝanĝaj; eksplicitaj Home Assistant protokolilaj anstataŭigoj kaj filtriloj ankoraŭ validas. Ne konfirmas klientan ricevon. Nur HTTP.",
     "advanced.http_json_response.label": "JSON-respondoj anstataŭ fluado",
-    "advanced.http_json_response.help": "Eksperimenta. Redakti ununuran JSON-respondon anstataŭ SSE-fluo. Efikas al ĉiuj HTTP-klientoj ĉe ĉi tiu servilo kaj malŝaltas fluantan progreson por ĉi tiuj respondoj. Nur HTTP.",
+    "advanced.http_json_response.help": "Eksperimenta. Respondu per ununura JSON-respondo anstataŭ SSE-fluo. Influas ĉiujn HTTP-klientojn en ĉi tiu servilo kaj malaktivigas fluitajn progresojn kaj il-listajn refreŝigajn avizojn por ĉi tiuj respondoj. Nur HTTP.",
     "advanced.log_level.label": "Nivelo de registrado",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Maksimuma daŭro de koda reĝimo (s)",

@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "Diagnostics du transport HTTP",
     "advanced.http_transport_diagnostics.help": "Expérimental. Active automatiquement la journalisation INFO pour les diagnostics HTTP pendant que le serveur s'exécute, sans charges utiles ni identifiants. Les autres journaliseurs restent inchangés ; les remplacements et filtres explicites du journaliseur Home Assistant s'appliquent toujours. Ne confirme pas la réception par le client. HTTP uniquement.",
     "advanced.http_json_response.label": "Réponses JSON au lieu du streaming",
-    "advanced.http_json_response.help": "Expérimental. Renvoie une réponse JSON unique au lieu d'un flux SSE. Affecte tous les clients HTTP sur ce serveur et désactive la progression en flux pour ces réponses. HTTP uniquement.",
+    "advanced.http_json_response.help": "Expérimental. Renvoie une réponse JSON unique au lieu d'un flux SSE. Concerne tous les clients HTTP de ce serveur et désactive la progression en flux ainsi que les avis de rafraîchissement de la liste des outils pour ces réponses. HTTP uniquement.",
     "advanced.log_level.label": "Niveau de journalisation",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Durée max. du mode code (s)",

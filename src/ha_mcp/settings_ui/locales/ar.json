@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "تشخيصات نقل HTTP",
     "advanced.http_transport_diagnostics.help": "تجريبي. يفعّل تلقائيًا تسجيل INFO لتشخيصات HTTP أثناء تشغيل الخادم، دون حمولات أو بيانات اعتماد. تبقى المسجّلات الأخرى دون تغيير، وتظل تجاوزات مسجّل Home Assistant الصريحة والمرشحات سارية. لا يؤكد استلام العميل. HTTP فقط.",
     "advanced.http_json_response.label": "استجابات JSON بدلًا من البث",
-    "advanced.http_json_response.help": "تجريبي. يُرجع استجابة JSON واحدة بدلًا من تدفق SSE. يؤثر في جميع عملاء HTTP على هذا الخادم، ويعطّل التقدم المتدفق لهذه الاستجابات. HTTP فقط.",
+    "advanced.http_json_response.help": "تجريبي. إرجاع استجابة JSON واحدة بدلاً من دفق SSE. يؤثر على كافة عملاء HTTP على هذا الخادم ويعطل التقدم المتدفق وإشعارات تحديث قائمة الأدوات لهذه الاستجابات. HTTP فقط.",
     "advanced.log_level.label": "مستوى السجل",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "الحد الأقصى لمدة وضع الكود (بالثواني)",

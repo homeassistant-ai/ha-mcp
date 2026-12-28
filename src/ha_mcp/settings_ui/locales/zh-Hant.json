@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP 傳輸診斷",
     "advanced.http_transport_diagnostics.help": "實驗性功能。伺服器執行時自動為 HTTP 診斷啟用 INFO 日誌記錄，不包含酬載（payloads）或憑證。其他日誌記錄器保持不變；明確的 Home Assistant 日誌記錄器覆寫與過濾器仍然適用。不確認客戶端接收。僅限 HTTP。",
     "advanced.http_json_response.label": "使用 JSON 回應取代串流",
-    "advanced.http_json_response.help": "實驗性功能。傳回單一 JSON 回應，而非 SSE 串流。會影響此伺服器上的所有 HTTP 客戶端，並停用這些回應的串流進度。僅限 HTTP。",
+    "advanced.http_json_response.help": "實驗性功能。傳回單一 JSON 回應，而非 SSE 串流。這會影響此伺服器上的所有 HTTP 用戶端，並停用這些回應的串流進度與工具列表重新整理通知。僅限 HTTP。",
     "advanced.log_level.label": "日誌層級",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL。",
     "advanced.code_mode_max_duration.label": "程式碼模式最大持續時間（秒）",

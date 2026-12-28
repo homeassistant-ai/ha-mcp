@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "HTTP-átviteli diagnosztika",
     "advanced.http_transport_diagnostics.help": "Kísérleti. A szerver futása közben automatikusan engedélyezi az INFO szintű naplózást a HTTP-diagnosztikához, adattartalmak és hitelesítő adatok nélkül. Egyéb naplózók változatlanok; az explicit Home Assistant naplózó-felülbírálások és szűrők továbbra is érvényesek. Nem erősíti meg a kliens általi átvételt. Csak HTTP.",
     "advanced.http_json_response.label": "JSON-válaszok adatfolyam helyett",
-    "advanced.http_json_response.help": "Kísérleti. Egyetlen JSON-választ ad vissza SSE-adatfolyam helyett. Érinti a szerver összes HTTP-kliensét, és letiltja az adatfolyamatos előrehaladást ezekre a válaszokra vonatkozóan. Csak HTTP.",
+    "advanced.http_json_response.help": "Kísérleti. Egyetlen JSON-választ ad vissza SSE-folyam helyett. Ez a szerver összes HTTP-kliensére hatással van, és kikapcsolja a streamelt folyamatjelzést, valamint az eszközlista-frissítési értesítéseket ezeknél a válaszoknál. Csak HTTP.",
     "advanced.log_level.label": "Naplózási szint",
     "advanced.log_level.help": "DEBUG / INFO / WARNING / ERROR / CRITICAL.",
     "advanced.code_mode_max_duration.label": "Kód mód maximális időtartama (mp)",

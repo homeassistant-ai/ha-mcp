@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "Diagnostika HTTP přenosu",
     "advanced.http_transport_diagnostics.help": "Experimentální. Automaticky povolit protokolování INFO pro diagnostiku HTTP za běhu serveru, bez datových částí (payloads) nebo přihlašovacích údajů. Ostatní loggery zůstávají nezměněny; explicitní přepsání loggerů a filtry v Home Assistant se stále uplatňují. Potvrzení o přijetí klienta se nezjišťuje. Pouze HTTP.",
     "advanced.http_json_response.label": "Odpovědi ve formátu JSON namísto streamování",
-    "advanced.http_json_response.help": "Experimentální. Vrátit jedinou odpověď JSON místo datového proudu SSE. Ovlivňuje všechny klienty HTTP na tomto serveru a zakazuje streamovaný průběh pro tyto odpovědi. Pouze HTTP.",
+    "advanced.http_json_response.help": "Experimentální. Vrací jedinou odpověď JSON namísto proudu SSE. Ovlivňuje všechny klienty HTTP na tomto serveru a pro tyto odpovědi zakazuje streamovaný průběh a upozornění na obnovení seznamu nástrojů. Pouze HTTP.",
     "advanced.log_level.label": "Úroveň protokolu",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Maximální doba trvání režimu kódu (s)",

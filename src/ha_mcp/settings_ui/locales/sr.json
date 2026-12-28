@@ -556,7 +556,7 @@
     "advanced.http_transport_diagnostics.label": "Дијагностика HTTP транспорта",
     "advanced.http_transport_diagnostics.help": "Експериментално. Аутоматски омогући INFO евидентирање за HTTP дијагностику док сервер ради, без садржаја (payloads) или акредитива. Остали евидентирачи су непромењени; експлицитна заобилажења и филтери Home Assistant евидентирача и даље важе. Не потврђује пријем од стране клијента. Само HTTP.",
     "advanced.http_json_response.label": "JSON одговори уместо стримовања",
-    "advanced.http_json_response.help": "Експериментално. Врати један JSON одговор уместо SSE стрима. Утиче на све HTTP клијенте на овом серверу и онемогућава стримовани напредак за ове одговоре. Само HTTP.",
+    "advanced.http_json_response.help": "Експериментално. Врати један JSON одговор уместо SSE тока. Утиче на све HTTP клијенте на овом серверу и онемогућава стримовани напредак и обавештења о освежавању листе алатки за ове одговоре. Само за HTTP.",
     "advanced.log_level.label": "Ниво евидентирања (log level)",
     "advanced.log_level.help": "DEBUG/INFO/WARNING/ERROR/CRITICAL.",
     "advanced.code_mode_max_duration.label": "Максимално трајање код-режима (s)",
