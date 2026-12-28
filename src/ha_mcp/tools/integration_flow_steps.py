@@ -334,29 +334,31 @@ _FAILED_IN_HOME_ASSISTANT = (
 def _raise_with_progress(
     refused: ToolError, *, applied: int, step: dict[str, Any], warnings: list[str]
 ) -> NoReturn:
-    """Re-raise a refusal met after earlier answers of the same call went
-    through, saying how many did and which step the refused one was sent to:
+    """Re-raise a refusal, with ``warnings`` about the answers so far, the
+    refused one included. Met after earlier answers of the same call went
+    through, it says how many did and which step the refused one was sent to:
     a caller resending the whole list would answer that step with its first
-    answer. ``warnings`` are the applied answers' own."""
+    answer."""
     try:
         body = json.loads(str(refused))
     except ValueError:
         body = None
-    if not applied or not isinstance(body, dict) or "error" not in body:
+    if not (applied or warnings) or not isinstance(body, dict) or "error" not in body:
         raise refused
-    progress = (
-        f"The first {applied} of this call's answers were applied; the refused "
-        f"one was sent to step {step.get('step_id')!r}."
-    )
-    if body.get("flow_id"):  # Core still holds the flow.
-        progress += " With flow_id, send only the answers from that one on."
-    error = body["error"]
-    error["suggestions"] = [
-        progress,
-        *(error.get("suggestions") or [error.get("suggestion")]),
-    ]
-    error["suggestion"] = progress
-    body["answers_applied"] = applied
+    if applied:
+        progress = (
+            f"The first {applied} of this call's answers were applied; the refused "
+            f"one was sent to step {step.get('step_id')!r}."
+        )
+        if body.get("flow_id"):  # Core still holds the flow.
+            progress += " With flow_id, send only the answers from that one on."
+        error = body["error"]
+        error["suggestions"] = [
+            progress,
+            *(error.get("suggestions") or [error.get("suggestion")]),
+        ]
+        error["suggestion"] = progress
+        body["answers_applied"] = applied
     if warnings:
         body["warnings"] = [*warnings, *(body.get("warnings") or [])]
     raise tool_error_from_response(body) from refused
@@ -410,6 +412,7 @@ async def advance_flow(
                 outcome = await route.answer(
                     open_id, user_input=_submission(target, current, values, defaults)
                 )
+                left_out += _hidden_warnings(current, values, outcome)
                 if _rejected_on_submit(outcome.step, current):
                     raise_rejected_answer(open_id, outcome.step)
             opened += [
@@ -418,7 +421,6 @@ async def advance_flow(
                 if all(new.get("flow_id") != seen.get("flow_id") for seen in opened)
             ]
             _judged(target, outcome)
-            left_out += _hidden_warnings(current, values, outcome)
         except ToolError as refused:
             applied = sum(1 for kept, _ in pending[:index] if kept is None)
             _raise_with_progress(

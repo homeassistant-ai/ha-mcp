@@ -3,10 +3,13 @@
 A form's fields are the integration's own business and need not match what it
 stores, so a snapshot that records the version its options or data were stored
 under (``stored``) goes back whole through the component's ``stored_config``
-commands, and Core migrates an older version itself. The forms
-(``backup_flow_restore``) are left for a snapshot without that record, taken by
-an older ha-mcp, and for one whose version Core cannot migrate without the
-entry's credentials, which no backup holds.
+commands, and Core migrates an older version itself. The forms are left for the
+rest:
+
+- a snapshot without that record, taken by an older ha-mcp;
+- an older version of an entry that holds more than options (data, subentries or
+  a unique id), whose migration can need what no backup holds;
+- a subentry whose entry has another version now.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ type Verdict = Literal["matched", "mismatched", "unavailable"]
 
 
 class _VersionChanged(Exception):
-    """The entry moved to a version the component does not restore to."""
+    """The entry has a version the component does not restore this one to."""
 
 
 def stored_version(config: dict[str, Any]) -> dict[str, int] | None:
@@ -52,8 +55,9 @@ async def _send(
     entry_id: str,
     error_type: type[OptionsFlowError] = OptionsFlowError,
 ) -> dict[str, Any]:
-    """The component's reply to an applied change. Raises ``error_type`` with
-    what is known about it otherwise."""
+    """The component's reply to an applied change. Raises ``_VersionChanged``
+    when only the forms can restore it, otherwise ``error_type`` with what is
+    known about it."""
     kind = f"ha_mcp_tools/{command}"
     try:
         reply = require_dict(await ws_send(client, {"type": kind, **fields}), kind)
@@ -69,17 +73,28 @@ async def _send(
         ) from err
     if reply.get("applied"):
         return reply
-    if reply.get("refused") == "version_changed":
+    refused = reply.get("refused")
+    if refused == "version_changed":
         raise _VersionChanged
-    if reply.get("refused") == "migration_failed":
-        raise error_type(
-            "", apply_status="not_applied", entry_id=entry_id, reason="migration_failed"
-        )
     raise error_type(
         "The restore was refused before application",
         apply_status="not_applied",
         entry_id=entry_id,
+        reason=refused if refused in error_type.reason_messages else None,
     )
+
+
+def _not_running(reply: dict[str, Any]) -> dict[str, list[str]]:
+    """A warning when the entry holds what was put back but does not run."""
+    if not reply["not_running"]:
+        return {}
+    why = f": {reply['reason']}" if reply.get("reason") else ""
+    still = "; its setup had not finished yet" if reply.get("reload_pending") else ""
+    return {
+        "warnings": [
+            f"Restored, but its config entry is in state {reply['state']}{why}{still}."
+        ]
+    }
 
 
 async def put_back(
@@ -92,8 +107,8 @@ async def put_back(
     """Apply ``command`` to the entry ``fields`` names and confirm it by reading
     it back. ``None``, with nothing applied, when only the forms can restore it.
 
-    Options Core migrated no longer read back as the snapshot's: the entry
-    loading with them confirms those.
+    Options Core migrated no longer read back as the snapshot's: that Core
+    migrated them confirms those.
     """
     reply: dict[str, Any] = {}
 
@@ -103,12 +118,11 @@ async def put_back(
             "success": True,
             "entry_id": fields["entry_id"],
             "entry_state": reply["state"],
+            **_not_running(reply),
         }
 
     async def check() -> Verdict:
-        if reply.get("migrated"):
-            return "matched" if reply["loaded"] else "mismatched"
-        return await verify()
+        return "matched" if reply.get("migrated") else await verify()
 
     try:
         result: dict[str, Any] = await apply_and_verify(label, apply, check)
@@ -141,4 +155,5 @@ async def recreate_stored_entry(
         "domain": helper_type,
         "entry_state": reply["state"],
         "migrated": reply["migrated"],
+        **_not_running(reply),
     }

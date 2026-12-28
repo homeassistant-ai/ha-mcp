@@ -30,6 +30,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -91,6 +92,8 @@ class _PlanesOptionsFlow(OptionsFlow):
             await planes.release.wait()
         if scenario == "fails":
             raise RuntimeError("the plane did not answer")
+        if scenario == "moved_layout":
+            return self.async_create_entry(data={"settings": user_input})
         if scenario == "keeps_its_own":
             return self.async_create_entry(data=dict(self.config_entry.options))
         if scenario == "secrets_unreadable":
@@ -110,11 +113,12 @@ class _PlanesConfigFlow(ConfigFlow):
 
 @pytest.fixture
 async def planes(hass: HomeAssistant) -> AsyncIterator[_Planes]:
-    """An integration whose entries load and unload, its options flow, and
-    Core's entry commands."""
+    """An integration whose entries load (unless ``flag`` is off) and unload, its
+    options flow, and Core's entry commands."""
 
-    async def loaded(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-        return True
+    async def loaded(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        if entry.options.get("flag") is False:
+            raise ConfigEntryError("no wind")
 
     hass.data[_DOMAIN] = seen = _Planes()
     mock_integration(
@@ -492,14 +496,21 @@ async def test_an_older_snapshot_of_an_unchanged_entry_shows_no_difference(
     assert diff["unchanged"] is True
 
 
+@pytest.mark.parametrize(
+    ("scenario", "stored"),
+    [(None, {"int": 11}), ("moved_layout", {"settings": {"int": 11}})],
+)
 async def test_options_core_would_migrate_with_the_entry_data_go_through_the_form(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     received: list[dict[str, Any]],
     backup_settings: Settings,
+    scenario: str | None,
+    stored: dict[str, Any],
 ) -> None:
-    """A migration can read the entry's data, which no backup holds."""
-    entry = _entry(hass)
+    """A migration can read the entry's data, which no backup holds. The new
+    version may store the form's answers in another layout: no mismatch."""
+    entry = _entry(hass, scenario=scenario)
     name = await _backed_up(component_core_client, entry)
     set_stored_version(Path(backup_settings.auto_backup_dir) / name, 1)
     hass.config_entries.async_update_entry(entry, options={"int": 42})
@@ -509,7 +520,45 @@ async def test_options_core_would_migrate_with_the_entry_data_go_through_the_for
     )
 
     assert "options_flow" in _types(received)
-    assert entry.options == {"int": 11}
+    assert entry.options == stored
+
+
+async def test_empty_options_of_another_version_leave_the_current_ones_alone(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    received: list[dict[str, Any]],
+    backup_settings: Settings,
+) -> None:
+    """Only the form is left for them, and submitting it empty would store its
+    defaults over what the user has."""
+    entry = _entry(hass, options={})
+    name = await _backed_up(component_core_client, entry)
+    set_stored_version(Path(backup_settings.auto_backup_dir) / name, 1)
+    hass.config_entries.async_update_entry(entry, options={"int": 42})
+
+    failed = await _refused_restore(component_core_client, name)
+
+    assert "its options were not" in failed["message"]
+    assert "options_flow" not in _types(received)
+    assert entry.options == {"int": 42}
+
+
+async def test_an_entry_that_does_not_run_with_the_restored_options_is_named(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    planes: _Planes,
+    backup_settings: Settings,
+) -> None:
+    entry = _entry(hass, options={"flag": False})
+    name = await _backed_up(component_core_client, entry)
+    hass.config_entries.async_update_entry(entry, options={"flag": True})
+
+    restored = await manage_backup(
+        component_core_client, scope="edits", action="restore", backup_name=name
+    )
+
+    assert entry.options == {"flag": False}
+    assert "in state setup_error: no wind" in restored["warnings"][0]
 
 
 @pytest.mark.parametrize("options", [{"int": 11}, {}], ids=["non-empty", "empty"])

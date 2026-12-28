@@ -54,7 +54,8 @@ async def template_update(hass: HomeAssistant, name: str) -> str:
     form = result["data_schema"]
     assert form is not None
     install = {"install": [{"event": "lamp_installed"}]}
-    # Since 2027.1 the form keeps the install action in a section.
+    # Since 2027.1 the form keeps the install action in a section (always
+    # so once 2027.1 is released).
     in_section = "install_options" in form.schema
     result = await flow.async_configure(
         result["flow_id"],

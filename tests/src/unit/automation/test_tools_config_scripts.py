@@ -400,7 +400,7 @@ async def test_a_transform_returns_the_hash_of_the_config_core_stored(
 ) -> None:
     """Core before 2027.1 stores a ``service:`` step as ``action:``: the transform
     returns the hash of what Core stored, which the next hash-checked write must
-    match."""
+    match. 2027.1 stores what was sent: delete this test once 2027.1 is released."""
     current = await tools.ha_config_get_script(script_id=KEY)
 
     result = await tools.ha_config_set_script(

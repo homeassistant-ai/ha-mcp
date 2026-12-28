@@ -58,8 +58,9 @@ async def scene_body_problems(
     Renaming is remove + create. ``id`` is optional and ``None`` means the
     same as leaving it out, but Core refuses ``None``, so it is dropped.
 
-    Core's scene schema judges the body through the component (``scene_check``):
-    its config API stores a ``platform`` stanza over the scene.
+    Core's scene editor judges the body through the component (``scene_check``),
+    so its refusal comes with the call's other problems, before anything is
+    written.
     """
     if "id" in config and config["id"] is None:
         del config["id"]

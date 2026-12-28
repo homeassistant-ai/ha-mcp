@@ -3,13 +3,12 @@
 A config subentry (a conversation agent or an AI task of an integration, for
 example) is keyed ``<entry_id>/<subentry_id>``. Its snapshot is read through the
 ``ha_mcp_tools`` component, since Core lists subentries without their data, and
-its restore puts them back as stored (``backup_stored_config``), a deleted one
-under its own id.
+its restore puts them back as stored, a deleted one under its own id, or through
+the subentry's flows where that is not possible (``backup_stored_config``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -29,10 +28,11 @@ from .backup_manager import (
     Replacement,
     safe_failure_detail,
 )
-from .backup_stored_config import Verdict, put_back, stored_version, without_stored
+from .backup_stored_config import put_back, stored_version, without_stored
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools.component_api import component_supports, get_component_caps
+from .tools.config_entry_flow import OptionsFlowError
 from .tools.config_subentry_restore import (
     SubentryRecreationError,
     recreate_config_subentry,
@@ -140,14 +140,21 @@ def _subentry_row(
     }
 
 
-async def _put_stored(
-    client: Any, found: _Checked, verify: Callable[[], Awaitable[Verdict]]
-) -> dict[str, Any] | None:
+async def _put_stored(client: Any, found: _Checked) -> dict[str, Any] | None:
     """The subentry as Core stored it, under its own id; ``None`` when the
-    snapshot records no version or the parent entry has moved on from it."""
+    snapshot records no version or the parent entry has another one now."""
     snapshot = found.snapshot
     if (version := stored_version(snapshot)) is None:
         return None
+    expected = {key: snapshot[key] for key in ("title", "data", "stored")}
+    verify = partial(
+        verify_readback,
+        partial(
+            _fetch_config_subentry, client, f"{found.entry_id}/{found.subentry_id}"
+        ),
+        expected,
+        tuple(expected),
+    )
     fields = {
         "entry_id": found.entry_id,
         "subentry_id": found.subentry_id,
@@ -244,8 +251,8 @@ async def _preflight(client: Any, entity_id: str, config: Any) -> _Checked:
 
 
 async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> Any:
-    """Restore a subentry's data as Core stored it, or, from an older snapshot,
-    through its reconfigure flow.
+    """Restore a subentry as Core stored it, or through its reconfigure flow
+    where that is not possible (``backup_stored_config``).
 
     In the flow, a snapshot field none of the reconfigure forms offers must still
     match the stored one. When Home Assistant marks the last form (``last_step``)
@@ -274,6 +281,18 @@ async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> 
         await _put_title_back(client, entity_id, snapshot, data)
         return result
 
+    if (
+        stored_version(snapshot) == stored_version(current)
+        and snapshot["stored"]["unique_id"] != current["stored"]["unique_id"]
+    ):
+        # Only the integration's own flow moves what hangs on the unique id with
+        # it (Tomorrow.io: its entities). What it leaves out goes back below.
+        try:
+            await reconfigure()
+        except OptionsFlowError as err:
+            log_flow_failure("subentry_reconfigure", err)
+    if (restored := await _put_stored(client, found)) is not None:
+        return restored
     expected, keys = _subentry_expectation(snapshot, data)
     verify = partial(
         verify_readback,
@@ -281,8 +300,6 @@ async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> 
         expected,
         keys,
     )
-    if (restored := await _put_stored(client, found, verify)) is not None:
-        return restored
     return await apply_and_verify("Config subentry", reconfigure, verify)
 
 
@@ -300,8 +317,9 @@ def _subentry_expectation(
 async def _recreate_config_subentry(
     client: Any, entity_id: str, config: Any, replacement: Replacement
 ) -> dict[str, Any]:
-    """Create a deleted subentry again from its snapshot: under its own id, or,
-    from an older snapshot, through its create flow, which gives it a new one.
+    """Create a deleted subentry again from its snapshot: under its own id, or
+    where that is not possible (``backup_stored_config``) through its create flow,
+    which gives it a new one.
 
     While the subentry an earlier restore created for it is still there, no
     second copy is added. That one is known by its recorded id only: an entry
@@ -324,14 +342,7 @@ async def _recreate_config_subentry(
             reason="already_recreated",
             entity_id=earlier,
         )
-    expected, keys = _subentry_expectation(snapshot, data)
-    verify = partial(
-        verify_readback,
-        partial(_fetch_config_subentry, client, entity_id),
-        expected,
-        keys,
-    )
-    if (restored := await _put_stored(client, found, verify)) is not None:
+    if (restored := await _put_stored(client, found)) is not None:
         return {
             **restored,
             "restore_mode": "recreated",
@@ -400,7 +411,7 @@ async def _recreate_config_subentry(
 
 
 def _restored_outcome(result: Any, _entity_id: str) -> dict[str, Any]:
-    """A restore ends verified; a recreated subentry is named by its new id."""
+    """A restore ends verified; a recreated subentry is named by the id it has now."""
     outcome = {"apply_status": "applied", "verification_status": "matched"}
     if result.get("restore_mode") != "recreated":
         return outcome

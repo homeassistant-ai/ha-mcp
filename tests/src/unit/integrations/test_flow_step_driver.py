@@ -633,24 +633,60 @@ async def test_an_answer_core_drops_because_its_field_is_hidden_is_named(
     assert outcomes[1].warnings == []
 
 
-async def test_a_refused_answer_keeps_the_warnings_of_the_applied_ones(
+def _period_form(flow: Any, step_id: str, **kwargs: Any) -> Any:
+    """``start`` shows only for ``period: custom``; both show a stored value."""
+    start = data_entry_flow.Optional(
+        "start", visible={"field": "period", "value": "custom"}
+    )
+    schema = probatio.Schema({probatio.Required("period"): str, start: str})
+    shown = {"period": "today", "start": "00:00"}
+    return flow.async_show_form(
+        step_id=step_id,
+        data_schema=flow.add_suggested_values_to_schema(schema, shown),
+        **kwargs,
+    )
+
+
+async def test_a_hidden_value_the_caller_did_not_send_gives_no_warning(
+    flow_step_client: HomeAssistantClient,
+    entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The form's own stored value goes along with an edit, as in the dialog."""
+    stored: list[Any] = []
+
+    async def step(flow: ConfigFlow, user_input: Any = None) -> ConfigFlowResult:
+        if user_input is None:
+            return _period_form(flow, "reconfigure")
+        stored.append(user_input)
+        return flow.async_abort(reason="saved")
+
+    monkeypatch.setattr(_ProbeFlow, "async_step_reconfigure", step)
+    target = await reconfigure_target(flow_step_client, entry.entry_id)
+
+    outcome = await advance_flow(flow_step_client, target, config={"period": "today"})
+
+    assert stored == [{"period": "today"}]
+    assert outcome.warnings == []
+
+
+@pytest.mark.parametrize("applied", [1, 0], ids=["answer_before", "refused_answer"])
+async def test_a_refusal_names_what_core_left_out_of_the_answers(
     hass: HomeAssistant,
     flow_step_client: HomeAssistantClient,
     probe: None,
     monkeypatch: pytest.MonkeyPatch,
+    applied: int,
 ) -> None:
     """The caller goes on from the refused step, so it would never hear that
-    Core dropped a part of the answer before it."""
+    Core dropped a part of the answer before it; what was dropped from the
+    refused one can be why it was refused."""
 
     async def step_user(flow: ConfigFlow, user_input: Any = None) -> ConfigFlowResult:
-        if user_input is not None:
+        if user_input is not None and applied:
             return _form(flow, "reconfigure", {})
-        start = data_entry_flow.Optional(
-            "start", visible={"field": "period", "value": "custom"}
-        )
-        period = probatio.Required("period")
-        schema = probatio.Schema({period: str, start: str})
-        return flow.async_show_form(step_id="user", data_schema=schema)
+        errors = {"base": "invalid"} if user_input is not None else {}
+        return _period_form(flow, "user", errors=errors)
 
     async def step_second(flow: ConfigFlow, user_input: Any) -> ConfigFlowResult:
         return _form(flow, "reconfigure", {}, errors={"host": "invalid"})
@@ -658,15 +694,16 @@ async def test_a_refused_answer_keeps_the_warnings_of_the_applied_ones(
     monkeypatch.setattr(_ProbeFlow, "async_step_user", step_user)
     monkeypatch.setattr(_ProbeFlow, "async_step_reconfigure", step_second)
 
+    answers = [{"period": "today", "start": "00:00"}, {"host": "refuse"}]
     with pytest.raises(ToolError) as refused:
         await advance_flow(
             flow_step_client,
             FlowTarget("config", _PROBE),
-            config=[{"period": "today", "start": "00:00"}, {"host": "refuse"}],
+            config=answers[: applied + 1],
         )
 
     body = error_body(refused)
-    assert body["answers_applied"] == 1
+    assert body.get("answers_applied", 0) == applied
     (warning,) = body["warnings"]
     assert "left out start" in warning
 

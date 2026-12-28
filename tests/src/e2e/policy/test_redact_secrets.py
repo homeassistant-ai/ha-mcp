@@ -129,7 +129,8 @@ async def test_options_whose_forms_mark_no_password_are_shown(redacting_mcp):
     entry_id = created["entry_id"]
     try:
         options = await _assert_options(client, entry_id, {"name": "redact e2e tod"})
-        # Core 2027.1 stores each time inside its boundary's mapping.
+        # Core 2027.1 stores each time inside its boundary's mapping: pass
+        # that layout once 2027.1 is released.
         if options is not None:
             assert all(time in json.dumps(options) for time in times.values()), options
     finally:

@@ -129,6 +129,7 @@ async def test_validation_reports_what_cores_repair_issue_says(
 
     # Core also lists each error with its path (tested below), and since 2027.1
     # the repair issue names the file and line, which a proposal does not have.
+    # Always so once 2027.1 is released.
     in_file = r" \(automations\.yaml, line \d+\)"
     assert {key: got[key] for key in ("status", "error")} == {
         "status": "failed_triggers",

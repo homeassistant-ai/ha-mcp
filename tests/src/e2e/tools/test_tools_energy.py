@@ -43,7 +43,7 @@ async def test_energy_prefs_get_returns_expected_shape(mcp_client):
     # unconfigured Core returns no prefs and the tool reports an empty config.
     if config:
         # Core may add lists; its sources and devices must be there, which Core
-        # 2027.1 renamed.
+        # 2027.1 renamed (drop the old names once 2027.1 is released).
         before_2027_1 = {"energy_sources", "device_consumption"}
         assert before_2027_1 <= config.keys() or {"sources", "devices"} <= config.keys()
         assert all(isinstance(value, list) for value in config.values())

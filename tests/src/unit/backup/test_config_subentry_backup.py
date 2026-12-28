@@ -177,7 +177,7 @@ def _entry(
                 "subentry_type": "plane",
                 "title": title,
                 "data": data,
-                "unique_id": None,
+                "unique_id": f"plane {subentry_id}",
             }
             for subentry_id, (title, data) in subentries.items()
         ],
@@ -422,20 +422,25 @@ async def test_a_subentry_goes_back_as_stored_whatever_its_flow_takes(
     tmp_path: Path,
     deleted: bool,
 ) -> None:
-    """The flow has no ``model`` field and aborts a create; the stored subentry
-    returns under its own id, which other config can refer to."""
+    """The flow has no ``model`` field, leaves the unique id alone and aborts a
+    create; the stored subentry returns under its own id, which other config can
+    refer to."""
     stored = ("Kitchen", {**PLANE, "model": "B"})
-    _entry(hass, form="aborts", s1=stored)
+    entry = _entry(hass, form="aborts", s1=stored)
     manager = _manager(component_core_client, tmp_path)
     name = await _capture(manager)
     if deleted:
         _remove_s1(hass)
     else:
         _edit_s1(hass, "Renamed", {**PLANE, "model": "C"})
+        hass.config_entries.async_update_subentry(
+            entry, entry.subentries["s1"], unique_id="moved"
+        )
 
     result = await manager.restore_snapshot(name)
 
     assert _planes(hass) == {"s1": stored}
+    assert entry.subentries["s1"].unique_id == "plane s1"
     assert result["verification_status"] == "matched"
     assert result.get("restore_mode") == ("recreated" if deleted else None)
 

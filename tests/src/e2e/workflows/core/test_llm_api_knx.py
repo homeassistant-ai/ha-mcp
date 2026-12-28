@@ -58,7 +58,8 @@ async def test_another_integrations_llm_api_is_listed_described_and_called(
                 await mcp.call_tool_success("ha_manage_pipeline", {"llm_api": "knx"})
             )["llm_api"]
             assert api["api_prompt"]
-            # Core 2027.1 prefixes the tool names with the integration's domain.
+            # Core 2027.1 prefixes the tool names with the integration's domain:
+            # name the tool once 2027.1 is released.
             (describe_dpt["command"],) = (
                 name for name in api["tools"] if name.endswith("describe_dpt")
             )

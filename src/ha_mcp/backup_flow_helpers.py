@@ -163,7 +163,8 @@ async def fetch_flow_helper(client: Any, entity_id: str, helper_type: str) -> An
         return {
             "entry_id": entry_id,
             "options": _flow_options(record.get("options"), helper_type),
-            # The title and version Core stores the options under.
+            # The title and version Core stores the options under, and whether
+            # they are all the entry holds (``options_only``).
             "stored": record["stored"],
             # Core's rows as it lists them; a restore reads their entity_id,
             # unique_id and name.
@@ -225,10 +226,10 @@ async def restore_flow_helper(
 ) -> Any:
     """Restore a flow helper's options, or recreate an authoritatively absent one.
 
-    The options go back as Core stored them. An older snapshot, which records no
-    version, goes through the helper's options flow: a snapshot option none of
-    its forms offers (fixed at creation, like a template's type) must still match
-    the stored one, or the restore is refused unapplied.
+    The options go back as Core stored them, or through the helper's options flow
+    where that is not possible (``backup_stored_config``): a snapshot option none
+    of its forms offers (fixed at creation, like a template's type) must then
+    match the stored one, or the restore is refused unapplied.
     """
     label = flow_label(helper_type)
     snapshot = _flow_snapshot_for_restore(entity_id, config, helper_type)
@@ -246,22 +247,20 @@ async def restore_flow_helper(
             f"{label} helper could not be checked; restore was not attempted: {err}"
         ) from err
     options = _flow_options(snapshot.get("options"), helper_type)
-    version = stored_version(snapshot)
-    implied: dict[str, Any] | None = {} if version is None else None
     verify = partial(
         verify_readback,
         partial(fetch_flow_helper, client, entry_id, helper_type),
         {"entry_id": entry_id, "options": options},
         ("entry_id", "options"),
-        implied=implied,
     )
-    if version is not None:
+    if (version := stored_version(snapshot)) is not None:
         fields = {"entry_id": entry_id, "options": options, **version}
         restored = await put_back(
             client, f"{label} helper", "stored_options_restore", fields, verify
         )
         if restored is not None:
             return restored
+    implied: dict[str, Any] = {}
     return await apply_and_verify(
         f"{label} helper",
         partial(
@@ -273,7 +272,7 @@ async def restore_flow_helper(
             fixed_options=current["options"],
             implied=implied,
         ),
-        verify,
+        partial(verify, implied=implied),
     )
 
 
@@ -346,19 +345,24 @@ async def _flow_recreation_preflight(
     return saved
 
 
+def _recreates_as_stored(snapshot: dict[str, Any]) -> bool:
+    """Not for an older snapshot, nor a helper that held more than options."""
+    return stored_version(snapshot) is not None and snapshot["stored"]["options_only"]
+
+
 async def _create_again(
     client: Any,
     snapshot: dict[str, Any],
     helper_type: str,
     implied: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The helper's entry as it was stored; from an older snapshot, or for a
-    helper that holds more than options, through the ordinary helper flow."""
+    """The helper's entry as it was stored, or through the ordinary helper flow
+    (``implied``: :func:`_recreates_as_stored` says which)."""
     options = dict(snapshot["options"])
-    if stored_version(snapshot) is not None:
-        stored: dict[str, Any] = snapshot["stored"]
-        if stored["options_only"]:
-            return await recreate_stored_entry(client, helper_type, options, stored)
+    if implied is None:
+        return await recreate_stored_entry(
+            client, helper_type, options, snapshot["stored"]
+        )
     # A menu-rooted creation flow is answered from the snapshot's options (a
     # template's template_type names its branch).
     return await recreate_flow_helper(client, helper_type, options, implied=implied)
@@ -370,7 +374,7 @@ async def _recreate_flow_helper(
     """Create the deleted helper again; never retry uncertain writes."""
     label = flow_label(helper_type)
     snapshot = _flow_snapshot_for_restore(entry_id, snapshot, helper_type)
-    implied: dict[str, Any] | None = {} if stored_version(snapshot) is None else None
+    implied: dict[str, Any] | None = None if _recreates_as_stored(snapshot) else {}
     try:
         saved = await _flow_recreation_preflight(
             client, entry_id, snapshot, helper_type
@@ -463,8 +467,9 @@ async def _recreate_flow_helper(
             if isinstance(err, BackupRestoreError)
             else {"verification_status": "unavailable"}
         )
+        why = " ".join(["", *result.get("warnings", [])])
         raise BackupRestoreError(
-            f"{label} helper was recreated but recovery is incomplete; inspect the new entry before retrying",
+            f"{label} helper was recreated but recovery is incomplete; inspect the new entry before retrying.{why}",
             **{**detail, **outcome, "apply_status": "applied"},
         ) from err
     response = {
@@ -475,7 +480,8 @@ async def _recreate_flow_helper(
     }
     if saved is None:
         response["warnings"] = [
-            "This snapshot has no entity mapping; the recreated helper may have a new entity ID."
+            *result.get("warnings", []),
+            "This snapshot has no entity mapping; the recreated helper may have a new entity ID.",
         ]
     return response
 

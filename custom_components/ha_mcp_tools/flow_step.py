@@ -443,13 +443,18 @@ def _flow_entry(
     return hass.config_entries.async_get_entry(entry_id) if entry_id else None
 
 
-async def entry_after(entry: ConfigEntry, modified_before: Any) -> dict[str, Any]:
-    """The entry once the reload Core started for it has finished (Core holds
-    the entry's setup lock while it reloads), and whether the flow changed it."""
+async def entry_after(
+    entry: ConfigEntry, modified_before: Any, setup: asyncio.Task[Any] | None = None
+) -> dict[str, Any]:
+    """The entry once ``setup`` and the reload Core started for it have finished
+    (Core holds the entry's setup lock while it reloads), and whether it changed."""
     reply: dict[str, Any] = {"entry_id": entry.entry_id}
     try:
-        async with asyncio.timeout(RELOAD_WAIT_S), entry.setup_lock:
-            pass
+        async with asyncio.timeout(RELOAD_WAIT_S):
+            if setup is not None:
+                await asyncio.shield(setup)
+            async with entry.setup_lock:
+                pass
     except TimeoutError:
         reply["reload_pending"] = True
     reply["state"] = entry.state.value

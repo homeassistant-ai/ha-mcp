@@ -217,10 +217,9 @@ an abort's reason is not classified.
 What an integration stores need not look like what its form takes, and a form
 drops the answers its other answers hide. Stored options or subentry data go
 back through `hass.config_entries` with the version they were stored under, so
-Core migrates an older one; never answer a form with them. A backup restore
-does this through the component's `stored_config` commands. Only a snapshot
-without that version, or one whose version Core cannot take back without the
-entry's data, is still replayed into the flow's forms and read back.
+Core migrates an older one; do not answer a form with them where that is
+possible. A flow can also do more than store its answers (a group hides its
+members): do that part with the integration's own code.
 
 Some API meanings are not discoverable as schemas: Core declares Energy
 statistic references as plain strings. The optional metadata enrichment uses

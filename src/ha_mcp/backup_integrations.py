@@ -12,8 +12,8 @@ entry it no longer has. Otherwise it enables the entry first when the snapshot
 was enabled, so the options go back to a loaded entry, puts back options that
 differ as Core stored them (``backup_stored_config``) and reads them back, then
 applies the enabled state. Options it cannot put back (the snapshot has none, or
-is an older one with empty options, which an options flow cannot produce) fail
-the restore after the enabled state is set.
+empty ones that only the options flow could restore, which cannot produce them)
+fail the restore after the enabled state is set.
 """
 
 from __future__ import annotations
@@ -95,8 +95,9 @@ async def _set_disabled_by(client: Any, entry_id: str, disabled_by: Any) -> Any:
     )
 
 
-async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
-    current = await fetch_integration(client, entity_id)
+async def _current(client: Any, entity_id: str, config: Any) -> dict[str, Any]:
+    """The entry as it is now; raises when the snapshot cannot be restored to it."""
+    current: dict[str, Any] | None = await fetch_integration(client, entity_id)
     if current is None:
         raise BackupRestoreError(
             f"Config entry {entity_id} ({config.get('domain')}) no longer exists. "
@@ -125,7 +126,14 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
             "cannot be checked against them. Nothing was changed.",
             reason="options_unreadable",
         )
-    not_restored = _options_not_restored(config, current)
+    return current
+
+
+async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
+    current = await _current(client, entity_id, config)
+    options = config.get("options")
+    not_restored = _options_not_held(config)
+    warnings: list[str] = []
     disabled_by = None if config.get("disabled_by") is None else "user"
     enable_first = disabled_by is None and current.get("disabled_by") is not None
     if enable_first:
@@ -136,11 +144,15 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
         and not json_equal(options, current["options"])
     ):
         try:
-            await _restore_options(client, entity_id, config, current)
+            restored = await _restore_options(client, entity_id, config, current)
         except BackupRestoreError as err:
             if not enable_first:
                 raise
             raise _enabled_then_failed(entity_id, err) from err
+        if restored is None:
+            not_restored = _EMPTY_OPTIONS
+        elif disabled_by is None:
+            warnings = restored.get("warnings", [])
     if not enable_first:
         result = await _set_disabled_by(client, entity_id, disabled_by)
     if not_restored is not None:
@@ -152,7 +164,7 @@ async def restore_integration(client: Any, entity_id: str, config: Any) -> Any:
             verification_status=verification_status,
             reason="options_not_restored",
         )
-    return result
+    return {**result, "warnings": warnings} if warnings else result
 
 
 def _enabled_then_failed(entity_id: str, err: BackupRestoreError) -> BackupRestoreError:
@@ -162,7 +174,7 @@ def _enabled_then_failed(entity_id: str, err: BackupRestoreError) -> BackupResto
     elif err.outcome.get("reason"):
         detail = f"but its options were not restored: {err}"
     else:
-        detail = "but its options were not restored: the options flow refused them"
+        detail = "but its options were not restored: the restore was refused"
     failed: BackupRestoreError = BackupRestoreError(
         f"Config entry {entity_id} was enabled, {detail}",
         # The enable applied; the options restore keeps its own status.
@@ -175,48 +187,49 @@ def _enabled_then_failed(entity_id: str, err: BackupRestoreError) -> BackupResto
     return failed
 
 
-def _options_not_restored(
-    config: Any, current: dict[str, Any]
-) -> tuple[Literal["unavailable", "mismatched"], str] | None:
-    """``(verification_status, why)`` for options a restore cannot put back."""
+# ``(verification_status, why)`` for options a restore cannot put back.
+type _NotRestored = tuple[Literal["unavailable", "mismatched"], str]
+_EMPTY_OPTIONS: _NotRestored = (
+    "mismatched",
+    "the snapshot's are empty, which an options flow cannot produce",
+)
+
+
+def _options_not_held(config: Any) -> _NotRestored | None:
     if "options_unavailable" in config or "options" not in config:
         why = config.get("options_unavailable", "taken before options were captured")
         return ("unavailable", f"the snapshot holds none ({why})")
-    if (
-        config.get("options") == {}
-        and current["options"]
-        and stored_version(config) is None
-    ):
-        return (
-            "mismatched",
-            "the snapshot's are empty, which an options flow cannot produce",
-        )
     return None
 
 
 async def _restore_options(
     client: Any, entity_id: str, config: Any, current: dict[str, Any]
-) -> None:
+) -> dict[str, Any] | None:
     """The options as Core stored them, or through the options flow when the
-    snapshot records no version or one the entry has moved on from."""
+    snapshot records no version or one the entry has moved on from; ``None``,
+    with nothing changed, for empty ones that flow cannot produce."""
     options = config["options"]
     label = f"{config.get('domain')} integration"
     version = stored_version(config)
-    implied: dict[str, Any] | None = {} if version is None else None
     verify = partial(
         verify_readback,
         partial(_read_options, client, entity_id),
         {"options": options},
         ("options",),
-        implied=implied,
     )
     # Another domain's entry and HA-MCP's own are the options flow's to refuse.
     same_domain = current["domain"] == config.get("domain")
     if version and same_domain and not is_component_domain(current["domain"]):
         fields = {"entry_id": entity_id, "options": options, **version}
-        if await put_back(client, label, "stored_options_restore", fields, verify):
-            return
-    await apply_and_verify(
+        restored = await put_back(
+            client, label, "stored_options_restore", fields, verify
+        )
+        if restored is not None:
+            return restored
+    if not options:
+        return None
+    implied: dict[str, Any] = {}
+    result: dict[str, Any] = await apply_and_verify(
         label,
         partial(
             restore_config_entry_options,
@@ -227,8 +240,9 @@ async def _restore_options(
             fixed_options=current["options"],
             implied=implied,
         ),
-        verify,
+        partial(verify, implied=implied),
     )
+    return result
 
 
 def _write_guard(

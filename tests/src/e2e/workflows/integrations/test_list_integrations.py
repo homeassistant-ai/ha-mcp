@@ -368,7 +368,8 @@ class TestIntegrationFiltering:
 
             [tod_entry] = [e for e in data["entries"] if e["entry_id"] == entry_id]
             if component_surface_available():
-                # Under after_time, or since Core 2027.1 as the after boundary.
+                # Under after_time, or since Core 2027.1 as the after boundary
+                # (only that once 2027.1 is released).
                 assert "08:00:00" in json.dumps(tod_entry["options"]), (
                     "The read returned no options for an entry that "
                     f"has them (regression of #1245): {tod_entry}"

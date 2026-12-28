@@ -315,6 +315,7 @@ class TestConfigWrite:
         else:
             change = {"config": {"name": "x", **stanza}, "force_replace": True}
 
+        # Always so once 2027.1 is released.
         if hasattr(core_scene, "async_get_config_editor"):
             with pytest.raises(ToolError, match="platform"):
                 await tools.ha_config_set_scene(

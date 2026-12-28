@@ -178,9 +178,9 @@ module = ["voluptuous", "voluptuous.*"]
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
-# Import a Core name from the module that defines it. One that only imports it
-# drops it whenever Core tidies that module: 2027.1 did so to the scene schema
-# taken from the config API's scene view.
+# Import a Core name from the module that defines it: one that only imports it
+# drops it whenever Core tidies that module. mypy does not see an alias
+# (`X = Y`), as the scene view's `PLATFORM_SCHEMA` was until 2027.1.
 module = ["homeassistant.*"]
 implicit_reexport = false
 

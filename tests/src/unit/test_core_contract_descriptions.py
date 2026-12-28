@@ -50,7 +50,8 @@ async def test_nested_unsupported_validator_cannot_be_marked_complete(
     assert result["status"] == "available"
     assert result["description_complete"] is False
     assert result["warnings"]
-    # Core 2027.1 renamed the list, and the field with the plain validator.
+    # Core 2027.1 renamed the list, and the field with the plain validator:
+    # drop the old names once 2027.1 is released.
     fields = result["schema"]["properties"]
     listed = fields.get("sources") or fields["energy_sources"]
     sources = _alternatives(listed["items"])

@@ -396,6 +396,7 @@ async def test_legacy_keys_read_back_as_core_stores_them(mcp_client, ha_client):
     )
     assert read1["config_hash"] == read2["config_hash"]
     stored = read1["config"]
+    # Only the second form is left once 2027.1 is released.
     trigger, action, service = (
         ("triggers", "actions", "action")
         if "triggers" in stored

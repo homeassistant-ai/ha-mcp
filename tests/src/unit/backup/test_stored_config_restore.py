@@ -2,28 +2,44 @@
 
 A form need not take what the integration stores, so a restore that answers one
 with the stored options fails, or drops some of them without a word. Core's own
-``tod`` and ``utility_meter`` run here, and Core migrates the older options.
+helpers run here, and Core migrates the older options.
 """
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import probatio
 import pytest
 import yaml
 from homeassistant.components.recorder import Recorder
+from homeassistant.components.utility_meter import async_setup_entry as set_up_entry
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryDisabler,
     ConfigEntryState,
+    ConfigFlow,
+    ConfigSubentry,
     ConfigSubentryData,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import (
+    MockConfigEntry,
+    MockModule,
+    mock_config_flow,
+    mock_integration,
+    mock_platform,
+)
 
+from custom_components.ha_mcp_tools import flow_step
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
 
@@ -85,7 +101,8 @@ async def _edited(hass: HomeAssistant, entry: ConfigEntry) -> None:
     answers = {k: v for k, v in _ANSWERS[entry.domain].items() if k != "name"}
     answers |= _EDITS[entry.domain]
     assert form["data_schema"] is not None
-    if "after_sun" in form["data_schema"].schema:  # since 2027.1
+    # Always so once 2027.1 is released.
+    if "after_sun" in form["data_schema"].schema:
         del answers["after_time"]
         answers |= {"after": "sun", "after_sun": "sunset"}
     await hass.config_entries.options.async_configure(form["flow_id"], answers)
@@ -156,6 +173,7 @@ async def test_a_backup_without_the_option_that_shows_its_others_is_restored(
     step = await flows.async_configure(step["flow_id"], asked)
     step = await flows.async_configure(step["flow_id"], {"state": ["on"]})
     assert step["data_schema"] is not None
+    # Always so once 2027.1 is released.
     since_2027_1 = "period" in step["data_schema"].schema
     period = {"period": "custom"} if since_2027_1 else {}
     step = await flows.async_configure(step["flow_id"], {**window, **period})
@@ -232,10 +250,14 @@ async def test_options_core_cannot_migrate_leave_nothing_changed(
     entry = await set_up_meter(hass)
     path = await _captured(manager, entry)
     set_stored_version(path, 2, offset=28)
-    before = [entry.as_dict()["options"]]
+
+    def held() -> list[tuple[dict[str, Any], int, int]]:
+        entries = hass.config_entries.async_entries("utility_meter")
+        return [(dict(e.options), e.version, e.minor_version) for e in entries]
+
     if deleted:
         await hass.config_entries.async_remove(entry.entry_id)
-        before = []
+    before = held()
 
     with (
         patch(
@@ -248,8 +270,246 @@ async def test_options_core_cannot_migrate_leave_nothing_changed(
 
     assert refused.value.outcome["reason"] == "migration_failed"
     assert refused.value.outcome["apply_status"] == "not_applied"
-    entries = hass.config_entries.async_entries("utility_meter")
-    assert [dict(e.options) for e in entries] == before
+    assert held() == before
+
+
+async def test_a_disabled_helper_migrates_its_older_options_when_it_is_enabled(
+    hass: HomeAssistant, manager: bm.BackupManager
+) -> None:
+    entry = await set_up_meter(hass)
+    path = await _captured(manager, entry)
+    set_stored_version(path, 2, offset=28)
+    entries = hass.config_entries
+    await entries.async_set_disabled_by(entry.entry_id, ConfigEntryDisabler.USER)
+
+    result = await manager.restore_snapshot(path.name)
+
+    assert (entry.minor_version, entry.options["offset"]) == (2, 28)
+    assert "warnings" not in result["result"]
+    await entries.async_set_disabled_by(entry.entry_id, None)
+    assert entry.options["offset"] == 27
+    assert entry.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize("deleted", [False, True], ids=["changed", "deleted"])
+@pytest.mark.parametrize("older", [False, True], ids=["now", "older"])
+async def test_a_restored_helper_that_does_not_run_is_named(
+    hass: HomeAssistant, manager: bm.BackupManager, deleted: bool, older: bool
+) -> None:
+    """Its options are back, but Core cannot set it up with them: the sensor it
+    measures was deleted since."""
+    entry = await set_up_meter(hass)
+    path = await _captured(manager, entry)
+    set_stored_version(path, 2 if older else entry.minor_version, source="0" * 32)
+    if deleted:
+        await hass.config_entries.async_remove(entry.entry_id)
+        with pytest.raises(bm.BackupRestoreError, match="in state setup_error"):
+            await manager.restore_snapshot(path.name)
+        return
+
+    result = await manager.restore_snapshot(path.name)
+
+    assert entry.options["source"] == "0" * 32
+    assert result["verification_status"] == "matched"
+    (warning,) = result["result"]["warnings"]
+    assert "in state setup_error" in warning
+
+
+async def test_a_restore_does_not_wait_for_a_slow_setup(
+    hass: HomeAssistant, manager: bm.BackupManager, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The server gives up on the command after a while and would report a
+    restore Core applied as failed. One made meanwhile is set up afterwards."""
+    entry = await set_up_meter(hass)
+    first = await _captured(manager, entry)
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "net_consumption": True}
+    )
+    await hass.async_block_till_done()
+    second = await _captured(manager, entry)
+    ready = asyncio.Event()
+    ran_with: list[bool] = []
+
+    async def slow(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        ran_with.append(entry.options["net_consumption"])
+        await ready.wait()
+        await set_up_entry(hass, entry)
+
+    monkeypatch.setattr(flow_step, "RELOAD_WAIT_S", 0.05)
+    with patch("homeassistant.components.utility_meter.async_setup_entry", slow):
+        results = [await manager.restore_snapshot(p.name) for p in (first, second)]
+        ready.set()
+        await hass.async_block_till_done()
+
+    for result in results:
+        assert result["verification_status"] == "matched"
+        (warning,) = result["result"]["warnings"]
+        assert "had not finished" in warning
+    assert ran_with == [False, True]
+    assert entry.state is ConfigEntryState.LOADED
+
+
+_WRAPPED: dict[str, tuple[dict[str, Any], str]] = {
+    "group": (
+        {"name": "All", "entities": ["switch.lamp"], "hide_members": True, "all": True},
+        "switch",
+    ),
+    "switch_as_x": (
+        {"entity_id": "switch.lamp", "invert": False, "target_domain": "light"},
+        "",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("domain", "deleted"),
+    [("group", False), ("group", True), ("switch_as_x", True)],
+)
+async def test_a_restored_helper_hides_what_it_stands_for_again(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    manager: bm.BackupManager,
+    domain: str,
+    deleted: bool,
+) -> None:
+    """Core's own flows hide it beside storing the options, and it is shown
+    again when the helper goes or no longer asks for it."""
+    lamp = entity_registry.async_get_or_create(
+        "switch", "probe", "1", suggested_object_id="lamp"
+    ).entity_id
+    answers, menu = _WRAPPED[domain]
+    flows = hass.config_entries.flow
+    step = await flows.async_init(domain, context={"source": "user"})
+    if menu:
+        step = await flows.async_configure(step["flow_id"], {"next_step_id": menu})
+    step = await flows.async_configure(step["flow_id"], answers)
+    entry: ConfigEntry = step["result"]
+    await hass.async_block_till_done()
+
+    def hidden() -> bool:
+        row = entity_registry.async_get(lamp)
+        assert row is not None
+        return row.hidden
+
+    assert hidden()
+    path = await _captured(manager, entry)
+    if deleted:
+        await hass.config_entries.async_remove(entry.entry_id)
+    else:
+        form = await hass.config_entries.options.async_init(entry.entry_id)
+        shown = {k: v for k, v in answers.items() if k != "name"}
+        await hass.config_entries.options.async_configure(
+            form["flow_id"], {**shown, "hide_members": False}
+        )
+    await hass.async_block_till_done()
+    assert not hidden()
+
+    await manager.restore_snapshot(path.name)
+
+    assert hidden()
+
+
+_ROOMS = "restored_rooms"
+
+
+class _RoomFlow(ConfigSubentryFlow):
+    """The room is the subentry's unique id and its sensor's, as Tomorrow.io
+    keys a location and its entities by the coordinates."""
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        subentry = self._get_reconfigure_subentry()
+        if user_input is None:
+            schema = probatio.Schema({probatio.Required("room"): str})
+            return self.async_show_form(step_id="reconfigure", data_schema=schema)
+        registry, room = er.async_get(self.hass), user_input["room"]
+        assert subentry.unique_id is not None
+        sensor = registry.async_get_entity_id("sensor", _ROOMS, subentry.unique_id)
+        assert sensor is not None
+        registry.async_update_entity(sensor, new_unique_id=room)
+        return self.async_update_and_abort(
+            self._get_entry(), subentry, data=user_input, unique_id=room
+        )
+
+
+class _RoomsFlow(ConfigFlow):
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        return {"room": _RoomFlow}
+
+
+@pytest.fixture
+async def attic(
+    hass: HomeAssistant, entity_registry: er.EntityRegistry
+) -> AsyncIterator[MockConfigEntry]:
+    """An entry with the room ``attic`` and its ``sensor.room``."""
+    setup = AsyncMock(return_value=None)
+    mock_integration(hass, MockModule(_ROOMS, async_setup_entry=setup))
+    mock_platform(hass, f"{_ROOMS}.config_flow")
+    room = ConfigSubentryData(
+        data={"room": "attic"}, subentry_type="room", title="Room", unique_id="attic"
+    )
+    entry = MockConfigEntry(domain=_ROOMS, subentries_data=[room])
+    entry.add_to_hass(hass)
+    entity_registry.async_get_or_create(
+        "sensor", _ROOMS, "attic", suggested_object_id="room", config_entry=entry
+    )
+    with mock_config_flow(_ROOMS, _RoomsFlow):
+        yield entry
+
+
+async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    manager: bm.BackupManager,
+    attic: MockConfigEntry,
+) -> None:
+    """With the later id left in place, that room could not be added again, and
+    the sensor would come back as a second one."""
+    ((key, room),) = attic.subentries.items()
+    target = f"{attic.entry_id}/{key}"
+    path = await manager.maybe_snapshot("helper_config_subentry", target, force=True)
+    assert path is not None
+    entity_registry.async_update_entity("sensor.room", new_unique_id="cellar")
+    hass.config_entries.async_update_subentry(
+        attic, room, data={"room": "cellar"}, unique_id="cellar"
+    )
+
+    result = await manager.restore_snapshot(path.name)
+
+    restored = attic.subentries[key]
+    assert (restored.data, restored.unique_id) == ({"room": "attic"}, "attic")
+    sensor = entity_registry.async_get("sensor.room")
+    assert sensor is not None
+    assert sensor.unique_id == "attic"
+    assert result["verification_status"] == "matched"
+    # The entry runs with it: Core set it up again.
+    assert attic.state is ConfigEntryState.LOADED
+
+
+async def test_a_deleted_subentry_added_again_by_hand_is_refused_with_the_reason(
+    hass: HomeAssistant, manager: bm.BackupManager, attic: MockConfigEntry
+) -> None:
+    """Core refuses a second one before it writes anything."""
+    ((key, room),) = attic.subentries.items()
+    target = f"{attic.entry_id}/{key}"
+    path = await manager.maybe_snapshot("helper_config_subentry", target, force=True)
+    assert path is not None
+    by_hand = ConfigSubentry(
+        data=room.data, subentry_type="room", title="Mine", unique_id=room.unique_id
+    )
+    hass.config_entries.async_remove_subentry(attic, key)
+    hass.config_entries.async_add_subentry(attic, by_hand)
+
+    with pytest.raises(bm.BackupRestoreError, match="already_configured") as refused:
+        await manager.restore_snapshot(path.name)
+
+    assert refused.value.outcome["apply_status"] == "not_applied"
+    assert list(attic.subentries.values()) == [by_hand]
 
 
 @pytest.mark.parametrize("deleted", [False, True], ids=["changed", "deleted"])
@@ -282,31 +542,6 @@ async def test_a_restore_without_an_answer_is_unknown_and_not_tried_again(
     # The one Core was given, once it got to it.
     (applied,) = hass.config_entries.async_entries("utility_meter")
     assert applied.options == meter_options()
-
-
-async def test_options_of_a_newer_release_go_through_the_form(
-    hass: HomeAssistant,
-    manager: bm.BackupManager,
-    component_core_client: HomeAssistantClient,
-) -> None:
-    """Core never migrates down, so after a downgrade its form judges them."""
-    entry = await set_up_meter(hass)
-    path = await _captured(manager, entry)
-    set_stored_version(path, entry.minor_version + 1)
-    hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "source": "sensor.other"}
-    )
-    await hass.async_block_till_done()
-
-    with patch.object(
-        component_core_client,
-        "submit_options_flow_step",
-        wraps=component_core_client.submit_options_flow_step,
-    ) as submitted:
-        await manager.restore_snapshot(path.name)
-
-    submitted.assert_awaited_once()
-    assert entry.options == meter_options()
 
 
 async def test_ha_mcp_own_entries_are_never_written(

@@ -1,8 +1,8 @@
-"""Restores that drive a Core flow, which can apply a snapshot partly.
+"""Confirm a restore by reading it back.
 
-A flow helper, a config subentry and an integration's options are written back
-through a flow, then read back: the readback, not the flow's own answer, says
-whether the snapshot is in place.
+A flow helper, a config subentry and an integration's options are put back as
+Core stored them (``backup_stored_config``) or through a flow, which can apply a
+snapshot partly: the readback, not the answer, says whether it is in place.
 """
 
 from __future__ import annotations
@@ -68,8 +68,8 @@ async def verify_readback(
 ) -> Literal["matched", "mismatched", "unavailable"]:
     """Bound readback after a dispatched apply, including uncertain replies.
 
-    ``implied`` is given for a snapshot that does not say which layout it is in.
-    Core stores a form's answers in the current one (2027.1 moved those of
+    ``implied`` is given for a snapshot that went through a form. Core stores a
+    form's answers in the current layout (2027.1 moved those of
     template and time-of-day helpers), so the same values under other keys match
     too, with or without the answers the replay added (``implied``).
     """
@@ -95,12 +95,12 @@ async def apply_and_verify(
     apply: Callable[[], Awaitable[Any]],
     verify: Callable[[], Awaitable[Literal["matched", "mismatched", "unavailable"]]],
 ) -> Any:
-    """Run a flow-driven restore, then confirm it by reading the result back."""
+    """Run a restore, then confirm it by reading the result back."""
     try:
         result = await apply()
     except OptionsFlowError as err:
         logger.warning(
-            "Flow helper restore step=flow failed: %s apply_status=%s reason=%s "
+            "Flow helper restore step=apply failed: %s apply_status=%s reason=%s "
             "fields=%s cause=%s",
             type(err).__name__,
             err.apply_status,
@@ -112,7 +112,7 @@ async def apply_and_verify(
             raise BackupRestoreError(
                 str(err)
                 if err.reason
-                else f"{label} flow refused the restore; nothing was applied",
+                else f"{label} restore was refused; nothing was applied",
                 reason=err.reason,
                 fields=list(err.fields),
             ) from err

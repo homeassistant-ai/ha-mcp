@@ -46,6 +46,7 @@ OptionsRestoreReason = Literal[
     "validation_failed",
     "flow_aborted",
     "migration_failed",
+    "already_configured",
 ]
 _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
     "unsupported_form": "Options restore requires an authoritative options form",
@@ -57,6 +58,8 @@ _RESTORE_REASON_MESSAGES: dict[OptionsRestoreReason, str] = {
     "migration_failed": "Home Assistant could not migrate the snapshot's older "
     "options, so the previous ones are stored again; restart Home Assistant to load "
     "them",
+    "already_configured": "Home Assistant refused the restore as already_configured: "
+    "another item of this entry has the same unique ID",
 }
 
 
@@ -412,7 +415,7 @@ def _implied_answers(step: dict[str, Any], config: dict[str, Any]) -> dict[str, 
     return {
         shown["field"]: shown["value"]
         for shown in conditions
-        # A condition with an operator names no single value.
+        # Only Core's short form, a field and its value, is followed.
         if isinstance(shown, dict) and shown.keys() == {"field", "value"}
         if config.get(shown["field"]) is None
     }
