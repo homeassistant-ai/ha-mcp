@@ -69,6 +69,7 @@ from .oauth import (
     handle_legacy_token_post,
     read_form,
 )
+from .oauth_core_handler import MAX_BODY_SIZE, answer_with_core
 from .oauth_redirect_allowlist import (
     MAX_OAUTH_CALLBACK_LENGTH,
     _is_listable,
@@ -506,9 +507,10 @@ def _revoke_rewrite(dcr_key: bytes | None, form: MultiDict) -> bool:
     (#2249 review by Patch76). The unverifiable case is the ordinary one: every
     envelope minted before the DCR signing key rotated — which is what
     removing and re-adding the integration does — fails its MAC, and treating
-    it as "not ours" would 307 it to core, whose revoke endpoint answers 200
-    for any token it cannot resolve. The client would be told the session was
-    revoked while core's grant stayed live for its full 90 days. Forwarding a
+    it as "not ours" would hand core the envelope itself, and core's revoke
+    endpoint answers 200 for any token it cannot resolve. The client would be
+    told the session was revoked while core's grant stayed live for its full 90
+    days. Forwarding a
     body we did not verify is sound HERE and nowhere else: possession is the
     only authorization a revocation needs, and core's endpoint is anonymous
     and idempotent, so it grants a forger nothing they could not do by POSTing
@@ -535,8 +537,8 @@ def _envelope_identity(
     None when the presented token carries no envelope (``ABSENT``) or no DCR
     key is configured — the caller then falls through to the pre-envelope
     derivation. A verified envelope rewrites ``form``'s ``refresh_token`` to
-    core's own token and forces the proxy leg, because a 307 would hand core a
-    value it cannot redeem. An ``INVALID`` one is answered locally for the same
+    core's own token and forces the proxy leg, because the body as sent holds a
+    value core cannot redeem. An ``INVALID`` one is answered locally for the same
     reason: core cannot redeem it either, and relaying it would only feed its
     failed-login accounting.
     """
@@ -611,12 +613,11 @@ async def _code_leg_forces_proxy(
     a message promising that re-authorizing fixes it.
 
     So the code leg pays the one CIMD fetch the fast path skipped: an
-    unreproducible identity is proxied instead of 307'd, its ``refresh_token``
-    comes back wrapped with forward id == client_id, and the refresh leg
-    proxies that same pair to core, which accepts it. A failed fetch or a
-    reproducible identity degrades to PASSTHROUGH and the 307, exactly as
-    before. Without a DCR key there is nothing to sign the envelope with, so
-    proxying would buy nothing.
+    unreproducible identity is proxied, its ``refresh_token`` comes back
+    wrapped with forward id == client_id, and the refresh leg proxies that same
+    pair to core, which accepts it. After a failed fetch or for a reproducible
+    identity, core answers the request as it came. Without a DCR key there is
+    nothing to sign the envelope with, so proxying would buy nothing.
     """
     from .oauth_indirect import RefreshDisposition, translated_client_id_for_refresh
 
@@ -716,6 +717,7 @@ class AutoApproveTokenView(HomeAssistantView):
 
     requires_auth = False
     cors_allowed = True
+    max_body_size = MAX_BODY_SIZE
     url = f"{OAUTH_BASE}/token"
     name = "mcp_proxy_dev:oauth:autoapprove-token"
 
@@ -723,7 +725,7 @@ class AutoApproveTokenView(HomeAssistantView):
         """Bind the view to the HA instance; liveness is resolved per request."""
         self._hass = hass
 
-    async def post(self, request: web.Request) -> web.Response:
+    async def post(self, request: web.Request) -> web.StreamResponse:
         """Dispatch a token request to the currently active mode."""
         if not await _addon_alive(self._hass):
             return _json_not_found()
@@ -775,8 +777,8 @@ class AutoApproveTokenView(HomeAssistantView):
 
     async def _ha_auth_token(
         self, data: dict[str, Any], request: web.Request
-    ) -> web.Response:
-        """Redirect unchanged grants to core or proxy translated identities.
+    ) -> web.StreamResponse:
+        """Let core answer the request, or proxy it when it or the answer changes.
 
         Every proxied 200 that is a grant response comes back with its
         ``refresh_token`` wrapped in the signed envelope that makes the next
@@ -805,10 +807,7 @@ class AutoApproveTokenView(HomeAssistantView):
             return resolved
         forward_id, proxy_required = resolved
         if forward_id == client_id and not proxy_required:
-            return web.Response(
-                status=307,
-                headers={"Location": "/auth/token", "Cache-Control": "no-store"},
-            )
+            return await answer_with_core(request, "/auth/token")
 
         form.popall("client_id", None)
         form["client_id"] = forward_id
@@ -832,7 +831,7 @@ class AutoApproveTokenView(HomeAssistantView):
 
         Envelope first (#2248) — a wrapped token names the client_id core bound
         it to, so the identity is READ rather than re-derived, and the exchange
-        must be proxied (a 307 would hand core an envelope it cannot redeem).
+        must be proxied (core cannot redeem the envelope in the body as sent).
         Everything else keeps the pre-#2248 behavior.
         """
         from .oauth_indirect import resolve_forward_client_id
@@ -841,7 +840,7 @@ class AutoApproveTokenView(HomeAssistantView):
         redirect_uri = str(form.get("redirect_uri", ""))
         if form.get("action") == "revoke":
             # RFC 7009 revocation carries no grant_type; the only rewrite it
-            # needs is the envelope swap, and everything else 307s as before.
+            # needs is the envelope swap.
             return client_id, _revoke_rewrite(dcr_key, form)
         if grant_type == "refresh_token":
             envelope = _envelope_identity(dcr_key, form, client_id)
@@ -909,7 +908,7 @@ class AutoApproveRevokeView(HomeAssistantView):
     False``, ``cors_allowed = True``, mirrored here): RFC 7009 authorizes the
     BEARER of the token, not a client identity. That grants no new reach. A
     token carrying no ``hamcp-rt-`` prefix never causes an outbound request at
-    all — it 307s and this proxy makes no call. A prefixed one IS forwarded
+    all: core's handler answers it in process. A prefixed one IS forwarded
     even when its MAC does not verify, which is what keeps revocation working
     across a signing-key rotation (#2249 review) and hands a forger nothing:
     core's revoke endpoint is anonymous and idempotent and answers 200 to
@@ -919,6 +918,7 @@ class AutoApproveRevokeView(HomeAssistantView):
 
     requires_auth = False
     cors_allowed = True
+    max_body_size = MAX_BODY_SIZE
     url = f"{OAUTH_BASE}/revoke"
     name = "mcp_proxy_dev:oauth:autoapprove-revoke"
 
@@ -926,8 +926,8 @@ class AutoApproveRevokeView(HomeAssistantView):
         """Bind the view to the HA instance; liveness is resolved per request."""
         self._hass = hass
 
-    async def post(self, request: web.Request) -> web.Response:
-        """Unwrap an envelope and forward, or 307 the revocation into core."""
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        """Unwrap an envelope and forward, or let core answer the revocation."""
         if not await _addon_alive(self._hass):
             return _json_not_found()
         data = _domain_data(self._hass)
@@ -947,15 +947,8 @@ class AutoApproveRevokeView(HomeAssistantView):
             (key, str(value)) for key, value in raw_form.items()
         )
         if not _revoke_rewrite(data.get(CFG_DCR_SIGNING_KEY), form):
-            # No core token to recover from the body, so there is nothing
-            # to rewrite: 307 the client into core's own /auth/revoke, which
-            # then observes the CLIENT's address. Relative Location for the
-            # token view's reason — an absolute one would derive the
-            # credential target from unvalidated forwarded headers.
-            return web.Response(
-                status=307,
-                headers={"Location": "/auth/revoke", "Cache-Control": "no-store"},
-            )
+            # No core token to recover from the body, so nothing to rewrite.
+            return await answer_with_core(request, "/auth/revoke")
         forwarded = await _forward_to_core(self._hass, data, "/auth/revoke", form)
         if isinstance(forwarded, web.Response):
             # The helper's only Response is the 503, and it already carries

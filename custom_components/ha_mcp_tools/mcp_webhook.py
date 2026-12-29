@@ -16,8 +16,8 @@ Three auth postures, chosen in the options flow:
 * ``ha_auth`` — Home Assistant core is the OAuth authorization server. This
   module serves the RFC 8414 / RFC 9728 discovery documents (so claude.ai /
   ChatGPT can sign in with the user's HA account) and validates inbound bearer
-  tokens via ``hass.auth``. The component-scoped authorize/token views redirect
-  and forward into core's own ``/auth/*`` endpoints; core remains the authority.
+  tokens via ``hass.auth``. The component-scoped authorize view redirects into
+  core and the token view has core answer; core remains the authority.
 * ``legacy`` — this module (via :mod:`oauth_legacy`) is its own OAuth 2.1
   authorization server with a static client_id/secret, for MCP clients (Google
   Gemini Spark) that need a credential to paste rather than an HA sign-in.
@@ -177,7 +177,7 @@ def _authorization_server_document(base: str) -> dict[str, Any]:
     """RFC 8414 metadata for ha_auth mode — component-owned endpoints only.
 
     HA core is still the authorization server (the scoped /authorize 302s into
-    core's /auth/authorize and /token forwards server-side — see
+    core's /auth/authorize and /token has core answer — see
     oauth_autoapprove's ha_auth branches), but every URL a client can CACHE is
     ours: a later auth-mode switch re-dispatches per request instead of
     stranding the client on core paths we can never retract (#2188's

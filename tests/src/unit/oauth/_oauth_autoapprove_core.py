@@ -166,6 +166,7 @@ class OAuthSurface:
                 "client_id": client_id,
                 "redirect_uri": redirect_uri,
             },
+            allow_redirects=False,
         )
         assert resp.status == 200, await resp.text()
         body: dict[str, Any] = await resp.json()
