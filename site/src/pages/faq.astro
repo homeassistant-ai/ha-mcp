@@ -406,10 +406,10 @@ source ~/.zshrc
             <li>claude.ai custom connector: use <strong>Refresh tools list</strong> in the connector's settings. A conversation that is already open keeps its old list, so start a new one.</li>
             <li>A server in <code class="bg-slate-800 px-1 rounded">claude_desktop_config.json</code>: quit and reopen Claude Desktop.</li>
             <li>Claude Code: run <code class="bg-slate-800 px-1 rounded">/mcp</code> and reconnect the server. Current versions also refresh on their own after a call that uses a removed or renamed tool or parameter.</li>
-            <li>VS Code: run <strong>Developer: Reload Window</strong>.</li>
+            <li>VS Code: run <strong>Developer: Reload Window</strong>. <strong>MCP: Reset Cached Tools</strong> alone is not enough.</li>
             <li>ChatGPT: see the <a href="#chatgpt-stale-tools" class="text-blue-400 hover:underline">next entry</a>.</li>
           </ul>
-          <p class="text-slate-300 mt-3">The same stale list can make the client itself reject <code class="bg-slate-800 px-1 rounded">BestPracticeKey</code>, for example with <code class="bg-slate-800 px-1 rounded">Additional properties are not allowed ('BestPracticeKey' was unexpected)</code>, while ha-mcp answers <code class="bg-slate-800 px-1 rounded">BPS_ACKNOWLEDGMENT_REQUIRED</code> without it. The steps above apply. Strict best-practices mode is an optional safety feature: if your AI client cannot work with it, turn it off in the ha-mcp settings, or untick only the affected tool under it.</p>
+          <p class="text-slate-300 mt-3">The reverse happens when an update adds a parameter: a client with the older list rejects it before the call is sent. For <code class="bg-slate-800 px-1 rounded">BestPracticeKey</code> that reads, for example, <code class="bg-slate-800 px-1 rounded">Additional properties are not allowed ('BestPracticeKey' was unexpected)</code>, while ha-mcp answers <code class="bg-slate-800 px-1 rounded">BPS_ACKNOWLEDGMENT_REQUIRED</code> without it. The steps above apply. Strict best-practices mode is an optional safety feature: if your AI client cannot work with it, turn it off in the ha-mcp settings, or untick only the affected tool under it.</p>
         </div>
 
         <div class="faq-item" id="chatgpt-stale-tools">

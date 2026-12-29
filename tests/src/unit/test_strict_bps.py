@@ -496,12 +496,9 @@ class TestTheGateOnTheServer:
     async def test_the_block_error_guides_clients_with_a_stale_schema(
         self, strict_server: Server
     ) -> None:
-        """The block error pre-arms the model for schema-validating clients
-        that reject the BestPracticeKey retry against a stale cached tool
-        schema (#1901). That rejection happens client-side — the call never
-        reaches the server — so this error is the only server surface that
-        can carry the recovery path, ChatGPT's refresh step included (#3555),
-        and the way out for a client that can never send the key."""
+        """A client with a stale tool list rejects the BestPracticeKey retry
+        itself (#1901, #3555), so what the model reads before that retry has to
+        carry the refresh steps and the way out."""
         result = await _call(strict_server, AUTOMATION, AUTOMATION_CALL)
 
         key_call, stale_hint, way_out = _blocked(result)["error"]["suggestions"]
@@ -510,10 +507,11 @@ class TestTheGateOnTheServer:
         # Names the client-side errors verbatim so the model can match them.
         assert "must NOT have additional properties" in stale_hint
         assert "Additional properties are not allowed" in stale_hint
-        assert "Developer: Reload Window" in stale_hint
         assert "ChatGPT" in stale_hint
         assert "new conversation" in stale_hint
-        assert "the user can turn it off" in way_out
+        assert "settings" in way_out
+        # An agent that reads the guide first never saw this error.
+        assert "without the key" in strict_bps_ack_line()
 
     @pytest.mark.parametrize(
         "key",
@@ -521,15 +519,17 @@ class TestTheGateOnTheServer:
         ids=["wrong", "not-a-string"],
     )
     async def test_a_write_with_a_key_that_is_not_the_current_one_is_blocked(
-        self, hass: HomeAssistant, strict_server: Server, key: Any
+        self, hass: HomeAssistant, strict_server: Server, key: Any, caplog: Any
     ) -> None:
         """An off-spec client's object key reaches the gate before argument
         validation; it gets the block error, not a crash."""
+        caplog.set_level(logging.INFO, logger="ha_mcp.strict_bps")
         result = await _call(
             strict_server, AUTOMATION, {**AUTOMATION_CALL, STRICT_BPS_KEY_PARAM: key}
         )
 
         _blocked(result)
+        assert "key not valid" in caplog.text
         assert _automations(hass) == []
 
     async def test_a_call_with_no_arguments_at_all_is_blocked(

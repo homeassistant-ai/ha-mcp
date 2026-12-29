@@ -278,9 +278,9 @@ The app has minimal configuration - most settings are automatic.
 > the MCP server in your AI client (e.g. in ChatGPT open **Settings**, then
 > the plugin settings, select the connector and click **Refresh tools**;
 > disconnect and reconnect a Claude Desktop custom connector; refresh the
-> tools list of a claude.ai connector; or quit and reopen Claude Desktop
-> for a server in `claude_desktop_config.json`), then start a new
-> conversation. Symptom if you skip this:
+> tools list of a claude.ai connector; quit and reopen Claude Desktop
+> for a server in `claude_desktop_config.json`; or run **Developer: Reload
+> Window** in VS Code), then start a new conversation. Symptom if you skip this:
 > newly enabled tools don't appear in the client at all, and tools the
 > server no longer exposes still show as available but return `Unknown
 > tool` when called. Some clients, such as Claude Code, refresh on their
