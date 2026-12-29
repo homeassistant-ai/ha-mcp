@@ -64,8 +64,10 @@ Anything else, such as a private key in another format, can be added by name in
 - `app:backup_password`: that option in any app
 - `app_slug:backup_password`: that option in one app
 - `camera.front_door:access_token`: that field in one entity's record
+- `://*@`: a pattern, here the credentials in any URL. What the `*` stands for is
+  hidden in the text of any tool response, logs included
 
-A secret that is neither listed above nor named there is not detected.
+A secret that is neither listed above nor covered there is not detected.
 
 Redaction reduces how often secrets reach the AI incidentally. It is not a
 boundary against a client that sets out to read one: direct file access tools

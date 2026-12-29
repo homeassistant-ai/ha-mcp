@@ -529,9 +529,10 @@ class Settings(BaseSettings):
 
     # Names to redact: app options to treat like ``format: password`` fields
     # (#2843) and, despite the setting's name, fields of any tool response
-    # (#3498). Format: see
-    # ``redaction._listed_entries``. Redacts only while ``redact_secrets``
-    # is on (the write refusal: whenever a field is listed); the UI nests it
+    # (#3498) and text patterns (#3567). Format: see
+    # ``redaction._listed_entries`` and ``redaction_patterns``. Redacts only
+    # while ``redact_secrets`` is on (the write refusal: whenever a field or
+    # pattern is listed); the UI nests it
     # under that toggle. Restart-required because the
     # app reads its options only at start, though other installs apply it live.
     redact_app_option_keys: Annotated[
