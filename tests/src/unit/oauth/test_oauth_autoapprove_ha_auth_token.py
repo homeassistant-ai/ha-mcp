@@ -1,6 +1,6 @@
 """The scoped ``/token`` view in ha_auth mode, against Core's own ``/auth/token``.
 
-Untranslated identities are sent to Core with a 307; a translated identity or
+Core's own handler answers an untranslated identity; a translated identity or
 a signed refresh envelope (#2248) is forwarded server-side, and Core's answer
 (a real access token, a real refresh token) is relayed with its
 ``refresh_token`` wrapped.
@@ -8,9 +8,12 @@ a signed refresh envelope (#2248) is forwarded server-side, and Core's answer
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from custom_components.ha_mcp_tools import oauth_dcr
 from custom_components.ha_mcp_tools.const import DATA_WEBHOOK, DOMAIN, WEBHOOK_AUTH_HA
@@ -23,6 +26,7 @@ from custom_components.ha_mcp_tools.oauth_ha_auth import (
 from ._oauth_autoapprove_core import (
     CLAUDE_CLIENT_ID,
     DCR_KEY,
+    REVOKE_URL,
     TOKEN_URL,
     OAuthSurface,
     OpenSurface,
@@ -57,7 +61,7 @@ async def refresh(
         },
         allow_redirects=False,
     )
-    return resp.status, (await resp.json() if resp.status != 307 else {})
+    return resp.status, await resp.json()
 
 
 async def test_a_translated_code_exchange_reaches_core_under_the_translated_id(
@@ -87,59 +91,56 @@ async def test_a_translated_refresh_reaches_core_under_the_translated_id(
     assert surface.client_id_of(body["access_token"]) == "https://a.example"
 
 
-async def test_an_unregistered_identity_exchanges_directly_with_core(
-    open_oauth_surface: OpenSurface,
+@pytest.mark.parametrize("grant_type", ["authorization_code", "refresh_token"])
+async def test_a_client_that_ignores_redirects_gets_its_token(
+    hass: HomeAssistant, open_oauth_surface: OpenSurface, grant_type: str
 ) -> None:
-    """Core must see the CLIENT's address (its ban counters, trusted networks and
-    last_used_ip key on it), so an exchange needing no rewrite is a 307, not a proxy.
-
-    307 rather than 308 keeps method and body without a cacheable redirect that
-    could outlive a later mode switch; the Location is relative so no forwarded
-    header chooses where the credential is posted.
-    """
+    """Some clients never follow a redirect on a token request (#3561), so the
+    answer must come from this URL. Core must still see the CLIENT's address: its
+    ban counters, trusted networks and last_used_ip key on it."""
+    assert await async_setup_component(
+        hass,
+        "http",
+        {"http": {"use_x_forwarded_for": True, "trusted_proxies": ["127.0.0.1"]}},
+    )
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
-    form = {
-        "grant_type": "authorization_code",
-        "client_id": "https://claude.ai",
-        "redirect_uri": "https://claude.ai/api/mcp/auth_callback",
-    }
+    form = {"grant_type": grant_type, "client_id": "https://claude.ai"}
+    if grant_type == "refresh_token":
+        form["refresh_token"] = await surface.core_refresh_token("https://claude.ai")
+    else:
+        form["code"] = surface.core_code("https://claude.ai")
+        form["redirect_uri"] = "https://claude.ai/api/mcp/auth_callback"
 
-    unfollowed = await surface.client.post(
+    resp = await surface.client.post(
         TOKEN_URL,
-        data={**form, "code": surface.core_code("https://claude.ai")},
+        data=form,
+        headers={"X-Forwarded-For": "203.0.113.7"},
         allow_redirects=False,
     )
-    followed = await surface.client.post(
-        TOKEN_URL, data={**form, "code": surface.core_code("https://claude.ai")}
-    )
 
-    assert unfollowed.status == 307
-    assert unfollowed.headers["Location"] == "/auth/token"
-    assert unfollowed.headers["Cache-Control"] == "no-store"
-    assert followed.status == 200
-    body = await followed.json()
-    assert surface.core_knows(body["refresh_token"])
+    assert resp.status == 200
+    assert resp.headers["Cache-Control"] == "no-store"
+    grant = hass.auth.async_validate_access_token((await resp.json())["access_token"])
+    assert grant is not None
+    assert grant.client_id == "https://claude.ai"
+    assert grant.last_used_ip == "203.0.113.7"
 
 
-async def test_an_unregistered_refresh_goes_directly_to_core(
-    open_oauth_surface: OpenSurface,
+@pytest.mark.parametrize(
+    ("url", "core_url"), [(TOKEN_URL, "/auth/token"), (REVOKE_URL, "/auth/revoke")]
+)
+async def test_an_anonymous_body_core_refuses_as_too_large_is_refused_here(
+    open_oauth_surface: OpenSurface, url: str, core_url: str
 ) -> None:
-    """A plain refresh grant has no identity to translate, so it is a 307 too."""
+    """The scoped view reads the form before Core's handler can apply its limit, so
+    without one of its own it would parse any anonymous body up to 16 MiB."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
-    token = await surface.core_refresh_token("https://claude.ai")
-    form = {
-        "grant_type": "refresh_token",
-        "refresh_token": token,
-        "client_id": "https://claude.ai",
-    }
+    form = {"token": "x", "pad": "a" * 70 * 1024}
+    direct = await surface.client.post(core_url, data=form)
 
-    unfollowed = await surface.client.post(TOKEN_URL, data=form, allow_redirects=False)
-    followed = await surface.client.post(TOKEN_URL, data=form)
+    resp = await surface.client.post(url, data=form, allow_redirects=False)
 
-    assert unfollowed.status == 307
-    assert unfollowed.headers["Location"] == "/auth/token"
-    assert followed.status == 200
-    assert surface.client_id_of((await followed.json())["access_token"])
+    assert resp.status == direct.status == 413
 
 
 async def test_a_code_exchange_without_a_redirect_is_left_to_core(
@@ -149,19 +150,17 @@ async def test_a_code_exchange_without_a_redirect_is_left_to_core(
     redirect to translate from, Core stays the authority."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
     client_id = oauth_dcr.mint_client_id(DCR_KEY, [WEB_CALLBACK])
+    form = {
+        "grant_type": "authorization_code",
+        "code": "code-1",
+        "client_id": client_id,
+    }
+    direct = await surface.client.post("/auth/token", data=form)
 
-    resp = await surface.client.post(
-        TOKEN_URL,
-        data={
-            "grant_type": "authorization_code",
-            "code": "code-1",
-            "client_id": client_id,
-        },
-        allow_redirects=False,
-    )
+    resp = await surface.client.post(TOKEN_URL, data=form, allow_redirects=False)
 
-    assert resp.status == 307
-    assert resp.headers["Location"] == "/auth/token"
+    assert resp.status == direct.status == 400
+    assert await resp.json() == await direct.json()
 
 
 async def test_a_refresh_without_a_signing_key_goes_to_core_instead_of_raising(
@@ -171,18 +170,11 @@ async def test_a_refresh_without_a_signing_key_goes_to_core_instead_of_raising(
     has registered; the envelope check then has nothing to verify with."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA, dcr_key=None)
     token = await surface.core_refresh_token(CLAUDE_CLIENT_ID)
-    form = {
-        "grant_type": "refresh_token",
-        "refresh_token": token,
-        "client_id": CLAUDE_CLIENT_ID,
-    }
 
-    unfollowed = await surface.client.post(TOKEN_URL, data=form, allow_redirects=False)
-    followed = await surface.client.post(TOKEN_URL, data=form)
+    status, body = await refresh(surface, token, CLAUDE_CLIENT_ID)
 
-    assert unfollowed.status == 307
-    assert unfollowed.headers["Location"] == "/auth/token"
-    assert followed.status == 200
+    assert status == 200
+    assert surface.client_id_of(body["access_token"]) == CLAUDE_CLIENT_ID
 
 
 async def test_a_core_that_does_not_answer_is_temporarily_unavailable(
@@ -190,8 +182,8 @@ async def test_a_core_that_does_not_answer_is_temporarily_unavailable(
 ) -> None:
     """A failed forward is a 503 the client can retry, not a fabricated grant.
 
-    Only translated exchanges are forwarded server-side; untranslated ones are
-    redirected before any forward is attempted.
+    Only translated exchanges open a connection to Core's listener; untranslated
+    ones are answered by Core's own handler in process.
     """
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
     client_id = oauth_dcr.mint_client_id(DCR_KEY, [WEB_CALLBACK])
@@ -205,6 +197,7 @@ async def test_a_core_that_does_not_answer_is_temporarily_unavailable(
             "client_id": client_id,
             "redirect_uri": WEB_CALLBACK,
         },
+        allow_redirects=False,
     )
 
     assert resp.status == 503
@@ -245,8 +238,8 @@ async def test_a_pre_envelope_refresh_of_a_multi_origin_metadata_client_is_answe
     open_oauth_surface: OpenSurface, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A verified metadata-document identity with no reproducible origin gets
-    the same local invalid_grant as the equivalent registration, not a 307 into
-    Core's failed-login accounting on every token expiry."""
+    the same local invalid_grant as the equivalent registration, not a failed
+    login counted by Core on every token expiry."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
     client_id = "https://spark.example/client-metadata.json"
     serve_cimd_documents(monkeypatch, {client_id: SPARK_CALLBACKS})
@@ -292,7 +285,7 @@ async def test_a_refresh_resolves_client_metadata_on_its_own_pool(
 
     status, _ = await refresh(surface, token, CIMD_CLIENT_ID)
 
-    assert status == 307
+    assert status == 200
     assert sessions == [surface.hass.data[DOMAIN][DATA_WEBHOOK][CFG_CIMD_SESSION]]
 
 
@@ -422,7 +415,7 @@ async def test_an_envelope_presented_for_another_client_id_is_not_honoured(
     open_oauth_surface: OpenSurface,
 ) -> None:
     """A single-web-origin registration is used deliberately: its pre-envelope
-    derivation would 307 into Core, so a local invalid_grant here can only come
+    derivation would reach Core, so a local invalid_grant here can only come
     from the envelope's own verification."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
     minted_for = oauth_dcr.mint_client_id(DCR_KEY, [LOOPBACK_CALLBACK])
@@ -454,7 +447,7 @@ async def test_cores_refusal_of_a_proxied_exchange_is_relayed_as_it_answered(
     direct = await surface.client.post("/auth/token", data=form)
 
     relayed = await surface.client.post(
-        TOKEN_URL, data={**form, "client_id": client_id}
+        TOKEN_URL, data={**form, "client_id": client_id}, allow_redirects=False
     )
 
     assert direct.status == 400
@@ -468,7 +461,7 @@ async def test_the_code_leg_proxies_a_hybrid_metadata_client_exchange_and_wraps_
     """A hybrid metadata identity presenting its same-origin redirect gets wrapped.
 
     The authorize leg's same-origin fast path returns the client_id without
-    fetching, so this exchange used to 307 and hand back Core's RAW refresh
+    fetching, so this exchange used to hand back Core's RAW refresh
     token, whose redirect-less refresh then derived UNREPRODUCIBLE (two web
     origins) and answered invalid_grant forever under a message claiming that
     re-authorizing would help. The code leg now pays that one fetch and records
@@ -508,22 +501,20 @@ async def test_a_same_origin_only_metadata_client_keeps_the_direct_exchange(
     token comes back, not an envelope."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
     serve_cimd_documents(monkeypatch, {CIMD_CLIENT_ID: [CIMD_SAME_ORIGIN_REDIRECT]})
-    form = {
-        "grant_type": "authorization_code",
-        "client_id": CIMD_CLIENT_ID,
-        "redirect_uri": CIMD_SAME_ORIGIN_REDIRECT,
-    }
 
-    unfollowed = await surface.client.post(
-        TOKEN_URL, data={**form, "code": "code-1"}, allow_redirects=False
-    )
-    followed = await surface.client.post(
-        TOKEN_URL, data={**form, "code": surface.core_code(CIMD_CLIENT_ID)}
-    )
+    body = await surface.exchange_code(CIMD_CLIENT_ID, CIMD_SAME_ORIGIN_REDIRECT)
 
-    assert unfollowed.status == 307
-    assert unfollowed.headers["Location"] == "/auth/token"
-    body = await followed.json()
     assert unwrap_refresh_token(DCR_KEY, body["refresh_token"], CIMD_CLIENT_ID) is (
         EnvelopeState.ABSENT
     )
+
+
+def test_the_webhook_proxy_answers_through_the_same_core_handler() -> None:
+    """A drifted proxy copy could redirect or relay requests that the component
+    has Core answer in process. The stable copy is held to the dev tree by the
+    promote drift guards."""
+    root = Path(__file__).resolve().parents[4]
+    component = root / "custom_components/ha_mcp_tools/oauth_core_handler.py"
+    dev_proxy = root / "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev"
+
+    assert (dev_proxy / component.name).read_bytes() == component.read_bytes()

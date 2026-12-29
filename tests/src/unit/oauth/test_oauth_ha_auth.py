@@ -269,7 +269,7 @@ async def test_refresh_marks_cimd_clients_without_stable_origin(
 ):
     """#2217 review sweep: VERIFIED CIMD identities with no reproducible
     origin are UNREPRODUCIBLE, exactly like the equivalent DCR blobs —
-    previously they fell through to None/passthrough and were 307'd into a
+    previously they fell through to None/passthrough and went to core for a
     guaranteed core failure on every token expiry."""
     client_id = unique_client_id("https://spark.example")
     cimd_web.serve(client_id, redirects)

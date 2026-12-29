@@ -57,9 +57,8 @@ LOOPBACK_CALLBACK = "http://127.0.0.1:19877/mcp/oauth/callback"
 RUNTIME_CALLBACK = "http://127.0.0.1:54321/mcp/oauth/callback"
 RUNTIME_ORIGIN = "http://127.0.0.1:54321"
 ROTATED_DCR_KEY = b"r" * 32
-# Both spellings Core accepts a revocation in, and the Core path each reaches.
-REVOKE_SURFACES = {"token-action": "/auth/token", "scoped-revoke": "/auth/revoke"}
-SURFACES = sorted(REVOKE_SURFACES)
+# Both spellings Core accepts a revocation in.
+SURFACES = ["scoped-revoke", "token-action"]
 
 
 def redirect_query(location: str) -> dict[str, list[str]]:
@@ -290,26 +289,17 @@ async def test_revoking_the_envelope_revokes_cores_own_token(
 
 
 @pytest.mark.parametrize("spelling", SURFACES)
-async def test_revoking_a_token_that_is_not_ours_reaches_core_from_the_client(
+async def test_a_client_that_ignores_redirects_can_revoke_a_plain_token(
     open_oauth_surface: OpenSurface, spelling: str
 ) -> None:
-    """Nothing needs rewriting, so Core observes the CLIENT's address, via a
-    relative Location, and revokes the token itself."""
+    """Core's own token needs no rewriting, so Core revokes it on this request; a
+    redirect the client does not follow (#3561) would leave the session live."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
     token = await surface.core_refresh_token("https://claude.ai")
 
-    unfollowed = await revoke_post(surface, spelling, token)
+    resp = await revoke_post(surface, spelling, token)
 
-    assert unfollowed.status == 307
-    assert unfollowed.headers["Location"] == REVOKE_SURFACES[spelling]
-    assert unfollowed.headers["Cache-Control"] == "no-store"
-    assert surface.core_knows(token)
-    form = {"token": token}
-    if spelling == "token-action":
-        form["action"] = "revoke"
-    target = TOKEN_URL if spelling == "token-action" else REVOKE_URL
-    followed = await surface.client.post(target, data=form)
-    assert followed.status == 200
+    assert resp.status == 200
     assert not surface.core_knows(token)
 
 
@@ -318,12 +308,12 @@ async def test_revocation_without_a_signing_key_goes_to_core(
     open_oauth_surface: OpenSurface, spelling: str
 ) -> None:
     """No signing key means no envelope could have been minted, so there is
-    nothing to unwrap: the revocation is redirected like any unrecognised token."""
+    nothing to unwrap: Core answers it like any unrecognised token."""
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA, dcr_key=None)
 
     resp = await revoke_post(surface, spelling, "hamcp-rt-whatever.sig")
 
-    assert resp.status == 307
+    assert resp.status == 200
 
 
 @pytest.mark.parametrize("mode", [WEBHOOK_AUTH_NONE, WEBHOOK_AUTH_LEGACY])
@@ -410,7 +400,7 @@ async def test_an_envelope_that_no_longer_verifies_still_revokes_cores_token(
 
     Rotating the DCR signing key, which removing and re-adding the integration
     does, invalidates every envelope in a client's hands. Treating those as "not
-    ours" would 307 the ``hamcp-rt-`` string to Core, whose revoke answers 200
+    ours" would hand the ``hamcp-rt-`` string to Core, whose revoke answers 200
     for any token it cannot resolve: the client is told the session died while
     the grant stays live for its full 90 days (#2249 review). Tampering takes the
     same branch; forwarding an unverified body is safe here because RFC 7009
@@ -451,11 +441,11 @@ async def test_a_prefixed_value_carrying_no_token_goes_to_core_as_presented(
     answers it as presented and no outbound call is made from here.
     """
     surface = await open_oauth_surface(WEBHOOK_AUTH_HA)
+    surface.cut_off_core()
 
     resp = await revoke_post(surface, spelling, token)
 
-    assert resp.status == 307
-    assert resp.headers["Location"] == REVOKE_SURFACES[spelling]
+    assert resp.status == 200
 
 
 @pytest.mark.parametrize("spelling", SURFACES)
@@ -477,5 +467,5 @@ async def test_an_over_long_prefixed_value_is_never_decoded(
     resp = await revoke_post(surface, spelling, oversized)
 
     assert len(oversized) > MAX_REVOKE_ENVELOPE_LEN
-    assert resp.status == 307
+    assert resp.status == 200
     assert surface.core_knows(core_token)

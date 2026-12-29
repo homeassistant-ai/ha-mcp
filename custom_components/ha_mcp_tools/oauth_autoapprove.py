@@ -62,6 +62,7 @@ from .const import (
     DOMAIN,
     OAUTH_BASE,
 )
+from .oauth_core_handler import MAX_BODY_SIZE, answer_with_core
 from .oauth_legacy import (
     _PKCE_CHALLENGE_RE,
     _TOKEN_RESPONSE_HEADERS,
@@ -457,9 +458,10 @@ def _revoke_rewrite(dcr_key: bytes | None, form: MultiDict) -> bool:
     (#2249 review by Patch76). The unverifiable case is the ordinary one: every
     envelope minted before the DCR signing key rotated — which is what
     removing and re-adding the integration does — fails its MAC, and treating
-    it as "not ours" would 307 it to core, whose revoke endpoint answers 200
-    for any token it cannot resolve. The client would be told the session was
-    revoked while core's grant stayed live for its full 90 days. Forwarding a
+    it as "not ours" would hand core the envelope itself, and core's revoke
+    endpoint answers 200 for any token it cannot resolve. The client would be
+    told the session was revoked while core's grant stayed live for its full 90
+    days. Forwarding a
     body we did not verify is sound HERE and nowhere else: possession is the
     only authorization a revocation needs, and core's endpoint is anonymous
     and idempotent, so it grants a forger nothing they could not do by POSTing
@@ -486,8 +488,8 @@ def _envelope_identity(
     None when the presented token carries no envelope (``ABSENT``) or no DCR
     key is configured — the caller then falls through to the pre-envelope
     derivation. A verified envelope rewrites ``form``'s ``refresh_token`` to
-    core's own token and forces the proxy leg, because a 307 would hand core a
-    value it cannot redeem. An ``INVALID`` one is answered locally for the same
+    core's own token and forces the proxy leg, because the body as sent holds a
+    value core cannot redeem. An ``INVALID`` one is answered locally for the same
     reason: core cannot redeem it either, and relaying it would only feed its
     failed-login accounting.
     """
@@ -567,12 +569,11 @@ async def _code_leg_forces_proxy(
     a message promising that re-authorizing fixes it.
 
     So the code leg pays the one CIMD fetch the fast path skipped: an
-    unreproducible identity is proxied instead of 307'd, its ``refresh_token``
-    comes back wrapped with forward id == client_id, and the refresh leg
-    proxies that same pair to core, which accepts it. A failed fetch or a
-    reproducible identity degrades to PASSTHROUGH and the 307, exactly as
-    before. Without a DCR key there is nothing to sign the envelope with, so
-    proxying would buy nothing.
+    unreproducible identity is proxied, its ``refresh_token`` comes back
+    wrapped with forward id == client_id, and the refresh leg proxies that same
+    pair to core, which accepts it. After a failed fetch or for a reproducible
+    identity, core answers the request as it came. Without a DCR key there is
+    nothing to sign the envelope with, so proxying would buy nothing.
     """
     from .oauth_ha_auth import RefreshDisposition, translated_client_id_for_refresh
 
@@ -667,13 +668,14 @@ async def _forward_to_core(
 class AutoApproveTokenView(HomeAssistantView):
     """Unified scoped ``/token`` dispatcher for every remote auth mode.
 
-    Legacy mode uses the shared credentialed token handlers, ha_auth forwards
-    into core, and none mode exchanges a PKCE code as a public client for a
+    Legacy mode uses the shared credentialed token handlers, ha_auth has core
+    answer, and none mode exchanges a PKCE code as a public client for a
     cosmetic opaque token (none mode ignores bearers and has no refresh cycle).
     """
 
     requires_auth = False
     cors_allowed = True
+    max_body_size = MAX_BODY_SIZE
     url = f"{OAUTH_BASE}/token"
     name = "ha_mcp_tools:oauth:autoapprove-token"
 
@@ -681,7 +683,7 @@ class AutoApproveTokenView(HomeAssistantView):
         """Bind the view to the HA instance; liveness is resolved per request."""
         self._hass = hass
 
-    async def post(self, request: web.Request) -> web.Response:
+    async def post(self, request: web.Request) -> web.StreamResponse:
         """Dispatch the token request to the active mode."""
         cfg = _webhook_cfg(self._hass)
         if cfg is None:
@@ -723,17 +725,15 @@ class AutoApproveTokenView(HomeAssistantView):
 
     async def _ha_auth_token(
         self, cfg: dict[str, Any], request: web.Request
-    ) -> web.Response:
-        """Route the token exchange to core: 307 by default, proxy if translating.
+    ) -> web.StreamResponse:
+        """Have core answer the token exchange, translating the client if needed.
 
-        Untranslated identities are 307-redirected to core's own /auth/token so
-        core sees the client's real address (its wrong-login notifications, ban
-        counters, trusted_networks refresh validation, and last_used_ip all key
-        on request.remote — #2213 review). Only translated identities (the body
-        must be rewritten) are forwarded server-side; the translation matches
-        the authorize leg, and every forwarded 200 that is a grant response
-        comes back with its ``refresh_token`` wrapped in the signed envelope
-        that makes the next refresh resolvable (#2248).
+        Core's own /auth/token handler answers in process
+        (:mod:`oauth_core_handler`) unless the request or core's answer must be
+        rewritten; those are forwarded server-side. The translation matches the
+        authorize leg, and every forwarded 200 that is a grant response comes
+        back with its ``refresh_token`` wrapped in the signed envelope that
+        makes the next refresh resolvable (#2248).
         """
         from multidict import MultiDict
 
@@ -756,35 +756,13 @@ class AutoApproveTokenView(HomeAssistantView):
             return resolved
         forward_id, proxy_required = resolved
         if forward_id == client_id and not proxy_required:
-            # No body rewrite needed, so don't proxy: 307 the client into
-            # core's own /auth/token on the same public origin it just used.
-            # Core then observes the CLIENT's address, which it uses for more
-            # than logging (#2213 review by Patch76): process_wrong_login
-            # notifications and login_attempts_threshold ban counters on
-            # failed exchanges, trusted_networks refresh-token validation,
-            # and the profile's last_used_ip. 307 rather than 308: both
-            # preserve method+body, but a 308 is cacheable by default and
-            # could teach the client a core URL that outlives a later
-            # auth-mode switch — the exact stickiness this PR removes.
-            # RELATIVE Location (#2213 review round 2): an absolute target
-            # would be derived from unvalidated forwarded headers, turning a
-            # header a peer controls into the URL the client POSTS the grant
-            # to. A relative reference resolves against the origin the client
-            # actually used and keeps header derivation out of the credential
-            # path entirely (RFC 9110 permits relative Location).
-            return web.Response(
-                status=307,
-                headers={
-                    "Location": "/auth/token",
-                    "Cache-Control": "no-store",
-                },
-            )
-        # The body must be rewritten, so the exchange is forwarded server-side:
-        # a translated identity (cross-origin CIMD / DCR blob), an unwrapped
-        # envelope, a revocation whose token was one, or a code leg whose
-        # untranslated identity could not otherwise refresh (#2248). Core
-        # records this server's address for these rare clients — accepted
-        # residual, noted in the PR.
+            return await answer_with_core(request, "/auth/token")
+        # The request or core's answer must be rewritten, so the exchange is
+        # forwarded server-side: a translated identity (cross-origin CIMD / DCR
+        # blob), an unwrapped envelope, a revocation whose token was one, or a
+        # code leg whose untranslated identity could not otherwise refresh
+        # (#2248). Core records this server's address for these rare clients
+        # (accepted in #2213).
         form.popall("client_id", None)
         form["client_id"] = forward_id
         return await self._proxy_token_to_core(
@@ -807,12 +785,12 @@ class AutoApproveTokenView(HomeAssistantView):
 
         Envelope first (#2248). A refresh token we wrapped names the client_id
         core bound it to, so the identity is READ rather than re-derived, and
-        the exchange must be proxied — a 307 would hand core an envelope it
-        cannot redeem. Anything else keeps the pre-#2248 behavior: a refresh
+        the exchange must be proxied: core cannot redeem the envelope in the
+        body as sent. Anything else keeps the pre-#2248 behavior: a refresh
         carrying a redirect_uri translates from that redirect exactly like the
         authorize leg, a redirect-less refresh re-derives from the registered
         list, and a verified registration with no reproducible origin is
-        answered locally rather than 307'd into a guaranteed core failure.
+        answered locally rather than by a guaranteed core failure.
         """
         from .oauth_ha_auth import resolve_forward_client_id
 
@@ -820,7 +798,7 @@ class AutoApproveTokenView(HomeAssistantView):
         redirect_uri = str(form.get("redirect_uri", ""))
         if form.get("action") == "revoke":
             # RFC 7009 revocation carries no grant_type; the only rewrite it
-            # needs is the envelope swap, and everything else 307s as before.
+            # needs is the envelope swap.
             return client_id, _revoke_rewrite(dcr_key, form)
         if grant_type == "refresh_token":
             envelope = _envelope_identity(dcr_key, form, client_id)
@@ -892,7 +870,7 @@ class AutoApproveRevokeView(HomeAssistantView):
     False``, ``cors_allowed = True``, mirrored here): RFC 7009 authorizes the
     BEARER of the token, not a client identity. That grants no new reach. A
     token carrying no ``hamcp-rt-`` prefix never causes an outbound request at
-    all — it 307s and this server makes no call. A prefixed one IS forwarded
+    all: core's handler answers it in process. A prefixed one IS forwarded
     even when its MAC does not verify, which is what keeps revocation working
     across a signing-key rotation (#2249 review) and hands a forger nothing:
     core's revoke endpoint is anonymous and idempotent and answers 200 to
@@ -902,6 +880,7 @@ class AutoApproveRevokeView(HomeAssistantView):
 
     requires_auth = False
     cors_allowed = True
+    max_body_size = MAX_BODY_SIZE
     url = f"{OAUTH_BASE}/revoke"
     name = "ha_mcp_tools:oauth:autoapprove-revoke"
 
@@ -909,8 +888,8 @@ class AutoApproveRevokeView(HomeAssistantView):
         """Bind the view to the HA instance; liveness is resolved per request."""
         self._hass = hass
 
-    async def post(self, request: web.Request) -> web.Response:
-        """Unwrap an envelope and forward, or 307 the revocation into core."""
+    async def post(self, request: web.Request) -> web.StreamResponse:
+        """Unwrap an envelope and forward, or let core answer the revocation."""
         cfg = _webhook_cfg(self._hass)
         if cfg is None or cfg.get("resource_server") is None:
             return _json_not_found()
@@ -928,19 +907,8 @@ class AutoApproveRevokeView(HomeAssistantView):
             (key, str(value)) for key, value in raw_form.items()
         )
         if not _revoke_rewrite(cfg.get(CFG_DCR_SIGNING_KEY), form):
-            # No core token to recover from the body, so there is nothing
-            # to rewrite: 307 the client into core's own /auth/revoke, which
-            # then observes the CLIENT's address. Relative Location for the
-            # token view's reason — an absolute one would derive the
-            # credential target from unvalidated forwarded headers (#2213
-            # review round 2).
-            return web.Response(
-                status=307,
-                headers={
-                    "Location": "/auth/revoke",
-                    "Cache-Control": "no-store",
-                },
-            )
+            # No core token to recover from the body, so nothing to rewrite.
+            return await answer_with_core(request, "/auth/revoke")
         forwarded = await _forward_to_core(self._hass, cfg, "/auth/revoke", form)
         if isinstance(forwarded, web.Response):
             # The helper's only Response is the 503, and it already carries

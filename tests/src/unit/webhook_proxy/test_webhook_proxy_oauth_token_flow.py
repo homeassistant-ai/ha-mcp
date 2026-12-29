@@ -154,10 +154,12 @@ async def test_refresh_rejects_an_unreproducible_identity_without_asking_core(
     relay_posts.assert_not_called()
 
 
-async def test_unchanged_token_exchange_is_redirected_to_core(
+async def test_a_client_that_ignores_redirects_gets_its_token(
     start_proxy_in_mode: ProxyStarter, core_auth: CoreAuth, relay_posts: MagicMock
 ) -> None:
-    """An unchanged token body stays client-side so Core sees the real IP."""
+    """Some clients never follow a redirect on a token request (#3561). Core's
+    handler answers the client's own request, not a relayed one, so Core still
+    sees the client's address."""
     proxy = await start_proxy_in_mode("ha_auth")
     code = await core_auth.code_for(LOOPBACK_CLIENT, LOOPBACK_REDIRECT)
 
@@ -171,10 +173,24 @@ async def test_unchanged_token_exchange_is_redirected_to_core(
         },
     )
 
-    assert response.status == 307
-    assert response.headers["Location"] == "/auth/token"
-    assert response.headers["Cache-Control"] == "no-store"
+    assert response.status == 200
+    assert core_auth.refresh_token_exists((await response.json())["refresh_token"])
     relay_posts.assert_not_called()
+
+
+@pytest.mark.parametrize("endpoint", ["token", "revoke"])
+async def test_an_anonymous_body_core_refuses_as_too_large_is_refused_here(
+    start_proxy_in_mode: ProxyStarter, core_auth: CoreAuth, endpoint: str
+) -> None:
+    """The proxy reads the form before Core's handler can apply its limit, so
+    without one of its own it would parse any anonymous body up to 16 MiB."""
+    proxy = await start_proxy_in_mode("ha_auth")
+    form = {"token": "x", "pad": "a" * 70 * 1024}
+
+    refused = await proxy.post(endpoint, form)
+    direct = await core_auth.client.post(f"/auth/{endpoint}", data=form)
+
+    assert refused.status == direct.status == 413
 
 
 async def test_core_errors_are_relayed_unwrapped(
@@ -207,7 +223,7 @@ async def test_code_exchange_for_a_hybrid_client_is_proxied_and_wrapped(
     """A hybrid CIMD identity presenting its same-origin redirect gets wrapped.
 
     The authorize leg's same-origin fast path returns the client_id without
-    fetching, so this exchange used to 307 and hand back Core's RAW refresh
+    fetching, so this exchange used to hand back Core's RAW refresh
     token, whose redirect-less refresh then derived UNREPRODUCIBLE (two web
     origins) and answered invalid_grant forever. The code leg now pays that one
     fetch, proxies, and records the identity in the token instead.
@@ -273,14 +289,14 @@ async def test_refresh_of_a_hybrid_envelope_keeps_the_client_id(
     assert (await response.json())["access_token"]
 
 
-async def test_code_exchange_for_a_same_origin_only_client_is_still_redirected(
+async def test_code_exchange_for_a_same_origin_only_client_is_not_relayed(
     start_proxy_in_mode: ProxyStarter,
     core_auth: CoreAuth,
     cimd_web: CimdWeb,
     monkeypatch: pytest.MonkeyPatch,
     relay_posts: MagicMock,
 ) -> None:
-    """A document with only same-origin redirects keeps the 307.
+    """A document with only same-origin redirects leaves the exchange to Core.
 
     Its redirect-less refresh re-derives PASSTHROUGH, so there is nothing to
     record and Core must keep seeing the client's own address.
@@ -300,8 +316,8 @@ async def test_code_exchange_for_a_same_origin_only_client_is_still_redirected(
         },
     )
 
-    assert response.status == 307
-    assert response.headers["Location"] == "/auth/token"
+    assert response.status == 200
+    assert core_auth.refresh_token_exists((await response.json())["refresh_token"])
     # The document was consulted, and nothing was proxied because of it.
     assert cimd_web.fetches == 1
     relay_posts.assert_not_called()
@@ -333,18 +349,28 @@ async def test_token_revocation_unwraps_the_envelope_before_forwarding(
     assert core_auth.refresh_token_exists(straight_to_core.core_refresh_token)
 
 
-async def test_token_revocation_of_a_plain_token_is_redirected_to_core(
-    start_proxy_in_mode: ProxyStarter, relay_posts: MagicMock
+@pytest.mark.parametrize(
+    ("endpoint", "action"),
+    [("token", {"action": "revoke"}), ("revoke", {})],
+    ids=["token-action", "scoped-revoke"],
+)
+async def test_a_client_that_ignores_redirects_can_revoke_a_plain_token(
+    start_proxy_in_mode: ProxyStarter,
+    core_auth: CoreAuth,
+    relay_posts: MagicMock,
+    endpoint: str,
+    action: dict[str, str],
 ) -> None:
-    """A revoke carrying no envelope 307s to Core and the proxy makes no call."""
+    """Core's own token needs no rewriting, so Core revokes it on this request; a
+    redirect the client does not follow would leave the session live."""
     proxy = await start_proxy_in_mode("ha_auth")
+    tokens = await core_auth.tokens_for(LOOPBACK_CLIENT, LOOPBACK_REDIRECT)
+    relay_posts.reset_mock()
 
-    response = await proxy.post(
-        "token", {"action": "revoke", "token": "core-opaque-refresh-token"}
-    )
+    response = await proxy.post(endpoint, {**action, "token": tokens["refresh_token"]})
 
-    assert response.status == 307
-    assert response.headers["Location"] == "/auth/token"
+    assert response.status == 200
+    assert not core_auth.refresh_token_exists(tokens["refresh_token"])
     relay_posts.assert_not_called()
 
 
@@ -369,19 +395,6 @@ async def test_scoped_revoke_swaps_the_envelope_for_cores_token(
     assert revoked.status == ignored.status == 200
     assert not core_auth.refresh_token_exists(through_proxy.core_refresh_token)
     assert core_auth.refresh_token_exists(straight_to_core.core_refresh_token)
-
-
-async def test_scoped_revoke_of_a_plain_token_is_redirected_to_core(
-    start_proxy_in_mode: ProxyStarter, relay_posts: MagicMock
-) -> None:
-    """A token that is not ours reaches Core unchanged, from the client."""
-    proxy = await start_proxy_in_mode("ha_auth")
-
-    response = await proxy.post("revoke", {"token": "core-opaque-refresh-token"})
-
-    assert response.status == 307
-    assert response.headers["Location"] == "/auth/revoke"
-    relay_posts.assert_not_called()
 
 
 async def test_a_revocation_core_never_answers_is_told_to_retry(

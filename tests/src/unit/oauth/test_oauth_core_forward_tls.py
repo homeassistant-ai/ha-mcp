@@ -32,7 +32,7 @@ async def test_sign_in_reaches_a_tls_core(
     hass = surface.hass
     if internal_url is not None:
         await hass.config.async_update(internal_url=internal_url)
-    # A signed refresh envelope is always proxied to core rather than 307'd.
+    # A signed refresh envelope is always forwarded to core's listener.
     envelope = wrap_refresh_token(
         DCR_KEY, await surface.core_refresh_token(CLIENT_ID), CLIENT_ID, CLIENT_ID
     )
@@ -49,6 +49,7 @@ async def test_sign_in_reaches_a_tls_core(
                 "client_id": CLIENT_ID,
                 "refresh_token": envelope,
             },
+            allow_redirects=False,
         )
         assert resp.status == 200, await resp.text()  # 503 is the sign-in failing
         body = await resp.json()

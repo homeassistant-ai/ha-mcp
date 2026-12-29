@@ -9,6 +9,14 @@ history from before the fork.
 -->
 
 
+## 3.0.8.dev2
+
+_Released 2026-12-29_
+
+- In `ha_auth` mode, sign-in, token refresh and revocation now work with
+  clients that do not follow a redirect on token requests, such as Google
+  Antigravity (#3561).
+
 ## 3.0.8.dev1
 
 _Released 2026-12-28_

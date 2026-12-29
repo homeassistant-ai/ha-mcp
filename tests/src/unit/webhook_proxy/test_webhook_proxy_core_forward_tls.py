@@ -96,7 +96,7 @@ async def test_sign_in_reaches_core_listener(
         "session": session,
     }
     client_id = "https://client.example/metadata.json"
-    # A signed refresh envelope is always proxied to core rather than 307'd.
+    # A signed refresh envelope is always forwarded to core's listener.
     envelope = proxy.indirect.wrap_refresh_token(
         key, "core-refresh", client_id, client_id
     )
