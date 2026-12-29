@@ -512,7 +512,10 @@ An AI client stores the server's tool list and usually keeps using it until the 
 - claude.ai custom connector: use **Refresh tools list** in the connector's settings. A conversation that is already open keeps its old list, so start a new one.
 - A server in `claude_desktop_config.json`: quit and reopen Claude Desktop.
 - Claude Code: run `/mcp` and reconnect the server. Current versions also refresh on their own after a call that uses a removed or renamed tool or parameter.
+- VS Code: run **Developer: Reload Window**.
 - ChatGPT: see the next entry.
+
+The same stale list can make the client itself reject `BestPracticeKey`, for example with `Additional properties are not allowed ('BestPracticeKey' was unexpected)`, while ha-mcp answers `BPS_ACKNOWLEDGMENT_REQUIRED` without it. The steps above apply. Strict best-practices mode is an optional safety feature: if your AI client cannot work with it, turn it off in the ha-mcp settings, or untick only the affected tool under it.
 
 ### ChatGPT doesn't show new or newly enabled tools (stale tool list)
 

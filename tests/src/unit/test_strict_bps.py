@@ -500,17 +500,20 @@ class TestTheGateOnTheServer:
         that reject the BestPracticeKey retry against a stale cached tool
         schema (#1901). That rejection happens client-side — the call never
         reaches the server — so this error is the only server surface that
-        can carry the recovery path."""
+        can carry the recovery path, ChatGPT's refresh step included (#3555),
+        and the way out for a client that can never send the key."""
         result = await _call(strict_server, AUTOMATION, AUTOMATION_CALL)
 
-        suggestions = _blocked(result)["error"]["suggestions"]
-        assert len(suggestions) == 2
+        key_call, stale_hint, way_out = _blocked(result)["error"]["suggestions"]
         # The primary suggestion stays the key-recovery call.
-        assert "ha_get_skill_guide" in suggestions[0]
-        stale_hint = suggestions[1]
-        # Names the client-side error verbatim so the model can match it.
+        assert "ha_get_skill_guide" in key_call
+        # Names the client-side errors verbatim so the model can match them.
         assert "must NOT have additional properties" in stale_hint
+        assert "Additional properties are not allowed" in stale_hint
         assert "Developer: Reload Window" in stale_hint
+        assert "ChatGPT" in stale_hint
+        assert "new conversation" in stale_hint
+        assert "the user can turn it off" in way_out
 
     @pytest.mark.parametrize(
         "key",

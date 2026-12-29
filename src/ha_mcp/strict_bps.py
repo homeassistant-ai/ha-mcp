@@ -47,6 +47,7 @@ from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
 )
 
 from .errors import ErrorCode, create_error_response
+from .renamed_tools import CLIENT_TOOL_LIST_REFRESH_STEPS
 from .tool_dispatch import CALL_PROXY_META_TOOLS
 from .tools.helpers import raise_tool_error
 
@@ -299,12 +300,13 @@ def strict_bps_ack_line() -> str:
 def _raise_bps_ack_required_error(name: str) -> NoReturn:
     """Raise the structured block error for a gated call missing the key.
 
-    Neither suggestion ever contains the key itself. The first tells the
+    No suggestion ever contains the key itself. The first tells the
     model how to obtain it; the second pre-arms the model for clients
     that validate tool arguments against a stale cached tool schema and
     reject the ``BestPracticeKey`` retry client-side (#1901) — that
     rejection never reaches the server, so this error is the only server
-    surface that can carry the recovery path.
+    surface that can carry the recovery path. The last names the way out
+    for a client that can never send the key (#3555).
     """
     reference_file = STRICT_BPS_GATED_TOOLS[name]
     message = (
@@ -327,12 +329,17 @@ def _raise_bps_ack_required_error(name: str) -> NoReturn:
                 ),
                 (
                     f"If your client then rejects the retry with a schema-validation "
-                    f"error such as 'must NOT have additional properties', it may be "
+                    f"error such as 'must NOT have additional properties' or "
+                    f"'Additional properties are not allowed', it may be "
                     f"validating against a stale cached tool schema from an older "
                     f"server version that lacks {STRICT_BPS_KEY_PARAM}. Ask the user "
-                    f"to fully reload the client application (VS Code: run "
-                    f"'Developer: Reload Window' — restarting the MCP server or "
-                    f"resetting cached tools may not be enough), then retry."
+                    f"to refresh it ({CLIENT_TOOL_LIST_REFRESH_STEPS}), then start "
+                    f"a new conversation. Restarting the MCP server is not enough."
+                ),
+                (
+                    "Strict best-practices mode is an optional safety feature: if "
+                    "your client cannot work with it, the user can turn it off in "
+                    "the ha-mcp settings."
                 ),
             ],
             context={"tool_name": name, "strict_mandatory_bps": True},
