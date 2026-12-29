@@ -9,6 +9,12 @@ history from before the fork.
 -->
 
 
+## 3.0.8.dev3
+
+_Released 2026-12-29_
+
+- The Python base image moves to its latest digest.
+
 ## 3.0.8.dev2
 
 _Released 2026-12-29_
