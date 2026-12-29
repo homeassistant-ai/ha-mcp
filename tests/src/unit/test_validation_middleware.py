@@ -670,13 +670,14 @@ async def test_renamed_parameter_names_a_stale_client_tool_list() -> None:
     # Conditional: the agent may also have invented the name (#2877).
     assert hint.startswith("If your tool list shows `identifier`")
     assert "not a server bug" in hint
-    # Each Claude client setup with its own refresh step (steps end at `;`).
+    # Each client setup with its own refresh step (steps end at `;`).
     steps = (
         ("Claude Desktop custom connector", "disconnect and reconnect"),
         ("claude_desktop_config.json", "reopen Claude Desktop"),
         ("claude.ai", "tools list"),
         ("Claude Code", "/mcp"),
         ("ChatGPT", "Refresh tools"),
+        ("VS Code", "Developer: Reload Window"),
     )
     for setup, step in steps:
         assert re.search(rf"{re.escape(setup)}[^;]*{re.escape(step)}", hint)
