@@ -24,6 +24,7 @@ import anyio
 import anyio.abc
 from ha_mcp._vendor.mcp_types import RequestId
 
+from ha_mcp._vendor.mcp.shared._otel import SendSpan
 from ha_mcp._vendor.mcp.shared.message import MessageMetadata
 from ha_mcp._vendor.mcp.shared.transport_context import TransportContext
 
@@ -132,6 +133,9 @@ class CallOptions(TypedDict, total=False):
 
     headers: dict[str, str]
     """Transport-layer hint: HTTP transports merge these onto the outgoing request; non-HTTP transports ignore."""
+
+    _span: SendSpan
+    """Set by a caller that has already opened the request's span and put the trace context in `_meta`."""
 
 
 @runtime_checkable

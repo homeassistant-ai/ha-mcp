@@ -76,7 +76,7 @@ dependencies = [
     "httpx[socks]>=0.28.1",
     "pydantic>=2.13.4",
     "python-dotenv>=1.2.4",
-    "truststore>=0.10.4",
+    "truststore>=0.10.5",
     "ulid-transform>=2.2.9",
     # websockets is deliberately ABSENT from this list: ha-mcp ships its own
     # private copy (src/ha_mcp/_vendor/websockets, pinned in the vendor

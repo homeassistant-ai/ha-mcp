@@ -4,17 +4,20 @@ import json
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from itertools import chain
-from types import GenericAlias
-from typing import Annotated, Any, Union, cast, get_args, get_origin
+from types import NoneType
+from typing import Annotated, Any, NotRequired, Union, cast, get_args, get_origin
 
 import anyio
 import anyio.to_thread
 import pydantic_core
 from ha_mcp._vendor.mcp_types import CallToolResult, ContentBlock, InputRequiredResult, TextContent
+from ha_mcp._vendor.mcp_types._wire_base import enable_collection_fail_fast
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    GetCoreSchemaHandler,
     PrivateAttr,
     PydanticUserError,
     TypeAdapter,
@@ -23,7 +26,7 @@ from pydantic import (
 )
 from pydantic.fields import FieldInfo
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaWarningKind
-from typing_extensions import NotRequired, ReadOnly, TypedDict, deprecated, get_type_hints, is_typeddict
+from typing_extensions import ReadOnly, TypedDict, deprecated, get_type_hints, is_typeddict
 from typing_inspection.introspection import (
     UNKNOWN,
     AnnotationSource,
@@ -31,6 +34,7 @@ from typing_inspection.introspection import (
     inspect_annotation,
     is_union_origin,
 )
+from typing_inspection.typing_objects import is_typealiastype
 
 from ha_mcp._vendor.mcp.server.mcpserver.exceptions import InvalidSignature
 from ha_mcp._vendor.mcp.server.mcpserver.utilities.logging import get_logger
@@ -63,7 +67,40 @@ def _returns_content(annotation: Any) -> bool:
     return False
 
 
-class StrictJsonSchema(GenerateJsonSchema):
+def _input_types(annotation: Any, metadata: Sequence[Any] = (), seen: Sequence[Any] = ()) -> list[Any]:
+    """The types an annotation accepts, looking through `Annotated`, type aliases and unions."""
+    # Metadata that gets the raw input (a before, wrap or plain validator, say) may accept anything.
+    if any(hasattr(m, "__get_pydantic_core_schema__") and not isinstance(m, AfterValidator) for m in metadata):
+        return [Any]
+    if is_typealiastype(annotation) and annotation not in seen:
+        return _input_types(annotation.__value__, seen=[*seen, annotation])
+    origin, args = get_origin(annotation), get_args(annotation)
+    if origin is Annotated:
+        return _input_types(args[0], args[1:], seen)
+    if is_union_origin(origin):
+        return [input_type for arg in args for input_type in _input_types(arg, seen=seen)]
+    return [annotation]
+
+
+def _takes_text(field: FieldInfo) -> bool:
+    """Whether a string sent for this field is the value itself, rather than possibly JSON to decode."""
+    if field.annotation is str:
+        return True
+    input_types = _input_types(field.annotation, field.metadata)
+    return str in input_types and all(t in (str, int, float, bool, NoneType) for t in input_types)
+
+
+class UntitledJsonSchema(GenerateJsonSchema):
+    """A JSON schema generator that leaves out the titles pydantic derives from field names.
+
+    They only repeat the property key; titles set explicitly with `Field(title=...)` are kept.
+    """
+
+    def field_title_should_be_set(self, schema: Any) -> bool:
+        return False
+
+
+class StrictJsonSchema(UntitledJsonSchema):
     """A JSON schema generator that raises exceptions instead of emitting warnings.
 
     This is used to detect non-serializable types during schema generation.
@@ -109,7 +146,14 @@ class ArgModelBase(BaseModel):
             kwargs[output_name] = value
         return kwargs
 
-    model_config = ConfigDict(arbitrary_types_allowed=True)
+    # Validation error text is sent to the client, and arguments may be sensitive.
+    model_config = ConfigDict(arbitrary_types_allowed=True, hide_input_in_errors=True)
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls, source: type[BaseModel], handler: GetCoreSchemaHandler
+    ) -> pydantic_core.CoreSchema:
+        return enable_collection_fail_fast(handler(source))
 
 
 class FuncMetadata(BaseModel):
@@ -128,6 +172,9 @@ class FuncMetadata(BaseModel):
         if self.output_model is not None and self.output_schema is None:
             # StrictJsonSchema raises instead of warning, so an unserializable return type fails construction.
             schema = self._output_adapter(self.output_model).json_schema(schema_generator=StrictJsonSchema)
+            if self.wrap_output:
+                # The `{"result": ...}` wrapper is ours, so its class-name title says nothing.
+                schema.pop("title", None)
             self.output_schema = _inline_root_ref(schema)
 
     def _output_adapter(self, output_model: Any) -> TypeAdapter[Any]:
@@ -211,6 +258,10 @@ class FuncMetadata(BaseModel):
         if output_model is None:
             return CallToolResult(content=unstructured_content)
 
+        if not unstructured_content and result in ([], ()):
+            # An empty list produces no content blocks, and the model reads only `content`.
+            unstructured_content.append(TextContent(type="text", text="[]"))
+
         if self.wrap_output:
             result = {"result": result}
 
@@ -235,6 +286,8 @@ class FuncMetadata(BaseModel):
         a string rather than an actual list. Claude Desktop is prone to this - in fact
         it seems incapable of NOT doing this. For sub-models, it tends to pass
         dicts (JSON objects) as JSON strings, which can be pre-parsed here.
+
+        Strings sent to a text parameter, such as `str` or `str | None`, are left as they are.
         """
         new_data = data.copy()  # Shallow copy
 
@@ -251,7 +304,7 @@ class FuncMetadata(BaseModel):
                 continue
 
             field_info = key_to_field_info[data_key]
-            if isinstance(data_value, str) and field_info.annotation is not str:
+            if isinstance(data_value, str) and not _takes_text(field_info):
                 try:
                     pre_parsed = json.loads(data_value)
                 except (ValueError, RecursionError):
@@ -306,6 +359,7 @@ def func_metadata(
             - TypedDict - used directly
             - Dataclasses and other annotated classes - converted to Pydantic models
             - Generic types (list, dict, Union, etc.) - wrapped in a model with a 'result' field
+            - A bare dict, list, tuple, set or frozenset - unstructured unless structured_output=True
             - Content blocks (TextContent, EmbeddedResource, ...), Image and Audio, bare or inside a
                 list, tuple or union - unstructured when auto-detecting; structured_output=True bypasses
                 this rule (a content block then publishes its own schema; Image/Audio have none and raise)
@@ -338,7 +392,7 @@ def func_metadata(
         field_metadata: list[Any] = []
 
         if param.annotation is inspect.Parameter.empty:
-            field_metadata.append(WithJsonSchema({"title": param.name, "type": "string"}))
+            field_metadata.append(WithJsonSchema({"type": "string"}))
         # Check if the parameter name conflicts with BaseModel attributes
         # This is necessary because Pydantic warns about shadowing parent attributes
         if hasattr(BaseModel, field_name) and callable(getattr(BaseModel, field_name)):
@@ -434,6 +488,11 @@ def func_metadata(
     else:
         original_annotation = effective_annotation
 
+    if structured_output is None and return_type_expr in (dict, list, tuple, set, frozenset):
+        # A bare collection says nothing about what it holds: non-`str` keys or arbitrary objects, which
+        # render as text but fail as structured output, or content blocks, which would be sent twice.
+        return FuncMetadata(arg_model=arguments_model)
+
     if structured_output is None and _returns_content(return_type_expr):
         # Content blocks and the Image/Audio helpers are what the model reads, not data for the
         # application: a derived schema would advertise the block's own model as output_schema (and,
@@ -499,16 +558,14 @@ def _create_output_model(original_annotation: Any, type_expr: Any, func_name: st
         model = _create_wrapped_model(func_name, original_annotation)
         wrap_output = True
 
-    # Handle GenericAlias types (list[str], dict[str, int], Union[str, int], etc.)
-    elif isinstance(type_expr, GenericAlias):
-        origin = get_origin(type_expr)
-
+    # Handle parameterized generics (list[str], typing.Dict[str, int], Union[str, int], etc.)
+    elif (origin := get_origin(type_expr)) is not None:
         if origin is dict:
             args = get_args(type_expr)
             if len(args) == 2 and args[0] is str:
                 # TODO: should we use the original annotation? We are losing any potential `Annotated`
                 # metadata for Pydantic here:
-                model = Annotated[type_expr, Field(title=f"{func_name}DictOutput")]
+                model = type_expr
             else:
                 # dict with non-str keys needs wrapping
                 model = _create_wrapped_model(func_name, original_annotation)
@@ -530,12 +587,16 @@ def _create_output_model(original_annotation: Any, type_expr: Any, func_name: st
         elif is_typeddict(type_annotation):
             model = type_annotation
 
-        # Case 3: Primitive types that need wrapping
-        elif type_annotation in (str, int, float, bool, bytes, type(None)):
+        # Case 3: A bare dict is a JSON object already, like dict[str, Any]
+        elif type_annotation is dict:
+            model = dict[str, Any]
+
+        # Case 4: Primitive types and bare collections that need wrapping
+        elif type_annotation in (str, int, float, bool, bytes, type(None), list, tuple, set, frozenset):
             model = _create_wrapped_model(func_name, original_annotation)
             wrap_output = True
 
-        # Case 4: Other class types (dataclasses, regular classes with annotations)
+        # Case 5: Other class types (dataclasses, regular classes with annotations)
         else:
             type_hints = get_type_hints(type_annotation)
             if type_hints:
@@ -545,8 +606,6 @@ def _create_output_model(original_annotation: Any, type_expr: Any, func_name: st
 
     # Handle any other types not covered above
     else:
-        # This includes typing constructs that aren't GenericAlias in Python 3.10
-        # (e.g., Union, Optional in some Python versions)
         model = _create_wrapped_model(func_name, original_annotation)
         wrap_output = True
 
@@ -629,7 +688,7 @@ def _convert_to_content(result: Any) -> list[ContentBlock]:
     output than the lowlevel server tool call handler, which just serializes structured
     content verbatim. `_returns_content` is the annotation-level mirror of these branches.
     """
-    if result is None:  # pragma: no cover
+    if result is None:
         return []
 
     if isinstance(result, ContentBlock):
@@ -650,6 +709,6 @@ def _convert_to_content(result: Any) -> list[ContentBlock]:
         )
 
     if not isinstance(result, str):
-        result = pydantic_core.to_json(result, fallback=str, indent=2).decode()
+        result = pydantic_core.to_json(result, fallback=str).decode()
 
     return [TextContent(type="text", text=result)]

@@ -24,6 +24,7 @@ python-multipart>=0.0.26
 pyyaml<7.0,>=6.0
 rich>=13.9.4
 starlette>=1.0.1
+truststore>=0.10.5; (sys_platform != 'emscripten')
 typing-extensions>=4.0.0
 uncalled-for>=0.6.1
 uvicorn>=0.35
