@@ -177,6 +177,26 @@ def test_a_resource_another_card_imports_runs_once(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize(
+    "unnamed",
+    ["class extends HTMLElement {}", "function () {}", "async function* () {}"],
+)
+def test_a_card_goes_on_right_behind_an_unnamed_default_export(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    unnamed: str,
+) -> None:
+    """A minified card has no line break there; it was called broken."""
+    entry = _written_card(tmp_path, f"export default {unnamed} (0, String)(1);", "'ok'")
+
+    page_cards.refresh([entry], {entry})
+
+    [notice] = definitions.validate(SPLIT, page_cards)
+    assert notice.endswith("ok")
+
+
+@pytest.mark.usefixtures("fresh_card_state")
 def test_a_card_may_name_its_imports_below_their_use(
     tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:

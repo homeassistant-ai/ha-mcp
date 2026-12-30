@@ -60,8 +60,9 @@ _IMPORT_LATER = re.compile(
     r"""(?P<quote>["'`])(?P<source>\.{1,2}/[^"'`$\n]+)(?P=quote)\s*+\)"""
 )
 _EXPORT = re.compile(
-    rf"(?<![\w$.])export(?:\s*+{_NAMES}\s*+;?|\s++(?P<default>default\b(?:\s++(?="
-    r"(?:async\s++)?(?:class|function)\b[\s*]*+(?!extends\b)(?P<named>[\w$]++)))?)|"
+    rf"(?<![\w$.])export(?:\s*+{_NAMES}\s*+;?|\s++(?P<default>default\b(?:\s++(?:(?="
+    r"(?:async\s++)?(?:class|function)\b[\s*]*+(?!extends\b)(?P<named>[\w$]++))|"
+    r"(?P<unnamed>class\b|(?:async\s++)?function\b\s*+\*?)))?)|"
     r"\s++(?=(?:async\s++)?(?:const|let|var|class|function)\b[\s*]*+"
     r"(?P<declared>[\w$]++)))"
 )
@@ -125,6 +126,8 @@ def _exports(text: str) -> tuple[str, dict[str, str]]:
         exports = found[_is_statement(match)]
         if match["default"]:
             exports["default"] = match["named"] or _DEFAULT
+            if match["unnamed"]:  # stays a declaration, which needs no ``;``
+                return f"{match['unnamed']} {_DEFAULT} "
             return "" if match["named"] else f"const {_DEFAULT} ="
         if match["declared"]:
             exports[match["declared"]] = match["declared"]
