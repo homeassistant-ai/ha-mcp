@@ -57,7 +57,8 @@ always hides it in the backup settings, with a text of its own that points to
 Home Assistant, because no tool needs an agent to know it. Backups are created
 and restored with the key Home Assistant holds.
 
-Passwords and keys redacted this way are also removed from later tool responses
+While the setting is on, the passwords and keys hidden in these places, the
+backup key included, are also removed from later tool responses
 until the server restarts, except values shorter than 6 characters. After a
 restart, the server learns a value again when it next redacts it.
 
