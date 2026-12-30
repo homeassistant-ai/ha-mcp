@@ -25,10 +25,10 @@ from homeassistant.util.yaml import dump
 
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
-    HomeAssistantConnectionError,
 )
 from ha_mcp.tools.smart_search import INDIVIDUAL_FETCH_BATCH_SIZE, SmartSearchTools
 
+from .._client_spies import down_after_states
 from .._command_faults import received, unanswered
 from .._config_dir_yaml import (
     setup_from_configuration,
@@ -307,12 +307,8 @@ async def test_reason_tells_integration_scenes_apart_from_failed_fetches(
 
 @pytest.fixture
 def dead_websocket(core_client: HomeAssistantClient) -> Any:
-    """Every WebSocket command the client sends gets no answer."""
-    return patch.object(
-        core_client,
-        "run_ws_command",
-        AsyncMock(side_effect=HomeAssistantConnectionError("connection dropped")),
-    )
+    """No WebSocket command but the state list gets an answer."""
+    return down_after_states(core_client)
 
 
 async def test_registry_outage_is_logged_as_a_warning(

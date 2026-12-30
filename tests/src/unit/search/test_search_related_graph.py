@@ -27,7 +27,7 @@ import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant import config as conf_util
@@ -36,12 +36,14 @@ from homeassistant.core import HomeAssistant, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import DEFAULT_COMMAND_WAIT_TIMEOUT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.visibility import resolver
 from ha_mcp.visibility.model import VisibilityConfig
 from ha_mcp.visibility.persistence import save_visibility_config
+
+from .._client_spies import down_after_states
 
 QUERY = "climate.master_4"
 
@@ -181,12 +183,8 @@ def graph_answers(monkeypatch: pytest.MonkeyPatch, payload: Any) -> None:
 
 
 def socket_down(client: HomeAssistantClient) -> Any:
-    """The WebSocket carries no frame while Core's REST API still answers."""
-    return patch.object(
-        client,
-        "run_ws_command",
-        AsyncMock(side_effect=HomeAssistantConnectionError("socket down")),
-    )
+    """The WebSocket goes down once the states are read; Core's REST API answers."""
+    return down_after_states(client, error="socket down")
 
 
 # HA's slug rule: one valid id, then one value per way an id is malformed.

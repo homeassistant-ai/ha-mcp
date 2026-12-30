@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 from aiohttp import web
+from homeassistant.core import HomeAssistant
 
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
@@ -22,6 +23,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 
+from ._component_frames import observed
 from ._error_log_core import log_file as log_file
 from ._error_log_core import serve_log
 from ._error_log_routes_core import ErrorLogRoute
@@ -61,8 +63,8 @@ def stalled_error_log(gateway: Gateway) -> Gateway:
 
 @pytest.fixture
 def stalled_probe(gateway: Gateway) -> Gateway:
-    """The gateway stalling every ``/api/config``; taken before ``gateway_client``."""
-    gateway.routes.append(web.get("/api/config", Stall().handle))
+    """The gateway keeping every ``get_config`` to itself."""
+    gateway.holds.add("get_config")
     return gateway
 
 
@@ -197,36 +199,39 @@ class TestTheJournal:
 
 class TestTheInstallClass:
     async def test_the_install_class_is_asked_once_per_client(
-        self, probing_route: ErrorLogRoute
+        self, hass: HomeAssistant, probing_route: ErrorLogRoute
     ) -> None:
         """Core's answer, ``hassio`` loaded or not, holds for the client's life.
 
         The log itself is read anew on every call.
         """
-        assert probing_route.gateway is not None
         texts = []
-        for line in ("first", "second", "third"):
-            await probing_route.serve([line])
-            texts.append((await probing_route.client.get_error_log(lines=10)).text)
+        with observed(hass, "get_config") as asked:
+            for line in ("first", "second", "third"):
+                await probing_route.serve([line])
+                texts.append((await probing_route.client.get_error_log(lines=10)).text)
 
         assert texts == ["first", "second", "third"]
-        assert probing_route.gateway.requests.count("GET /api/config") == 1
+        assert len(asked) == 1
 
     async def test_a_failed_probe_reads_cores_own_log_and_asks_again(
         self,
+        hass: HomeAssistant,
         log_file: Path,
         gateway_client: HomeAssistantClient,
         gateway: Gateway,
     ) -> None:
         """A Core that fails to say its install class is asked again next call."""
         await serve_log(log_file, "line0\n")
-        gateway.outages = [500]
-
+        gateway.drops.add("get_config")
         first = await gateway_client.get_error_log(lines=10)
-        second = await gateway_client.get_error_log(lines=10)
+
+        gateway.drops.clear()
+        with observed(hass, "get_config") as asked:
+            second = await gateway_client.get_error_log(lines=10)
 
         assert first.text == second.text == "line0"
-        assert gateway.requests.count("GET /api/config") == 2
+        assert len(asked) == 1
         assert gateway.requests.count("GET /api/error_log") == 2
 
 

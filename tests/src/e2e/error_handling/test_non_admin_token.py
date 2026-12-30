@@ -89,9 +89,9 @@ async def test_non_admin_admin_only_route_is_refused_without_a_request(
     assert sent == []
 
     # Routes Home Assistant opens to every user keep working.
-    states = await non_admin_client.get_states()
-    assert isinstance(states, list) and states
-    assert sent == ["/api/states"]
+    state = await non_admin_client.get_entity_state("sun.sun")
+    assert state["entity_id"] == "sun.sun"
+    assert sent == ["/api/states/sun.sun"]
 
 
 @pytest.mark.asyncio

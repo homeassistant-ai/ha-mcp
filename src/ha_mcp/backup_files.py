@@ -68,7 +68,6 @@ async def _restore_file(client: Any, entity_id: str, config: Any) -> Any:
             "overwrite": True,
             "create_dirs": True,
         },
-        whole_file=True,
     )
     if isinstance(result, dict):
         result = unwrap_service_response(result)

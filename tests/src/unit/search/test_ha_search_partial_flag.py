@@ -31,6 +31,8 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.smart_search import INDIVIDUAL_FETCH_BATCH_SIZE, SmartSearchTools
 
+from .._client_spies import down_after_states
+
 QUERY = "kitchen"
 LOG_HINT = "in the Home Assistant log"
 # The per-id endpoint loads the whole file and rejects a secret before it looks
@@ -387,11 +389,7 @@ async def test_unreachable_helper_backend_is_not_a_clean_zero(
     core_client: HomeAssistantClient, search: SmartSearchTools
 ) -> None:
     """Helper lists that give no answer are reported as not scanned, not as no matches."""
-    with patch.object(
-        core_client,
-        "run_ws_command",
-        AsyncMock(side_effect=HomeAssistantConnectionError("connection dropped")),
-    ):
+    with down_after_states(core_client):
         reason = await _reason(search, "helper")
 
     assert re.search(r"\b\d+ helper backend\(s\) not scanned", reason), reason

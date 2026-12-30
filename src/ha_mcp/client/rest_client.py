@@ -8,7 +8,7 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from typing import Any, NoReturn, cast
+from typing import Any, NoReturn
 from urllib.parse import quote
 
 import httpx
@@ -473,29 +473,18 @@ class HomeAssistantClient:
     async def get_config(self) -> dict[str, Any]:
         """Get Home Assistant configuration."""
         logger.debug("Fetching Home Assistant configuration")
-        return await self._request("GET", "/config")
+        config: dict[str, Any] = await self.run_ws_command({"type": "get_config"})
+        return config
 
     async def get_states(self) -> list[dict[str, Any]]:
         """Get all entity states.
 
-        Raises ``HomeAssistantConnectionError`` when the response isn't the
-        JSON array ``/states`` always returns on success -- including
-        ``_request``'s own empty-dict fallback for an empty body.
-        Silently returning ``[]`` here would let a genuine fetch failure
-        masquerade as "this instance has zero entities", which no real,
-        running Home Assistant instance produces; callers that need to
-        verify something against the live entity set (e.g. a safety
-        check) would otherwise treat that failure as "verified,
-        nothing to worry about" instead of "could not verify".
+        A failed read raises: an empty list would pass as "no entities" to a
+        caller that checks something against them.
         """
         logger.debug("Fetching all entity states")
-        result = await self._request("GET", "/states")
-        if isinstance(result, list):
-            return result
-        raise HomeAssistantConnectionError(
-            f"Home Assistant /states returned an unexpected response shape: "
-            f"{type(result).__name__}"
-        )
+        states: list[dict[str, Any]] = await self.run_ws_command({"type": "get_states"})
+        return states
 
     async def get_entity_state(self, entity_id: str) -> dict[str, Any]:
         """
@@ -559,8 +548,8 @@ class HomeAssistantClient:
         data: dict[str, Any] | None = None,
         return_response: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any]:
-        """Call a service over REST, for what WebSocket does not do: report the
-        changed states, and take more than 4 MB of data.
+        """Call a service over REST, which reports the changed states: WebSocket
+        does not.
 
         A token that is not an administrator's goes over WebSocket: REST answers
         an admin-only service with a 401 that ``http.ban`` counts (#2546).
@@ -616,7 +605,8 @@ class HomeAssistantClient:
     async def get_services(self) -> list[dict[str, Any]]:
         """Get all available services."""
         logger.debug("Fetching available services")
-        return cast("list[dict[str, Any]]", await self._request("GET", "/services"))
+        services = await self.run_ws_command({"type": "get_services"})
+        return [{"domain": k, "services": v} for k, v in services.items()]
 
     async def get_logbook(
         self,
@@ -799,54 +789,22 @@ class HomeAssistantClient:
     async def _is_supervised_install(self) -> bool:
         """Detect whether the target HA is a Supervised / HAOS install.
 
-        Probes ``/api/config`` once per client instance and returns
-        ``"hassio" in components``. Cached for the session lifetime on
-        BOTH definite outcomes (True or False), since a successful
-        ``/api/config`` response with or without ``hassio`` is a
-        definitive signal — HA's loaded-components set doesn't change
-        between Supervised and Container at runtime.
+        Asks Core for its config once per client instance and returns
+        ``"hassio" in components``, which does not change while Core runs, so
+        either answer is kept.
 
-        Cache is NOT poisoned on probe failure: a transient network
-        glitch or HTTP error returns False without setting the cache,
-        so the next call re-probes. This is the only path that
-        intentionally fails open — caller proceeds on the historical
-        Container branch.
-
-        A 401 is deliberately excluded from that fail-open: it is a
-        definitive answer about the credential rather than a transient
-        glitch, and swallowing it strands exactly the install class this
-        probe exists for. Failing open sends a Supervised caller down
-        the Container branch to ``/api/error_log``, which HA Core never
-        registers under ``SUPERVISOR`` (see ``get_error_log``), so the
-        auth failure resurfaces as a 404 and the caller answers with
-        connection advice instead of "re-create the LLAT". Letting
-        ``HomeAssistantAuthError`` propagate reaches the auth handler
-        directly. Transport / HTTP fail-open is unchanged.
-
-        Connection / HTTP errors are caught explicitly; runtime bugs
-        (TypeError, AttributeError) and BaseException derivatives
-        (KeyboardInterrupt, CancelledError) deliberately propagate so
-        they're not silenced as "not supervised".
+        Without an answer it returns False and asks again on the next call. A
+        rejected token raises instead: going on as "not supervised" would read
+        ``/api/error_log``, which Core does not register under ``SUPERVISOR``,
+        and turn the auth failure into a 404.
         """
         if self._supervised_detected is not None:
             return self._supervised_detected
         try:
-            config = await self._request("GET", "/config")
-        except (
-            HomeAssistantAPIError,
-            HomeAssistantConnectionError,
-            httpx.HTTPError,
-            TimeoutError,
-        ) as exc:
-            # Fail-open on transport / HTTP-layer failures only.
-            # HomeAssistantAuthError is deliberately absent: a 401 is a
-            # definitive verdict on the credential, and failing open on
-            # it routes a Supervised caller to /api/error_log — a route
-            # that does not exist there — turning the auth error into a
-            # 404 (see the docstring).
-            # Logged at WARNING so it's visible at default log levels
-            # without spamming on every call (probe runs at most once
-            # per session per outcome).
+            config = await self.get_config()
+        except (HomeAssistantConnectionError, HomeAssistantCommandError) as exc:
+            if isinstance(exc.__cause__, HomeAssistantAuthError):
+                raise exc.__cause__ from exc
             logger.warning(
                 "Supervised-install probe failed (fail-open to non-supervised): %r",
                 exc,
@@ -1589,8 +1547,9 @@ class HomeAssistantClient:
 
     async def list_config_entries(self, **params: str) -> list[dict[str, Any]]:
         """List Home Assistant's config entries; ``params`` are Core's filters."""
-        path = "/config/config_entries/entry"
-        entries: Any = await self._request("GET", path, params=params or None)
+        entries: Any = await self.run_ws_command(
+            {"type": "config_entries/get", **params}
+        )
         if not isinstance(entries, list):
             raise HomeAssistantAPIError(
                 "Unexpected response format from config entries API",

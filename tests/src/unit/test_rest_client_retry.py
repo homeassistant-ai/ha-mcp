@@ -56,9 +56,9 @@ async def test_raw_request_retries_transient_502_then_succeeds(
 ) -> None:
     hass.states.async_set("light.kitchen", "on")
     gateway.outages = [502]
-    states = await gateway_client.get_states()
-    assert "light.kitchen" in [state["entity_id"] for state in states]
-    assert gateway.requests == ["GET /api/states"] * 2
+    state = await gateway_client.get_entity_state("light.kitchen")
+    assert state["state"] == "on"
+    assert gateway.requests == ["GET /api/states/light.kitchen"] * 2
     assert _backoffs(caplog) == 1
 
 
@@ -70,7 +70,7 @@ async def test_raw_request_exhausts_retries_then_raises(
 ) -> None:
     gateway.outages = [503] * LONG_OUTAGE
     with pytest.raises(HomeAssistantAPIError) as exc:
-        await gateway_client.get_states()
+        await gateway_client.get_entity_state("light.kitchen")
     assert exc.value.status_code == 503
     # The retries are bounded: the client stops while the outage lasts, and
     # backs off before every attempt but the first.
@@ -99,9 +99,10 @@ async def test_raw_request_success_first_try_no_retry(
     gateway: Gateway,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    config = await gateway_client.get_config()
-    assert config["location_name"] == hass.config.location_name
-    assert gateway.requests == ["GET /api/config"]
+    hass.states.async_set("light.kitchen", "on")
+    state = await gateway_client.get_entity_state("light.kitchen")
+    assert state["state"] == "on"
+    assert gateway.requests == ["GET /api/states/light.kitchen"]
     assert _backoffs(caplog) == 0
 
 
@@ -116,8 +117,8 @@ async def test_reads_still_retry_every_gateway_status(
     """Replaying a read costs nothing, so the storm protection stays."""
     hass.states.async_set("light.kitchen", "on")
     gateway.outages = [status]
-    states = await gateway_client.get_states()
-    assert "light.kitchen" in [state["entity_id"] for state in states]
+    state = await gateway_client.get_entity_state("light.kitchen")
+    assert state["state"] == "on"
     assert len(gateway.requests) == 2
 
 

@@ -11,7 +11,6 @@ client.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from homeassistant.auth.models import User
@@ -22,12 +21,12 @@ from homeassistant.setup import async_setup_component
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
-    HomeAssistantConnectionError,
 )
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.tools.tools_search import SearchTools
 
+from ._client_spies import down_after_states
 from ._component_frames import older_component
 from ._repairs_tool_core import cores_issues
 from ._repairs_tool_core import either_route as either_route
@@ -269,15 +268,11 @@ async def test_only_dismissed_repairs_report_none_active(
 async def test_unanswered_repairs_read_keeps_overview_with_error(
     hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
 ) -> None:
-    """With no WebSocket answer the overview still returns, with
+    """With no answer after the states the overview still returns, with
     ``repairs_error`` naming the failure and an empty ``repairs`` list."""
     _raise(hass, "active_one")
 
-    with patch.object(
-        core_client,
-        "run_ws_command",
-        side_effect=HomeAssistantConnectionError("ws disconnect"),
-    ):
+    with down_after_states(core_client, error="ws disconnect"):
         result = await _overview(core_client)
 
     assert result["repair_count"] == 0

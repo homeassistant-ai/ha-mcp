@@ -28,6 +28,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
 )
+from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._command_faults import arrival
@@ -297,6 +298,8 @@ async def test_an_unanswered_section_reports_its_error_beside_its_siblings(
     set_up, command = WS_SECTIONS[section]
     await _health(hass)
     await set_up(hass)
+    # Asked before, as in a running server: it reads the config entries too.
+    assert await get_component_caps(core_client) is None
 
     async with held(hass, command, monkeypatch):
         result = await SystemTools(core_client).ha_get_system_health(
@@ -321,6 +324,7 @@ async def test_a_dropped_health_connection_fails_the_call_instead_of_one_section
     set_up, command = WS_SECTIONS[section]
     await _health(hass)
     await set_up(hass)
+    assert await get_component_caps(core_client) is None
 
     with (
         health_socket_dropped_on(hass, command, monkeypatch),

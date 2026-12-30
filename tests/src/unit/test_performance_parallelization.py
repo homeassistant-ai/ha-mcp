@@ -27,6 +27,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.smart_search import SmartSearchTools
 
+from ._client_spies import down_after_states
 from ._command_faults import arrival
 from ._core_setup import add_test_entry, set_up_domain
 from ._deep_search_core import (
@@ -125,16 +126,12 @@ async def test_unanswered_registry_reads_keep_the_entity_counts(
     area_registry: ar.AreaRegistry,
     tools: SmartSearchTools,
 ) -> None:
-    """A WebSocket that never answers costs the overview its areas, not the
-    entities read over REST."""
+    """Registry reads that get no answer cost the overview its areas, not the
+    entities it already read."""
     _desk_and_fan(hass)
     area_registry.async_create("Kitchen")
 
-    with patch.object(
-        core_client,
-        "run_ws_command",
-        AsyncMock(side_effect=HomeAssistantConnectionError("ws gone")),
-    ):
+    with down_after_states(core_client):
         result = await tools.get_system_overview(detail_level="minimal")
 
     assert result["system_summary"]["total_entities"] == 2

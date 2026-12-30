@@ -28,6 +28,7 @@ from ha_mcp.client.rest_client import (
 from ._card_definitions_core import CardIndex
 from ._card_definitions_core import card_index as card_index
 from ._card_definitions_core import fresh_card_state as fresh_card_state
+from ._client_spies import down_after_states
 from ._command_faults import before_handling
 from ._hassio_updates_core import (
     OTHER_APP,
@@ -480,11 +481,7 @@ class TestLostConnection:
         """Home Assistant restarting mid-install may have stopped it; saying it
         keeps running would keep the caller from sending it again."""
         await set_up_updates(hass, SoftwareUpdate("update.thing", features=INSTALL))
-        with patch.object(
-            core_client,
-            "run_ws_command",
-            AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
-        ):
+        with down_after_states(core_client):
             result = await manage_updates(
                 core_client, action="install", entity_ids=["update.thing"]
             )
@@ -518,11 +515,7 @@ class TestLostConnection:
             hass, SoftwareUpdate("update.first"), SoftwareUpdate("update.second")
         )
         with (
-            patch.object(
-                core_client,
-                "run_ws_command",
-                AsyncMock(side_effect=HomeAssistantConnectionError("connection lost")),
-            ) as send,
+            down_after_states(core_client) as send,
             pytest.raises(ToolError) as exc_info,
         ):
             await manage_updates(

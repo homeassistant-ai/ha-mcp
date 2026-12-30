@@ -19,7 +19,6 @@ from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
     NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
-    HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,
     HomeAssistantCommandNotSent,
@@ -226,28 +225,29 @@ def _parse_caps(response: Any) -> ComponentCaps | None:
     )
 
 
-async def _enabled_states(client: Any) -> list[Any]:
+async def _enabled_states(ws: Any) -> list[Any]:
     """The states of the enabled ``ha_mcp_tools`` config entries.
 
-    A Core without the config-entries API (404) has none. Any other failure
-    of the read raises, since it shows neither."""
+    A Core without the config-entries API (an unknown command) has none. Any
+    other failure of the read raises, since it shows neither."""
     try:
-        entries = await client.list_config_entries(domain="ha_mcp_tools")
-    except HomeAssistantAPIError as exc:
-        if exc.status_code != 404:
+        reply = await ws.send_command("config_entries/get", domain="ha_mcp_tools")
+    except HomeAssistantCommandError as exc:
+        if not is_unknown_command(exc):
             raise
         return []
+    entries = reply["result"]
     return [entry.get("state") for entry in entries if not entry.get("disabled_by")]
 
 
-async def _entry_error(client: Any) -> ErrorCode | None:
+async def _entry_error(ws: Any) -> ErrorCode | None:
     """An enabled ``ha_mcp_tools`` config entry rules out absence."""
-    states = await _enabled_states(client)
+    states = await _enabled_states(ws)
     if not states:
         return None
     if all(state in ("setup_error", "migration_error") for state in states):
         return ErrorCode.COMPONENT_SETUP_FAILED
-    config = await client.get_config()
+    config = (await ws.send_command("get_config"))["result"]
     if config.get("safe_mode") or config.get("recovery_mode"):
         return ErrorCode.COMPONENT_NOT_LOADED
     # Core finished starting without reaching an entry: the integration itself
@@ -256,7 +256,7 @@ async def _entry_error(client: Any) -> ErrorCode | None:
     if (
         config.get("state") == "RUNNING"
         and set(states) == {"not_loaded"}
-        and set(await _enabled_states(client)) == {"not_loaded"}
+        and set(await _enabled_states(ws)) == {"not_loaded"}
     ):
         return ErrorCode.COMPONENT_SETUP_FAILED
     return ErrorCode.COMPONENT_STARTING
@@ -274,7 +274,7 @@ async def _discover(client: Any, *, strict: bool) -> _Probe:
     except HomeAssistantCommandError as exc:
         if not is_unknown_command(exc):
             raise
-        if problem := await _entry_error(client):
+        if problem := await _entry_error(ws):
             return _Probe(entry_error=problem)
         return _Probe(connection=ws, expires=monotonic() + _NEGATIVE_CACHE_TTL_S)
     caps = _parse_caps(response)

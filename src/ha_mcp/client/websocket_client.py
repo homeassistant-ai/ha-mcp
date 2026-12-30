@@ -216,15 +216,12 @@ class HomeAssistantWebSocketClient(CommandCollectingMixin):
             self._last_connect_error = f"{type(e).__name__}: {e}"
             self._last_connect_exception = e
             if is_ssl_error(e) and self.verify_ssl:
-                logger.error(
-                    "WebSocket TLS verification failed for %s: %s. "
+                self._last_connect_error = (
+                    f"TLS verification failed for {self.ws_url}: {e}. "
                     "If this is a self-signed certificate or hostname "
-                    "mismatch, set HA_VERIFY_SSL=false to skip verification.",
-                    self.ws_url,
-                    e,
+                    "mismatch, set HA_VERIFY_SSL=false to skip verification."
                 )
-            else:
-                logger.error(f"WebSocket connection failed: {e}")
+            logger.error(f"WebSocket connection failed: {self._last_connect_error}")
             await self.disconnect()
             return False
 

@@ -314,7 +314,7 @@ async def _flow_recreation_preflight(
     # list_config_entries() drops malformed rows. Absence must be established
     # from the complete native response before a restore can create an entry.
     entries = require_list(
-        await client._request("GET", "/config/config_entries/entry"), "config entries"
+        await client.run_ws_command({"type": "config_entries/get"}), "config entries"
     )
     for raw_entry in entries:
         entry = require_dict(raw_entry, "config entry")
