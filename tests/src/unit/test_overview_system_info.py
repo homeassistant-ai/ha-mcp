@@ -261,7 +261,7 @@ async def test_system_info_projection_reads_only_the_config(
 
     assert result["system_info"]["version"] == __version__
     config_read.assert_awaited_once()
-    sent.assert_awaited_once_with({"type": "get_config"})
+    assert [call.args[0]["type"] for call in sent.await_args_list] == ["get_config"]
     full_collection.assert_not_awaited()
 
 

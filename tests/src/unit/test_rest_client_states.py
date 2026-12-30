@@ -7,10 +7,14 @@ raises: callers that verify something against the states must fail closed.
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
@@ -18,6 +22,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 
+from ._command_faults import HELD_WAIT_S, unanswered
 from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
@@ -54,6 +59,32 @@ async def test_get_states_raises_when_the_connection_drops(
 
     with pytest.raises(HomeAssistantConnectionError):
         await gateway_client.get_states()
+
+
+@pytest.mark.parametrize(
+    ("command", "read"),
+    [
+        ("get_config", HomeAssistantClient.get_config),
+        ("get_states", HomeAssistantClient.get_states),
+        ("get_services", HomeAssistantClient.get_services),
+        ("config_entries/get", HomeAssistantClient.list_config_entries),
+    ],
+)
+async def test_an_unanswered_read_ends_at_the_configured_timeout(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    read: Callable[[HomeAssistantClient], Awaitable[Any]],
+) -> None:
+    """``HA_TIMEOUT``, not the WebSocket client's own default, is the wait."""
+    assert await async_setup_component(hass, "config", {})
+    monkeypatch.setattr(core_client, "timeout", HELD_WAIT_S / 10)
+
+    async with unanswered(hass, command, monkeypatch):
+        async with asyncio.timeout(HELD_WAIT_S / 2):
+            with pytest.raises(HomeAssistantConnectionError):
+                await read(core_client)
 
 
 _UNREADABLE_BODIES = pytest.mark.parametrize(

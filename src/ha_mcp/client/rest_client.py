@@ -470,10 +470,16 @@ class HomeAssistantClient:
             # A read's {} would pass as the entity's config (e.g. in a backup).
             raise HomeAssistantAPIError("GET reply is not JSON") from e
 
+    async def _read(self, command: str, **fields: str) -> Any:
+        """Core's answer to a WebSocket read, waited for up to ``timeout``."""
+        return await self.run_ws_command(
+            {"type": command, **fields, "_wait_timeout": self.timeout}
+        )
+
     async def get_config(self) -> dict[str, Any]:
         """Get Home Assistant configuration."""
         logger.debug("Fetching Home Assistant configuration")
-        config: dict[str, Any] = await self.run_ws_command({"type": "get_config"})
+        config: dict[str, Any] = await self._read("get_config")
         return config
 
     async def get_states(self) -> list[dict[str, Any]]:
@@ -483,7 +489,7 @@ class HomeAssistantClient:
         caller that checks something against them.
         """
         logger.debug("Fetching all entity states")
-        states: list[dict[str, Any]] = await self.run_ws_command({"type": "get_states"})
+        states: list[dict[str, Any]] = await self._read("get_states")
         return states
 
     async def get_entity_state(self, entity_id: str) -> dict[str, Any]:
@@ -605,7 +611,7 @@ class HomeAssistantClient:
     async def get_services(self) -> list[dict[str, Any]]:
         """Get all available services."""
         logger.debug("Fetching available services")
-        services = await self.run_ws_command({"type": "get_services"})
+        services = await self._read("get_services")
         return [{"domain": k, "services": v} for k, v in services.items()]
 
     async def get_logbook(
@@ -1547,9 +1553,7 @@ class HomeAssistantClient:
 
     async def list_config_entries(self, **params: str) -> list[dict[str, Any]]:
         """List Home Assistant's config entries; ``params`` are Core's filters."""
-        entries: Any = await self.run_ws_command(
-            {"type": "config_entries/get", **params}
-        )
+        entries: Any = await self._read("config_entries/get", **params)
         if not isinstance(entries, list):
             raise HomeAssistantAPIError(
                 "Unexpected response format from config entries API",
