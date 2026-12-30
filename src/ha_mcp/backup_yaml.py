@@ -124,6 +124,7 @@ async def _restore_yaml_file(client: Any, entity_id: str, config: Any) -> Any:
             "yaml_path": "",
             "content": str(config),
         },
+        whole_file=True,
     )
     if isinstance(result, dict):
         result = unwrap_service_response(result)

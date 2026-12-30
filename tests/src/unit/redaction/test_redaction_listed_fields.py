@@ -225,7 +225,9 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
     With no field listed the write is sent as before."""
     assert await async_setup_component(hass, "persistent_notification", {})
     with patch.object(
-        core_client, "call_service", AsyncMock(wraps=core_client.call_service)
+        core_client,
+        "call_service_over_rest",
+        AsyncMock(wraps=core_client.call_service_over_rest),
     ) as call_service:
         text, _, is_error = await _call(
             core_client,

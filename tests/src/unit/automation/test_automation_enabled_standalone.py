@@ -430,7 +430,7 @@ async def test_a_run_that_outlasts_the_wait_is_not_reported_as_not_run(
     }
     tools = await morning_tools(hass, core_client, monkeypatch, slow)
     runs = async_capture_events(hass, RAN)
-    monkeypatch.setattr(core_client.httpx_client, "timeout", 0.3)
+    monkeypatch.setattr(core_client, "timeout", 0.3)
 
     result = await set_automation(tools, entity_id="automation.slow", run_actions=True)
 

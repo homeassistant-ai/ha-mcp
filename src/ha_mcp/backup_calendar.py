@@ -10,7 +10,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .backup_ha_io import require_list, rest_post, ws_send
+from .backup_ha_io import require_list, ws_send
 from .backup_manager import DomainHandler
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from .config import get_global_settings
@@ -217,7 +217,7 @@ async def _recreate_calendar_event(
     for key in ("description", "location"):
         if event.get(key):
             data[key] = event[key]
-    return await rest_post(client, "services/calendar/create_event", data)
+    return await client.call_service("calendar", "create_event", data)
 
 
 async def _restore_calendar_event(client: Any, entity_id: str, config: Any) -> Any:

@@ -516,45 +516,71 @@ class HomeAssistantClient:
         service: str,
         data: dict[str, Any] | None = None,
         return_response: bool = False,
+        *,
+        connection_may_close: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any]:
-        """Call a Home Assistant service.
+        """Call a Home Assistant service over WebSocket, as the frontend does.
 
-        Args:
-            domain: Service domain (e.g., 'light', 'climate')
-            service: Service name (e.g., 'turn_on', 'set_temperature')
-            data: Optional service data
-            return_response: Request response data from a service that supports it.
-
-        Returns:
-            Service response data - list of affected states normally, or dict with
-            service response if return_response=True
+        Core's refusal raises ``HomeAssistantCommandError`` with its code. With
+        ``return_response``, a dict with the ``service_response``. WebSocket
+        reports no changed states, so that list is empty.
+        ``connection_may_close``: see ``ws_command.send_ws_command``.
         """
-        logger.debug(
-            f"Calling service {domain}.{service} (return_response={return_response})"
-        )
+        try:
+            result = await self.run_ws_command(
+                {
+                    "type": "call_service",
+                    "domain": domain,
+                    "service": service,
+                    "service_data": data or {},
+                    "return_response": return_response,
+                    "_wait_timeout": self.timeout,
+                },
+                connection_may_close=connection_may_close,
+            )
+        except HomeAssistantCommandError as refusal:
+            if service_call_unauthorized(refusal.code, str(refusal)):
+                raise HomeAssistantAdminRequiredError(
+                    f"Service {domain}.{service} is admin-only in Home Assistant "
+                    "and this token's user is not an administrator"
+                ) from refusal
+            raise
+        if return_response:
+            return {
+                "changed_states": [],
+                "service_response": (result or {}).get("response"),
+            }
+        return []
 
+    async def call_service_over_rest(
+        self,
+        domain: str,
+        service: str,
+        data: dict[str, Any] | None = None,
+        return_response: bool = False,
+    ) -> list[dict[str, Any]] | dict[str, Any]:
+        """Call a service over REST, for what WebSocket does not do: report the
+        changed states, and take more than 4 MB of data.
+
+        A token that is not an administrator's goes over WebSocket: REST answers
+        an admin-only service with a 401 that ``http.ban`` counts (#2546).
+        """
         payload = data or {}
 
         if self._admin_route_refused or await self.token_is_admin() is False:
-            return await self._call_service_over_websocket(
-                domain, service, payload, return_response
-            )
+            return await self.call_service(domain, service, payload, return_response)
         if self._is_admin is True:
-            return await self._call_service_over_rest(
-                domain, service, payload, return_response
-            )
+            return await self._post_service(domain, service, payload, return_response)
         # Admin status unknown: one REST call at a time, so a 401 for an
         # admin-only service latches before a second is sent.
         async with self._admin_route_lock:
-            if self._admin_route_refused:
-                return await self._call_service_over_websocket(
+            if not self._admin_route_refused:
+                return await self._post_service(
                     domain, service, payload, return_response
                 )
-            return await self._call_service_over_rest(
-                domain, service, payload, return_response
-            )
+        return await self.call_service(domain, service, payload, return_response)
 
-    async def _call_service_over_rest(
+    async def _post_service(
         self,
         domain: str,
         service: str,
@@ -580,56 +606,12 @@ class HomeAssistantClient:
         except HomeAssistantAuthError:
             self._is_admin = None
             self._admin_route_refused = True
-            return await self._call_service_over_websocket(
-                domain, service, payload, return_response
-            )
+            return await self.call_service(domain, service, payload, return_response)
 
         # Core's {changed_states, service_response} envelope, or ``{}`` (non-JSON).
         if return_response:
             return result
-
-        # Normal behavior: return list of affected states
-        if isinstance(result, list):
-            return result
-        else:
-            return []
-
-    async def _call_service_over_websocket(
-        self,
-        domain: str,
-        service: str,
-        payload: dict[str, Any],
-        return_response: bool,
-    ) -> list[dict[str, Any]] | dict[str, Any]:
-        """Call a service for a non-admin token, in ``call_service``'s return shape.
-
-        Over REST an admin-only service answers a non-admin with a 401 that
-        ``http.ban`` counts; over WebSocket the refusal is only an error
-        (#2546). WebSocket reports no changed states, so that list is empty.
-        """
-        try:
-            result = await self.run_ws_command(
-                {
-                    "type": "call_service",
-                    "domain": domain,
-                    "service": service,
-                    "service_data": payload,
-                    "return_response": return_response,
-                }
-            )
-        except HomeAssistantCommandError as refusal:
-            if service_call_unauthorized(refusal.code, str(refusal)):
-                raise HomeAssistantAdminRequiredError(
-                    f"Service {domain}.{service} is admin-only in Home Assistant "
-                    "and this token's user is not an administrator"
-                ) from refusal
-            raise
-        if return_response:
-            return {
-                "changed_states": [],
-                "service_response": (result or {}).get("response"),
-            }
-        return []
+        return result if isinstance(result, list) else []
 
     async def get_services(self) -> list[dict[str, Any]]:
         """Get all available services."""
@@ -1657,14 +1639,19 @@ class HomeAssistantClient:
         *,
         expected_error_codes: frozenset[str] = frozenset(),
         listen: float | None = None,
+        connection_may_close: bool = False,
     ) -> Any:
         """Send a WebSocket command and return the ``result`` Core answers with.
 
         Core's refusal raises ``HomeAssistantCommandError`` with its code;
-        see ``ws_command.send_ws_command``, also for ``listen``.
+        see ``ws_command.send_ws_command``, also for the options.
         """
         return await send_ws_command(
-            self, message, expected_error_codes=expected_error_codes, listen=listen
+            self,
+            message,
+            expected_error_codes=expected_error_codes,
+            listen=listen,
+            connection_may_close=connection_may_close,
         )
 
     async def collect_ws_command(

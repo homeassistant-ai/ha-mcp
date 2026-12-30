@@ -111,11 +111,16 @@ async def _send(ws_client: Any, message: dict[str, Any], listen: float | None) -
     return await ws_client.send_command_collecting(command, listen, **fields)
 
 
-def _no_answer(message: dict[str, Any], error: BaseException) -> NoReturn:
+def _no_answer(
+    message: dict[str, Any], error: BaseException, connection_may_close: bool
+) -> NoReturn:
     """One error channel for "no answer came back" (#1947): the caller decides
     the policy. A raw close during send can carry the same size error as a close
     observed by the socket reader."""
-    logger.error(f"WebSocket transport failed ({message.get('type')}): {error}")
+    logger.log(
+        logging.DEBUG if connection_may_close else logging.ERROR,
+        f"WebSocket transport failed ({message.get('type')}): {error}",
+    )
     if isinstance(error, HomeAssistantConnectionError):
         # Re-raised unchanged so subtypes and the traceback survive.
         raise error
@@ -197,7 +202,8 @@ async def _answer(
     client: HomeAssistantClient,
     message: dict[str, Any],
     expected_error_codes: frozenset[str],
-    listen: float | None = None,
+    listen: float | None,
+    connection_may_close: bool,
 ) -> Any:
     """What Core answers ``message`` with; see :func:`send_ws_command`."""
     ws_client = await _acquire(client, message)
@@ -208,7 +214,7 @@ async def _answer(
             return await render_verdict(ws_client, message)
         reply = await _send(ws_client, message, listen)
     except NO_ANSWER_ERRORS as e:
-        _no_answer(message, e)
+        _no_answer(message, e, connection_may_close)
     except TemplateRenderError as e:
         # A failed render or Core's refusal of the command: every caller
         # reports either, so the log has it at debug only.
@@ -226,13 +232,15 @@ async def send_ws_command(
     *,
     expected_error_codes: frozenset[str] = frozenset(),
     listen: float | None = None,
+    connection_may_close: bool = False,
 ) -> Any:
     """Send ``message`` and return the ``result`` Core answers with.
 
     Core's refusal raises ``HomeAssistantCommandError`` with its code, a failure
     to send or to get an answer raises the transport error, and a local bug
     raises as itself. A refusal whose code is in ``expected_error_codes`` is an
-    answer the caller handles, so it is logged at debug, not error.
+    answer the caller handles, so it is logged at debug, not error. So is a lost
+    answer with ``connection_may_close``, for one that stops Core or this server.
     ``render_template`` returns Core's result event (``result``, ``listeners``)
     with any ``warnings``; see :func:`render_verdict` for how it fails.
 
@@ -242,7 +250,9 @@ async def send_ws_command(
     ``send_command_collecting`` returns them. A render ignores it: its
     subscription ends with the first result.
     """
-    reply = await _answer(client, message, expected_error_codes, listen)
+    reply = await _answer(
+        client, message, expected_error_codes, listen, connection_may_close
+    )
     if listen is None:
         return reply
     return {key: value for key, value in reply.items() if key != "success"}

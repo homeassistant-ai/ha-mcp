@@ -286,6 +286,8 @@ async def test_an_unreadable_secrets_yaml_warns_once(
     component_ws: MockHAClientWebSocket,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    # Registering the commands also reads the secrets, in a task of its own.
+    await hass.async_block_till_done()
     write_secrets(hass, "{not: valid: yaml: [")
     _mosquitto(hass)
 

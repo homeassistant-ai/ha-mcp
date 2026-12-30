@@ -24,6 +24,7 @@ from ._yaml_read_tool_core import (
     FAILS_TO_READ,
     NOT_YAML,
     NOT_YAML_ERROR,
+    READ_ERROR,
     GetYaml,
     found,
     read_failed,
@@ -124,7 +125,7 @@ async def test_named_bracketed_file_whose_read_fails_raises_beside_a_sibling(
     """Reporting the sibling with a warning would answer a question nobody asked."""
     await _packages(hass, {"svc[a].yaml": FAILS_TO_READ, "svca.yaml": REST})
 
-    with pytest.raises(ToolError, match="500"):
+    with pytest.raises(ToolError, match=READ_ERROR):
         await get_yaml(yaml_path="rest", file="packages/svc[a].yaml")
 
 
@@ -231,7 +232,7 @@ async def test_unclosed_bracket_file_whose_read_fails_raises(
     """The caller named it exactly, so ``success: true, count: 0`` would lie."""
     await _packages(hass, {"svc[a.yaml": FAILS_TO_READ})
 
-    with pytest.raises(ToolError, match="500"):
+    with pytest.raises(ToolError, match=READ_ERROR):
         await get_yaml(yaml_path="rest", file="packages/svc[a.yaml")
 
 

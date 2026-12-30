@@ -250,8 +250,12 @@ async def call_mcp_tools_service(
     service_data: dict[str, Any],
     *,
     return_response: bool = True,
+    whole_file: bool = False,
 ) -> Any:
     """Call an ha_mcp_tools.* service with the caller token injected.
+
+    ``whole_file``: the data holds a backed-up file, which can be larger than the
+    4 MB Core takes in a WebSocket message; over REST it takes 16 MB.
 
     The handshake is asked on every call: the component keeps its token across
     an update, so a cached token says nothing about its version. These services
@@ -267,7 +271,8 @@ async def call_mcp_tools_service(
         raise_component_outdated(caps.component_version)
     payload = dict(service_data)
     payload[CALLER_TOKEN_FIELD] = token
-    result = await client.call_service(
+    send = client.call_service_over_rest if whole_file else client.call_service
+    result = await send(
         MCP_TOOLS_DOMAIN,
         service,
         payload,
@@ -277,7 +282,7 @@ async def call_mcp_tools_service(
         logger.info("ha_mcp_tools rejected cached token; refetching and retrying once")
         token = await _ensure_caller_token(client, force_refresh=True)
         payload[CALLER_TOKEN_FIELD] = token
-        result = await client.call_service(
+        result = await send(
             MCP_TOOLS_DOMAIN,
             service,
             payload,

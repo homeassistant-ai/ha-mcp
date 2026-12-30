@@ -4,16 +4,9 @@ import asyncio
 import logging
 from typing import Any
 
-import httpx
-
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from .._version import is_embedded
-from ..client.exceptions import (
-    HomeAssistantCommandNotSent,
-    HomeAssistantNotReached,
-    http_failure_status,
-)
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
@@ -34,25 +27,16 @@ EMBEDDED_RESTART_DELAY_S = 1.0
 RESTART_TASKS: set[asyncio.Task[None]] = set()
 
 
-def _reply_lost_after_dispatch(error: Exception) -> bool:
-    """Whether the restart went out and only its answer was lost.
+async def _send_restart(client: Any, data: dict[str, Any]) -> None:
+    """Call ``homeassistant.restart``; under Supervisor it answers only once Core
+    has stopped.
 
-    Core stops while the call is open, so this is what a restart that worked
-    looks like to its caller: a dropped connection, or the proxy's 502/503/504
-    (the Supervisor answers 502 for the app's call on Home Assistant OS).
+    Not over REST: Core closes its WebSockets when it stops but waits about 20
+    seconds for an open REST request (#3569).
     """
-    if isinstance(error, (HomeAssistantCommandNotSent, HomeAssistantNotReached)):
-        # Failed WebSocket upgrades, even when the proxy returned 5xx, and a
-        # redirect the client did not follow.
-        return False
-    if isinstance(error, HomeAssistantConnectionError):
-        # A connection or pool acquisition that failed sent nothing, and a
-        # reply that timed out on an open connection is not a restart: Core
-        # closes the connection when it stops.
-        return not error.timed_out and not isinstance(
-            error.__cause__, (httpx.ConnectError, httpx.PoolTimeout)
-        )
-    return http_failure_status(error) in {502, 503, 504}
+    await client.call_service(
+        "homeassistant", "restart", data, connection_may_close=True
+    )
 
 
 def _schedule_embedded_restart(client: Any, data: dict[str, Any]) -> None:
@@ -61,10 +45,10 @@ def _schedule_embedded_restart(client: Any, data: dict[str, Any]) -> None:
     async def _restart() -> None:
         await asyncio.sleep(EMBEDDED_RESTART_DELAY_S)
         try:
-            await client.call_service("homeassistant", "restart", data)
+            await _send_restart(client, data)
         except Exception as exc:
             # No caller left to answer; WARNING is the level HA surfaces.
-            if _reply_lost_after_dispatch(exc):
+            if isinstance(exc, HomeAssistantConnectionError) and exc.closed_after_send:
                 logger.warning(
                     "Deferred Home Assistant restart dispatched; HA closed the "
                     "connection before replying (expected): %s",
@@ -232,7 +216,7 @@ async def restart_home_assistant(
             }
 
         awaiting_restart_reply = True
-        await client.call_service("homeassistant", "restart", data)
+        await _send_restart(client, data)
 
         return {
             "success": True,
@@ -248,7 +232,11 @@ async def restart_home_assistant(
     except ToolError:
         raise
     except Exception as e:  # noqa: BLE001
-        if awaiting_restart_reply and _reply_lost_after_dispatch(e):
+        if (
+            awaiting_restart_reply
+            and isinstance(e, HomeAssistantConnectionError)
+            and e.closed_after_send
+        ):
             return {
                 "success": True,
                 "message": (

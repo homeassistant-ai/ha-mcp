@@ -3,8 +3,8 @@
 Core's own ``homeassistant.restart`` runs, with its config check; only the
 stop handler it ends with is the test's (``async_set_stop_handler``, Core's
 hook for that), so the test's Core records the restart instead of stopping.
-Behind a reverse proxy, Home Assistant going down mid-request reaches the
-server as the proxy's own error (#612, #1666): ``_gateway`` is that proxy.
+``_gateway`` is a reverse proxy in front of it, which loses the connection when
+Home Assistant goes down (#612, #1666).
 """
 
 import asyncio
@@ -37,9 +37,6 @@ def _no_downtime_claimed(result: dict[str, Any]) -> bool:
     return "minute" not in json.dumps(result)
 
 
-RESTART_PATH = "/api/services/homeassistant/restart"
-
-
 @pytest.fixture(autouse=True)
 def _outside_home_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("HA_MCP_EMBEDDED", raising=False)
@@ -64,49 +61,6 @@ async def stops(hass: HomeAssistant, core_client: HomeAssistantClient) -> list[b
         assert await async_setup_component(hass, domain, {})
     async_set_stop_handler(hass, stop)
     return asked
-
-
-@pytest.fixture
-def restart_answer_lost(
-    gateway: Gateway,
-    core_client: HomeAssistantClient,
-    status: int | None,
-) -> None:
-    """The gateway hands the restart to Core, then loses the answer: it replies
-    ``status`` itself or drops the connection, as when Core stops mid-request."""
-
-    async def lose_answer(request: web.Request) -> web.Response:
-        gateway.requests.append(f"{request.method} {request.path}")
-        async with (
-            aiohttp.ClientSession() as session,
-            session.post(
-                f"{core_client.base_url}{request.path}",
-                headers={"Authorization": request.headers["Authorization"]},
-                data=await request.read(),
-            ) as answer,
-        ):
-            assert answer.status == 200
-        if status is None:
-            assert request.transport is not None
-            request.transport.close()
-            return web.Response()
-        return web.Response(status=status, text="no reply from upstream")
-
-    gateway.routes.append(web.post(RESTART_PATH, lose_answer))
-
-
-@pytest.mark.parametrize("status", [502, 503, 504, None])
-@pytest.mark.usefixtures("restart_answer_lost")
-async def test_a_restart_whose_answer_is_lost_is_reported_as_restarting(
-    stops: list[bool], gateway: Gateway, gateway_client: HomeAssistantClient
-) -> None:
-    """The restart happened: the user is told to wait for it, not that it failed."""
-    result = await SystemTools(gateway_client).ha_restart(confirm=True)
-
-    assert stops == [True]
-    assert gateway.requests.count(f"POST {RESTART_PATH}") == 1
-    assert result["success"] is True
-    assert _no_downtime_claimed(result)
 
 
 @pytest.fixture
@@ -150,47 +104,9 @@ async def test_a_restart_that_could_not_connect_is_not_reported_as_restarting(
     assert body["error"]["code"] == "CONNECTION_FAILED"
 
 
-@pytest.fixture
-def restart_redirected(gateway: Gateway) -> None:
-    """The gateway answers the restart call with a redirect, which the client
-    does not follow."""
-
-    async def redirect(request: web.Request) -> web.Response:
-        gateway.requests.append(f"{request.method} {request.path}")
-        return web.Response(status=307, headers={"Location": "/elsewhere"})
-
-    gateway.routes.append(web.post(RESTART_PATH, redirect))
-
-
-@pytest.mark.usefixtures("restart_redirected")
-async def test_a_redirected_restart_is_not_reported_as_restarting(
-    stops: list[bool], gateway: Gateway, gateway_client: HomeAssistantClient
-) -> None:
-    """The restart never reached Core, so there is nothing to wait for."""
-    body = await rejected_call_body(
-        SystemTools(gateway_client).ha_restart(confirm=True)
-    )
-
-    assert gateway.requests.count(f"POST {RESTART_PATH}") == 1
-    assert stops == []
-    assert body["error"]["code"] == "CONNECTION_FAILED"
-
-
-@pytest.fixture
-def restart_over_websocket(gateway: Gateway) -> None:
-    """An explicit REST 401 routes the service call through the client's WS path."""
-
-    async def refuse_rest(request: web.Request) -> web.Response:
-        gateway.requests.append(f"{request.method} {request.path}")
-        return web.Response(status=401)
-
-    gateway.routes.append(web.post(RESTART_PATH, refuse_rest))
-
-
 @pytest.mark.parametrize(
     "accept_upgrade", [False, True], ids=["before-send", "after-send"]
 )
-@pytest.mark.usefixtures("restart_over_websocket")
 async def test_a_lost_websocket_reports_only_what_the_client_knows(
     stops: list[bool],
     gateway: Gateway,
@@ -202,24 +118,15 @@ async def test_a_lost_websocket_reports_only_what_the_client_knows(
         gateway.drops.add("call_service")
     else:
         gateway.upgrade_status = 502
-    with patch.object(
-        gateway_client,
-        "run_ws_command",
-        wraps=gateway_client.run_ws_command,
-    ) as ws:
-        restart = SystemTools(gateway_client).ha_restart(confirm=True)
-        if accept_upgrade:
-            result = await restart
-        else:
-            body = await rejected_call_body(restart)
+    restart = SystemTools(gateway_client).ha_restart(confirm=True)
 
-    assert gateway.requests.count(f"POST {RESTART_PATH}") == 1
-    assert [call.args[0]["type"] for call in ws.await_args_list] == ["call_service"]
     if accept_upgrade:
+        result = await restart
         assert result["success"] is True
         assert _no_downtime_claimed(result)
     else:
         # The socket never opened, so nothing was sent.
+        body = await rejected_call_body(restart)
         assert stops == []
         assert body["error"]["code"] == "CONNECTION_FAILED"
 
@@ -227,7 +134,6 @@ async def test_a_lost_websocket_reports_only_what_the_client_knows(
 @pytest.mark.parametrize(
     "acknowledged", [True, False], ids=["acknowledged", "reply-timeout"]
 )
-@pytest.mark.usefixtures("restart_over_websocket")
 async def test_websocket_acknowledgement_waits_for_the_stop_handler(
     hass: HomeAssistant,
     gateway_client: HomeAssistantClient,
@@ -244,9 +150,7 @@ async def test_websocket_acknowledgement_waits_for_the_stop_handler(
 
     async_set_stop_handler(hass, stop)
     if not acknowledged:
-        monkeypatch.setattr(
-            "ha_mcp.client.websocket_client.DEFAULT_COMMAND_WAIT_TIMEOUT", 2
-        )
+        monkeypatch.setattr(gateway_client, "timeout", 2)
     task = asyncio.create_task(SystemTools(gateway_client).ha_restart(confirm=True))
     try:
         async with asyncio.timeout(15):

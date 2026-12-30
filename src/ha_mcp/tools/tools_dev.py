@@ -23,13 +23,13 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Annotated, Any, Literal
 
-import httpx
 from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
 from .._version import is_embedded, is_running_in_addon
+from ..client.exceptions import HomeAssistantConnectionError
 from ..config import (
     Settings,
     get_global_settings,
@@ -243,10 +243,9 @@ def schedule_deferred_entry_reload(client: Any, entry_id: str) -> None:
     response has flushed. Failures can only be logged — there is no caller
     left to answer.
 
-    Uses the ``homeassistant.reload_config_entry`` service, whose handler
-    shields the call: HA runs aiohttp with ``handler_cancellation=True``, and
-    the reload kills the client sending this request. On older Cores the
-    config entry's own reload route cancelled itself mid-unload instead and
+    Uses the ``homeassistant.reload_config_entry`` service, which Core runs to its
+    end when the client that asked is gone, as this one will be. The config
+    entry's own REST reload was cancelled with its request on older Cores and
     stranded the entry in ``UNLOAD_IN_PROGRESS`` until HA restarted.
     """
 
@@ -254,16 +253,17 @@ def schedule_deferred_entry_reload(client: Any, entry_id: str) -> None:
         await asyncio.sleep(SELF_ACTION_FLUSH_DELAY_S)
         try:
             await client.call_service(
-                "homeassistant", "reload_config_entry", {"entry_id": entry_id}
+                "homeassistant",
+                "reload_config_entry",
+                {"entry_id": entry_id},
+                connection_may_close=True,
             )
             logger.info("Deferred reload of entry %s requested", entry_id)
         except Exception as exc:
-            # A lost reply means the request reached HA and the shielded reload
-            # then killed this client — the expected end of a self-restart, not
-            # a failure. A connect error or timeout may never have dispatched,
-            # so those stay loud. WARNING, not INFO: HA surfaces this package
-            # at WARNING and above, so INFO here would log nothing at all.
-            if isinstance(exc.__cause__, httpx.ReadError | httpx.RemoteProtocolError):
+            # A lost reply is the expected end of a self-restart: the reload
+            # killed this client. A command that was not sent or timed out stays
+            # loud. WARNING, not INFO, which HA does not surface for this package.
+            if isinstance(exc, HomeAssistantConnectionError) and exc.closed_after_send:
                 logger.warning(
                     "Deferred reload of entry %s dispatched; it tore down this "
                     "connection before the reply arrived (expected)",

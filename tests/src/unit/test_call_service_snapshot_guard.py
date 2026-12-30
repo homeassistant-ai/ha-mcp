@@ -130,7 +130,9 @@ def sent(core_client: HomeAssistantClient) -> Iterator[Spies]:
             wraps=core_client.collect_ws_command,
         ) as collected,
         patch.object(
-            core_client, "call_service", wraps=core_client.call_service
+            core_client,
+            "call_service_over_rest",
+            wraps=core_client.call_service_over_rest,
         ) as services,
         patch.object(
             core_client, "guarded_request", wraps=core_client.guarded_request

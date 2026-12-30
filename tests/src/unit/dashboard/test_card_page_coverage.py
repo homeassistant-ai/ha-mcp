@@ -232,3 +232,42 @@ def test_a_card_type_that_did_not_answer_is_not_run_again(
     warnings = definitions.validate(_views(*cards), page_cards)
 
     assert "views[0].cards[3] (custom:count-card): runs 1" in warnings, warnings
+
+
+# --- a page kept over many saves (#3568) -------------------------------------
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_cards_that_set_timers_do_not_use_up_the_page(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A queued timer kept its card in memory, so after a few saves the page was
+    full and no card of any dashboard was checked until Home Assistant restarted."""
+    # A tenth of the page's memory for each card the page still holds.
+    held = card_page.PAGE_MEMORY // 160
+    set_timer = f"const held = new Array({held}).fill(0); setTimeout(() => held);"
+    page_cards.refresh([card_file(tmp_path / "card.js", "timer-card", set_timer)])
+    config = _views(*({"type": "custom:timer-card", "n": n} for n in range(20)))
+
+    assert definitions.validate(config, page_cards) == []
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_page_that_ran_out_of_memory_is_made_again(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    fill = (
+        "globalThis.kept = globalThis.kept || [];"
+        " for (let n = 1e6; n >= 1; n = n / 10)"
+        " { try { for (;;) kept.push(new Array(n).fill(0)); } catch (e) {} }"
+    )
+    page_cards.refresh([card_file(tmp_path / "card.js", "greedy-card", fill)])
+    # The same card types throughout: a new one gets a new page anyway.
+    unknown = {"type": "tyle", "text": "x" * 2_000_000}
+    definitions.validate(_views({"type": "custom:greedy-card"}, unknown), page_cards)
+
+    [notice] = definitions.validate(_views(unknown), page_cards)
+    assert "could not run them" in notice
+    assert definitions.validate(_views(unknown), page_cards) == [
+        "views[0].cards[0] (tyle): Unknown type encountered: tyle"
+    ]

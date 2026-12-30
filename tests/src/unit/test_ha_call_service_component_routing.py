@@ -82,7 +82,9 @@ def _tools(client: HomeAssistantClient) -> ServiceTools:
 def _rest(client: HomeAssistantClient) -> Iterator[tuple[AsyncMock, AsyncMock]]:
     """Spies on the legacy REST POST and the REST state reads."""
     with (
-        patch.object(client, "call_service", wraps=client.call_service) as post,
+        patch.object(
+            client, "call_service_over_rest", wraps=client.call_service_over_rest
+        ) as post,
         patch.object(client, "get_entity_state", wraps=client.get_entity_state) as read,
     ):
         yield post, read
@@ -753,7 +755,9 @@ async def test_an_unanswered_read_before_the_post_still_posts(
             AsyncMock(side_effect=HomeAssistantConnectionError("network blip")),
         ),
         patch.object(
-            core_client, "call_service", wraps=core_client.call_service
+            core_client,
+            "call_service_over_rest",
+            wraps=core_client.call_service_over_rest,
         ) as post,
     ):
         resp = await _tools(core_client).ha_call_service(

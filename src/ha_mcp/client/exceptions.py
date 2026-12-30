@@ -30,6 +30,13 @@ class HomeAssistantConnectionError(HomeAssistantError):
             cause, (TimeoutError, httpx.TimeoutException, HomeAssistantCommandTimeout)
         )
 
+    @property
+    def closed_after_send(self) -> bool:
+        """For a WebSocket command: whether the connection was lost once the command
+        was, or may have been, sent. A command that stops Home Assistant or this
+        server ends so when it worked."""
+        return not isinstance(self, HomeAssistantCommandNotSent) and not self.timed_out
+
 
 class HomeAssistantResponseTooLarge(HomeAssistantConnectionError):
     """A WebSocket closed because a message exceeded its size limit."""

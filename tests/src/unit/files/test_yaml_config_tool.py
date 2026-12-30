@@ -698,7 +698,13 @@ async def test_an_item_home_assistant_does_not_load_is_reported(
     assert (invalid["domain"], invalid["id"]) == (key, "broken")
     assert invalid["validation_status"].startswith("failed_")
     assert at in invalid["validation_error"]
-    assert "config_check_invalid_items" not in caplog.text
+    logged = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name.startswith("custom_components.ha_mcp_tools")
+    ]
+    assert logged
+    assert not any("config_check_invalid_items" in line for line in logged)
 
 
 async def test_an_integration_configuration_home_assistant_refuses_is_not_written(

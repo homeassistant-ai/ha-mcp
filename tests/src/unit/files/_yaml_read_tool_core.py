@@ -28,6 +28,8 @@ NOT_YAML_ERROR = "not valid YAML at line 2, column 1"
 # A date with no 13th month: the entry's parser fails on it outside its YAML
 # error handling, so Core answers the read with a server error.
 FAILS_TO_READ = "rest:\n  since: 2023-13-01\n"
+# What the parser says about it, which Core passes on.
+READ_ERROR = "month must be in 1..12"
 
 
 async def yaml_tool(hass: HomeAssistant, client: HomeAssistantClient) -> GetYaml:
@@ -43,4 +45,4 @@ def found(result: dict[str, Any]) -> list[str]:
 
 def read_failed(target: str, warning: str) -> bool:
     """True when ``warning`` reports that the read of ``target`` failed."""
-    return warning.startswith(f"{target} was not searched: API error: 500")
+    return warning.startswith(f"{target} was not searched: {READ_ERROR}")
