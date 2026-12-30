@@ -31,7 +31,7 @@ from ..errors import (
     create_error_response,
     create_validation_error,
 )
-from ..redaction import redaction_enabled, scrub_known_secrets
+from ..redaction import scrub_known_secrets
 from ..redaction_configs import ConfigCredentialRedactor
 from ..utils.usage_logger import log_tool_call
 from .coercion import UNSET, parse_json_param
@@ -751,7 +751,8 @@ def register_tool_methods(mcp: Any, instance: Any) -> None:
 def redacting_replies(
     call: Callable[..., Awaitable[Any]], client: Any
 ) -> Callable[..., Awaitable[Any]]:
-    """``call`` with its reply's config credentials redacted (redact_secrets on).
+    """``call`` with its reply's config credentials redacted, only the backup key
+    while redact_secrets is off.
 
     For the Code Mode bridges: sandbox code reshapes their replies, so the
     response middleware no longer finds a credential by its place in a config.
@@ -759,8 +760,6 @@ def redacting_replies(
 
     async def redacted(*args: Any, **kwargs: Any) -> Any:
         reply = await call(*args, **kwargs)
-        if not redaction_enabled():
-            return reply
         return await ConfigCredentialRedactor(lambda: client).redact(reply)
 
     return redacted

@@ -55,9 +55,9 @@ only while the flag is on — so a redacted marker can never be round-tripped
 into a live config (add-on writes still merge from the real, unredacted
 current options server-side).
 
-With the flag off (the default) every redaction path here is a passthrough
-and tool output is byte-identical to the legacy behavior. The sentinel write
-guards are the deliberate exception and stay active either way.
+With the flag off (the default) tool output is passed through unchanged but for
+the backup key of 3, which no agent needs (#3573). The sentinel write guards stay
+active either way.
 """
 
 from __future__ import annotations
@@ -93,8 +93,11 @@ REDACTED_EMPTY = "<redacted: empty>"
 # In a refusal: names what is hidden, so it is not read as the one refused value.
 REDACTED_OPTIONS = "<redacted: the app's options>"
 REDACTED_KNOWN = "<redacted>"
+# Hidden with the flag off too, so it does not read as the flag's work (#3573).
+HIDDEN_BACKUP_KEY = "<view in settings>"
 
-_SENTINELS = frozenset({REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN, REDACTED_OPTIONS})
+_SENTINELS = {REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN, REDACTED_OPTIONS}
+_SENTINELS |= {HIDDEN_BACKUP_KEY}
 
 # Values shorter than this are never registered for the known-value text
 # scrub: substring-replacing a tiny fragment (think a 4-char PIN that also
@@ -913,7 +916,7 @@ class RedactSecretsMiddleware(Middleware):
     stay innermost so it sees truly raw output (a secret value could embed a
     hidden entity id); since that middleware only refuses or passes through
     — never rewrites — this scrubber still sees the unmodified tool output.
-    Consults the live flag per call and is a passthrough while it is off.
+    Consults the live flag per call; off, it replaces only the backup key.
     """
 
     def __init__(self, get_client: Callable[[], Any]) -> None:
@@ -939,9 +942,9 @@ class RedactSecretsMiddleware(Middleware):
                 # args pass through unchanged.
                 exc.args = tuple(scrub_obj(arg, secrets) for arg in args)
             raise
+        await self._redact_config_credentials(result)
         if not redaction_enabled():
             return result
-        await self._redact_config_credentials(result)
         _redact_listed_fields_of(result)
         secrets = with_serialized_variants(known_secret_values())
         for block in getattr(result, "content", None) or []:
