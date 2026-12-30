@@ -42,7 +42,7 @@ def _pause_after_creation(
 ) -> tuple[asyncio.Event, asyncio.Event]:
     """Hold the restore once Core created the entry, before the reply returns."""
     reached, release = asyncio.Event(), asyncio.Event()
-    native = backup_flow_helpers.recreate_flow_helper
+    native = backup_flow_helpers.recreate_stored_entry
 
     async def create_then_wait(*args: Any, **kwargs: Any) -> Any:
         result = await native(*args, **kwargs)
@@ -50,7 +50,7 @@ def _pause_after_creation(
         await release.wait()
         return result
 
-    monkeypatch.setattr(backup_flow_helpers, "recreate_flow_helper", create_then_wait)
+    monkeypatch.setattr(backup_flow_helpers, "recreate_stored_entry", create_then_wait)
     return reached, release
 
 

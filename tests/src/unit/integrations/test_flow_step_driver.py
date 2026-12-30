@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, patch
 
 import probatio
 import pytest
+from homeassistant import data_entry_flow
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -578,6 +579,138 @@ def entry(hass: HomeAssistant, probe: None) -> MockConfigEntry:
     )
     config_entry.add_to_hass(hass)
     return config_entry
+
+
+@pytest.mark.parametrize("in_section", [False, True], ids=["field", "in_section"])
+async def test_an_answer_core_drops_because_its_field_is_hidden_is_named(
+    hass: HomeAssistant,
+    flow_step_client: HomeAssistantClient,
+    probe: None,
+    monkeypatch: pytest.MonkeyPatch,
+    in_section: bool,
+) -> None:
+    """Core stores the other answers and says nothing: history_stats given a
+    start and an end without ``period: custom`` counts today instead."""
+
+    async def step_user(flow: ConfigFlow, user_input: Any = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return flow.async_create_entry(title="Probe", data=user_input)
+        schema = probatio.Schema(
+            {
+                probatio.Required("period"): selector.TextSelector(),
+                data_entry_flow.Optional(
+                    "start", visible={"field": "period", "value": "custom"}
+                ): selector.TextSelector(),
+            }
+        )
+        if in_section:
+            window = data_entry_flow.section(schema)
+            schema = probatio.Schema({probatio.Required("window"): window})
+        return flow.async_show_form(step_id="user", data_schema=schema)
+
+    monkeypatch.setattr(_ProbeFlow, "async_step_user", step_user)
+
+    def placed(answers: dict[str, str]) -> dict[str, Any]:
+        return {"window": answers} if in_section else answers
+
+    outcomes = [
+        await advance_flow(
+            flow_step_client,
+            FlowTarget("config", _PROBE),
+            config=placed({"period": period, "start": "00:00"}),
+        )
+        for period in ("today", "custom")
+    ]
+
+    stored = [dict(e.data) for e in hass.config_entries.async_entries(_PROBE)]
+    assert stored == [
+        placed({"period": "today"}),
+        placed({"period": "custom", "start": "00:00"}),
+    ]
+    (warning,) = outcomes[0].warnings
+    assert ("window.start" if in_section else "start") in warning
+    assert '"value": "custom"' in warning
+    assert outcomes[1].warnings == []
+
+
+def _period_form(flow: Any, step_id: str, **kwargs: Any) -> Any:
+    """``start`` shows only for ``period: custom``; both show a stored value."""
+    start = data_entry_flow.Optional(
+        "start", visible={"field": "period", "value": "custom"}
+    )
+    schema = probatio.Schema({probatio.Required("period"): str, start: str})
+    shown = {"period": "today", "start": "00:00"}
+    return flow.async_show_form(
+        step_id=step_id,
+        data_schema=flow.add_suggested_values_to_schema(schema, shown),
+        **kwargs,
+    )
+
+
+async def test_a_hidden_value_the_caller_did_not_send_gives_no_warning(
+    flow_step_client: HomeAssistantClient,
+    entry: MockConfigEntry,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The form's own stored value goes along with an edit, as in the dialog."""
+    stored: list[Any] = []
+
+    async def step(flow: ConfigFlow, user_input: Any = None) -> ConfigFlowResult:
+        if user_input is None:
+            return _period_form(flow, "reconfigure")
+        stored.append(user_input)
+        return flow.async_abort(reason="saved")
+
+    monkeypatch.setattr(_ProbeFlow, "async_step_reconfigure", step)
+    target = await reconfigure_target(flow_step_client, entry.entry_id)
+
+    outcome = await advance_flow(flow_step_client, target, config={"period": "today"})
+
+    assert stored == [{"period": "today"}]
+    assert outcome.warnings == []
+
+
+@pytest.mark.parametrize(
+    ("applied", "invalid"),
+    [(1, {}), (0, {}), (0, {"bogus": 1})],
+    ids=["answer_before", "refused_by_the_step", "refused_by_the_form"],
+)
+async def test_a_refusal_names_what_core_left_out_of_the_answers(
+    hass: HomeAssistant,
+    flow_step_client: HomeAssistantClient,
+    probe: None,
+    monkeypatch: pytest.MonkeyPatch,
+    applied: int,
+    invalid: dict[str, Any],
+) -> None:
+    """The caller goes on from the refused step, so it would never hear that
+    Core dropped a part of the answer before it; what was dropped from the
+    refused one can be why it was refused."""
+
+    async def step_user(flow: ConfigFlow, user_input: Any = None) -> ConfigFlowResult:
+        if user_input is not None and applied:
+            return _form(flow, "reconfigure", {})
+        errors = {"base": "invalid"} if user_input is not None else {}
+        return _period_form(flow, "user", errors=errors)
+
+    async def step_second(flow: ConfigFlow, user_input: Any) -> ConfigFlowResult:
+        return _form(flow, "reconfigure", {}, errors={"host": "invalid"})
+
+    monkeypatch.setattr(_ProbeFlow, "async_step_user", step_user)
+    monkeypatch.setattr(_ProbeFlow, "async_step_reconfigure", step_second)
+
+    answers = [{"period": "today", "start": "00:00", **invalid}, {"host": "refuse"}]
+    with pytest.raises(ToolError) as refused:
+        await advance_flow(
+            flow_step_client,
+            FlowTarget("config", _PROBE),
+            config=answers[: applied + 1],
+        )
+
+    body = error_body(refused)
+    assert body.get("answers_applied", 0) == applied
+    (warning,) = body["warnings"]
+    assert "left out start" in warning
 
 
 async def test_a_form_returned_with_errors_raises_them_and_stays_open(

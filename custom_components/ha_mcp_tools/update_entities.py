@@ -67,7 +67,7 @@ def _row(
 def update_entities(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Every update state, or the one ``entity_id`` names (none when it is not
     an update entity's)."""
-    from homeassistant.components.update import DATA_COMPONENT, DOMAIN
+    from homeassistant.components.update.const import DATA_COMPONENT, DOMAIN
 
     component = hass.data.get(DATA_COMPONENT)
     states = hass.states.async_all(DOMAIN)

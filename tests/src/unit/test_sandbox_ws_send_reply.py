@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 from homeassistant.components.websocket_api import commands
 from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
+from homeassistant.helpers import event as event_helper
 
 from ha_mcp.client import ws_command
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -72,7 +73,7 @@ async def test_a_render_core_starts_but_never_reports_has_no_verdict(
     core_client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Core took the command, so it is no lost connection and no template error."""
-    track = commands.async_track_template_result
+    track = event_helper.async_track_template_result
 
     def track_silently(core: Any, templates: Any, action: Any, **more: Any) -> Any:
         """Core's own tracker, whose results never reach the command."""

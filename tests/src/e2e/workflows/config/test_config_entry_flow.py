@@ -357,8 +357,9 @@ class TestConfigEntryFlow:
 
             async with MCPAssertions(mcp_client) as mcp:
                 options = await stored_options(mcp, entry_id)
-            # Stored options keep the section nested; the options-form read
-            # (no custom component) lists its fields at the top level.
+            # Core before 2027.1 stores the section nested; since then, and in the
+            # options-form read (no custom component), its fields are at the top
+            # level: read them there once 2027.1 is released.
             section = options.get("additional_options", options)
             assert section.get("availability") == availability, (
                 "Nested availability option was not persisted or read back; "

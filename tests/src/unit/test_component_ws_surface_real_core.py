@@ -222,6 +222,7 @@ async def test_config_entries_lists_everything_without_a_filter(
         "id": 1,
         "type": "ha_mcp_tools/config_entries",
         "include_subentry_data": False,
+        "include_version": False,
     }
 
 

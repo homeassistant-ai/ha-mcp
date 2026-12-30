@@ -17,7 +17,10 @@ from homeassistant.components.config import config_entries as config_entries_vie
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
-from homeassistant.loader import async_clear_custom_components_cache
+from homeassistant.loader import (
+    async_clear_custom_components_cache,
+    async_get_config_flows,
+)
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -51,7 +54,7 @@ def flow_list_reads() -> Iterator[AsyncMock]:
     with patch.object(
         config_entries_view,
         "async_get_config_flows",
-        wraps=config_entries_view.async_get_config_flows,
+        wraps=async_get_config_flows,
     ) as spy:
         yield spy
 

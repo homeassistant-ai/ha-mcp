@@ -13,6 +13,9 @@ from unittest.mock import ANY, AsyncMock, patch
 
 import probatio
 import pytest
+from homeassistant.components.threshold.config_flow import (
+    ConfigFlowHandler as ThresholdFlow,
+)
 from homeassistant.config_entries import (
     ConfigFlowResult,
     OptionsFlow,
@@ -453,7 +456,13 @@ async def test_a_limit_the_helper_never_had_does_not_refuse_the_restore(
         "upper": None,
     }
     now = {**snapshot, "lower": 7.0}
-    entry = MockConfigEntry(domain="threshold", title="Cold", options=now)
+    entry = MockConfigEntry(
+        domain="threshold",
+        title="Cold",
+        options=now,
+        version=ThresholdFlow.VERSION,
+        minor_version=ThresholdFlow.MINOR_VERSION,
+    )
     entry.add_to_hass(hass)
 
     await restore_config_entry_options(

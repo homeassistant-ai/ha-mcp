@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 from homeassistant.auth.models import User
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -193,7 +194,7 @@ async def test_an_area_lists_its_diagnostic_and_disabled_entities(
     )
     device_registry.async_update_device(device.id, area_id=area.id)
     for name, extra in (
-        ("battery", {"entity_category": er.EntityCategory.DIAGNOSTIC}),
+        ("battery", {"entity_category": EntityCategory.DIAGNOSTIC}),
         ("spare", {"disabled_by": _USER}),
     ):
         entity_registry.async_get_or_create(

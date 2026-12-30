@@ -31,7 +31,7 @@ from .._backup_core import snapshot_clock as snapshot_clock
 from .._backup_core import snapshot_manager as snapshot_manager
 from .._core_client import refused_url
 from .._template_helper_core import set_template_state, state_template
-from ._template_backup_core import legacy_snapshot, real_snapshot
+from ._template_backup_core import legacy_snapshot, older_snapshot, real_snapshot
 from ._template_backup_core import manager as manager
 from ._template_backup_core import settings as settings
 from ._template_backup_core import template_entry as template_entry
@@ -88,7 +88,7 @@ async def test_existing_template_cannot_opt_out_of_required_safety(
     monkeypatch: pytest.MonkeyPatch,
     options_flow: AsyncMock,
 ) -> None:
-    source = await real_snapshot(manager, template_entry)
+    source = await older_snapshot(manager, template_entry)
     await set_template_state(hass, template_entry, "before")
     monkeypatch.setattr(settings, "enable_auto_backup", False)
     held = hold_restore(manager)
@@ -183,7 +183,7 @@ async def test_refusal_keeps_selected_source_at_retention_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "auto_backup_retain_per_entity", 1)
-    source = await real_snapshot(manager, template_entry)
+    source = await older_snapshot(manager, template_entry)
     # The sensor's options form offers state, not name: a changed name refuses.
     hass.config_entries.async_update_entry(
         template_entry, options={**template_entry.options, "name": "Changed"}
@@ -296,7 +296,7 @@ async def test_lost_reply_reports_uncertainty_with_observed_readback(
     monkeypatch: pytest.MonkeyPatch,
     matched: bool,
 ) -> None:
-    source = await real_snapshot(manager, template_entry)
+    source = await older_snapshot(manager, template_entry)
     if not matched:
         await set_template_state(hass, template_entry, "different")
     monkeypatch.setattr(
@@ -529,7 +529,7 @@ async def test_unavailable_readback_retains_apply_knowledge(
 ) -> None:
     """Home Assistant stops answering after the options flow: the outcome keeps
     what is known about the apply, and no remote text."""
-    source = await real_snapshot(manager, template_entry)
+    source = await older_snapshot(manager, template_entry)
     await set_template_state(hass, template_entry, "before")
     if submit == "no-answer":
         monkeypatch.setattr(

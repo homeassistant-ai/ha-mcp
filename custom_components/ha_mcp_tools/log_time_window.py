@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.hassio import is_hassio
 
 from .component_command import ComponentCommand
+from .core_names import datetime_parser
 from .core_tool import llm_context
 from .supervisor_log import log_format, read_journal
 
@@ -250,9 +251,8 @@ def _raw_page(msg: dict[str, Any], batch: dict[str, Any]) -> dict[str, Any]:
 
 def _window(msg: dict[str, Any]) -> tuple[datetime, datetime] | None:
     """The window as Core's log tool reads it: local time without an offset."""
-    from homeassistant.components.system_log.llm import _parse_time
-
-    start, end = (_parse_time(msg[key]) for key in ("start_time", "end_time"))
+    parse = datetime_parser()
+    start, end = (parse(msg[key]) for key in ("start_time", "end_time"))
     if start is None or end is None or end < start:
         return None
     return start, end

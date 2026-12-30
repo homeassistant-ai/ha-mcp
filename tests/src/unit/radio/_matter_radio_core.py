@@ -17,6 +17,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.components import matter
+from homeassistant.components.matter.const import DOMAIN as MATTER_DOMAIN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from matter_server.client.models.node import MatterNode
@@ -94,14 +95,14 @@ def matter_server_client(
 async def set_up_matter(hass: HomeAssistant) -> str:
     """Core's ``matter`` integration on the patched server; the node's device id."""
     entry = MockConfigEntry(
-        domain=matter.DOMAIN, data={"url": "ws://localhost:5580/ws"}
+        domain=MATTER_DOMAIN, data={"url": "ws://localhost:5580/ws"}
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     identifier = f"deviceid_{COMPRESSED_FABRIC_ID:016X}-{NODE_ID:016X}-MatterNodeDevice"
     device = dr.async_get(hass).async_get_device_by_identifier(
-        (matter.DOMAIN, identifier), entry.entry_id
+        (MATTER_DOMAIN, identifier), entry.entry_id
     )
     assert device is not None
     return device.id

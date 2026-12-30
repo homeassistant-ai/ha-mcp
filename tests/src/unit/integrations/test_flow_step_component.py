@@ -192,7 +192,8 @@ async def test_core_s_refusal_comes_back_unchanged_with_the_open_flow(
     )
     flow = reply.pop("flow")
     assert flow["handler"] == "derivative"
-    assert reply == {"supported": True, "ok": False, "error": core}
+    refused = {"supported": True, "ok": False, "hidden_answers": []}
+    assert reply == {**refused, "error": core}
     await _step(ws, action="abort", kind="config", flow_id=flow_id)
 
     gone = await _step(ws, action="abort", kind="config", flow_id=flow_id)

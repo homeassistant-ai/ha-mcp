@@ -11,7 +11,8 @@ Core's formatter does not present: a step's submit label, menu option
 descriptions, and the labels of translated selects and object selector
 fields. Beside the step the reply carries Core's record of the open flow
 (``flow``; without one the flow has ended), whether it ended in an abort
-(``aborted``), the flows that appeared during the call (``new_flows``), the
+(``aborted``), the answers Core left out because the form hides their fields
+(``hidden_answers``), the flows that appeared during the call (``new_flows``), the
 entry or subentry a finished flow created, and, for a finished flow of an
 existing entry, the entry's state once its reload has run (waited on for up
 to ``RELOAD_WAIT_S``). It needs no ``mcp_server`` entry and no conversation
@@ -25,12 +26,14 @@ from __future__ import annotations
 
 import asyncio
 import weakref
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.data_entry_flow import FlowResultType
 
 from .component_command import ComponentCommand
+from .core_names import short_entry_resolver
 from .core_tool import call_core_tool
 from .flow_record import flow_manager, flow_record
 from .flow_strings import flow_domain, flow_strings, translations
@@ -144,20 +147,18 @@ def _resolved_flow_id(hass: HomeAssistant, short_id: str) -> str | None:
 
 
 def _created_entry_id(hass: HomeAssistant, step: dict[str, Any]) -> str | None:
-    from homeassistant.components.config.llm import _resolve_short_entry_id
     from homeassistant.exceptions import HomeAssistantError
 
     if not isinstance(step.get("entry_id"), str):
         return None
     try:
-        return _resolve_short_entry_id(hass, step["entry_id"]).entry_id
+        return short_entry_resolver()(hass, step["entry_id"]).entry_id
     except HomeAssistantError:
         return None
 
 
 def _entry(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
     """The entry a full id, or one of Core's short ids, names."""
-    from homeassistant.components.config.llm import _resolve_short_entry_id
     from homeassistant.exceptions import HomeAssistantError
 
     if not entry_id:
@@ -165,7 +166,7 @@ def _entry(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
     if (entry := hass.config_entries.async_get_entry(entry_id)) is not None:
         return entry
     try:
-        return _resolve_short_entry_id(hass, entry_id)
+        return short_entry_resolver()(hass, entry_id)
     except HomeAssistantError:
         return None
 
@@ -212,14 +213,53 @@ def _subentry_ids(hass: HomeAssistant, entry_id: str | None) -> set[str]:
     return set(entry.subentries) if entry else set()
 
 
+def _live_step(hass: HomeAssistant, manager: str, flow_id: str) -> Mapping[str, Any]:
+    """The step the open flow is at, as its handler returned it to Core."""
+    held = flow_manager(hass, manager)
+    handler = held._progress.get(flow_id) if held is not None else None
+    return getattr(handler, "cur_step", None) or {}
+
+
+def _left_out(given: Mapping[str, Any], kept: Mapping[str, Any]) -> list[str]:
+    """The fields of ``given`` missing from ``kept``, a section's as
+    ``section.field``."""
+    names: list[str] = []
+    for name, value in given.items():
+        if name not in kept:
+            names.append(name)
+        elif isinstance(value, Mapping) and isinstance(kept[name], Mapping):
+            names += [f"{name}.{inner}" for inner in _left_out(value, kept[name])]
+    return names
+
+
+def _hidden_answers(
+    hass: HomeAssistant,
+    msg: dict[str, Any],
+    held: tuple[str, dict[str, Any]] | None,
+    flow_id: str | None,
+) -> list[str]:
+    """The answers Core drops without a word, because the form's ``visible``
+    conditions hide their fields for the other answers."""
+    from homeassistant import data_entry_flow
+
+    # Private, but it is what Core runs on the answers. A flow must not fail
+    # with it: a Core without it only leaves the dropped answers unnamed.
+    strip = getattr(data_entry_flow, "_strip_hidden_fields", None)
+    given = msg.get("user_input")
+    if strip is None or not given or held is None or flow_id is None:
+        return []
+    schema = _live_step(hass, held[0], flow_id).get("data_schema")
+    if schema is None:
+        return []
+    return _left_out(given, strip(schema, given)[1])
+
+
 def _placeholders(
     hass: HomeAssistant, manager: str, flow_id: str, issue: Any
 ) -> dict[str, Any]:
     """What Core's formatter fills a step's texts with: the issue's
     placeholders beneath the live step's own."""
-    held = flow_manager(hass, manager)
-    handler = held._progress.get(flow_id) if held is not None else None
-    step = getattr(handler, "cur_step", None) or {}
+    step = _live_step(hass, manager, flow_id)
     issue_placeholders = (issue and issue.translation_placeholders) or {}
     return {**issue_placeholders, **(step.get("description_placeholders") or {})}
 
@@ -402,13 +442,18 @@ def _flow_entry(
     return hass.config_entries.async_get_entry(entry_id) if entry_id else None
 
 
-async def _entry_after(entry: ConfigEntry, modified_before: Any) -> dict[str, Any]:
-    """The entry once the reload Core started for it has finished (Core holds
-    the entry's setup lock while it reloads), and whether the flow changed it."""
+async def entry_after(
+    entry: ConfigEntry, modified_before: Any, setup: asyncio.Task[Any] | None = None
+) -> dict[str, Any]:
+    """The entry once ``setup`` and the reload Core started for it have finished
+    (Core holds the entry's setup lock while it reloads), and whether it changed."""
     reply: dict[str, Any] = {"entry_id": entry.entry_id}
     try:
-        async with asyncio.timeout(RELOAD_WAIT_S), entry.setup_lock:
-            pass
+        async with asyncio.timeout(RELOAD_WAIT_S):
+            if setup is not None:
+                await asyncio.shield(setup)
+            async with entry.setup_lock:
+                pass
     except TimeoutError:
         reply["reload_pending"] = True
     reply["state"] = entry.state.value
@@ -429,12 +474,13 @@ def _record_reply(
 
 async def async_flow_step(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Start, inspect, answer or abort a flow through Core's own flow tool."""
-    # Core's private id resolvers, imported before anything is written, so a
-    # Core that moved them fails the call before it changes anything.
+    # Core's id resolvers, imported before anything is written, so a Core that
+    # moved them fails the call before it changes anything.
     from homeassistant.components.config.llm import (  # noqa: F401
-        _resolve_short_entry_id,
         _resolve_short_flow_id,
     )
+
+    short_entry_resolver()
 
     managers = (_REPAIRS,) if msg["kind"] == "repair" else _CONFIG_MANAGERS
     if msg["action"] == "record":
@@ -468,9 +514,11 @@ async def _send(
     open_before = _open_flow_ids(hass)
     entry = _flow_entry(hass, held) or _start_entry(hass, msg)
     modified_before = entry.modified_at if entry else None
+    hidden = _hidden_answers(hass, msg, held, flow_id)
     ok, data = await call_core_tool(hass, msg["ha_mcp_context"], tool, args)
     if not ok:
-        return {"ok": False, "error": data, **_record_reply(hass, flow_id, managers)}
+        record = _record_reply(hass, flow_id, managers)
+        return {"ok": False, "error": data, "hidden_answers": hidden, **record}
     answer = data["result"]
     if msg["action"] != "start":
         answer["flow_id"] = msg.get("flow_id")
@@ -488,8 +536,9 @@ async def _send(
         reply.get("entry_id"),
     )
     reply["new_flows"] = _new_flows(hass, open_before, flow_id, ours)
+    reply["hidden_answers"] = hidden
     if entry is not None and "flow" not in reply:
-        reply["entry"] = await _entry_after(entry, modified_before)
+        reply["entry"] = await entry_after(entry, modified_before)
     if answer.get("type") == FlowResultType.CREATE_ENTRY and parent is not None:
         # Core's answer does not name the subentry it added.
         added = _subentry_ids(hass, parent) - before
@@ -503,9 +552,7 @@ async def _config_entry_lookup(
 ) -> dict[str, Any]:
     """The entry ``<domain>:<id>`` names. Core raises its own "not found" for
     an entry that is not of that domain."""
-    from homeassistant.components.config.llm import _resolve_short_entry_id
-
-    return {"entry_id": _resolve_short_entry_id(hass, msg["entry_id"]).entry_id}
+    return {"entry_id": short_entry_resolver()(hass, msg["entry_id"]).entry_id}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

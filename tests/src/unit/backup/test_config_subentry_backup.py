@@ -51,7 +51,11 @@ from ha_mcp.tools.config_entry_backup import (
 )
 from ha_mcp.tools.tools_integrations import IntegrationTools
 
-from .._backup_core import replace_in_handler
+from .._backup_core import (
+    forget_stored_version,
+    replace_in_handler,
+    set_stored_version,
+)
 from .._component_core import ws_result
 from .._core_setup import write_secrets
 
@@ -139,6 +143,7 @@ class PlaneFlow(ConfigSubentryFlow):
 
 class PlanesConfigFlow(ConfigFlow):
     VERSION = 1
+    MINOR_VERSION = 2
 
     @classmethod
     @callback
@@ -164,6 +169,7 @@ def _entry(
     entry = MockConfigEntry(
         domain=_DOMAIN,
         entry_id="e1",
+        minor_version=PlanesConfigFlow.MINOR_VERSION,
         data={"form": form},
         subentries_data=[
             {
@@ -171,7 +177,7 @@ def _entry(
                 "subentry_type": "plane",
                 "title": title,
                 "data": data,
-                "unique_id": None,
+                "unique_id": f"plane {subentry_id}",
             }
             for subentry_id, (title, data) in subentries.items()
         ],
@@ -207,6 +213,14 @@ async def _capture(manager: Any) -> str:
     path = await manager.maybe_snapshot(DOMAIN_KEY, "e1/s1", force=True, mandatory=True)
     assert path is not None
     name: str = path.name
+    return name
+
+
+async def _older_capture(manager: Any) -> str:
+    """A snapshot from before the stored version was recorded: it is restored
+    through the subentry's flows."""
+    name = await _capture(manager)
+    forget_stored_version(manager.backup_dir / name)
     return name
 
 
@@ -350,7 +364,7 @@ async def test_an_edited_subentry_is_restored_through_its_reconfigure_flow(
     through the named form too."""
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _edit_s1(hass, "Renamed", {**PLANE, "modules_power": 900})
 
     with _spy(component_core_client, "abort_config_subentry_flow") as abort:
@@ -369,7 +383,7 @@ async def test_a_reconfigure_ending_with_the_integrations_own_reason_is_restored
     readback, not the reason, says whether the snapshot came back."""
     _entry(hass, form="own_reason", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900})
 
     await manager.restore_snapshot(name)
@@ -385,7 +399,7 @@ async def test_a_reconfigure_core_ends_without_saving_names_its_reason(
     Home Assistant ended the flow."""
     _entry(hass, form="refuses", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     edited = {**PLANE, "modules_power": 900}
     _edit_s1(hass, "Renamed", edited)
 
@@ -401,6 +415,56 @@ async def test_a_reconfigure_core_ends_without_saving_names_its_reason(
 
 
 @pytest.mark.usefixtures("planes")
+@pytest.mark.parametrize("deleted", [False, True], ids=["changed", "deleted"])
+async def test_a_subentry_goes_back_as_stored_whatever_its_flow_takes(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    tmp_path: Path,
+    deleted: bool,
+) -> None:
+    """The flow has no ``model`` field, leaves the unique id alone and aborts a
+    create; the stored subentry returns under its own id, which other config can
+    refer to."""
+    stored = ("Kitchen", {**PLANE, "model": "B"})
+    entry = _entry(hass, form="aborts", s1=stored)
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    if deleted:
+        _remove_s1(hass)
+    else:
+        _edit_s1(hass, "Renamed", {**PLANE, "model": "C"})
+        hass.config_entries.async_update_subentry(
+            entry, entry.subentries["s1"], unique_id="moved"
+        )
+
+    result = await manager.restore_snapshot(name)
+
+    assert _planes(hass) == {"s1": stored}
+    assert entry.subentries["s1"].unique_id == "plane s1"
+    assert result["verification_status"] == "matched"
+    assert result.get("restore_mode") == ("recreated" if deleted else None)
+
+
+@pytest.mark.usefixtures("planes")
+async def test_a_subentry_of_another_entry_version_goes_through_its_flow(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
+) -> None:
+    """Its data's layout follows the parent entry's version, and Core migrates
+    no single subentry."""
+    _entry(hass, s1=("Kitchen", PLANE))
+    manager = _manager(component_core_client, tmp_path)
+    name = await _capture(manager)
+    set_stored_version(manager.backup_dir / name, 1)
+    _edit_s1(hass, "Renamed", {**PLANE, "modules_power": 900})
+
+    with _spy(component_core_client, "submit_config_subentry_flow_step") as submit:
+        await manager.restore_snapshot(name)
+
+    submit.assert_awaited_once()
+    assert _planes(hass) == {"s1": ("Kitchen", PLANE)}
+
+
+@pytest.mark.usefixtures("planes")
 async def test_a_deleted_subentry_is_created_again_with_its_title(
     hass: HomeAssistant, component_core_client: HomeAssistantClient, tmp_path: Path
 ) -> None:
@@ -408,7 +472,7 @@ async def test_a_deleted_subentry_is_created_again_with_its_title(
     subentry title, never in data; the named form gets it back."""
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     result = await manager.restore_snapshot(name)
@@ -468,7 +532,7 @@ async def test_a_title_no_form_takes_comes_back_with_a_recreated_subentry(
     in Home Assistant, and a create gives it the default name."""
     _entry(hass, form="unnamed", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     await manager.restore_snapshot(name)
@@ -482,7 +546,7 @@ async def test_a_title_no_form_takes_comes_back_with_an_edited_subentry(
 ) -> None:
     _entry(hass, form="unnamed", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _edit_s1(hass, "Renamed", {**PLANE, "modules_power": 900})
 
     await manager.restore_snapshot(name)
@@ -498,7 +562,7 @@ async def test_a_sibling_with_the_same_data_but_another_name_is_not_a_recreation
     block restoring the deleted one, and a second restore finds the copy."""
     _entry(hass, s1=("Kitchen", PLANE), s2=("Pantry", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     await manager.restore_snapshot(name)
@@ -520,7 +584,7 @@ async def test_restoring_a_deleted_subentry_twice_creates_no_second_copy(
     a repeat restore must find the copy instead of adding another."""
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     with _spy(component_core_client, "start_config_subentry_flow") as start:
@@ -541,7 +605,7 @@ async def test_a_deleted_twin_is_created_again_beside_the_identical_one(
     that the deleted one was restored, but the user is told of it."""
     _entry(hass, s1=("Kitchen", PLANE), s2=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     result = await manager.restore_snapshot(name)
@@ -559,7 +623,7 @@ async def test_a_mismatched_recreation_is_reported_and_not_repeated(
     a restarted server, names that subentry until the user removes it."""
     _entry(hass, form="adds_model", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     with pytest.raises(bm.BackupRestoreError, match="data or title") as first:
@@ -588,7 +652,7 @@ async def test_a_create_whose_answer_is_lost_is_not_repeated(
     """The subentry was added, but the reply does not say so."""
     _entry(hass, form=form, s1=("Default name", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     with pytest.raises(bm.BackupRestoreError) as lost:
@@ -609,7 +673,7 @@ async def test_a_lost_create_is_not_repeated_when_its_data_cannot_be_read(
     """The component stops answering once the subentry is there."""
     _entry(hass, form="loses_answer", s1=("Default name", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
     connect = backup_ha_io.get_connected_ws_client
 
@@ -644,6 +708,7 @@ async def test_a_failed_create_does_not_claim_another_restores_subentry(
     for subentry_id in ("s1", "s2"):
         path = await manager.maybe_snapshot(DOMAIN_KEY, f"e1/{subentry_id}", force=True)
         assert path is not None
+        forget_stored_version(path)
         names.append(path.name)
     entry = hass.config_entries.async_get_entry("e1")
     assert entry is not None
@@ -671,7 +736,7 @@ async def test_a_failed_create_does_not_claim_a_subentry_the_user_added(
     """Core still has the create's flow open, so it added nothing."""
     _entry(hass, form="crashes_beside_another", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     with pytest.raises(bm.BackupRestoreError) as failed:
@@ -694,7 +759,7 @@ async def test_a_recreation_that_cannot_be_recorded_warns_of_a_second_copy(
 ) -> None:
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
     monkeypatch.setattr(
         tempfile, "mkstemp", Mock(side_effect=OSError(errno.ENOSPC, "disk full"))
@@ -713,7 +778,7 @@ async def test_an_unreadable_record_stops_the_restore_before_it_creates(
 ) -> None:
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
     (manager.backup_dir / ".recreated").write_text("not a directory")
 
@@ -732,7 +797,7 @@ async def test_a_removed_recreation_can_be_restored_again(
     """As the refusal of a repeat tells the user to do."""
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
     first = await manager.restore_snapshot(name)
     entry = hass.config_entries.async_get_entry("e1")
@@ -752,7 +817,7 @@ async def test_two_restores_of_a_deleted_subentry_at_once_create_it_once(
     """Both would otherwise find it missing before either has created it."""
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     results = await asyncio.gather(
@@ -773,7 +838,7 @@ async def test_a_missing_parent_entry_is_named_not_treated_as_a_deleted_subentry
 ) -> None:
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     assert await hass.config_entries.async_remove("e1")
 
     # The restore's safety capture is the first to find the parent gone.
@@ -794,7 +859,7 @@ async def test_a_field_no_form_offers_must_still_hold_its_stored_value(
     anything is submitted and the flow is aborted."""
     _entry(hass, form="last_step", s1=("Kitchen", {**PLANE, "model": "B"}))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     stored = {**PLANE, "model": "A"}
     _edit_s1(hass, "Kitchen", stored)
 
@@ -816,7 +881,7 @@ async def test_an_unchanged_field_no_form_offers_does_not_fail_the_restore(
 ) -> None:
     _entry(hass, form="keeps_model", s1=("Kitchen", {**PLANE, "model": "A"}))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900, "model": "A"})
 
     await manager.restore_snapshot(name)
@@ -832,7 +897,7 @@ async def test_a_create_flow_that_aborts_is_reported_as_aborted(
     abort, not a missing form."""
     _entry(hass, form="aborts", s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _remove_s1(hass)
 
     with (
@@ -860,7 +925,7 @@ async def test_a_restore_takes_its_safety_snapshot_whatever_the_settings(
         enable_auto_backup=False,
         auto_backup_throttle_minutes=60,
     )
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900})
 
     first = await manager.restore_snapshot(name)
@@ -883,7 +948,7 @@ async def test_a_subentry_that_reappears_after_an_empty_capture_is_not_edited(
     that exists by the time the restore runs must not be reconfigured."""
     _entry(hass, s1=("Kitchen", PLANE))
     manager = _manager(component_core_client, tmp_path)
-    name = await _capture(manager)
+    name = await _older_capture(manager)
     _edit_s1(hass, "Kitchen", {**PLANE, "modules_power": 900})
 
     async def absent_at_capture(client: Any, entity_id: str) -> None:

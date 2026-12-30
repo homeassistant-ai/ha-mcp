@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from homeassistant.components.homeassistant import exposed_entities as core_exposed
+from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
@@ -190,7 +191,7 @@ class TestRegistryWideRead:
     ) -> None:
         core_exposed.async_expose_entity(hass, "cloud.alexa", "light.kitchen", True)
         # Core's default for Alexa is False, so a True here is the stored flag.
-        store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+        store = hass.data[DATA_EXPOSED_ENTITIES]
         store.async_set_expose_new_entities("cloud.alexa", True)
 
         result = await tools.ha_get_entity(exposed_to="cloud.alexa")
@@ -527,7 +528,7 @@ class TestRegistryWideWrite:
             "async_set_expose_new_entities",
             set_expose_new,
         )
-        store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+        store = hass.data[DATA_EXPOSED_ENTITIES]
         before = {
             a: store.async_get_expose_new_entities(a)
             for a in ("conversation", "cloud.alexa")
@@ -561,7 +562,7 @@ class TestRegistryWideWrite:
         core_client: HomeAssistantClient,
         tools: EntityTools,
     ) -> None:
-        store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+        store = hass.data[DATA_EXPOSED_ENTITIES]
         before = store.async_get_expose_new_entities("conversation")
 
         def drop() -> None:
@@ -739,7 +740,7 @@ class TestEntityWriteFailure:
         assert body["partial"] is True
         assert body["exposure_succeeded"] == {"cloud.alexa": True}
         assert body["exposure_failed"] == {"conversation": False}
-        store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+        store = hass.data[DATA_EXPOSED_ENTITIES]
         assert store.async_get_assistant_settings("cloud.alexa")["light.kitchen"] == {
             "should_expose": True
         }
@@ -944,7 +945,7 @@ class TestEntityWriteFailure:
         for row in result["failed"]:
             assert row["partial"] is True
             assert row["exposure_succeeded"] == {"cloud.alexa": True}
-        store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+        store = hass.data[DATA_EXPOSED_ENTITIES]
         settings = store.async_get_assistant_settings("cloud.alexa")
         assert settings["light.desk"] == {"should_expose": True}
 

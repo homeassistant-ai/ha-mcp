@@ -8,6 +8,7 @@ docs content has moved to skill reference files (skills repo v1.2.0).
 import os
 import shutil
 import subprocess
+import sys
 import zipfile
 from pathlib import Path
 
@@ -114,6 +115,10 @@ def wheel_files(tmp_path_factory: pytest.TempPathFactory) -> set[str]:
             "build",
             "--wheel",
             "--offline",
+            # A uv other than the pinned one takes the backend CI installs.
+            "--no-build-isolation",
+            "--python",
+            sys.executable,
             "--out-dir",
             str(out),
             str(_REPO_ROOT),

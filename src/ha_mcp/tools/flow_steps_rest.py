@@ -144,6 +144,7 @@ class RestFlowRoute:
         self._client = client
         self._target = target
         self.warnings = [NO_COMPONENT_FLOW_WARNING]
+        self.hidden_answers: list[str] = []  # Only the component names them.
 
     def _url(self, flow_id: str) -> str:
         return f"{_RESOURCES[self._target.kind]}/{flow_id}"

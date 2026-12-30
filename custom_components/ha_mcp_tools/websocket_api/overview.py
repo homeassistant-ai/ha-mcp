@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from ..component_command import ComponentCommand
+from ..stored_config import options_only, stored_version
 from .constants import FLOW_HELPER_DOMAINS
 from .flow_domains import OPTIONS_WITHHELD_CUSTOM, _flow_helper_domains
 from .registries import _area_row
@@ -154,6 +155,13 @@ def _flow_helpers_list(
         }
         if options is None:
             record["options_withheld"] = OPTIONS_WITHHELD_CUSTOM
+        else:
+            # What a restore needs beside the options (``stored_config``).
+            record["stored"] = {
+                "title": title,
+                "options_only": options_only(entry),
+                **stored_version(entry),
+            }
         out.append(record)
     return out
 

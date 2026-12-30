@@ -18,7 +18,7 @@ import time
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from homeassistant.components.system_log import DOMAIN as SYSTEM_LOG
+from homeassistant.components.system_log.const import DOMAIN as SYSTEM_LOG
 from homeassistant.const import SERVICE_RELOAD
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv

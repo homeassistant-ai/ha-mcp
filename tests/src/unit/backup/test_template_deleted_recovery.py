@@ -27,7 +27,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
-from .._backup_core import add_label
+from .._backup_core import add_label, forget_stored_version
 from .._command_faults import received, unanswered
 from .._template_helper_core import set_template_state, state_template
 from ._template_backup_core import manager as manager
@@ -72,6 +72,11 @@ def _take_saved_id(entity_registry: er.EntityRegistry) -> er.RegistryEntry:
     return occupant
 
 
+def _forget_version(deleted: DeletedTemplate) -> None:
+    """Only the creation form can restore the snapshot."""
+    forget_stored_version(deleted.manager.backup_dir / deleted.name)
+
+
 async def _refused(deleted: DeletedTemplate) -> bm.BackupRestoreError:
     with pytest.raises(bm.BackupRestoreError) as caught:
         await deleted.manager.restore_snapshot(deleted.name)
@@ -99,7 +104,7 @@ async def test_deleted_template_comes_back_under_its_saved_entity_id_and_name(
     row = _entity(entity_registry, entry)
     assert (row.entity_id, row.name) == (RENAMED, CUSTOM_NAME)
     assert manager.read_snapshot(deleted_template.name) == original
-    creation_flow.assert_awaited_once()
+    creation_flow.assert_not_awaited()
     assert hass.config_entries.flow.async_progress() == []
 
 
@@ -183,6 +188,7 @@ async def test_a_flow_submission_with_no_reply_is_reported_unknown_and_not_retri
         submit := AsyncMock(side_effect=HomeAssistantConnectionError("reply lost")),
     )
 
+    _forget_version(deleted_template)
     error = await _refused(deleted_template)
 
     assert error.outcome["apply_status"] == "unknown"
@@ -355,7 +361,7 @@ async def test_unusable_entity_mapping_refuses_before_creating(
 
 @pytest.mark.parametrize(
     "options",
-    [{"icon": "mdi:gauge"}, {"additional_options": {"icon": "mdi:gauge"}}],
+    [{"no_such_field": "x"}, {"additional_options": {"no_such_field": "x"}}],
     ids=["top_level", "in_section"],
 )
 async def test_option_no_creation_form_takes_is_refused_before_creating(
@@ -363,13 +369,14 @@ async def test_option_no_creation_form_takes_is_refused_before_creating(
     deleted_template: DeletedTemplate,
     options: dict[str, Any],
 ) -> None:
-    """Core's sensor form has no icon field, at the top or in its section, so
+    """Core's sensor form does not take the option, at the top or in its section, so
     the restore refuses it, unnamed, and closes the flow unsubmitted."""
     edit_snapshot(
         deleted_template.manager.backup_dir / deleted_template.name,
         lambda data: data["config"]["options"].update(options),
     )
 
+    _forget_version(deleted_template)
     error = await _refused(deleted_template)
 
     assert error.outcome["apply_status"] == "not_applied"
@@ -391,6 +398,7 @@ async def test_options_core_stored_differently_leave_the_entity_unrenamed(
         lambda data: data["config"]["options"].update(state=12),
     )
 
+    _forget_version(deleted_template)
     error = await _refused(deleted_template)
 
     entry = recreated_entry(hass)

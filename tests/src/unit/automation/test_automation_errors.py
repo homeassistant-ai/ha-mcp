@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from homeassistant.components.websocket_api import commands as ws_commands
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import trigger as trigger_helper
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -289,7 +290,7 @@ async def test_platforms_that_never_answer_release_the_subscription(
     released, Core answers with its own.
     """
     released = asyncio.Event()
-    core_descriptions = ws_commands.async_get_all_trigger_descriptions
+    core_descriptions = trigger_helper.async_get_all_descriptions
 
     async def descriptions_held(core: HomeAssistant) -> dict[str, Any]:
         await released.wait()
