@@ -123,9 +123,10 @@ def _stop_threads_with_core(hass: Any) -> None:
     @callback
     def stop(_event: Event) -> None:
         threads = list(live_threads)
-        # quickjs-ng 0.17 starts a shared one on import; 0.18 no longer does.
-        if quickjs := sys.modules.get("quickjs"):
-            threads.append(quickjs.Function._threadpool)
+        # quickjs-ng 0.17 starts a shared one on import; 0.18 has none.
+        function = getattr(sys.modules.get("quickjs"), "Function", None)
+        if shared := getattr(function, "_threadpool", None):
+            threads.append(shared)
         for thread in threads:
             thread.shutdown(wait=False)
 
