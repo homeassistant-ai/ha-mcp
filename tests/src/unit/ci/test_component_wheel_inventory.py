@@ -14,6 +14,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
+import quickjs
 
 from scripts import bundle_component as bundle
 from scripts import bundle_imports
@@ -418,7 +419,8 @@ def test_a_refresh_pins_the_registry_integrity_and_bundles_that_linkedom(
     assert script.startswith(
         bundle.PAGE_SCRIPTS["header"](_LINKEDOM, "9.9.9", _integrity(tarball))
     )
-    assert "(function () {\nconst shared = 1;" in script
+    assert "\n(function () {\n" in script
+    assert "\nconst shared = 1;" in script
     assert script.endswith(
         "globalThis.__linkedom = {parseHTML: parseHTML, Event: GlobalEvent};\n})();"
     )
@@ -513,6 +515,23 @@ def test_the_check_fails_a_pin_whose_integrity_is_not_its_versions(
         bundle.refresh_page_script(_LINKEDOM, check=True, fetch=True, pause=0)
 
     assert pin.read_text() == pinned
+
+
+def test_linkedom_formats_css_numbers_and_leaves_the_page_without_intl():
+    """QuickJS has no Intl: linkedom would not load, and one left on the page
+    would keep the frontend from installing its own."""
+    worker = _WORKER.replace(
+        "export { parseHTML",
+        'const formatter = new Intl.NumberFormat("en-US", {\n'
+        "  useGrouping: false, maximumFractionDigits: 6 });\n"
+        "const written = [1.5, 12345, 1 / 3].map(n => formatter.format(n)).join();\n"
+        "export { written, parseHTML",
+    )
+    context = quickjs.Context()
+    context.eval(bundle.PAGE_SCRIPTS["dom_from_worker"](worker))
+
+    assert context.eval("__linkedom.written") == "1.5,12345,0.333333"
+    assert context.eval("typeof Intl") == "undefined"
 
 
 def test_a_linkedom_that_connects_its_elements_another_way_is_refused():
