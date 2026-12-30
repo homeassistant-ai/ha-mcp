@@ -66,8 +66,8 @@ def _do_exposure_settings(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     is ``None`` for an entity with a state Core stores nothing for; an id with
     neither is left out.
     """
+    from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
     from homeassistant.components.homeassistant.exposed_entities import (
-        DATA_EXPOSED_ENTITIES,
         KNOWN_ASSISTANTS,
         async_get_entity_settings,
     )

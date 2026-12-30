@@ -28,7 +28,7 @@ from .._template_helper_core import (
     set_template_state,
     state_template,
 )
-from ._template_backup_core import legacy_snapshot, real_snapshot
+from ._template_backup_core import legacy_snapshot, older_snapshot, real_snapshot
 from ._template_backup_core import manager as manager
 from ._template_backup_core import settings as settings
 from ._template_backup_core import template_entry as template_entry
@@ -121,8 +121,8 @@ async def test_restore_clears_options_added_after_the_snapshot(
     template_entry: ConfigEntry,
     added: dict[str, Any],
 ) -> None:
-    """The form suggests the current values; a restore that sent them back
-    would keep an option the snapshot did not have."""
+    """The options go back as they were stored, without the form, which would
+    suggest the current values for an option the snapshot does not have."""
     saved = dict(template_entry.options)
     path = await real_snapshot(manager, template_entry)
     hass.config_entries.async_update_entry(
@@ -135,7 +135,7 @@ async def test_restore_clears_options_added_after_the_snapshot(
         result = await manager.restore_snapshot(path.name)
 
     assert result["apply_status"] == "applied"
-    opened.assert_awaited_once()
+    opened.assert_not_awaited()
     assert dict(template_entry.options) == saved
 
 
@@ -200,7 +200,7 @@ async def test_failed_restore_still_names_its_safety_backup(
 ) -> None:
     """The options flow's answer is lost: the user needs the safety backup's
     name to undo whatever was applied."""
-    path = await real_snapshot(manager, template_entry)
+    path = await older_snapshot(manager, template_entry)
     await set_template_state(hass, template_entry, "before")
     monkeypatch.setattr(
         component_core_client,

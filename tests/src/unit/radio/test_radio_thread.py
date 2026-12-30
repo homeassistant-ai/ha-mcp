@@ -17,7 +17,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import python_otbr_api
-from homeassistant.components import otbr, thread
+from homeassistant.components import thread
+from homeassistant.components.otbr.const import DOMAIN as OTBR_DOMAIN
 from homeassistant.components.thread.dataset_store import DatasetStore, async_get_store
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
@@ -112,7 +113,7 @@ async def otbr_entry_id(
     """One OTBR config entry, loaded by Core; any unpatched REST call fails."""
     assert await async_setup_component(hass, "config", {})
     entry = MockConfigEntry(
-        domain=otbr.DOMAIN,
+        domain=OTBR_DOMAIN,
         data={"url": OTBR_URL},
         title="OpenThread Border Router",
         unique_id=BORDER_AGENT_ID.hex(),

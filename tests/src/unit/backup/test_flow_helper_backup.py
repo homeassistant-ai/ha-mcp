@@ -87,10 +87,12 @@ async def _changed_then_restored(
     entry: MockConfigEntry,
     **changed: Any,
 ) -> tuple[AsyncMock, bm.BackupRestoreError | None]:
-    """Snapshot the meter, change ``changed`` in Core, restore the snapshot;
+    """Snapshot the meter as an older release did, change ``changed`` in Core,
+    restore the snapshot through the options form;
     returns the spy on the options submits and the restore's error."""
     handler = _handler(client, settings)
     snapshot = await handler.fetch(client, entry.entry_id)
+    del snapshot["stored"]
     hass.config_entries.async_update_entry(entry, options={**entry.options, **changed})
     with patch.object(
         client, "submit_options_flow_step", wraps=client.submit_options_flow_step

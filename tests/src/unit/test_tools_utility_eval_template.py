@@ -299,6 +299,10 @@ class TestTemplateResults:
 
 
 _UNKNOWN_DEVICE = {"device_id": "no_such_device", "domain": "light"}
+_UNUSABLE_CONFIG = {
+    websocket_api.ERR_INVALID_FORMAT,
+    websocket_api.ERR_HOME_ASSISTANT_ERROR,
+}
 
 
 def _assert_admin_refusal(error: dict[str, Any]) -> None:
@@ -394,17 +398,17 @@ class TestCondition:
 
         assert error["error"]["code"] == "VALIDATION_FAILED"
         assert "nope" in error["error"]["message"]
-        assert error["ha_error_code"]
+        assert error["ha_error_code"] in _UNUSABLE_CONFIG
 
     async def test_unknown_device_gets_the_condition_advice(
         self, core_client: HomeAssistantClient
     ) -> None:
-        """Core sends a config it cannot use as ``home_assistant_error`` too."""
+        """Core sends a config it cannot use as invalid, or as an error of its own."""
         condition = {"condition": "device", **_UNKNOWN_DEVICE, "type": "is_on"}
         error = await _eval_error(core_client, condition=condition)
 
         assert error["error"]["code"] == "VALIDATION_FAILED"
-        assert error["ha_error_code"] == "home_assistant_error"
+        assert error["ha_error_code"] in _UNUSABLE_CONFIG
         assert "condition schema" in " ".join(error["error"]["suggestions"])
 
     async def test_non_admin_token_is_a_permission_error(
@@ -536,20 +540,20 @@ class TestTrigger:
         assert error["error"]["code"] == "VALIDATION_FAILED"
         assert "nope" in error["error"]["message"]
         assert "failed:" not in error["error"]["message"]
-        assert error["ha_error_code"]
+        assert error["ha_error_code"] in _UNUSABLE_CONFIG
         assert error["trigger"] == {"trigger": "nope"}
         assert "trigger schema" in " ".join(error["error"]["suggestions"])
 
     async def test_unknown_device_gets_the_trigger_advice(
         self, core_client: HomeAssistantClient
     ) -> None:
-        """Core sends a config it cannot use as ``home_assistant_error`` too."""
+        """Core sends a config it cannot use as invalid, or as an error of its own."""
         trigger = {"trigger": "device", **_UNKNOWN_DEVICE, "type": "turned_on"}
 
         error = await _eval_error(core_client, trigger=trigger)
 
         assert error["error"]["code"] == "VALIDATION_FAILED"
-        assert error["ha_error_code"] == "home_assistant_error"
+        assert error["ha_error_code"] in _UNUSABLE_CONFIG
         assert "trigger schema" in " ".join(error["error"]["suggestions"])
 
     async def test_non_admin_token_is_a_permission_error(

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from homeassistant.components import websocket_api as core_websocket_api
 from homeassistant.components.homeassistant import exposed_entities as core_exposed
+from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
@@ -284,7 +285,7 @@ async def test_a_listing_says_which_assistants_get_new_entities(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
     """Every assistant Core knows, the ones with nothing exposed included."""
-    store = hass.data[core_exposed.DATA_EXPOSED_ENTITIES]
+    store = hass.data[DATA_EXPOSED_ENTITIES]
     store.async_set_expose_new_entities("cloud.alexa", True)
 
     listing = await tools.ha_get_entity()

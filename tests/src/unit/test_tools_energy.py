@@ -322,7 +322,7 @@ async def test_core_save_refusal_keeps_cores_code_and_saves_nothing(
         await _save_key(tool, "energy_sources", [{"type": "future"}])
 
     error = str(exc_info.value)
-    assert "Got 'future'" in error  # Core's own refusal text
+    assert "'future'" in error  # Core's own refusal text
     assert "VALIDATION_INVALID_PARAMETER" in error
     assert '"ha_error_code": "invalid_format"' in error
     assert _sent(spy, "energy/save_prefs")

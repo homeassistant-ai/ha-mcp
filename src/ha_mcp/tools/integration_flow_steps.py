@@ -18,6 +18,7 @@ the component (an app or standalone server on a Home Assistant without it)
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from typing import Any, NoReturn
 
 from .._vendor.fastmcp.exceptions import ToolError
@@ -94,6 +95,7 @@ class _ComponentRoute:
         self._client = client
         self._target = target
         self.warnings: list[str] = []
+        self.hidden_answers: list[str] = []
 
     @property
     def _kind(self) -> str:
@@ -118,6 +120,7 @@ class _ComponentRoute:
         ``ask_component``, which answers ``None`` for a command it could not
         send: a write must keep why (a refused token stays an auth error)."""
         flow_id = params.get("flow_id")
+        self.hidden_answers = []
         try:
             result: dict[str, Any] = await self._client.run_ws_command(
                 {
@@ -137,6 +140,7 @@ class _ComponentRoute:
                 [_FAILED_IN_HOME_ASSISTANT],
                 code=ErrorCode.SERVICE_CALL_FAILED,
             )
+        self.hidden_answers = list(result.get("hidden_answers") or [])
         if not result.get("ok"):
             error = result.get("error")
             error = error if isinstance(error, dict) else {}
@@ -267,6 +271,44 @@ def _submission(
     return form_submission(fields, values, keep_shown=target.edits_existing)
 
 
+def _named_fields(fields: Any) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Each form field with its name, a section's own as ``section.field``."""
+    for field in fields or []:
+        yield field["name"], field
+        if isinstance(inner := field.get("schema"), list):
+            yield from ((f"{field['name']}.{f['name']}", f) for f in inner)
+
+
+def _hidden_warnings(
+    step: dict[str, Any], values: dict[str, Any], hidden: list[str]
+) -> list[str]:
+    """Names the caller's own ``values`` for ``step`` that Core left out
+    (``hidden``), with the condition Core shows each field under."""
+    given = {
+        *values,
+        *(
+            f"{name}.{inner}"
+            for name, value in values.items()
+            if isinstance(value, dict)
+            for inner in value
+        ),
+    }
+    ignored = [name for name in hidden if name in given]
+    if not ignored:
+        return []
+    shown_when = {
+        name: field["visible"]
+        for name, field in _named_fields(_form_fields(step))
+        if name in ignored and "visible" in field
+    }
+    return [
+        (
+            f"Home Assistant left out {', '.join(ignored)}, hidden on the form for "
+            f"the other answers. Shown when: {json.dumps(shown_when)}"
+        )
+    ]
+
+
 def _judged(target: FlowTarget, outcome: FlowOutcome) -> FlowOutcome:
     if ends_in_error(target, outcome):
         raise_flow_abort(outcome.step)
@@ -292,31 +334,35 @@ _FAILED_IN_HOME_ASSISTANT = (
 
 
 def _raise_with_progress(
-    refused: ToolError, *, applied: int, step: dict[str, Any]
+    refused: ToolError, *, applied: int, step: dict[str, Any], warnings: list[str]
 ) -> NoReturn:
-    """Re-raise a refusal met after earlier answers of the same call went
-    through, saying how many did and which step the refused one was sent to:
+    """Re-raise a refusal, with ``warnings`` about the answers so far, the
+    refused one included. Met after earlier answers of the same call went
+    through, it says how many did and which step the refused one was sent to:
     a caller resending the whole list would answer that step with its first
     answer."""
     try:
         body = json.loads(str(refused))
     except ValueError:
         body = None
-    if not applied or not isinstance(body, dict) or "error" not in body:
+    if not (applied or warnings) or not isinstance(body, dict) or "error" not in body:
         raise refused
-    progress = (
-        f"The first {applied} of this call's answers were applied; the refused "
-        f"one was sent to step {step.get('step_id')!r}."
-    )
-    if body.get("flow_id"):  # Core still holds the flow.
-        progress += " With flow_id, send only the answers from that one on."
-    error = body["error"]
-    error["suggestions"] = [
-        progress,
-        *(error.get("suggestions") or [error.get("suggestion")]),
-    ]
-    error["suggestion"] = progress
-    body["answers_applied"] = applied
+    if applied:
+        progress = (
+            f"The first {applied} of this call's answers were applied; the refused "
+            f"one was sent to step {step.get('step_id')!r}."
+        )
+        if body.get("flow_id"):  # Core still holds the flow.
+            progress += " With flow_id, send only the answers from that one on."
+        error = body["error"]
+        error["suggestions"] = [
+            progress,
+            *(error.get("suggestions") or [error.get("suggestion")]),
+        ]
+        error["suggestion"] = progress
+        body["answers_applied"] = applied
+    if warnings:
+        body["warnings"] = [*warnings, *(body.get("warnings") or [])]
     raise tool_error_from_response(body) from refused
 
 
@@ -354,6 +400,7 @@ async def advance_flow(
         pending.insert(0, (menu_choice, {}))
     # Each reply names only the flows its own command opened.
     opened = list(outcome.new_flows)
+    left_out: list[str] = []
     for index, (choice, values) in enumerate(pending):
         open_id, current = outcome.flow_id, outcome.step
         if open_id is None:
@@ -364,9 +411,12 @@ async def advance_flow(
             if choice is not None:
                 outcome = await route.answer(open_id, next_step_id=choice)
             else:
-                outcome = await route.answer(
-                    open_id, user_input=_submission(target, current, values, defaults)
-                )
+                answer = _submission(target, current, values, defaults)
+                try:
+                    outcome = await route.answer(open_id, user_input=answer)
+                finally:
+                    # Also when Core refuses the answer: this can be why.
+                    left_out += _hidden_warnings(current, values, route.hidden_answers)
                 if _rejected_on_submit(outcome.step, current):
                     raise_rejected_answer(open_id, outcome.step)
             opened += [
@@ -377,9 +427,11 @@ async def advance_flow(
             _judged(target, outcome)
         except ToolError as refused:
             applied = sum(1 for kept, _ in pending[:index] if kept is None)
-            _raise_with_progress(refused, applied=applied, step=current)
+            _raise_with_progress(
+                refused, applied=applied, step=current, warnings=left_out
+            )
     outcome.new_flows = opened
-    outcome.warnings = [*route.warnings, *outcome.warnings]
+    outcome.warnings = [*route.warnings, *left_out, *outcome.warnings]
     outcome.step = redacted_step(outcome.step)
     return outcome
 

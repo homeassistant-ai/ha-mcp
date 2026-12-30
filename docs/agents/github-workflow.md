@@ -392,6 +392,9 @@ httpx). Fast Checks compare the lock with that file on every pull request
 (they warn instead when the file is unreachable). Dependabot leaves Core's
 exact runtime and integration pins to the Core update. Renovate also owns
 the bundled dependencies so that each lock update ships its regenerated wheels.
+The Z-Wave mock (`tests/zwave_mock`) is the one npm package set Renovate updates:
+Core raises the schema its Z-Wave client asks the server for, and an older mock
+then fails every Z-Wave test.
 HA-MCP pins `pydantic-monty` for the API used by `ha_manage_custom_tool`. Renovate
 and Dependabot skip this package. Changing the pin requires updating the tool
 for the target API and regenerating the bundle.

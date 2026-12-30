@@ -68,14 +68,14 @@ from .helpers import (
 from .reference_validator import validate_config_references as ref_check
 from .scene_capture import merge_captures, read_captures, report_devices
 from .scene_checks import (
-    category_problems,
     entity_form_create_problems,
     not_one_scene_warnings,
+    prune_scene_metadata,
     raise_bare_id_of_another_key,
     raise_problems,
     raise_scene_id_refusal,
     raise_scene_not_storage_error,
-    scene_body_problems,
+    scene_input_problems,
 )
 from .scene_discovery import discover_scenes
 from .scene_entity_resolution import SceneEntityResolutionMixin
@@ -832,12 +832,15 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             )
 
         raise_problems(
-            await scene_body_problems(
-                self._client, transformed_config, original_id, "python_transform"
+            await scene_input_problems(
+                self._client,
+                transformed_config,
+                original_id,
+                "python_transform",
+                category,
             )
-            + await category_problems(self._client, category)
         )
-        self._prune_scene_metadata(transformed_config, resolved_id)
+        prune_scene_metadata(transformed_config, resolved_id)
 
         # ``resolved_id`` is the storage key (write target); ``scene_id``
         # stays the caller id so a missing ``name`` defaults caller-facing
@@ -905,36 +908,6 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 del result["warnings"]
         activate = await self._reloaded_for(result, reloaded, activate)
         return result, storage_key, activate
-
-    @staticmethod
-    def _prune_scene_metadata(
-        transformed_config: dict[str, Any], resolved_id: str | None
-    ) -> None:
-        """Drop orphan ``metadata`` keys whose entity was removed by the transform."""
-        # Issue #1168 R3 blocker 5: prune orphan ``metadata`` keys
-        # whose entity was deleted by the transform (e.g. a list
-        # comprehension that filters ``entities`` doesn't touch
-        # ``metadata`` and HA keeps the orphan entries on disk).
-        # Full-replace via ``config=`` clears metadata cleanly; the
-        # transform path needs to mirror that contract.
-        metadata = transformed_config.get("metadata")
-        entities = transformed_config.get("entities")
-        # A missing or non-dict ``entities`` is left for Core to refuse.
-        if isinstance(metadata, dict) and isinstance(entities, dict):
-            pruned_keys = sorted(k for k in metadata if k not in entities)
-            if pruned_keys:
-                # Issue #1168 R5 blocker 12: a buggy transform that
-                # accidentally drops entities used to silently
-                # rewrite metadata. Surface the prune so a stray
-                # ``del entities[k]`` doesn't lose the friendly_name
-                # without trace.
-                logger.info(
-                    f"python_transform pruned {len(pruned_keys)} orphan "
-                    f"metadata key(s) from scene {resolved_id}: {pruned_keys}"
-                )
-            transformed_config["metadata"] = {
-                k: v for k, v in metadata.items() if k in entities
-            }
 
     async def _run_scene_config_replace(
         self,
@@ -1017,10 +990,14 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 )
         # These input refusals (entity-form create, missing hash, body,
         # category, captures) come in one response.
-        problems += await scene_body_problems(
-            self._client, config_dict, resolved_id, "set"
+        problems += await scene_input_problems(
+            self._client,
+            config_dict,
+            resolved_id,
+            "set",
+            effective_category,
+            captures=bool(capture_entities or capture_devices),
         )
-        problems += await category_problems(self._client, effective_category)
         captured, by_device = await read_captures(
             self._client, capture_entities or [], capture_devices or [], problems
         )

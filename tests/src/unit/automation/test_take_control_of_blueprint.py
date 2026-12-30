@@ -13,7 +13,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.components.config import view as config_view
 from homeassistant.core import HomeAssistant
 from homeassistant.util.yaml import dump
 
@@ -26,7 +25,11 @@ from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from .._card_definitions_core import real_definitions
-from .._config_dir_yaml import setup_from_configuration, write_config_files
+from .._config_dir_yaml import (
+    core_config_editor,
+    setup_from_configuration,
+    write_config_files,
+)
 from .._tool_errors import error_of
 
 _ID = "automation.motion_light_kitchen"
@@ -343,7 +346,8 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
     automation in ``automations.yaml`` after the tool's first read; without the
     tool's own hash that edit would be silently overwritten.
     """
-    load_yaml = config_view.load_yaml
+    editor = core_config_editor()
+    load_yaml = editor.load_yaml
     edited = {**_BLUEPRINT_AUTOMATION, "alias": "renamed by someone else"}
     reads: list[str] = []
 
@@ -355,7 +359,7 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
         return load_yaml(path)
 
     with (
-        patch.object(config_view, "load_yaml", read_after_another_writer),
+        patch.object(editor, "load_yaml", read_after_another_writer),
         _spy_upsert(component_core_client) as upsert,
         pytest.raises(ToolError) as exc,
     ):

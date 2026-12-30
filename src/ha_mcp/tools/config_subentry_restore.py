@@ -19,6 +19,7 @@ from .config_entry_flow import (
     _OptionsFlowProgress,
     _reject_redaction_sentinels,
     _subentry_ids,
+    flow_end,
     replay_snapshot,
     subentry_create_lock,
 )
@@ -137,7 +138,6 @@ async def restore_config_subentry(
         entry_id, config=dict(data), fixed=stored, reconfigures=True
     )
     await _walk_snapshot(client, progress, subentry_type, subentry_id, title)
-    ended = progress.current_step
     return {
         "success": True,
         "entry_id": entry_id,
@@ -146,11 +146,7 @@ async def restore_config_subentry(
         # is not known until the readback.
         "apply_status": progress.apply_status,
         # Core's abort, which a mismatched readback is explained by.
-        "flow_end": {
-            key: ended[key]
-            for key in ("reason", "description", "description_placeholders")
-            if ended.get(key) is not None
-        },
+        "flow_end": flow_end(progress.current_step),
     }
 
 

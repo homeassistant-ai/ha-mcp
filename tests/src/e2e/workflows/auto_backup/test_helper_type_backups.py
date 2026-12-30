@@ -321,10 +321,9 @@ async def test_deleted_subentry_is_backed_up_and_created_again(
             "ha_manage_backup",
             {"scope": "edits", "action": "restore", "backup_name": backup_name},
         )
-        new_id = restored["data"]["result"]["subentry_id"]
+        assert restored["data"]["result"]["restore_mode"] == "recreated", restored
         titles = await _plane_titles(mcp, entry_id)
-        assert subentry_id not in titles
-        assert titles[new_id] == _PLANE_TITLE
+        assert titles[subentry_id] == _PLANE_TITLE
         assert len(titles) == 2, titles
 
 

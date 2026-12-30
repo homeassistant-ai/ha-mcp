@@ -13,7 +13,6 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
-from homeassistant.components.config import view as config_view
 from homeassistant.core import HomeAssistant
 from homeassistant.util.yaml import dump
 
@@ -21,7 +20,11 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 
-from .._config_dir_yaml import setup_from_configuration, write_config_files
+from .._config_dir_yaml import (
+    core_config_editor,
+    setup_from_configuration,
+    write_config_files,
+)
 from .._tool_errors import error_of
 
 _SID = "notify_on_door"
@@ -178,7 +181,8 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
     tool supplies the hash the caller could not. Here another writer renames
     the script in ``scripts.yaml`` after the tool's first read.
     """
-    load_yaml = config_view.load_yaml
+    editor = core_config_editor()
+    load_yaml = editor.load_yaml
     edited = {**_BLUEPRINT_SCRIPT, "alias": "renamed by someone else"}
     reads: list[str] = []
 
@@ -190,7 +194,7 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
         return load_yaml(path)
 
     with (
-        patch.object(config_view, "load_yaml", read_after_another_writer),
+        patch.object(editor, "load_yaml", read_after_another_writer),
         _spy_upsert(component_core_client) as upsert,
         pytest.raises(ToolError) as exc,
     ):

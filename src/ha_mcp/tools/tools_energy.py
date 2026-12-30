@@ -195,7 +195,7 @@ class EnergyTools:
 
         EXAMPLES:
         - ha_manage_energy_prefs(mode="get", include_schema=True)
-        - Add a gas device after a get: ha_manage_energy_prefs(mode="set", config={"device_consumption_gas": [<existing entries>, {"stat_consumption": "sensor.boiler_gas"}]}, config_hash={"device_consumption_gas": "<its config_hash_per_key value>"})
+        - Add an entry to one of the lists a get returned: ha_manage_energy_prefs(mode="set", config={"<list>": [<existing entries>, <new entry>]}, config_hash={"<list>": "<its config_hash_per_key value>"})
         """
         if mode == "get":
             result = await get_energy_prefs(self._client)

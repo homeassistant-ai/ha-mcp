@@ -28,7 +28,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnecti
 from ha_mcp.errors import ErrorCode
 
 from .._template_helper_core import set_template_state, state_template
-from ._template_backup_core import legacy_snapshot, real_snapshot
+from ._template_backup_core import legacy_snapshot, older_snapshot, real_snapshot
 from ._template_backup_core import manager as manager
 from ._template_backup_core import settings as settings
 from ._template_backup_core import template_entry as template_entry
@@ -399,7 +399,7 @@ async def _restore_without_answer(
 ) -> None:
     """Restore a snapshot whose options flow gets no answer; nothing private
     reaches the error or the log."""
-    source = await real_snapshot(manager, template_entry)
+    source = await older_snapshot(manager, template_entry)
     await set_template_state(hass, template_entry, "current")
     with (
         caplog.at_level(logging.WARNING),

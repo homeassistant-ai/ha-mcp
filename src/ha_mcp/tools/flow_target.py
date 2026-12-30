@@ -104,6 +104,8 @@ class FlowRoute(Protocol):
     the target's."""
 
     warnings: list[str]
+    # What Core left out of the last answer, because the form hides the fields.
+    hidden_answers: list[str]
 
     async def start(self) -> FlowOutcome:
         """Open the target's flow and return its first step."""

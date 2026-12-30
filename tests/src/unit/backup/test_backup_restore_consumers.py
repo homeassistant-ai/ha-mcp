@@ -25,7 +25,12 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
-from .._backup_core import add_label, place_snapshot, snapshot_of
+from .._backup_core import (
+    add_label,
+    forget_stored_version,
+    place_snapshot,
+    snapshot_of,
+)
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import snapshot_manager as snapshot_manager
 from .._template_helper_core import (
@@ -384,17 +389,15 @@ async def test_a_restore_over_an_existing_helper_warns_that_home_assistant_was_n
 ) -> None:
     """The tool's reply points at the safety snapshot to revert with; Settings
     shows that snapshot in the result and adds no warning of its own."""
-    with watch_options_flow(component_core_client) as flow:
-        reply = await restore_through(
-            consumer,
-            component_core_client,
-            monkeypatch,
-            saved_template.snapshot.name,
-        )
+    reply = await restore_through(
+        consumer,
+        component_core_client,
+        monkeypatch,
+        saved_template.snapshot.name,
+    )
 
     assert reply.payload["success"] is True
     assert saved_template.entry.options["state"] == state_template("saved")
-    flow.submit.assert_awaited_once()
     safety = reply.payload["data"]["safety_backup"]
     assert safety in {row["name"] for row in snapshot_manager.list_snapshots()}
     if consumer == "mcp":
@@ -591,8 +594,10 @@ async def test_a_restore_refused_for_a_changed_name_says_which_field_and_changes
     saved_template: SavedTemplate,
     consumer: str,
 ) -> None:
-    """The options form does not offer the name, so a name changed since the
-    snapshot cannot be put back: the user is told so, not that it worked."""
+    """The options form does not offer the name, so a name changed since an older
+    release's snapshot cannot be put back: the user is told so, not that it
+    worked."""
+    forget_stored_version(saved_template.snapshot)
     entry = saved_template.entry
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "name": "secret-marker-changed"}
@@ -678,6 +683,7 @@ async def test_a_restore_whose_submit_gets_no_answer_names_the_safety_snapshot(
 ) -> None:
     """When the restore may or may not have landed, the user is told so and is
     given the snapshot of what was there before; nothing says it succeeded."""
+    forget_stored_version(saved_template.snapshot)
     monkeypatch.setattr(
         core_client,
         "submit_options_flow_step",

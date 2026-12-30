@@ -178,6 +178,13 @@ module = ["voluptuous", "voluptuous.*"]
 follow_imports = "skip"
 
 [[tool.mypy.overrides]]
+# Import a Core name from the module that defines it: one that only imports it
+# drops it whenever Core tidies that module. mypy does not see an alias
+# (`X = Y`), as the scene view's `PLATFORM_SCHEMA` was until 2027.1.
+module = ["homeassistant.*"]
+implicit_reexport = false
+
+[[tool.mypy.overrides]]
 # The unit and app (add-on) tests are checked against Core's real types: a
 # value Core's declared type does not allow is an error where mypy knows the
 # object's type. An untyped test and a helper returning Any are allowed
@@ -467,6 +474,9 @@ filterwarnings = [
     "ignore::ResourceWarning",
     # Core's http component keeps a plain string key on its aiohttp app.
     "ignore::aiohttp.web_exceptions.NotAppKeyWarning",
+    # A UserWarning, unlike Python's: acme, which Core imports, still names the
+    # DSA key type that cryptography 51 (Core 2027.1) deprecates.
+    "ignore:DSA is deprecated:UserWarning",
 ]
 
 [dependency-groups]

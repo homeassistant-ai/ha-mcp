@@ -124,8 +124,7 @@ def _first_statistics(hass: HomeAssistant, ids: list[str]) -> dict[str, float]:
         _first_statistic,
         get_metadata_with_session,
     )
-    from homeassistant.components.recorder.util import session_scope
-    from homeassistant.helpers.recorder import get_instance
+    from homeassistant.helpers.recorder import get_instance, session_scope
 
     with session_scope(hass=hass, read_only=True) as session:
         records = get_metadata_with_session(

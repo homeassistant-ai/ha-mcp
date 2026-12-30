@@ -19,7 +19,8 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 from homeassistant import config as conf_util
-from homeassistant.components.scene import DATA_COMPONENT, Scene
+from homeassistant.components.scene import Scene
+from homeassistant.components.scene.const import DATA_COMPONENT
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -49,6 +50,7 @@ from .._core_setup import add_test_entry
 from .._receipt_faults import at_entity_wait
 from .._switched_states import set_up_call_action
 from .._tool_errors import error_body, error_of
+from ._refused_reload import allow_refused_reload
 
 _WRITE_MODES = ("config", "python_transform")
 
@@ -868,6 +870,7 @@ async def test_a_scene_reload_core_refuses_is_reported_and_activates_nothing(
 ) -> None:
     """Another broken file keeps Core from loading the written scene: activating
     would set its previous states, and Core's own error says why."""
+    allow_refused_reload(hass)
     await _scene(hass, {"input_boolean.tv": {"state": "off"}})
     broken = HomeAssistantError("missing.yaml could not be read")
 

@@ -541,7 +541,7 @@ def _on_service_call(hass: HomeAssistant, service: str) -> asyncio.Event:
     called = asyncio.Event()
 
     @callback
-    def seen(event: Event) -> None:
+    def seen(event: Event[Any]) -> None:
         if (
             event.data.get("domain") == "ha_mcp_tools"
             and event.data.get("service") == service

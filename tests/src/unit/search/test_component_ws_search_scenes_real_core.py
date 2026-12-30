@@ -10,7 +10,8 @@ import json
 from typing import Any
 
 import pytest
-from homeassistant.components.scene import DATA_COMPONENT, Scene
+from homeassistant.components.scene import Scene
+from homeassistant.components.scene.const import DATA_COMPONENT
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo

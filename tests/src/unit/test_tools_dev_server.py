@@ -281,7 +281,7 @@ class TestRestart:
         Logged at WARNING, which Home Assistant shows for this package."""
 
         @callback
-        def drop_the_connection(event: Event) -> None:
+        def drop_the_connection(event: Event[Any]) -> None:
             if event.data["service"] == "reload_config_entry":
                 request = current_request.get()
                 assert request is not None

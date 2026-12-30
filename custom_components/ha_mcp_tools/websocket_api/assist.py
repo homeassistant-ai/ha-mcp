@@ -21,9 +21,7 @@ def _assist_should_expose(hass: HomeAssistant, entity_id: str) -> bool:
     do not hide) on any error, matching the resolver's "skip the Assist
     dimension when its data is unavailable" behaviour.
     """
-    from homeassistant.components.homeassistant.exposed_entities import (
-        DATA_EXPOSED_ENTITIES,
-    )
+    from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
 
     try:
         return bool(
@@ -47,9 +45,7 @@ def _assist_exposure_available(hass: HomeAssistant) -> bool:
     silently. Imported lazily.
     """
     try:
-        from homeassistant.components.homeassistant.exposed_entities import (
-            DATA_EXPOSED_ENTITIES,
-        )
+        from homeassistant.components.homeassistant.const import DATA_EXPOSED_ENTITIES
     except Exception:
         _LOGGER.warning("Assist exposure support import failed", exc_info=True)
         return False

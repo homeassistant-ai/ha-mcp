@@ -105,7 +105,6 @@ async def test_rotation_dispatched_before_restore_must_honor_later_pin(
     manager: bm.BackupManager,
     entry: ConfigEntry,
     monkeypatch: pytest.MonkeyPatch,
-    options_flow: AsyncMock,
 ) -> None:
     source = await _capture(manager, entry)
     await set_template_state(hass, entry, "current")
@@ -134,7 +133,6 @@ async def test_rotation_dispatched_before_restore_must_honor_later_pin(
     assert _state(manager, source.name) == state_template("saved"), (
         "pruned source name was reused for the safety backup"
     )
-    options_flow.assert_awaited_once()
     assert entry.options["state"] == state_template("saved")
 
 

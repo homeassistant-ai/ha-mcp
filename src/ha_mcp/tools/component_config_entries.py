@@ -63,6 +63,7 @@ async def fetch_config_entries(
     domain: str | None = None,
     integration_type: str | None = None,
     first_enabled: bool = False,
+    include_version: bool = False,
 ) -> ComponentEntries | None:
     """One ``config_entries`` read. Return ``None`` only for the legacy route.
 
@@ -71,6 +72,7 @@ async def fetch_config_entries(
     lists all. ``integration_type`` is Core's own type match, as the REST
     list's ``?type=``. With ``first_enabled``, the component keeps the first
     entry Core lists as enabled and not ignored and reports whether it is loaded.
+    ``include_version`` adds the version each entry is stored under, for backups.
 
     The legacy path runs when no component answers or with
     ``legacy_component_fallback`` on. By default an outdated or failing
@@ -88,6 +90,8 @@ async def fetch_config_entries(
         query["type_filter"] = [integration_type]
     if first_enabled:
         query["first_enabled"] = True
+    if include_version:
+        query["include_version"] = True
     try:
         ws = await get_websocket_client(
             url=client.base_url,

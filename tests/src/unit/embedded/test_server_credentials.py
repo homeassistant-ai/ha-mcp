@@ -12,13 +12,12 @@ from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from homeassistant.auth.const import ACCESS_TOKEN_EXPIRATION
-from homeassistant.auth.models import (
-    GROUP_ID_ADMIN,
-    TOKEN_TYPE_NORMAL,
-)
+from homeassistant.auth.const import ACCESS_TOKEN_EXPIRATION, GROUP_ID_ADMIN
 from homeassistant.auth.models import (
     TOKEN_TYPE_LONG_LIVED_ACCESS_TOKEN as LLAT,
+)
+from homeassistant.auth.models import (
+    TOKEN_TYPE_NORMAL,
 )
 from homeassistant.auth.providers.homeassistant import HassAuthProvider
 from homeassistant.core import HomeAssistant
