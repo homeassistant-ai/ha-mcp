@@ -53,20 +53,42 @@ def hide_listed_patterns(
     patterns = listed_items()[1]
     if not patterns:
         return text
-    for secret in secrets:
-        # A secret that is JSON itself is no longer found once it was parsed.
-        if secret.lstrip()[:1] in ("{", "[", '"'):
-            text = text.replace(secret, marker)
+    parsed = _json_value(text)
+    if parsed is None:
+        return _hide_in_plain_text(text, secrets, marker, patterns)
+    # A secret that is JSON itself is no longer found as text once it is parsed.
+    hidden = _hide_values(parsed, _json_secrets(tuple(secrets)), marker)
+    if hidden == marker:
+        return marker
+    hidden = scrub(hidden)
+    if hidden == parsed:
+        return text
+    return json.dumps(hidden, indent=2, ensure_ascii=False)
+
+
+def _json_value(text: str) -> Any:
+    """The object, list or string that ``text`` is as JSON, else None."""
     try:
-        parsed = json.loads(text)
+        value = json.loads(text)
     except ValueError:
-        parsed = None
-    if isinstance(parsed, (dict, list, str)):
-        hidden = scrub(parsed)
-        if hidden == parsed:
-            return text
-        return json.dumps(hidden, indent=2, ensure_ascii=False)
-    return _hide_in_plain_text(text, secrets, marker, patterns)
+        return None
+    return value if isinstance(value, (dict, list, str)) else None
+
+
+@lru_cache(maxsize=2)
+def _json_secrets(secrets: tuple[str, ...]) -> list[Any]:
+    return [value for value in map(_json_value, secrets) if value is not None]
+
+
+def _hide_values(value: Any, secrets: list[Any], marker: str) -> Any:
+    """``value`` with ``marker`` for each value in it that is one of ``secrets``."""
+    if value in secrets:
+        return marker
+    if isinstance(value, dict):
+        return {k: _hide_values(v, secrets, marker) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_hide_values(item, secrets, marker) for item in value]
+    return value
 
 
 def _hide_in_plain_text(

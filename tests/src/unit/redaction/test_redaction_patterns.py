@@ -148,11 +148,20 @@ async def test_a_pattern_hides_what_its_star_stands_for(
             '{"url":"https://a:b@host","private":"value"}',
             "<redacted>",
         ),
+        (
+            '{"token":"secret-token"}',
+            'password="*"',
+            '{"nested":{"token":"secret-token"},"note":"password=\\"abc\\""}',
+            json.dumps(
+                {"nested": "<redacted>", "note": 'password="<redacted>"'}, indent=2
+            ),
+        ),
     ],
     ids=[
         "a match inside the secret",
         "the secret inside the pattern",
         "a match inside a secret that is JSON",
+        "a match beside a secret that is JSON",
     ],
 )
 async def test_a_known_secret_and_a_pattern_do_not_uncover_each_other(
@@ -177,6 +186,27 @@ async def test_a_known_secret_and_a_pattern_do_not_uncover_each_other(
 
     assert structured["data"]["attributes"]["note"] == shown
     assert text["data"]["attributes"]["note"] == shown
+
+
+async def test_the_longer_of_two_overlapping_secrets_is_hidden_beside_a_pattern(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    inner = '{"key":"value"}'
+    register_known_secret_values([inner, f"prefix{inner}suffix"])
+    hass.states.async_set("sensor.front", "on", {"note": f"x prefix{inner}suffix y"})
+
+    text, structured = await _call(
+        core_client,
+        monkeypatch,
+        "ha_get_state",
+        {"entity_id": "sensor.front"},
+        keys=URL_CREDENTIALS,
+    )
+
+    assert structured["data"]["attributes"]["note"] == "x <redacted> y"
+    assert text["data"]["attributes"]["note"] == "x <redacted> y"
 
 
 async def test_a_pattern_does_nothing_while_redaction_is_off(
