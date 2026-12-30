@@ -269,6 +269,20 @@ class TestValidate:
         _expect(repo, english, translated, accepted=accepted)
 
     @pytest.mark.parametrize(
+        ("translated", "accepted"),
+        [
+            ("\u05d1-claude_desktop_config.json", True),
+            ("\u05d1-other.json \u05d5-claude_desktop_config.json", False),
+        ],
+    )
+    def test_a_hebrew_prefix_is_not_part_of_the_file_name(
+        self, repo: LocaleRepo, translated: str, accepted: bool
+    ) -> None:
+        """Hebrew hyphenates "in" onto a Latin name. Read as a file called
+        "-claude_desktop_config.json", it kept Locale Sync red every day."""
+        _expect(repo, "in claude_desktop_config.json", translated, accepted=accepted)
+
+    @pytest.mark.parametrize(
         ("english", "translated"),
         [
             ("from <code>127.0.0.1</code>", "von <code>127.0.0.1</code>"),
