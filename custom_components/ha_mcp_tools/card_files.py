@@ -14,7 +14,7 @@ import json
 import logging
 import re
 from abc import abstractmethod
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from functools import partial
 from pathlib import Path
 
@@ -66,7 +66,20 @@ _EXPORT = re.compile(
     r"\s++(?=(?:async\s++)?(?:const|let|var|class|function)\b[\s*]*+"
     r"(?P<declared>[\w$]++)))"
 )
-_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.DOTALL)
+_COMMENTS = r"//[^\n]*+|/\*(?:[^*]|\*(?!/))*+(?:\*/)?"
+_COMMENT = re.compile(_COMMENTS)
+# What ``_keywords`` goes by: a comment, a string or a regular expression is read
+# over in one. A ``/`` starts the last where a value can stand.
+_TOKEN = re.compile(
+    rf"{_COMMENTS}|"
+    r""""(?:[^"\\\n]|\\.)*+"?|'(?:[^'\\\n]|\\.)*+'?|"""
+    r"(?:[(,=:\[!&|?;+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else|void)\b)\s*+"
+    r"/(?![*/])(?:[^/\\\[\n]|\\.|\[(?:[^\]\\\n]|\\.)*+\])++/|"
+    r"(?<![\w$.])(?P<keyword>import|export)(?![\w$])|[{}`]",
+    re.DOTALL,
+)
+# The text of a template, up to its end or to a value in it.
+_TEMPLATE = re.compile(r"(?:[^`\\$]|\\.|\$(?!\{))*+(?:`|(?P<value>\$\{))?", re.DOTALL)
 _DEFAULT = "__default"
 
 
@@ -96,17 +109,6 @@ def _throw(why: str) -> str:
     return f"throw new SyntaxError({json.dumps(why)});"
 
 
-def _is_statement(match: re.Match[str]) -> bool:
-    """Whether the match stands where a statement can: not in a string or in a
-    comment, whose file a browser does not load."""
-    text, start = match.string, match.start()
-    if text.rfind("/*", 0, start) > text.rfind("*/", 0, start):
-        return False
-    before = text[text.rfind("\n", 0, start) + 1 : start].strip()
-    ends = before.endswith((";", "}", "*/")) and not before.startswith("//")
-    return not before or ends
-
-
 def _name(path: Path) -> str:
     return json.dumps(str(path))
 
@@ -116,30 +118,44 @@ def _loaded(path: Path) -> str:
     return f"__files[{_name(path)}]"
 
 
-def _exports(text: str) -> tuple[str, dict[str, str]]:
-    """``text`` without its exports, and what each exported name is in it."""
-    # What looks like a comment can follow a string that holds ``/*``, so that is
-    # read too, below the exports that are none.
-    found: dict[bool, dict[str, str]] = {False: {}, True: {}}
+def _keywords(text: str) -> Iterator[int]:
+    """Where each ``import`` and ``export`` of the code itself stands: not one in
+    a comment, a string, a template or a regular expression."""
+    end = depth = 0
+    values: list[int] = []  # the depth of each template value being read
+    while token := _TOKEN.search(text, end):
+        end = token.end()
+        if token["keyword"]:
+            yield token.start()
+        elif token[0] == "{":
+            depth += 1
+        elif token[0] == "`" or (token[0] == "}" and values and values[-1] == depth):
+            if token[0] == "}":
+                values.pop()
+            if template := _TEMPLATE.match(text, end):
+                end = template.end()
+                if template["value"]:
+                    values.append(depth)
+        elif token[0] == "}":
+            depth -= 1
 
-    def replace(match: re.Match[str]) -> str:
-        exports = found[_is_statement(match)]
-        if match["default"]:
-            exports["default"] = match["named"] or _DEFAULT
-            if match["unnamed"]:  # stays a declaration, which needs no ``;``
-                return f"{match['unnamed']} {_DEFAULT} "
-            return "" if match["named"] else f"const {_DEFAULT} ="
-        if match["declared"]:
-            exports[match["declared"]] = match["declared"]
-        exports.update((name, own) for own, name in _pairs(match["names"] or ""))
-        return ""
 
-    return _EXPORT.sub(replace, text), found[False] | found[True]
+def _export(exports: dict[str, str], match: re.Match[str]) -> str:
+    """The text without its ``export``, and in ``exports`` what each exported
+    name is in it."""
+    if match["default"]:
+        exports["default"] = match["named"] or _DEFAULT
+        if match["unnamed"]:  # stays a declaration, which needs no ``;``
+            return f"{match['unnamed']} {_DEFAULT} "
+        return "" if match["named"] else f"const {_DEFAULT} ="
+    if match["declared"]:
+        exports[match["declared"]] = match["declared"]
+    exports.update((name, own) for own, name in _pairs(match["names"] or ""))
+    return ""
 
 
 def _returned(exports: dict[str, str]) -> str:
-    """The exports as an importer reads them: each when it is used, so that one
-    found in a comment, which names nothing, does no harm."""
+    """The exports as ``import * as`` reads them: each when it is used."""
     names = (f"get {name}() {{ return {own}; }}" for name, own in exports.items())
     return f"{{ {', '.join(names)} }}"
 
@@ -153,9 +169,9 @@ class CardFiles:
         self._limit = self._left = limit
         # The modification time of every file read or looked for.
         self.read: dict[Path, float | None] = {}
-        # What each file exports that the page ran or this source holds, and the
-        # folder of its card.
-        self._exported: dict[Path, set[str]] = {}
+        # What each file exports that the page ran or this source holds, by name
+        # with where the page has it, and the folder of its card.
+        self._exported: dict[Path, dict[str, str]] = {}
         self._folders: dict[Path, Path] = {}
         # For the source being made: the files in it, those the page ran before
         # that it still has to wait for, and its text so far.
@@ -163,9 +179,11 @@ class CardFiles:
         self._ran: set[Path] = set()
         self._parts: list[str] = []
         # Per file, what stands before its text to read its imports, and what it
-        # exports from others: each name, and where the page has it.
+        # exports from others, by name and by ``export *`` (``None``: a name two
+        # of them have).
         self._bindings: dict[Path, list[str]] = {}
         self._passed_on: dict[Path, dict[str, str]] = {}
+        self._stars: dict[Path, dict[str, str | None]] = {}
 
     def source(self, path: Path, module: bool, ran: Iterable[str] = ()) -> str:
         """The source to load for the card file ``path``: a module that imports
@@ -181,12 +199,10 @@ class CardFiles:
             return f"await __runs[{_name(file)}];"
         self._folders[file] = file.parent
         # Another file may import the card's own, which runs once like any other.
-        text, exports = _exports(self._linked(file, self._read(path)))
-        exports = self._passed_on[file] | exports
-        self._exported[file] = set(exports)
+        text, returned = self._linked(file, self._read(path))
         self._parts.append(
             f"__runs[{_name(file)}] = Promise.resolve();\n{text}\n"
-            f";{_loaded(file)} = {_returned(exports)};"
+            f";{_loaded(file)} = {returned};"
         )
         return "".join(self._parts)
 
@@ -227,15 +243,32 @@ class CardFiles:
         self._folders.setdefault(found, folder)
         return found if found.is_file() else None
 
-    def _linked(self, path: Path, text: str) -> str:
+    def _linked(self, path: Path, text: str) -> tuple[str, str]:
         """``text`` with its imports read, before anything else in it as in a
-        browser, from the files joined for them. One that names no file of the
-        card stays as it is; one that cannot be served throws."""
+        browser, from the files joined for them, and the object of its exports.
+        An import that names no file of the card stays as it is; one that cannot
+        be served throws."""
         self._joining.add(path)
-        self._bindings[path], self._passed_on[path] = [], {}
-        text = _IMPORT.sub(partial(self._import, path), text)
-        text = _IMPORT_LATER.sub(partial(self._import_later, path), text)
-        return "".join([*self._bindings[path], text])
+        self._bindings[path], self._passed_on[path], self._stars[path] = [], {}, {}
+        own: dict[str, str] = {}
+        steps = (
+            (_IMPORT, partial(self._import, path)),
+            (_IMPORT_LATER, partial(self._import_later, path)),
+            (_EXPORT, partial(_export, own)),
+        )
+        parts, end = [], 0
+        for start in _keywords(text):
+            for pattern, replace in steps:
+                if match := pattern.match(text, start):
+                    parts += [text[end:start], replace(match)]
+                    end = match.end()
+                    break
+        # What another file has counts only where no export of its own does.
+        others = {n: e for n, e in self._stars[path].items() if e is not None}
+        others |= self._passed_on[path]
+        self._exported[path] = others | {n: f"{_loaded(path)}.{n}" for n in own}
+        linked = "".join([*self._bindings[path], *parts, text[end:]])
+        return linked, _returned(others | own)
 
     def _have(self, path: Path) -> None:
         """Have the source hold ``path``, or wait for it where the page ran it."""
@@ -247,7 +280,7 @@ class CardFiles:
             self._join(path)
 
     def _import(self, path: Path, match: re.Match[str]) -> str:
-        found = self._find(path, match["source"]) if _is_statement(match) else None
+        found = self._find(path, match["source"])
         if found is None:
             return match[0]
         taken = _pairs(match["names"] or "")
@@ -257,7 +290,7 @@ class CardFiles:
         exports = self._exported.get(found)
         if exports is None:
             binding = _throw(f"{match['source']} imports this file")
-        elif missing := sorted({name for name, _ in taken} - exports):
+        elif missing := sorted({name for name, _ in taken} - exports.keys()):
             binding = _throw(f"no export {missing} found in {match['source']}")
         elif match["keyword"] == "export":
             self._pass_on(path, found, match, taken)
@@ -277,33 +310,30 @@ class CardFiles:
         match: re.Match[str],
         taken: list[tuple[str, str]],
     ) -> None:
-        """Keep in ``_passed_on`` what ``path`` exports from ``found``."""
-        passed_on = self._passed_on[path]
+        """Keep what ``path`` exports from ``found``."""
+        exported, stars = self._exported[found], self._stars[path]
         if match["all"]:
-            passed_on[match["all"]] = _loaded(found)
+            self._passed_on[path][match["all"]] = _loaded(found)
         elif match["names"] is None:
-            # Any other export of the same name wins.
-            for name in sorted(self._exported[found] - {"default"}):
-                passed_on.setdefault(name, f"{_loaded(found)}.{name}")
-        passed_on.update((own, f"{_loaded(found)}.{name}") for name, own in taken)
+            for name, where in exported.items():
+                if name != "default":
+                    # Two files that each have the name: ``path`` has none.
+                    same = stars.get(name, where) == where
+                    stars[name] = where if same else None
+        self._passed_on[path].update((own, exported[name]) for name, own in taken)
 
     def _import_later(self, path: Path, match: re.Match[str]) -> str:
         found = self._find(path, match["source"])
         if found is None:
             return match[0]
-        # In the quotes the card used: the text may be part of a string.
-        quote = match["quote"]
-        file = str(found).replace("\\", "\\\\").replace(quote, "\\" + quote)
-        return f"__import({quote}{file}{quote})"
+        return f"__import({_name(found)})"
 
     def _join(self, path: Path) -> None:
-        body, exports = _exports(self._linked(path, self._read(path)))
-        exports = self._passed_on[path] | exports
+        body, returned = self._linked(path, self._read(path))
         self._parts.append(
             f"await __run({_name(path)}, async () => {{ {body}\n"
-            f"return {_returned(exports)}; }});\n"
+            f"return {returned}; }});\n"
         )
-        self._exported[path] = set(exports)
 
 
 class CardFileRuntime(JsRuntime):

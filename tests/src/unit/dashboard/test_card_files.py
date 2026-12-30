@@ -92,7 +92,7 @@ def test_a_card_written_as_several_files_is_checked(
         encoding="utf-8",
     )
     (tmp_path / "named.js").write_text(
-        "export default class Named { static word = 'named'; }\n"
+        "const type = 'image/*'; export default class Named { static word = 'named'; }\n"
         "Named.word += ' itself';\nexport let later = 'early';\nlater = 'late';\n"
         "// export default old;\n/* export { gone as later } */\n",
         encoding="utf-8",
@@ -124,14 +124,18 @@ def test_text_that_looks_like_an_import_loads_no_file(
         tmp_path,
         "// import './old.js';\nlet a; // import './old.js';\n"
         "/* no longer:\nimport './old.js';\n*/\n"
-        "const texts = [\"import './old.js'\", \"import('./old.js')\"];",
-        "'the card' + (globalThis.loaded || '') + texts.length",
+        "const texts = [\"import './old.js'\", \"import('./old.js')\"];\n"
+        "const usage = `\nimport './old.js';\n`;\n"
+        "texts.push(usage, /`/, 4 / 2 / 1);\n"
+        "import { word } from './word.js';",
+        "word + (globalThis.loaded || '') + texts.length",
     )
+    (tmp_path / "word.js").write_text("export const word = 'the card';", "utf-8")
 
     page_cards.refresh([entry], {entry})
 
     [notice] = definitions.validate(SPLIT, page_cards)
-    assert notice.endswith("the card2")
+    assert notice.endswith("the card5")
 
 
 @pytest.mark.usefixtures("fresh_card_state")
@@ -286,6 +290,30 @@ def test_a_card_whose_file_only_passes_on_another_is_checked(
 
     [notice] = definitions.validate(SPLIT, page_cards)
     assert "d,a,a,own,a" in notice
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_name_two_files_pass_on_is_none(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A browser gives a card that looks for it nothing; here it got one of the
+    two. A name that comes from one file by two ways stays."""
+    (tmp_path / "one.js").write_text("export const a = 1, x = 1;", "utf-8")
+    (tmp_path / "two.js").write_text("export const a = 2;", "utf-8")
+    (tmp_path / "way.js").write_text("export { b } from './three.js';", "utf-8")
+    (tmp_path / "three.js").write_text("export const b = 3;", "utf-8")
+    (tmp_path / "all.js").write_text(
+        "".join(f"export * from './{n}.js';" for n in ("one", "two", "way", "three")),
+        encoding="utf-8",
+    )
+    entry = _written_card(
+        tmp_path, "import * as all from './all.js';", "Object.keys(all).join()"
+    )
+
+    page_cards.refresh([entry], {entry})
+
+    [notice] = definitions.validate(SPLIT, page_cards)
+    assert notice.endswith(": b")
 
 
 def _card_with_an_editor(
