@@ -33,6 +33,7 @@ from .card_files import (
     CardFileRuntime,
     CardFiles,
     SourceTooLarge,
+    mtime,
     unchanged,
 )
 from .card_runtime import SPARE_MEMORY, compiled_size
@@ -349,14 +350,14 @@ class CustomCards(RuntimeHolder):
 
     def __init__(self, dom: str) -> None:
         self._dom = dom
-        # Each resource's sandbox, with the modification time of every file it
-        # was made from or looked for.
+        # Each resource's sandbox (``None``: closed, or its file did not load), with
+        # the modification time of every file it was made from or looked for.
         self._bundles: dict[
             Path, tuple[dict[Path, float | None], CardBundle | None]
         ] = {}
+        # The tags and the cards each file that loaded defines.
+        self._defined: dict[Path, tuple[list[str], list[dict[str, Any]]]] = {}
         self._modules: set[Path] = set()
-        self._extras: set[Path] = set()
-        self._capacity_skipped: set[Path] = set()
         self._budget_deferred: set[Path] = set()
         self._refresh_deadline: float | None = None
         self._card_types: list[dict[str, Any]] = []
@@ -373,28 +374,28 @@ class CustomCards(RuntimeHolder):
         files: list[Path],
         modules: set[Path] | None = None,
         unsupported: list[dict[str, str]] | None = None,
-        extras: set[Path] | None = None,
+        inspect: bool = True,
     ) -> None:
-        """Load new or changed resource files; drop removed ones.
+        """Take the resource files, and drop removed ones. With ``inspect``, find
+        out what each new or changed one defines: a save needs only the page.
 
         ``unsupported``: the resources no file can be read for (``resource``,
-        ``reason``). ``extras``: the files only the frontend's extra modules
-        name; a dashboard resource takes a describe sandbox from them."""
+        ``reason``)."""
         # Readers retain a runtime until their native call finishes. Replacement
         # must wait, then dispose it before its heap reservation can be reused.
         with self._using():
             self._refresh_deadline = time.monotonic() + _REFRESH_SECONDS
             self._files = list(files)
-            self._extras = set(extras or ())
             self._unsupported = list(unsupported or [])
             try:
-                self._refresh(files, modules)
+                self._drop_stale(files, modules or set())
+                if inspect:
+                    self._inspect(files)
             finally:
                 self._card_types = [
                     {**card, "type": f"custom:{card['type']}"}
-                    for _, bundle in self._bundles.values()
-                    if bundle is not None
-                    for card in bundle.cards
+                    for _, cards in self._defined.values()
+                    for card in cards
                     if isinstance(card.get("type"), str)
                 ]
                 self._refresh_deadline = None
@@ -410,50 +411,45 @@ class CustomCards(RuntimeHolder):
                     "resources": resources,
                 }
 
-    def _drop(self, path: Path) -> None:
-        removed = self._bundles.pop(path, None)
-        if removed is not None and removed[1] is not None:
-            removed[1].close()
+    def _close_sandbox(self, path: Path) -> None:
+        """What its file defines, or that it did not load, stays known."""
+        read, bundle = self._bundles[path]
+        if bundle is not None:
+            bundle.close()
+            self._bundles[path] = (read, None)
 
-    def _refresh(self, files: list[Path], modules: set[Path] | None) -> None:
-        assert self._refresh_deadline is not None
-        module_paths = modules or set()
-        for changed in self._modules ^ module_paths:
-            self._drop(changed)
-        self._modules = set(module_paths)
-        self._capacity_skipped.intersection_update(files)
+    def _drop(self, path: Path) -> None:
+        if path in self._bundles:
+            self._close_sandbox(path)
+            del self._bundles[path]
+        self._defined.pop(path, None)
+
+    def _drop_stale(self, files: list[Path], modules: set[Path]) -> None:
+        for path in (self._modules ^ modules) | (set(self._bundles) - set(files)):
+            self._drop(path)
+        self._modules = set(modules)
         self._budget_deferred.intersection_update(files)
         self._skipped = {p: r for p, r in self._skipped.items() if p in files}
-        for gone in set(self._bundles) - set(files):
-            self._drop(gone)
+
+    def _inspect(self, files: list[Path]) -> None:
+        assert self._refresh_deadline is not None
         attempted = 0
         for path in sorted(files, key=lambda p: p not in self._budget_deferred):
             if time.monotonic() >= self._refresh_deadline:
                 if path not in self._bundles:
                     self._skipped[path] = "refresh budget; awaiting a later request"
                 continue
-            try:
-                stat = path.stat()
-            except OSError:
+            if mtime(path) is None:
                 self._drop(path)
-                self._capacity_skipped.discard(path)
                 self._budget_deferred.discard(path)
                 self._skipped[path] = "resource file is missing or unreadable"
                 continue
-            if (
-                path in self._bundles
-                and unchanged(self._bundles[path][0])
-                and path not in self._capacity_skipped
-            ):
+            if path in self._bundles and unchanged(self._bundles[path][0]):
                 continue
             self._drop(path)
             self._budget_deferred.discard(path)
-            card_files = CardFiles(MAX_SOURCE_BYTES)
-            card_files.read[path] = stat.st_mtime
-            self._bundles[path] = (
-                card_files.read,
-                self._load(path, stat.st_size, card_files),
-            )
+            if bundle := self._open(path):
+                self._defined[path] = (bundle.tags, bundle.cards)
             if (
                 attempted
                 and self._bundles[path][1] is None
@@ -466,33 +462,23 @@ class CustomCards(RuntimeHolder):
                 self._skipped[path] = "refresh budget; awaiting a later request"
             attempted += 1
 
-    def _load(self, path: Path, size: int, files: CardFiles) -> CardBundle | None:
-        self._capacity_skipped.discard(path)
+    def _open(self, path: Path) -> CardBundle | None:
+        """The file's sandbox, as the last of those that are open."""
+        read, bundle = self._bundles.pop(path, ({}, None))
+        if bundle is None:
+            files = CardFiles(MAX_SOURCE_BYTES)
+            files.read[path] = mtime(path)
+            read, bundle = files.read, self._load(path, files)
+        self._bundles[path] = (read, bundle)
+        return bundle
+
+    def _load(self, path: Path, files: CardFiles) -> CardBundle | None:
         self._skipped.pop(path, None)
-        # Reserve what each sandbox may hold once its file is loaded. Its limit
-        # is ``SPARE_MEMORY`` higher, for what the card compiles later.
-        reserved = sum(
-            BUNDLE_MEMORY for _, b in self._bundles.values() if b is not None
-        )
-        if size > MAX_SOURCE_BYTES:
-            self._skipped[path] = "source size limit"
-            _LOGGER.debug("Custom card bundle %s skipped: source size cap", path)
-            return None
-        if reserved + BUNDLE_MEMORY > TOTAL_MEMORY and path not in self._extras:
-            # The describe sandboxes are for the dashboard's own card files: a
-            # dashboard resource takes the sandbox of an extra module.
-            for extra in self._extras:
-                if self._bundles.get(extra, (0.0, None))[1] is not None:
-                    self._drop(extra)
-                    self._capacity_skipped.add(extra)
-                    self._skipped[extra] = "memory limit"
-                    reserved -= BUNDLE_MEMORY
-                    break
-        if reserved + BUNDLE_MEMORY > TOTAL_MEMORY:
-            self._capacity_skipped.add(path)
-            self._skipped[path] = "memory limit"
-            _LOGGER.debug("Custom card bundle %s skipped: memory cap", path)
-            return None
+        # Count each sandbox as what it may hold once its file is loaded. Its
+        # limit is ``SPARE_MEMORY`` higher, for what the card compiles later.
+        kept = [p for p, (_, bundle) in self._bundles.items() if bundle is not None]
+        for oldest in kept[: max(0, len(kept) + 1 - TOTAL_MEMORY // BUNDLE_MEMORY)]:
+            self._close_sandbox(oldest)
         self._make_room()
         try:
             return CardBundle(
@@ -511,12 +497,6 @@ class CustomCards(RuntimeHolder):
             self._skipped[path] = "bundle could not run in the inspection sandbox"
             _LOGGER.debug("Custom card bundle %s did not load", path, exc_info=True)
             return None
-
-    def _owner(self, tag: str) -> tuple[Path, CardBundle] | None:
-        for path, (_, bundle) in self._bundles.items():
-            if bundle is not None and tag in bundle.tags:
-                return path, bundle
-        return None
 
     def check_cards(
         self,
@@ -594,11 +574,8 @@ class CustomCards(RuntimeHolder):
         return self._page is not None or any(bundle for _, bundle in bundles)
 
     def _close_runtimes(self) -> None:
-        # A file that did not load holds no runtime; that it did not is kept, or
-        # the next use would run it again.
-        for path, (_, bundle) in list(self._bundles.items()):
-            if bundle is not None:
-                self._drop(path)
+        for path in self._bundles:
+            self._close_sandbox(path)
         self._close_page()
 
     def _close_page(self) -> None:
@@ -620,15 +597,14 @@ class CustomCards(RuntimeHolder):
 
     def describe(self, tag: str) -> dict[str, Any] | None:
         with self._using():
-            owner = self._owner(tag)
-            if owner is None:
+            path = next((p for p, d in self._defined.items() if tag in d[0]), None)
+            if path is None or (bundle := self._open(path)) is None:
                 return None
-            path, bundle = owner
             listed = next((c for c in bundle.cards if c.get("type") == tag), {})
             fields = bundle.form(tag)
             if bundle.allocated > BUNDLE_MEMORY:
                 # What editors leave behind: the next use makes it again.
-                self._drop(path)
+                self._close_sandbox(path)
             result = {
                 "type": f"custom:{tag}",
                 "name": listed.get("name"),
@@ -642,17 +618,18 @@ class CustomCards(RuntimeHolder):
 
 _custom: CustomCards | None = None
 _REFRESH_LOCK = asyncio.Lock()
-_refresh_task: asyncio.Task[CustomCards | None] | None = None
+# The refresh that is running, one that inspects the files and one that does not.
+_refresh_tasks: dict[bool, asyncio.Task[CustomCards | None]] = {}
 _resource_error: str | None = None
 
 
 def reset_custom_cards_state() -> None:
     """Clear the process cache between isolated component lifecycles."""
-    global _custom, _refresh_task, _resource_error
+    global _custom, _resource_error
     if _custom is not None:
         _custom.close()
     _custom = None
-    _refresh_task = None
+    _refresh_tasks.clear()
     _resource_error = None
 
 
@@ -662,7 +639,7 @@ def custom_load_status(custom: CustomCards | None) -> dict[str, Any]:
         if custom is not None
         else {"state": "unavailable", "resources": []}
     )
-    if _refresh_task is not None and not _refresh_task.done():
+    if any(not task.done() for task in _refresh_tasks.values()):
         status["state"] = "loading"
     elif _resource_error:
         status.update(state="unavailable", reason=_resource_error)
@@ -682,25 +659,23 @@ async def _async_dom(hass: HomeAssistant) -> str | None:
 
 async def _async_resource_files(
     hass: HomeAssistant,
-) -> tuple[dict[Path, bool], list[dict[str, str]], set[Path]]:
+) -> tuple[dict[Path, bool], list[dict[str, str]]]:
     """The files of the frontend's extra modules (``extra_module_url``, which
     the browser loads first) and of the dashboard resources, with whether each
-    is a module; the resources no file is read for; and which of the files
-    only the extra modules name."""
+    is a module; and the resources no file is read for."""
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     from .websocket_api.dashboards import _lovelace_container
 
     extra = hass.data.get(DATA_EXTRA_MODULE_URL)
     items: list[dict[str, Any]] = [
-        {"type": "module", "url": url, "extra": True}
-        for url in sorted(extra.urls if extra else [])
+        {"type": "module", "url": url} for url in sorted(extra.urls if extra else [])
     ]
     resources = getattr(_lovelace_container(hass), "resources", None)
     if resources is not None:
         await resources.async_get_info()  # loads a storage collection on first use
         items.extend(resources.async_items() or [])
-    found: tuple[dict[Path, bool], list[dict[str, str]], set[Path]]
+    found: tuple[dict[Path, bool], list[dict[str, str]]]
     found = await hass.async_add_executor_job(
         _resource_files, Path(hass.config.config_dir), items
     )
@@ -709,17 +684,14 @@ async def _async_resource_files(
 
 def _resource_files(
     config_dir: Path, items: list[dict[str, Any]]
-) -> tuple[dict[Path, bool], list[dict[str, str]], set[Path]]:
+) -> tuple[dict[Path, bool], list[dict[str, str]]]:
     """Resolve paths off the event loop, including symlink/filesystem checks."""
     files: dict[Path, bool] = {}
     unsupported: list[dict[str, str]] = []
-    extras: set[Path] = set()
     for item in items:
         if item.get("type") in ("module", "js") and isinstance(item.get("url"), str):
             if (path := resource_path(config_dir, item["url"])) is not None:
                 files.setdefault(path, item["type"] == "module")
-                # A file the dashboard's resources name too is a resource.
-                (extras.add if item.get("extra") else extras.discard)(path)
             else:
                 unsupported.append(
                     {
@@ -727,32 +699,35 @@ def _resource_files(
                         "reason": "only local JavaScript resources can be inspected",
                     }
                 )
-    return files, unsupported, extras
+    return files, unsupported
 
 
 async def async_get_custom_cards(
-    hass: HomeAssistant, timeout: float | None = None
+    hass: HomeAssistant, timeout: float | None = None, inspect: bool = True
 ) -> CustomCards | None:
     """Current resources, retaining published metadata during a slow refresh.
+    ``inspect``: also what each file defines (``CustomCards.refresh``).
 
     Callers share a refresh that outlives their timeout instead of queuing more.
     """
-    global _refresh_task
-    if _refresh_task is None or _refresh_task.done():
-        _refresh_task = hass.async_create_background_task(
-            async_refresh_custom_cards(hass), "ha_mcp_tools custom cards"
+    task = _refresh_tasks.get(inspect)
+    if task is None or task.done():
+        task = _refresh_tasks[inspect] = hass.async_create_background_task(
+            async_refresh_custom_cards(hass, inspect), "ha_mcp_tools custom cards"
         )
     try:
-        return await asyncio.wait_for(asyncio.shield(_refresh_task), timeout)
+        return await asyncio.wait_for(asyncio.shield(task), timeout)
     except TimeoutError:
         return _custom
 
 
-async def async_refresh_custom_cards(hass: HomeAssistant) -> CustomCards | None:
+async def async_refresh_custom_cards(
+    hass: HomeAssistant, inspect: bool = True
+) -> CustomCards | None:
     global _custom, _resource_error
     async with _REFRESH_LOCK:
         try:
-            files, unsupported, extras = await _async_resource_files(hass)
+            files, unsupported = await _async_resource_files(hass)
             _resource_error = None
             if _custom is None:
                 dom = await _async_dom(hass)
@@ -768,7 +743,7 @@ async def async_refresh_custom_cards(hass: HomeAssistant) -> CustomCards | None:
                 list(files),
                 {path for path, module in files.items() if module},
                 unsupported,
-                extras,
+                inspect,
             )
         except Exception:
             _resource_error = "dashboard resources could not be inspected"

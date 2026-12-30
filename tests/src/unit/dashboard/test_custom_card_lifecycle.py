@@ -103,7 +103,7 @@ async def test_timed_out_callers_share_one_background_refresh(
     release = asyncio.Event()
     result = object()
 
-    async def refresh(hass: HomeAssistant) -> object:
+    async def refresh(hass: HomeAssistant, inspect: bool) -> object:
         await release.wait()
         return result
 

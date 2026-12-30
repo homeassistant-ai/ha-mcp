@@ -1,6 +1,5 @@
 """What the dashboard page gives the cards it checks, beyond the frontend's
-card creation: Home Assistant's states, a browser's console, and room in the
-describe sandboxes for the dashboard's own card files (#3407).
+card creation: Home Assistant's states and a browser's console (#3407).
 """
 
 from __future__ import annotations
@@ -16,21 +15,15 @@ from custom_components.ha_mcp_tools import card_runtime
 
 from .._card_definitions_core import (
     CardIndex,
-    InstallCustomCard,
-    card_file,
     card_source,
     cc,
     cd,
     not_in_the_editor,
 )
 from .._card_definitions_core import card_index as card_index
-from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
-from .._card_definitions_core import installed_custom_card as installed_custom_card
 from .._card_definitions_core import page_cards as page_cards
-
-_PER_CARD = 16 * 1024 * 1024  # one describe sandbox's heap allowance in these tests
 
 
 def _views(*cards: dict[str, Any]) -> dict[str, Any]:
@@ -105,57 +98,6 @@ def test_a_resource_that_groups_its_console_output_loads(
 
     assert warnings == [
         "views[0].cards[0] (custom:nope-card): Custom element doesn't exist: nope-card."
-    ]
-
-
-# --- room for the dashboard's own card files -----------------------------------
-
-
-async def test_the_frontends_extra_modules_leave_the_describe_sandboxes_to_the_dashboard(
-    hass: HomeAssistant,
-    installed_custom_card: InstallCustomCard,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A local ``extra_module_url`` file runs first on the page, but it does
-    not take a describe sandbox from a dashboard resource."""
-    monkeypatch.setattr(cc, "BUNDLE_MEMORY", _PER_CARD)
-    monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD * 2)
-    www = Path(hass.config.path("www"))
-    await hass.async_add_executor_job(lambda: www.mkdir(parents=True, exist_ok=True))
-    await hass.async_add_executor_job(card_file, www / "extra-card.js", "extra-card")
-    frontend = {"frontend": {"extra_module_url": ["/local/extra-card.js"]}}
-    assert await async_setup_component(hass, "frontend", frontend)
-    await installed_custom_card("a-card")
-    await installed_custom_card("b-card")
-
-    custom = await cc.async_get_custom_cards(hass, timeout=10)
-
-    assert custom is not None
-    assert custom.describe("a-card") is not None
-    assert custom.describe("b-card") is not None
-    assert custom.status()["resources"] == [
-        {"resource": str(www / "extra-card.js"), "reason": "memory limit"}
-    ]
-
-
-def test_a_new_dashboard_card_takes_an_extra_modules_sandbox(
-    tmp_path: Path, custom_cards: cc.CustomCards, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cc, "BUNDLE_MEMORY", _PER_CARD)
-    monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD * 2)
-    extra, first, second = (
-        card_file(tmp_path / f"{tag}.js", tag)
-        for tag in ("extra-card", "a-card", "b-card")
-    )
-    custom_cards.refresh([extra, first], extras={extra})
-    assert custom_cards.describe("extra-card") is not None
-
-    custom_cards.refresh([extra, first, second], extras={extra})
-
-    assert custom_cards.describe("b-card") is not None
-    assert custom_cards.describe("extra-card") is None
-    assert custom_cards.status()["resources"] == [
-        {"resource": str(extra), "reason": "memory limit"}
     ]
 
 

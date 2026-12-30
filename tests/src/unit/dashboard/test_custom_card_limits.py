@@ -11,8 +11,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from homeassistant.core import HomeAssistant
 
+from custom_components.ha_mcp_tools import card_definitions as cd
 from custom_components.ha_mcp_tools import custom_cards as cc
+
+from .._card_definitions_core import InstallCustomCard, card_file
+from .._card_definitions_core import custom_cards as custom_cards
+from .._card_definitions_core import fresh_card_state as fresh_card_state
+from .._card_definitions_core import installed_custom_card as installed_custom_card
+
+_PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
 
 # What a describe sandbox needs of linkedom to run a card file; the tests that
 # need the real DOM take the bundled one.
@@ -135,3 +144,65 @@ def test_only_requested_editors_are_prepared_and_cached(
         assert recorded("two-card") == "one-card,two-card"
     finally:
         custom.refresh([])
+
+
+@pytest.fixture
+def open_sandboxes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """How many describe sandboxes were open each time one was made."""
+    alive: set[int] = set()
+    counts: list[int] = []
+
+    class Counted(cc.CardBundle):
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            alive.add(id(self))
+            counts.append(len(alive))
+            super().__init__(*args, **kwargs)
+
+        def close(self) -> None:
+            alive.discard(id(self))
+            super().close()
+
+    monkeypatch.setattr(cc, "CardBundle", Counted)
+    return counts
+
+
+def test_every_card_is_described_with_more_files_than_sandboxes(
+    tmp_path: Path,
+    custom_cards: cc.CustomCards,
+    open_sandboxes: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the first four card files of an install could be described. Each
+    sandbox counts as all the memory it may take, however little it uses."""
+    monkeypatch.setattr(cc, "BUNDLE_MEMORY", _PER_CARD)
+    monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD * 5 // 2)
+    tags = [f"card-{i}" for i in range(5)]
+
+    custom_cards.refresh([card_file(tmp_path / f"{tag}.js", tag) for tag in tags])
+
+    assert custom_cards.status() == {"state": "ready", "resources": []}
+    listed = [card["type"] for card in custom_cards.card_types()]
+    assert all(custom_cards.describe(tag) is not None for tag in tags)
+    assert [card["type"] for card in custom_cards.card_types()] == listed
+    assert max(open_sandboxes) == 2
+
+
+async def test_a_dashboard_save_opens_no_describe_sandbox(
+    hass: HomeAssistant,
+    installed_custom_card: InstallCustomCard,
+    open_sandboxes: list[int],
+) -> None:
+    """Only the dashboard page checks a save: the sandboxes would take the
+    memory and the time of a large install for nothing."""
+    await installed_custom_card("a-card", "throw new Error('checked');")
+
+    [notice] = await cd.async_card_warnings(
+        hass, {"views": [{"cards": [{"type": "custom:a-card"}]}]}
+    )
+    assert notice.endswith("checked")
+    assert open_sandboxes == []
+
+    custom = await cc.async_get_custom_cards(hass, timeout=10)
+    assert custom is not None
+    assert custom.describe("a-card") is not None
+    assert open_sandboxes == [1]

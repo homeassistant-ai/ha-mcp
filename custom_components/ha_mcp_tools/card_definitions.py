@@ -783,7 +783,9 @@ async def async_card_warnings(
                 return [
                     _unavailable("the frontend's card definitions could not be read")
                 ]
-            custom = await async_get_custom_cards(hass, timeout=CUSTOM_WAIT_SECONDS)
+            custom = await async_get_custom_cards(
+                hass, timeout=CUSTOM_WAIT_SECONDS, inspect=False
+            )
             unavailable = None
             if custom is None:
                 status = custom_load_status(None)

@@ -53,7 +53,6 @@ from .._card_definitions_core import stalled_card_refresh as stalled_card_refres
 
 __all__ = ["cc", "cd", "dcw", "describe_mod"]
 
-_PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
 # A card type no frontend registers.
 _NO_SUCH_CARD = "no-such-card"
 # Built-in cards whose editor shows no form: it edits conditions and child cards.
@@ -898,37 +897,6 @@ def test_deleted_resource_files_are_evicted(
 
     assert custom_cards.describe("a-card") is None
     assert custom_cards.status()["state"] == "partial"
-
-
-def test_capacity_skipped_resources_retry_without_file_changes(
-    tmp_path: Path, custom_cards: cc.CustomCards, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cc, "BUNDLE_MEMORY", _PER_CARD)
-    monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD)  # room for one card
-    files = [card_file(tmp_path / f"{tag}.js", tag) for tag in ("a-card", "b-card")]
-
-    custom_cards.refresh(files)
-    assert custom_cards.describe("b-card") is None
-    assert custom_cards.status()["state"] == "partial"
-
-    custom_cards.refresh(files[1:])  # the first one's room is free again
-
-    assert custom_cards.describe("b-card") is not None
-
-
-def test_bundle_admission_reserves_room_for_later_heap_growth(
-    tmp_path: Path, custom_cards: cc.CustomCards, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Each card is admitted at its full heap allowance, not at what it uses
-    now, so two cards using little still leave no room for a third."""
-    monkeypatch.setattr(cc, "BUNDLE_MEMORY", _PER_CARD)
-    monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD * 5 // 2)
-    tags = ("a-card", "b-card", "c-card")
-
-    custom_cards.refresh([card_file(tmp_path / f"{tag}.js", tag) for tag in tags])
-
-    loaded = [custom_cards.describe(tag) is not None for tag in tags]
-    assert loaded == [True, True, False]
 
 
 def test_failed_resources_stay_cached_but_a_type_change_reloads(
