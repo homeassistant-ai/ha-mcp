@@ -142,8 +142,18 @@ async def test_a_pattern_hides_what_its_star_stands_for(
             'a password="abc" b',
             'a <redacted>="<redacted>" b',
         ),
+        (
+            '{"url":"https://a:b@host","private":"value"}',
+            URL_CREDENTIALS,
+            '{"url":"https://a:b@host","private":"value"}',
+            "<redacted>",
+        ),
     ],
-    ids=["a match inside the secret", "the secret inside the pattern"],
+    ids=[
+        "a match inside the secret",
+        "the secret inside the pattern",
+        "a match inside a secret that is JSON",
+    ],
 )
 async def test_a_known_secret_and_a_pattern_do_not_uncover_each_other(
     hass: HomeAssistant,

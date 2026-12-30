@@ -53,6 +53,10 @@ def hide_listed_patterns(
     patterns = listed_items()[1]
     if not patterns:
         return text
+    for secret in secrets:
+        # A secret that is JSON itself is no longer found once it was parsed.
+        if secret.lstrip()[:1] in ("{", "[", '"'):
+            text = text.replace(secret, marker)
     try:
         parsed = json.loads(text)
     except ValueError:
@@ -62,7 +66,15 @@ def hide_listed_patterns(
         if hidden == parsed:
             return text
         return json.dumps(hidden, indent=2, ensure_ascii=False)
+    return _hide_in_plain_text(text, secrets, marker, patterns)
 
+
+def _hide_in_plain_text(
+    text: str,
+    secrets: Sequence[str],
+    marker: str,
+    patterns: Sequence[re.Pattern[str]],
+) -> str:
     # A lone ``*`` is the entry itself, as a read of the settings shows it.
     spans = [
         match.span(1)
