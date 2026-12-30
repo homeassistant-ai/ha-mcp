@@ -33,6 +33,7 @@ import voluptuous as vol
 from homeassistant.data_entry_flow import FlowResultType
 
 from .component_command import ComponentCommand
+from .core_names import short_entry_resolver
 from .core_tool import call_core_tool
 from .flow_record import flow_manager, flow_record
 from .flow_strings import flow_domain, flow_strings, translations
@@ -146,20 +147,18 @@ def _resolved_flow_id(hass: HomeAssistant, short_id: str) -> str | None:
 
 
 def _created_entry_id(hass: HomeAssistant, step: dict[str, Any]) -> str | None:
-    from homeassistant.components.config.llm import _resolve_short_entry_id
     from homeassistant.exceptions import HomeAssistantError
 
     if not isinstance(step.get("entry_id"), str):
         return None
     try:
-        return _resolve_short_entry_id(hass, step["entry_id"]).entry_id
+        return short_entry_resolver()(hass, step["entry_id"]).entry_id
     except HomeAssistantError:
         return None
 
 
 def _entry(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
     """The entry a full id, or one of Core's short ids, names."""
-    from homeassistant.components.config.llm import _resolve_short_entry_id
     from homeassistant.exceptions import HomeAssistantError
 
     if not entry_id:
@@ -167,7 +166,7 @@ def _entry(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
     if (entry := hass.config_entries.async_get_entry(entry_id)) is not None:
         return entry
     try:
-        return _resolve_short_entry_id(hass, entry_id)
+        return short_entry_resolver()(hass, entry_id)
     except HomeAssistantError:
         return None
 
@@ -475,12 +474,13 @@ def _record_reply(
 
 async def async_flow_step(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Start, inspect, answer or abort a flow through Core's own flow tool."""
-    # Core's private id resolvers, imported before anything is written, so a
-    # Core that moved them fails the call before it changes anything.
+    # Core's id resolvers, imported before anything is written, so a Core that
+    # moved them fails the call before it changes anything.
     from homeassistant.components.config.llm import (  # noqa: F401
-        _resolve_short_entry_id,
         _resolve_short_flow_id,
     )
+
+    short_entry_resolver()
 
     managers = (_REPAIRS,) if msg["kind"] == "repair" else _CONFIG_MANAGERS
     if msg["action"] == "record":
@@ -552,9 +552,7 @@ async def _config_entry_lookup(
 ) -> dict[str, Any]:
     """The entry ``<domain>:<id>`` names. Core raises its own "not found" for
     an entry that is not of that domain."""
-    from homeassistant.components.config.llm import _resolve_short_entry_id
-
-    return {"entry_id": _resolve_short_entry_id(hass, msg["entry_id"]).entry_id}
+    return {"entry_id": short_entry_resolver()(hass, msg["entry_id"]).entry_id}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

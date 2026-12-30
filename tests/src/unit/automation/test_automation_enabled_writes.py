@@ -34,6 +34,7 @@ from ._automation_enabled_core import (
     state_of,
     turn_off_in_core,
 )
+from ._refused_reload import allow_refused_reload
 
 MODES = pytest.mark.parametrize("mode", ["config", "python_transform"])
 
@@ -222,6 +223,7 @@ async def test_a_reload_core_refuses_is_reported_and_runs_nothing(
     """Another broken file keeps Core from loading the written automation. A run
     would use the old actions, so none is made, and Core's own error says why;
     the state change is applied, as no reload is left to undo it."""
+    allow_refused_reload(hass)
     tools = await morning_tools(hass, core_client, monkeypatch)
     runs = async_capture_events(hass, RAN)
     await write_config_files(

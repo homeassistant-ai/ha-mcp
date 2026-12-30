@@ -8,6 +8,7 @@ out on the air.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -131,18 +132,22 @@ async def test_a_network_backup_restores_as_core_returned_it(
     ]
 
 
-async def test_a_topology_scan_core_never_answers_is_unverified(
-    radio: RadioTools, zha_entry: MockConfigEntry
+async def test_a_topology_scan_core_has_not_answered_is_unverified(
+    hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
 ) -> None:
-    """Core starts the scan and never answers ``zha/topology/update``: once
-    the wait ends the scan may be running, so the outcome is unverified."""
+    """Core answers ``zha/topology/update`` when the scan is done (2026.12
+    never does): once the wait ends it may be running, so the outcome is
+    unverified."""
+    done = asyncio.Event()
     with (
-        patch.object(Topology, "scan", AsyncMock()) as scan,
+        patch.object(Topology, "scan", AsyncMock(side_effect=done.wait)) as scan,
         pytest.raises(ToolError) as exc,
     ):
         await radio.ha_manage_radio(
             radio="zigbee", command="zha/topology/update", timeout=1
         )
+    done.set()
+    await hass.async_block_till_done()
 
     assert error_of(exc)["code"] == "SERVICE_CALL_FAILED"
     assert error_body(exc)["status"] == "applied_but_unverified"
