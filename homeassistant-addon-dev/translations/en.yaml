@@ -82,8 +82,10 @@ configuration:
     description: 'Redacts secrets from tool responses before they reach the AI assistant.
       These are replaced with a set/empty marker (so "is this credential configured?"
       stays answerable): app (add-on) options and integration fields marked as passwords,
-      private keys in app options, the names listed below, webhook ids, the Home Assistant
-      backup encryption key and the default code of a lock or alarm panel. When Supervisor
+      private keys in app options, the names listed below, webhook ids and the default
+      code of a lock or alarm panel. HA-MCP always hides the backup encryption key
+      in Home Assistant''s backup settings, whatever this is set to; a copy of it
+      elsewhere, such as in a file, is hidden only while this is on. When Supervisor
       refuses an app''s options, its message quotes all of them; they are replaced
       as a whole, options that are not secret included. No other secret is detected.
       These are always redacted while this setting is on; the list below only adds
@@ -107,13 +109,16 @@ configuration:
       own record, and a response that holds it in another shape keeps it. Only the
       listed field is replaced: the same value in another field, such as the token
       in a camera''s entity_picture, stays readable unless that field is listed too.
-      A field inside text, such as a YAML file''s content, is not matched. While the
-      list names a field, a write that sends a redaction marker back is refused, so
-      a redacted value is never saved over the real one; to write the field, take
-      it off the list and read it again. Naming an option group covers every option
-      in it. This list only adds to the built-in redactions, which cannot be turned
-      off here. Redacts only while Redact Secrets is on; the refusal of such a write
-      applies whenever a field is listed. Empty by default.'
+      A field inside text, such as a YAML file''s content, is not matched. To hide
+      text anywhere, logs included, write a pattern: some text, then a * for the part
+      to hide. ://*@ hides the user name and password or token in a URL, unless they
+      hold a space, a double quote or a slash that is not percent-encoded. While the
+      list names a field or holds a pattern, a write that sends a redaction marker
+      back is refused, so a redacted value is never saved over the real one; to write
+      the value, take the entry off the list and read it again. Naming an option group
+      covers every option in it. This list only adds to the built-in redactions, which
+      cannot be turned off here. Redacts only while Redact Secrets is on; the refusal
+      of such a write applies whenever a field or a pattern is listed. Empty by default.'
   legacy_component_fallback:
     name: Legacy component fallback
     description: Use the limited features available without ha_mcp_tools if the component

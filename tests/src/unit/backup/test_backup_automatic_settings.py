@@ -25,7 +25,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandNotSent,
 )
 from ha_mcp.config import Settings
-from ha_mcp.redaction import REDACTED_SET
+from ha_mcp.redaction import HIDDEN_BACKUP_KEY, REDACTED_SET
 from ha_mcp.tools.tools_service import ServiceTools
 
 from .._backup_core import backup_settings as backup_settings
@@ -362,7 +362,7 @@ async def test_a_redaction_placeholder_is_not_written_over_the_key(
         ),
     ],
 )
-async def test_the_backup_key_is_shown_only_with_redaction_off(
+async def test_the_backup_key_is_hidden_with_redaction_on_or_off(
     core_client: HomeAssistantClient,
     backup_install: BackupInstall,
     monkeypatch: pytest.MonkeyPatch,
@@ -383,5 +383,5 @@ async def test_the_backup_key_is_shown_only_with_redaction_off(
 
     [block] = result.content
     shown = result.structured_content["backup_settings"]["create_backup"]["password"]
-    assert shown == (REDACTED_SET if redact else KEY)
-    assert (KEY in block.text) is not redact
+    assert shown == HIDDEN_BACKUP_KEY
+    assert KEY not in block.text
