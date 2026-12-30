@@ -178,12 +178,17 @@ def test_every_card_is_described_with_more_files_than_sandboxes(
     monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD * 5 // 2)
     tags = [f"card-{i}" for i in range(5)]
 
-    custom_cards.refresh([card_file(tmp_path / f"{tag}.js", tag) for tag in tags])
+    files = [card_file(tmp_path / f"{tag}.js", tag) for tag in tags]
+    for path, tag in zip(files, tags, strict=True):
+        with path.open("a", encoding="utf-8") as stream:
+            stream.write(f"(window.customCards ||= []).push({{ type: '{tag}' }});")
+
+    custom_cards.refresh(files)
 
     assert custom_cards.status() == {"state": "ready", "resources": []}
-    listed = [card["type"] for card in custom_cards.card_types()]
     assert all(custom_cards.describe(tag) is not None for tag in tags)
-    assert [card["type"] for card in custom_cards.card_types()] == listed
+    listed = [card["type"] for card in custom_cards.card_types()]
+    assert listed == [f"custom:{tag}" for tag in tags]
     assert max(open_sandboxes) == 2
 
 
