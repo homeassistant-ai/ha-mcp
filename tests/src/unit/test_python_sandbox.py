@@ -465,13 +465,13 @@ class TestBlockedOperations:
     def test_sorting_by_an_uncalled_string_method_still_works(self) -> None:
         """Refusing every uncalled attribute would break a case-insensitive
         sort, which names the method without calling it."""
-        config = {"aliases": ["b", "A"]}
+        config = {"aliases": ["B", "a"]}
 
         result = safe_execute(
             "config['aliases'] = sorted(config['aliases'], key=str.casefold)", config
         )
 
-        assert result == {"aliases": ["A", "b"]}
+        assert result == {"aliases": ["a", "B"]}
 
     def test_block_subscript_call(self) -> None:
         """Test that calls on subscript results are blocked."""
