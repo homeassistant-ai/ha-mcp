@@ -6,7 +6,8 @@ A custom card ships as a JavaScript file registered as a dashboard resource
 serving ``www/community`` on for YAML resources). For ``describe``, each
 file runs in its own QuickJS sandbox on top of core-js, for the browser APIs
 QuickJS lacks, and linkedom, a DOM written for non-browser runtimes: no
-network, no filesystem. The card lists itself in
+network, and of the filesystem only what the file imports from its own folder
+(``card_files``). The card lists itself in
 ``window.customCards`` and its editor's form lists its fields. A saved
 dashboard's cards are checked on one page that also holds the frontend's own
 card creation (``card_page``).
@@ -19,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -28,7 +28,15 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from . import page_scripts
-from .card_runtime import JsRuntime
+from .card_files import (
+    FILES_JS,
+    CardFileRuntime,
+    CardFiles,
+    SourceTooLarge,
+    unchanged,
+)
+from .card_runtime import SPARE_MEMORY, compiled_size
+from .runtime_holders import RuntimeHolder
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -40,10 +48,11 @@ _LOGGER = logging.getLogger(__name__)
 
 # A card file is the user's own installed frontend code, but it still runs in
 # Home Assistant's process: each describe sandbox and the whole set of them are
-# capped (the dashboard page has its own cap, ``card_page.PAGE_MEMORY``), and a
-# card that spins (endless promises or timers) is cut off rather than awaited.
-BUNDLE_MEMORY = 32 * 1024 * 1024
-TOTAL_MEMORY = 128 * 1024 * 1024
+# capped (the dashboard page has its own cap, see ``card_page``), and a card
+# that spins (endless promises or timers) is cut off rather than awaited.
+# advanced-camera-card 8.3.0, the largest popular card tried, holds 38 MB.
+BUNDLE_MEMORY = 50 * 1024 * 1024
+TOTAL_MEMORY = 4 * BUNDLE_MEMORY
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
 _CALL_SECONDS = 5
 # Editor enrichment must leave time for later cards in a dashboard save.
@@ -55,7 +64,18 @@ _SETTLE_SECONDS = 5.0
 _RESOURCE_PREFIXES = (("/hacsfiles/", "www/community"), ("/local/", "www"))
 
 # The browser globals a card file or the frontend reads at load, over linkedom.
-DOM_JS = r"""
+DOM_JS = (
+    FILES_JS
+    + r"""
+// Keeps the outcome of the module last set as ``__module``; its number.
+var __modules = [];
+function __track() {
+  var r = { state: 'pending', error: null };
+  __module.then(function () { r.state = 'fulfilled'; },
+    function (e) { r.state = 'rejected'; r.error = String(e); });
+  __module = undefined;
+  return __modules.push(r) - 1;
+}
 function __bootDom() {
   var dom = __linkedom.parseHTML('<!doctype html><html><head></head><body></body></html>');
   var g = globalThis;
@@ -109,6 +129,7 @@ function __bootDom() {
     'clear'].forEach(function (m) { if (!g.console[m]) g.console[m] = noop; });
 }
 """
+)
 
 _RUNTIME_JS = (
     DOM_JS
@@ -138,6 +159,10 @@ function card(op, p) {
   try {
     if (op === 'eval') { (0, eval)(p); return {}; }
     if (op === 'boot') { __bootDom(); return {}; }
+    if (op === 'track') return { value: __track() };
+    if (op === 'module') return { value: __modules[p] };
+    if (op === 'wanted') return { value: __wanted.shift() };
+    if (op === 'arrived') { __arrived(p.file, new TypeError(p.error)); return {}; }
     if (op === 'pump') { var fs = __timers; __timers = []; fs.forEach(function (f) { try { f(); } catch (e) {} });
       return { value: fs.length }; }
     if (op === 'cards') { return { value: { tags: Object.keys(__registry), cards: (window.customCards || [])
@@ -187,24 +212,22 @@ def resource_path(config_dir: Path, url: str) -> Path | None:
     return None
 
 
-def _mtime(path: Path) -> float | None:
-    try:
-        return path.stat().st_mtime
-    except OSError:
-        return None
-
-
-class CardBundle(JsRuntime):
+class CardBundle(CardFileRuntime):
     """One resource file running in its own sandbox."""
 
     def __init__(
         self,
         dom: str,
-        source: str,
+        path: Path,
+        files: CardFiles,
         *,
         module: bool = False,
         deadline: float | None = None,
     ) -> None:
+        source = files.source(path, module)
+        self._files = files
+        # Until when an editor may load files; the card itself gets no more time.
+        self._load_deadline = 0.0
         super().__init__("card", _RUNTIME_JS)
         self._prepare_deadline = min(
             time.monotonic() + _PREPARE_SECONDS,
@@ -217,22 +240,27 @@ class CardBundle(JsRuntime):
             raise
 
     def _prepare(self, dom: str, source: str, module: bool) -> None:
-        self._context_call("set_memory_limit", BUNDLE_MEMORY)
+        self._context_call("set_memory_limit", BUNDLE_MEMORY + SPARE_MEMORY)
         self._context_call("set_time_limit", _CALL_SECONDS)
         for step, payload in (("eval", dom), ("boot", None)):
             self._limit_preparation()
             error = self._js(step, payload).get("error")
             if error:
                 raise ValueError(error)
+        needed = self.allocated + compiled_size(source.encode())
+        if needed > BUNDLE_MEMORY + SPARE_MEMORY:
+            raise MemoryError("no room to compile the file")
         self._limit_preparation()
         number = None
         if module:
-            number = self._module(source)
+            number = self._load_module(source)
         elif error := self._js("eval", source).get("error"):
             raise ValueError(error)
-        # Lazy editors load here.
+        # What the file queued when it ran.
         self._settle(_SETTLE_SECONDS, _SETTLE_JOBS)
         self._limit_preparation()
+        if self.allocated > BUNDLE_MEMORY:
+            raise MemoryError("the file takes too much memory")
         listed = self._js("cards", None)["value"]
         # A module that failed, or never finished, before defining any card
         # did not load.
@@ -246,11 +274,19 @@ class CardBundle(JsRuntime):
         self._prepared: set[str] = set()
         self._editor_unavailable: set[str] = set()
 
+    def _has_room(self, size: int) -> bool:
+        return self.allocated + size <= BUNDLE_MEMORY
+
+    def _allow_loading(self) -> None:
+        self._prepare_deadline = max(self._prepare_deadline, self._load_deadline)
+        self._limit_preparation()
+
     def _prepare_tag(self, tag: str) -> None:
         """Load one editor without consuming the dashboard's whole check budget."""
         if tag in self._prepared:
             return
         self._prepare_deadline = time.monotonic() + _EDITOR_SECONDS
+        self._load_deadline = time.monotonic() + _CALL_SECONDS
         try:
             self._limit_preparation()
             answer = self._js("prepare", {"tag": tag})
@@ -305,19 +341,22 @@ class PageCheck:
     headings: EditorHeadings
 
 
-class CustomCards:
+class CustomCards(RuntimeHolder):
     """The dashboard resources: each in its own sandbox, which describes the
     custom cards it registers by element tag, and all of them on the dashboard
     page (``card_page``), which checks a saved dashboard's cards."""
 
     def __init__(self, dom: str) -> None:
         self._dom = dom
-        self._bundles: dict[Path, tuple[float, CardBundle | None]] = {}
+        # Each resource's sandbox, with the modification time of every file it
+        # was made from or looked for.
+        self._bundles: dict[
+            Path, tuple[dict[Path, float | None], CardBundle | None]
+        ] = {}
         self._modules: set[Path] = set()
         self._extras: set[Path] = set()
         self._capacity_skipped: set[Path] = set()
         self._budget_deferred: set[Path] = set()
-        self._lock = threading.Lock()
         self._refresh_deadline: float | None = None
         self._card_types: list[dict[str, Any]] = []
         self._skipped: dict[Path, str] = {}
@@ -326,6 +365,7 @@ class CustomCards:
         self._unsupported: list[dict[str, str]] = []
         self._page: CardPage | None = None
         self._page_key: tuple[Any, ...] | None = None
+        super().__init__()
 
     def refresh(
         self,
@@ -341,7 +381,7 @@ class CustomCards:
         name; a dashboard resource takes a describe sandbox from them."""
         # Readers retain a runtime until their native call finishes. Replacement
         # must wait, then dispose it before its heap reservation can be reused.
-        with self._lock:
+        with self._using():
             self._refresh_deadline = time.monotonic() + _REFRESH_SECONDS
             self._files = list(files)
             self._extras = set(extras or ())
@@ -401,13 +441,18 @@ class CustomCards:
                 continue
             if (
                 path in self._bundles
-                and self._bundles[path][0] == stat.st_mtime
+                and unchanged(self._bundles[path][0])
                 and path not in self._capacity_skipped
             ):
                 continue
             self._drop(path)
             self._budget_deferred.discard(path)
-            self._bundles[path] = (stat.st_mtime, self._load(path, stat.st_size))
+            card_files = CardFiles(MAX_SOURCE_BYTES)
+            card_files.read[path] = stat.st_mtime
+            self._bundles[path] = (
+                card_files.read,
+                self._load(path, stat.st_size, card_files),
+            )
             if (
                 attempted
                 and self._bundles[path][1] is None
@@ -420,11 +465,11 @@ class CustomCards:
                 self._skipped[path] = "refresh budget; awaiting a later request"
             attempted += 1
 
-    def _load(self, path: Path, size: int) -> CardBundle | None:
+    def _load(self, path: Path, size: int, files: CardFiles) -> CardBundle | None:
         self._capacity_skipped.discard(path)
         self._skipped.pop(path, None)
-        # Reserve each runtime's full allowance, including heap growth in later
-        # check/form calls. Measuring current heaps only cannot enforce the cap.
+        # Reserve what each sandbox may hold once its file is loaded. Its limit
+        # is ``SPARE_MEMORY`` higher, for what the card compiles later.
         reserved = sum(
             BUNDLE_MEMORY for _, b in self._bundles.values() if b is not None
         )
@@ -447,29 +492,29 @@ class CustomCards:
             self._skipped[path] = "memory limit"
             _LOGGER.debug("Custom card bundle %s skipped: memory cap", path)
             return None
+        self._make_room()
         try:
-            # The resource may have grown since stat; bound the read itself.
-            with path.open("rb") as stream:
-                source = stream.read(MAX_SOURCE_BYTES + 1)
-            if len(source) > MAX_SOURCE_BYTES:
-                self._skipped[path] = "source size limit"
-                _LOGGER.debug("Custom card bundle %s skipped: source size cap", path)
-                return None
             return CardBundle(
                 self._dom,
-                source.decode("utf-8"),
+                path,
+                files,
                 module=path in self._modules,
                 deadline=self._refresh_deadline,
             )
+        except (SourceTooLarge, MemoryError) as err:
+            large = isinstance(err, SourceTooLarge)
+            self._skipped[path] = "source size limit" if large else "memory limit"
+            _LOGGER.debug("Custom card bundle %s skipped: %r", path, err)
+            return None
         except Exception:
             self._skipped[path] = "bundle could not run in the inspection sandbox"
             _LOGGER.debug("Custom card bundle %s did not load", path, exc_info=True)
             return None
 
-    def _owner(self, tag: str) -> CardBundle | None:
-        for _, bundle in self._bundles.values():
+    def _owner(self, tag: str) -> tuple[Path, CardBundle] | None:
+        for path, (_, bundle) in self._bundles.items():
             if bundle is not None and tag in bundle.tags:
-                return bundle
+                return path, bundle
         return None
 
     def check_cards(
@@ -481,10 +526,12 @@ class CustomCards:
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
         states: dict[str, Any] | None = None,
+        hold_seconds: float | None = None,
     ) -> PageCheck:
         """Each card as the frontend creates and edits it on the dashboard page
         (``CardPage.check``, which ``states`` is for), with the resources that
-        did not run there.
+        did not run there. ``hold_seconds``: how long the page and the sandboxes
+        are kept afterwards (``_using``).
 
         A save stops waiting at ``deadline`` (by ``clock``): one whose turn at
         the page comes after it builds and checks nothing, so saves that gave
@@ -496,14 +543,15 @@ class CustomCards:
             for c, _ in cards
             if isinstance(t := c.get("type"), str) and not t.startswith("custom:")
         }
-        with self._lock:
+        with self._using(hold_seconds=hold_seconds):
             if deadline is not None and clock() >= deadline:
                 raise TimeoutError("the save stopped waiting for the dashboard page")
-            key = tuple((p, _mtime(p), p in self._modules) for p in self._files)
+            key = tuple((p, p in self._modules) for p in self._files)
             same = (
                 self._page is not None
                 and self._page.build is build
                 and self._page_key == key
+                and unchanged(self._page.files)
             )
             if self._page is None or not same or not types <= self._page.types:
                 # A page loads built-in card types before any resource runs:
@@ -511,6 +559,7 @@ class CustomCards:
                 if same and self._page is not None:
                     types |= self._page.types
                 self._close_page()
+                self._make_room()
                 self._page = CardPage(
                     build,
                     self._dom,
@@ -527,14 +576,29 @@ class CustomCards:
                 raise
             not_loaded = {str(p): r for p, r in self._page.skipped.items()}
             not_loaded.update({r["resource"]: r["reason"] for r in self._unsupported})
-            return PageCheck(results, not_loaded, self._page.headings)
+            checked = PageCheck(results, not_loaded, self._page.headings)
+            if not self._page.reusable:
+                self._close_page()
+            return checked
 
     def close(self) -> None:
         """Dispose every sandbox and the page."""
         with self._lock:
-            for path in list(self._bundles):
+            self._close_runtimes()
+
+    @property
+    def keeps_runtimes(self) -> bool:
+        # Read without the lock, so from a copy.
+        bundles = list(self._bundles.values())
+        return self._page is not None or any(bundle for _, bundle in bundles)
+
+    def _close_runtimes(self) -> None:
+        # A file that did not load holds no runtime; that it did not is kept, or
+        # the next use would run it again.
+        for path, (_, bundle) in list(self._bundles.items()):
+            if bundle is not None:
                 self._drop(path)
-            self._close_page()
+        self._close_page()
 
     def _close_page(self) -> None:
         if self._page is not None:
@@ -554,12 +618,16 @@ class CustomCards:
         }
 
     def describe(self, tag: str) -> dict[str, Any] | None:
-        with self._lock:
-            bundle = self._owner(tag)
-            if bundle is None:
+        with self._using():
+            owner = self._owner(tag)
+            if owner is None:
                 return None
+            path, bundle = owner
             listed = next((c for c in bundle.cards if c.get("type") == tag), {})
             fields = bundle.form(tag)
+            if bundle.allocated > BUNDLE_MEMORY:
+                # What editors leave behind: the next use makes it again.
+                self._drop(path)
             result = {
                 "type": f"custom:{tag}",
                 "name": listed.get("name"),

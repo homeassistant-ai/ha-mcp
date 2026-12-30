@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.ha_mcp_tools import card_runtime
+from custom_components.ha_mcp_tools import card_runtime, runtime_holders
 from custom_components.ha_mcp_tools.overview_insights import InsightRules
 from custom_components.ha_mcp_tools.page_host import kept_page
 
@@ -22,8 +22,10 @@ def search_definitions() -> cd.CardDefinitions:
     definitions = real_definitions()
     definitions.search.use(time.monotonic() + 60, lambda _page: None)
     kept_page(definitions, InsightRules).use(time.monotonic() + 60, lambda _page: None)
-    # Each test has its own Core, and the first to stop would end these engines.
+    # Each test has its own Core, and the first to stop, or to unload an entry,
+    # would end these engines.
     card_runtime.live_threads.clear()
+    runtime_holders.live_holders.clear()
     return definitions
 
 

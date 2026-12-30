@@ -58,6 +58,7 @@ from .const import (
 )
 from .entry_device import async_register_entry_device
 from .oauth_redirect_allowlist import OPT_OAUTH_REDIRECT_ALLOWLIST
+from .runtime_holders import async_release_runtimes
 
 # NOTE: embedded_setup (and its embedded_server / mcp_webhook
 # chain), plus websocket_api, are imported lazily inside the entry lifecycle
@@ -169,6 +170,7 @@ async def async_unload_server_entry(hass: HomeAssistant, entry: ConfigEntry) -> 
             await _async_stop_server(hass)
             async_unregister_ui_panel(hass)
             domain_data.pop(DATA_LAST_OPTIONS, None)
+            await async_release_runtimes(hass)
     return bool(unloaded)
 
 

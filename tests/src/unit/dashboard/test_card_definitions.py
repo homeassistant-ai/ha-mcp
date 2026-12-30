@@ -36,7 +36,7 @@ from .._card_definitions_core import (
     card_name,
     cc,
     cd,
-    counted_full_collections,
+    counted_context_calls,
     dcw,
     describe_mod,
     frontend_strings,
@@ -985,7 +985,7 @@ def test_engine_calls_skip_quickjs_full_garbage_collection(
     every call, which stalls Home Assistant's event loop (#2744)."""
     import quickjs
 
-    with counted_full_collections(monkeypatch) as collections:
+    with counted_context_calls(monkeypatch, "gc") as collections:
         definitions = real_definitions()
         definitions.describe("tile")
         card = card_file(tmp_path / "a-card.js", "a-card")

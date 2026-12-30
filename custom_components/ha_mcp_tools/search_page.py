@@ -145,7 +145,7 @@ class SearchPage(HostedPage):
 
 
 class FrontendSearch(KeptPage[SearchPage]):
-    """The search page of one frontend build, made for the first search."""
+    """The search page of one frontend build."""
 
     def __init__(self, build: FrontendBuild) -> None:
         super().__init__(build, SearchPage)

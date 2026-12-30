@@ -340,6 +340,7 @@ class CardDefinitions(FrontendBuild):
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
         states: dict[str, Any] | None = None,
+        hold_seconds: float | None = None,
     ) -> list[str]:
         """What the frontend shows for each card: its error card and its visual
         editor's warnings and errors; then inconclusive notices; then the cards
@@ -347,7 +348,8 @@ class CardDefinitions(FrontendBuild):
         on a resource that did not load, not answering, or past the time budget
         (by ``clock``). A save that waited past ``deadline`` for the page
         checks no card. ``states``: the state objects the frontend's
-        ``hass.states`` holds for the card editors (``config_states``)."""
+        ``hass.states`` holds for the card editors (``config_states``).
+        ``hold_seconds``: how long ``custom`` keeps its runtimes afterwards."""
         partial_paths: set[str] = set()
         positions = [
             (path, CardToCheck(card, path in partial_paths))
@@ -362,7 +364,7 @@ class CardDefinitions(FrontendBuild):
             not_checked.append(unavailable or _unavailable(None))
         else:
             report = _page_report(
-                self, custom, config, positions, clock, deadline, states
+                self, custom, config, positions, clock, deadline, states, hold_seconds
             )
             if report is None:
                 not_checked.append(
@@ -421,6 +423,7 @@ def _page_report(
     clock: Callable[[], float],
     deadline: float | None,
     states: dict[str, Any] | None,
+    hold_seconds: float | None,
 ) -> _PageReport | None:
     """The page's answer for each card, or ``None`` when the page could not
     check them (``deadline``: ``CustomCards.check_cards``)."""
@@ -433,6 +436,7 @@ def _page_report(
             clock,
             deadline,
             states,
+            hold_seconds,
         )
     except Exception:
         _LOGGER.debug("The dashboard page could not check cards", exc_info=True)
@@ -443,6 +447,10 @@ def _page_report(
     return report
 
 
+# Why the check ended before it reached a card, by the card's state.
+_NOT_REACHED = {"unchecked": "time budget", "no_room": "memory budget"}
+
+
 class _PageReport:
     """The page's answers turned into what the frontend reports for each card
     (its error card, its editor's errors and warnings under the frontend's
@@ -451,7 +459,7 @@ class _PageReport:
     def __init__(self, page: PageCheck) -> None:
         self._page = page
         self.found: list[str] = []
-        self.unchecked = 0
+        self._not_reached = _Group()
         self._inconclusive = _Group()
         self._editorless = _Group()
         self._unloaded = _Group()
@@ -459,8 +467,8 @@ class _PageReport:
 
     def add(self, path: str, card: dict[str, Any], result: CardCheck) -> None:
         card_type = str(card.get("type"))
-        if result.state == "unchecked":
-            self.unchecked += 1
+        if result.state in _NOT_REACHED:
+            self._not_reached.add(_NOT_REACHED[result.state], path)
             return
         if result.state == "unanswered":
             self._unanswered.add(None, path)
@@ -532,9 +540,10 @@ class _PageReport:
                 f"{count} {noun} not checked: {pronoun} did not answer in the "
                 f"dashboard page (first at {self._unanswered.first[None]})"
             )
-        if self.unchecked:
-            noun = "card" if self.unchecked == 1 else "cards"
-            lines.append(f"{self.unchecked} {noun} not checked (time budget)")
+        for why, first in self._not_reached.first.items():
+            count = self._not_reached.count[why]
+            noun = "card" if count == 1 else "cards"
+            lines.append(f"{count} {noun} not checked ({why}), first at {first}")
         return lines
 
 
@@ -754,8 +763,12 @@ def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:
     return states
 
 
-async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> list[str]:
-    """Advisory warnings for a saved dashboard; never fails the write."""
+async def async_card_warnings(
+    hass: HomeAssistant, config: dict[str, Any], hold_minutes: int | None = None
+) -> list[str]:
+    """Advisory warnings for a saved dashboard; never fails the write.
+    ``hold_minutes``: how long the dashboard page and the card sandboxes are
+    kept for the next save."""
     if not _cards(config):
         return []
     custom: CustomCards | None = None
@@ -787,6 +800,7 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
                     unavailable=unavailable,
                     deadline=deadline,
                     states=config_states(hass, config),
+                    hold_seconds=hold_minutes and hold_minutes * 60,
                 )
             )
             return warnings

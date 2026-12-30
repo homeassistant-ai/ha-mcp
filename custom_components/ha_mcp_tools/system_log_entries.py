@@ -37,8 +37,9 @@ if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
 _DIALOG = "src/panels/config/logs/dialog-system-log-detail.ts"
-# The dialog's page loads at the first read and is kept; a log read does not wait
-# for it longer than this, and the next one finds it loaded.
+# The dialog's page loads at the first read, and again once it was closed as
+# idle; a log read does not wait for it longer than this, and one soon after
+# finds it loaded.
 _ATTRIBUTION_SECONDS = 10
 _SHOWN = {"states": {}, "config": {"components": []}, "language": "en"}
 

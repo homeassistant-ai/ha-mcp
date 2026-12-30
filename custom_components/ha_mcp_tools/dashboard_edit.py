@@ -267,11 +267,13 @@ async def async_edit_dashboard(
         "previous_config_size": previous_config_size,
         "write_committed": True,
         "post_write_verified": True,
-        **await _card_warnings(hass, config),
+        **await _card_warnings(hass, config, msg.get("card_check_hold_minutes")),
     }
 
 
-async def _card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, Any]:
+async def _card_warnings(
+    hass: HomeAssistant, config: dict[str, Any], hold_minutes: int | None
+) -> dict[str, Any]:
     """The saved cards' problems as the frontend would flag them, if any."""
-    warnings = await async_card_warnings(hass, config)
+    warnings = await async_card_warnings(hass, config, hold_minutes)
     return {"warnings": warnings} if warnings else {}

@@ -29,6 +29,7 @@ from homeassistant.util.json import json_loads
 
 from . import page_scripts
 from .card_page import _SETTLE_SECONDS, LOCALIZE, PAGE_MEMORY, FrontendPage
+from .runtime_holders import RuntimeHolder
 
 if TYPE_CHECKING:
     from homeassistant.auth.models import User
@@ -477,8 +478,9 @@ def remaining(deadline: float) -> float:
     return left
 
 
-class KeptPage[P: HostedPage]:
-    """A page of one frontend build, made at its first use and kept for the next."""
+class KeptPage[P: HostedPage](RuntimeHolder):
+    """A page of one frontend build, made when it is used and kept for the next
+    use."""
 
     def __init__(
         self, build: FrontendBuild, make: Callable[[FrontendBuild], P]
@@ -486,16 +488,15 @@ class KeptPage[P: HostedPage]:
         self._build = build
         self._make = make
         self._page: P | None = None
-        self._lock = threading.Lock()
+        super().__init__()
 
     def use[T](self, deadline: float, run: Callable[[P], T]) -> T:
         """``run`` with the page, waiting for its turn until ``deadline``. A page
         whose run raised is closed and made again next time; one whose run
         timed out is kept."""
-        if not self._lock.acquire(timeout=remaining(deadline)):
-            raise TimeoutError
-        try:
+        with self._using(remaining(deadline)):
             if self._page is None:
+                self._make_room()
                 try:
                     self._page = self._make(self._build)
                 except Exception:
@@ -507,11 +508,17 @@ class KeptPage[P: HostedPage]:
             except TimeoutError:
                 raise
             except Exception:
-                page, self._page = self._page, None
-                page.close()
+                self._close_runtimes()
                 raise
-        finally:
-            self._lock.release()
+
+    @property
+    def keeps_runtimes(self) -> bool:
+        return self._page is not None
+
+    def _close_runtimes(self) -> None:
+        page, self._page = self._page, None
+        if page is not None:
+            page.close()
 
 
 _KEPT = threading.Lock()

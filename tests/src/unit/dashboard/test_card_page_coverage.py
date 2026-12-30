@@ -26,6 +26,8 @@ from .._card_definitions_core import (
     card_source,
     cc,
     cd,
+    counted_context_calls,
+    kept_memory,
     real_dom,
 )
 from .._card_definitions_core import card_index as card_index
@@ -39,6 +41,36 @@ from .._component_core import ws_result
 
 def _views(*cards: dict[str, Any]) -> dict[str, Any]:
     return {"views": [{"cards": list(cards)}]}
+
+
+# Hands each card editor a copy of the card's config, as card-mod does.
+COPIES_CONFIGS = """
+const editor = customElements.get('hui-card-element-editor').prototype;
+const get = editor.getConfigElement;
+editor.getConfigElement = async function () {
+  const element = await get.apply(this, arguments);
+  const set = element.setConfig;
+  element.setConfig = function (config) {
+    return set.call(this, JSON.parse(JSON.stringify(config)));
+  };
+  return element;
+};
+"""
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_card_editors_are_checked_beside_card_mod(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """With card-mod installed no editor of any card ever answered."""
+    patch = tmp_path / "card-mod.js"
+    patch.write_text(COPIES_CONFIGS, encoding="utf-8")
+    tile = {"type": "tile", "entity": "light.a"}
+
+    page_cards.refresh([patch])
+
+    [notice] = definitions.validate(_views(tile, tile | {"nope": 1}), page_cards)
+    assert notice.startswith("views[0].cards[1] (tile)") and "nope" in notice
 
 
 # --- what a save says it could not check -------------------------------------
@@ -263,11 +295,163 @@ def test_a_page_that_ran_out_of_memory_is_made_again(
     )
     page_cards.refresh([card_file(tmp_path / "card.js", "greedy-card", fill)])
     # The same card types throughout: a new one gets a new page anyway.
-    unknown = {"type": "tyle", "text": "x" * 2_000_000}
-    definitions.validate(_views({"type": "custom:greedy-card"}, unknown), page_cards)
+    unknown = {"type": "tyle", "text": "x" * 200_000}
 
-    [notice] = definitions.validate(_views(unknown), page_cards)
-    assert "could not run them" in notice
+    first = definitions.validate(
+        _views({"type": "custom:greedy-card"}, unknown), page_cards
+    )
+
+    where = "views[0].cards[1]"
+    assert first[-1] == f"1 card not checked (memory budget), first at {where}"
     assert definitions.validate(_views(unknown), page_cards) == [
         "views[0].cards[0] (tyle): Unknown type encountered: tyle"
     ]
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize("first", [0, 9])
+def test_a_save_ends_before_its_page_is_out_of_memory(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    first: int,
+) -> None:
+    """QuickJS can crash Home Assistant when memory runs out while a card
+    compiles code, as button-card does for each template (#3568)."""
+    # Each card keeps a twentieth of the page's memory and says when it got none.
+    held = card_page.PAGE_MEMORY // 320
+    keep = (
+        "globalThis.kept = globalThis.kept || [];"
+        f" try {{ kept.push(new Array({held}).fill(0)); }}"
+        " catch (e) { globalThis.kept = null; throw new TypeError('no memory'); }"
+    )
+    light = card_file(tmp_path / "light.js", "light-card", "")
+    page_cards.refresh([light, card_file(tmp_path / "card.js", "keeping-card", keep)])
+    # Cards that take nothing, with and without ones before them that do, so the
+    # rest fills up all of a sudden.
+    light_card, keeping = ["custom:light-card"], ["custom:keeping-card"]
+    kinds = [*keeping * first, *light_card * 60, *keeping * 30]
+    config = _views(*({"type": kind, "n": n} for n, kind in enumerate(kinds)))
+
+    [notice] = definitions.validate(config, page_cards)
+
+    assert "cards not checked (memory budget)" in notice
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_card_file_is_loaded_only_into_a_page_with_room_for_it(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """QuickJS can crash Home Assistant when memory runs out while it compiles a
+    card file (#3568). The save names the file."""
+    greedy = tmp_path / "greedy.js"
+    # Leaves some 20 MB beside the frontend's own modules, half of what the next
+    # file needs.
+    fill = kept_memory(card_page.PAGE_MEMORY - 80 * 1024 * 1024)
+    greedy.write_text(fill, encoding="utf-8")
+    large = card_file(tmp_path / "large.js", "last-card", "")
+    with large.open("a", encoding="utf-8") as stream:
+        stream.write("//" + "x" * 7_000_000)
+
+    page_cards.refresh([greedy, large])
+    [notice] = definitions.validate(_views({"type": "custom:last-card"}), page_cards)
+
+    assert f"{large} (the dashboard page is full)" in notice
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_large_files_that_take_little_memory_keep_no_other_file_out(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A card went unchecked on a page with most of its memory left."""
+    padded = [tmp_path / f"padded{n}.js" for n in range(4)]
+    for path in padded:
+        path.write_text("//" + "x" * 7_000_000, encoding="utf-8")
+    card = card_file(tmp_path / "card.js", "last-card", "")
+
+    page_cards.refresh([*padded, card])
+
+    assert definitions.validate(_views({"type": "custom:last-card"}), page_cards) == []
+
+
+def test_a_card_file_too_large_for_its_sandbox_is_not_compiled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sandbox that describes a card has little memory: compiling a large
+    file there could run out of it and crash Home Assistant (#3568)."""
+    monkeypatch.setattr(cc, "BUNDLE_MEMORY", 24 * 1024 * 1024)
+    large = card_file(tmp_path / "large.js", "large-card", "")
+    with large.open("a", encoding="utf-8") as stream:
+        stream.write("//" + "x" * (cc.MAX_SOURCE_BYTES - 10_000))
+    with counted_context_calls(monkeypatch, "module") as compiled:
+        custom = cc.CustomCards(real_dom())
+        try:
+            custom.refresh([large], {large})
+            [resource] = custom.status()["resources"]
+        finally:
+            custom.close()
+
+    assert resource == {"resource": str(large), "reason": "memory limit"}
+    assert compiled == []
+
+
+def test_a_card_that_fills_its_sandbox_while_loading_is_not_kept(
+    tmp_path: Path, page_cards: cc.CustomCards
+) -> None:
+    """Its form would be read with next to no memory left, where compiling a
+    line of code can crash Home Assistant (#3568)."""
+    path = card_file(tmp_path / "card.js", "filling-card", "")
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(kept_memory(cc.BUNDLE_MEMORY + 2 * 1024 * 1024))
+
+    page_cards.refresh([path])
+
+    [resource] = page_cards.status()["resources"]
+    assert resource == {"resource": str(path), "reason": "memory limit"}
+
+
+def test_a_sandbox_its_editors_filled_is_made_again(
+    tmp_path: Path, page_cards: cc.CustomCards
+) -> None:
+    """advanced-camera-card filled its sandbox after a number of descriptions,
+    where the next one could crash Home Assistant (#3568)."""
+    # Each description keeps a fifth of the sandbox's share.
+    held = cc.BUNDLE_MEMORY // 16 // 5
+    form = (
+        "static getConfigForm() { globalThis.kept = globalThis.kept || [];"
+        f" kept.push(new Array({held}).fill(0));"
+        " return { schema: [{ name: 'kept', selector: {} }] }; }"
+    )
+    path = tmp_path / "card.js"
+    tags = [f"hoarding-card-{n}" for n in range(12)]
+    path.write_text("".join(card_source(tag, form) for tag in tags), "utf-8")
+
+    for tag in tags:
+        page_cards.refresh([path])
+        described = page_cards.describe(tag)
+        assert described is not None and described["fields"] is not None
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_nothing_but_the_card_files_is_compiled_beside_them(
+    tmp_path: Path, definitions: cd.CardDefinitions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading whether each card file had loaded compiled a line of code after
+    the cards had filled the page, which crashed Home Assistant (#3568)."""
+    path = card_file(tmp_path / "card.js", "module-card", "")
+    config = _views({"type": "custom:module-card"})
+    with counted_context_calls(monkeypatch, "eval", "module") as compiled:
+        custom = cc.CustomCards(real_dom())
+        try:
+            custom.refresh([path], {path})
+            assert definitions.validate(config, custom) == []
+            # The component's own source, then the card file: in the card's
+            # sandbox and on the dashboard page.
+            assert compiled == ["eval", "module"] * 2
+            compiled.clear()
+
+            assert definitions.validate(config, custom) == []
+
+            assert compiled == []
+        finally:
+            custom.close()

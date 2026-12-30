@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, NoReturn
+from dataclasses import dataclass
+from typing import Annotated, Any, NoReturn
+
+from pydantic import Field
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
@@ -24,6 +27,43 @@ from .dashboard_edit_errors import (
 
 WS_DASHBOARD_EDIT = "ha_mcp_tools/dashboard_edit"
 _LOGGER = logging.getLogger(__name__)
+
+TakeControlParam = Annotated[
+    bool,
+    Field(
+        description="An edit that drops a strategy dashboard's strategy: "
+        "True once the user accepted the notice Home Assistant returned."
+    ),
+]
+CardCheckHoldParam = Annotated[
+    int | None,
+    Field(
+        description="Minutes the card checker stays loaded for your next edit "
+        "(default 5). Raise it before a longer pause.",
+        ge=1,
+        le=60,
+    ),
+]
+
+
+@dataclass(frozen=True)
+class DashboardEditOptions:
+    """What the component's edit takes besides the config: ``take_control`` lets
+    a config without a strategy replace a strategy dashboard's, which it
+    otherwise refuses with the frontend's own "Take control" notice;
+    ``card_check_hold_minutes`` is how long it keeps its card checker loaded."""
+
+    take_control: bool = False
+    card_check_hold_minutes: int | None = None
+
+    def fields(self) -> dict[str, Any]:
+        """The command's fields for what differs from its defaults."""
+        fields: dict[str, Any] = {}
+        if self.take_control:
+            fields["take_control"] = True
+        if self.card_check_hold_minutes is not None:
+            fields["card_check_hold_minutes"] = self.card_check_hold_minutes
+        return fields
 
 
 def _invalid_success_fields(result: dict[str, Any]) -> list[str]:
@@ -130,13 +170,9 @@ async def edit_dashboard_via_component(
     expected_hash: str | None = None,
     config: dict[str, Any] | None = None,
     patch: list[dict[str, Any]] | None = None,
-    take_control: bool = False,
+    options: DashboardEditOptions = DashboardEditOptions(),
 ) -> dict[str, Any] | None:
     """Return an authoritative edit result, or None when no component answers.
-
-    ``take_control`` lets a config without a strategy replace a strategy
-    dashboard's, which the component otherwise refuses with the frontend's
-    own "Take control" notice.
 
     An outdated component or HA's definitive unknown_command is the tool's error
     (``component_failed``), and None only with ``legacy_component_fallback`` on.
@@ -163,15 +199,13 @@ async def edit_dashboard_via_component(
         )
         raise_dashboard_edit_unsent(exc, url_path, action, "load_failed")
 
-    kwargs: dict[str, Any] = {"url_path": url_path}
+    kwargs: dict[str, Any] = {"url_path": url_path, **options.fields()}
     if expected_hash is not None:
         kwargs["expected_hash"] = expected_hash
     if config is not None:
         kwargs["config"] = config
     if patch is not None:
         kwargs["patch"] = patch
-    if take_control:
-        kwargs["take_control"] = True
     try:
         raw = await ws.send_command(WS_DASHBOARD_EDIT, **kwargs)
     except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001
