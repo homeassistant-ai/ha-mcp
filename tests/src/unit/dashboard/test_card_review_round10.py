@@ -101,6 +101,37 @@ def test_a_resource_that_groups_its_console_output_loads(
     ]
 
 
+# --- how a browser defines an element ------------------------------------------
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_card_that_sets_itself_up_as_it_is_defined_is_checked(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """LitElement 2, which mini-graph-card uses, reads its properties when the
+    browser asks for its ``observedAttributes``: no config of such a card was
+    ever checked."""
+    path = tmp_path / "lit2.js"
+    path.write_text(
+        card_source(
+            "lit2-card",
+            "static get observedAttributes() { this.known = ['entities']; return []; }",
+            "attributeChangedCallback() {}",
+            "constructor() { super(); this.constructor.known.forEach(() => {}); }",
+            "setConfig(c) { if (!c.entities) throw new Error('entities is missing'); }",
+        ),
+        encoding="utf-8",
+    )
+    page_cards.refresh([path], {path})
+    card = {"type": "custom:lit2-card"}
+
+    warnings = definitions.validate(_views(card, {**card, "entities": []}), page_cards)
+
+    assert warnings == [
+        "views[0].cards[0] (custom:lit2-card): entities is missing",
+    ]
+
+
 # --- time for the built-in editors to load -------------------------------------
 
 

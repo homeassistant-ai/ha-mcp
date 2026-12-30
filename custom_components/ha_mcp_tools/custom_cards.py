@@ -90,7 +90,13 @@ function __bootDom() {
   var registry = g.__registry = {};
   var define = dom.customElements.define.bind(dom.customElements);
   g.customElements = {
-    define: function (n, c, o) { registry[n] = c; try { define(n, c, o); } catch (e) {} },
+    define: function (n, c, o) {
+      registry[n] = c;
+      // A browser asks for them here, and linkedom does not: LitElement 2 sets
+      // an element's class up when it is asked.
+      try { if (c.prototype.attributeChangedCallback) void c.observedAttributes; } catch (e) {}
+      try { define(n, c, o); } catch (e) {}
+    },
     get: function (n) { return registry[n]; },
     // linkedom's own: it settles only once the element is defined. The
     // frontend rebuilds a card when it settles, so settling for an element
