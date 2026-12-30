@@ -519,8 +519,9 @@ class Settings(BaseSettings):
     # options (redaction_configs.py), and any tool response is scrubbed of the option
     # secrets and the backup key already seen while serving those surfaces, not
     # of webhook ids or codes (see redaction.py). Off by default; no redaction
-    # runs while off, with one deliberate exception: the sentinel write guards
-    # are unconditional, so a submitted value that is or contains a redaction
+    # runs while off, with two deliberate exceptions: the backup encryption key
+    # is always replaced in the backup settings (#3573), and the sentinel write
+    # guards are unconditional, so a submitted value that is or contains a redaction
     # marker is rejected even with the flag off — a marker captured while it
     # was on must never overwrite a live credential.
     redact_secrets: Annotated[bool, Setting(surface="feature", app=_ALL_FLAVORS)] = (

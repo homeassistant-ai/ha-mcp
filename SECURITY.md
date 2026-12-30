@@ -50,8 +50,12 @@ While it is on, tool responses carry a marker (`<redacted: set>` or
 - app options and integration fields marked as passwords, and PEM private keys
   in app options
 - webhook ids
-- the Home Assistant backup encryption key
 - the default code of a lock or alarm panel
+
+The Home Assistant backup encryption key is not part of this setting: HA-MCP
+always hides it in the backup settings, with a text of its own that points to
+Home Assistant, because no tool needs an agent to know it. Backups are created
+and restored with the key Home Assistant holds.
 
 Passwords and keys redacted this way are also removed from later tool responses
 until the server restarts, except values shorter than 6 characters. After a
@@ -637,8 +641,8 @@ versions redirect to any spec-valid callback.
   this is a configuration or usage issue, not a security vulnerability.
   Tool visibility controls (`ENABLED_TOOL_MODULES`, group toggles) exist for
   this purpose.
-- Secrets returned to an authenticated client, such as the Home Assistant backup
-  encryption key, a network key, app options or webhook ids: the client is a
+- Secrets returned to an authenticated client, such as a network key, app options
+  or webhook ids: the client is a
   trusted principal, and redaction is opt-in and covers only what
   [Secret redaction is opt-in](#secret-redaction-is-opt-in) lists and the names
   the user adds. If one of those is still returned with `redact_secrets` on, and

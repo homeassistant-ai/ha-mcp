@@ -7,7 +7,9 @@ in Core's own list of registered webhooks (``webhook/list``). Home Assistant
 Cloud's ``cloud/status`` lists the webhooks it forwards to by id, each with the
 public URL that runs it.
 The automatic-backup settings' ``create_backup.password`` is the backup
-encryption key; Core's backup diagnostics redact it too. A lock's or alarm
+encryption key; Core's backup diagnostics redact it too. It is replaced with the
+flag off as well (#3573): the backup tools read the key themselves, and Core
+keeps the stored one when an update leaves it out. A lock's or alarm
 panel's entity registry options hold the ``default_code`` that opens or
 disarms it, in plain text, under the entity's domain. It is replaced under
 every domain of an entity's options, so no list of the domains Core reads a
@@ -36,6 +38,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from .errors import ErrorCode
 from .redaction import (
+    HIDDEN_BACKUP_KEY,
     harvest_secret_strings,
     is_sentinel,
     redaction_enabled,
@@ -248,7 +251,8 @@ def _redact_values(value: Any, only: set[str] | None) -> tuple[Any, bool]:
 
 
 class ConfigCredentialRedactor:
-    """Redacts the config credentials of one tool response.
+    """Redacts the config credentials of one tool response, or only the backup
+    encryption key while ``redact_secrets`` is off.
 
     A blueprint config is rendered once however often the response holds it.
     ``changed`` says whether anything was replaced.
@@ -265,6 +269,8 @@ class ConfigCredentialRedactor:
         A top-level ``warnings`` entry names each blueprint whose inputs were
         withheld because its render did not show which are webhook ids.
         """
+        if not redaction_enabled():
+            return self._only_backup_key(obj)
         for node in _dicts(obj):
             reference = _blueprint_reference(node)
             if reference is not None:
@@ -297,12 +303,7 @@ class ConfigCredentialRedactor:
         if _is_cloudhooks(obj.get("cloudhooks")):
             self._set(out, "cloudhooks")
         self._variables(obj, out, warnings)
-        backup = out.get("create_backup")
-        if isinstance(backup, dict) and "password" in backup:
-            # A nested tool call's answer was redacted on its own way out.
-            if not is_sentinel(backup["password"]):
-                harvest_secret_strings(backup["password"])
-            self._set(backup, "password")
+        self._backup_key(out)
         reference = _blueprint_reference(obj)
         if reference is not None:
             out["use_blueprint"]["input"] = self._inputs(
@@ -313,6 +314,26 @@ class ConfigCredentialRedactor:
                 warnings,
             )
         return out
+
+    def _only_backup_key(self, obj: Any) -> Any:
+        if isinstance(obj, list):
+            return [self._only_backup_key(item) for item in obj]
+        if not isinstance(obj, dict):
+            return obj
+        out = {key: self._only_backup_key(value) for key, value in obj.items()}
+        self._backup_key(out)
+        return out
+
+    def _backup_key(self, out: dict[str, Any]) -> None:
+        backup = out.get("create_backup")
+        if not isinstance(backup, dict):
+            return
+        key = backup.get("password")
+        # A nested tool call's answer had it hidden on its own way out.
+        if key and not is_sentinel(key):
+            harvest_secret_strings(key)
+            backup["password"] = HIDDEN_BACKUP_KEY
+            self.changed = True
 
     def _variables(
         self, obj: dict[str, Any], out: dict[str, Any], warnings: list[str]
