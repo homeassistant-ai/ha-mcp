@@ -640,22 +640,36 @@ async def test_restore_whose_options_cannot_be_verified_reports_it(
     assert _DISABLE not in _types(received)
 
 
+@pytest.mark.parametrize(
+    ("stored", "saved"),
+    [
+        ({"region": "eu"}, {"region": "us"}),
+        # HomeKit keeps each climate's accessory type so; the same two, swapped.
+        (
+            {"types": {"a": {"type": "dial"}, "b": {"type": "tile"}}},
+            {"types": {"a": {"type": "tile"}, "b": {"type": "dial"}}},
+        ),
+    ],
+    ids=["changed", "swapped"],
+)
 async def test_a_form_left_unmarked_is_submitted_and_judged_by_its_readback(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient, planes: _Planes
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    planes: _Planes,
+    stored: dict[str, Any],
+    saved: dict[str, Any],
 ) -> None:
     """A form Core shows without ``last_step`` may be the last one: the restore
     goes through it, and an option no form offers is reported as not matching
     instead of refusing the whole restore."""
-    entry = _entry(hass, options={"int": 42, "region": "eu"}, scenario="unmarked")
+    entry = _entry(hass, options={"int": 42, **stored}, scenario="unmarked")
 
     with pytest.raises(bm.BackupRestoreError) as exc_info:
-        await _restore(
-            component_core_client, entry, options={"int": 11, "region": "us"}
-        )
+        await _restore(component_core_client, entry, options={"int": 11, **saved})
 
     assert exc_info.value.outcome["apply_status"] == "applied"
     assert exc_info.value.outcome["verification_status"] == "mismatched"
-    assert entry.options == {"int": 11, "region": "eu"}
+    assert entry.options == {"int": 11, **stored}
 
 
 async def test_snapshot_options_are_not_restored_over_options_it_cannot_read(

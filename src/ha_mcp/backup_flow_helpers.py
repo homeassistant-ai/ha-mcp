@@ -51,6 +51,7 @@ from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools.config_entry_flow import (
     CreationFlowError,
+    ImpliedAnswers,
     recreate_flow_helper,
     restore_config_entry_options,
 )
@@ -260,7 +261,7 @@ async def restore_flow_helper(
         )
         if restored is not None:
             return restored
-    implied: dict[str, Any] = {}
+    implied: ImpliedAnswers = {}
     return await apply_and_verify(
         f"{label} helper",
         partial(
@@ -354,7 +355,7 @@ async def _create_again(
     client: Any,
     snapshot: dict[str, Any],
     helper_type: str,
-    implied: dict[str, Any] | None,
+    implied: ImpliedAnswers | None,
 ) -> dict[str, Any]:
     """The helper's entry as it was stored, or through the ordinary helper flow
     (``implied``: :func:`_recreates_as_stored` says which)."""
@@ -374,7 +375,7 @@ async def _recreate_flow_helper(
     """Create the deleted helper again; never retry uncertain writes."""
     label = flow_label(helper_type)
     snapshot = _flow_snapshot_for_restore(entry_id, snapshot, helper_type)
-    implied: dict[str, Any] | None = None if _recreates_as_stored(snapshot) else {}
+    implied: ImpliedAnswers | None = None if _recreates_as_stored(snapshot) else {}
     try:
         saved = await _flow_recreation_preflight(
             client, entry_id, snapshot, helper_type

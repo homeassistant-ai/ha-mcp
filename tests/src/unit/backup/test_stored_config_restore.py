@@ -420,6 +420,9 @@ class _RoomFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         subentry = self._get_reconfigure_subentry()
+        step = "opened" if user_input is None else "answered"
+        if self._get_entry().data.get("refuses_when") == step:
+            return self.async_abort(reason="room_locked")
         if user_input is None:
             schema = probatio.Schema({probatio.Required("room"): str})
             return self.async_show_form(step_id="reconfigure", data_schema=schema)
@@ -489,6 +492,35 @@ async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
     assert result["verification_status"] == "matched"
     # The entry runs with it: Core set it up again.
     assert attic.state is ConfigEntryState.LOADED
+
+
+@pytest.mark.parametrize("refuses_when", ["opened", "answered"])
+async def test_a_subentry_whose_entities_cannot_move_back_is_not_restored(
+    hass: HomeAssistant,
+    entity_registry: er.EntityRegistry,
+    manager: bm.BackupManager,
+    attic: MockConfigEntry,
+    refuses_when: str,
+) -> None:
+    """Core refuses a disabled entry's flow since 2027.1. With only the stored
+    data put back, the sensor would be left behind and a second one added."""
+    ((key, room),) = attic.subentries.items()
+    target = f"{attic.entry_id}/{key}"
+    path = await manager.maybe_snapshot("helper_config_subentry", target, force=True)
+    assert path is not None
+    entity_registry.async_update_entity("sensor.room", new_unique_id="cellar")
+    hass.config_entries.async_update_subentry(
+        attic, room, data={"room": "cellar"}, unique_id="cellar"
+    )
+    hass.config_entries.async_update_entry(attic, data={"refuses_when": refuses_when})
+
+    with pytest.raises(bm.BackupRestoreError) as refused:
+        await manager.restore_snapshot(path.name)
+
+    assert refused.value.outcome["flow_end"]["reason"] == "room_locked"
+    assert refused.value.outcome["apply_status"] != "applied"
+    kept = attic.subentries[key]
+    assert (kept.data, kept.unique_id) == ({"room": "cellar"}, "cellar")
 
 
 async def test_a_deleted_subentry_added_again_by_hand_is_refused_with_the_reason(

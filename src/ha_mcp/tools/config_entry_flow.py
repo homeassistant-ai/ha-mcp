@@ -79,7 +79,9 @@ class OptionsFlowError(HomeAssistantError):
         flow_id: str | None = None,
         reason: OptionsRestoreReason | None = None,
         fields: tuple[str, ...] = (),
+        flow_end: dict[str, Any] | None = None,
     ) -> None:
+        self.flow_end = flow_end
         self.reason = reason
         self.fields = tuple(sorted(set(fields)))
         if reason is not None:
@@ -105,6 +107,21 @@ class CreationFlowError(OptionsFlowError):
     }
 
 
+# An answer the snapshot lacks, as ``(field, value)``, by each field it shows.
+type ImpliedAnswers = dict[str, tuple[str, Any]]
+
+
+def flow_end(step: dict[str, Any]) -> dict[str, Any]:
+    """Core's reason for the abort that ended a flow; empty for any other step."""
+    if step.get("type") != _FlowType.ABORT:
+        return {}
+    return {
+        key: step[key]
+        for key in ("reason", "description", "description_placeholders")
+        if step.get(key) is not None
+    }
+
+
 @dataclass
 class _OptionsFlowProgress:
     """Track a restore flow's replies before they are interpreted.
@@ -125,7 +142,7 @@ class _OptionsFlowProgress:
     current_step: dict[str, Any] = field(default_factory=dict)
     consumed: set[str] = field(default_factory=set)
     # Answers the snapshot lacks and the forms asked for (``_implied_answers``).
-    implied: dict[str, Any] = field(default_factory=dict)
+    implied: ImpliedAnswers = field(default_factory=dict)
     error_type: ClassVar[type[OptionsFlowError]] = OptionsFlowError
     operation: ClassVar[str] = "Options restore"
 
@@ -142,6 +159,7 @@ class _OptionsFlowProgress:
             flow_id=self.flow_id,
             reason=self.reason,
             fields=self._named_fields(),
+            flow_end=flow_end(self.current_step),
         )
 
     def _named_fields(self) -> tuple[str, ...]:
@@ -193,6 +211,7 @@ class _OptionsFlowProgress:
         if step.get("type") == _FlowType.ABORT:
             # HA refused to open the flow (a second Forecast.Solar plane
             # without an API key aborts as api_key_required).
+            self.current_step = step
             self.refuse("flow_aborted")
         if step.get("type") != _FlowType.FORM:
             self.refuse("unsupported_form")
@@ -403,18 +422,18 @@ async def _menu_branch_from_snapshot(
     return str(config.pop(keys[0]))
 
 
-def _implied_answers(step: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+def _implied_answers(step: dict[str, Any], config: dict[str, Any]) -> ImpliedAnswers:
     """What fields the snapshot lacks must hold for the form to show the ones it
     has, as Core declares it (``visible``). Core drops a hidden answer, and a
     snapshot from before 2027.1 has no ``period: custom`` for its ``start``."""
-    conditions = [
-        field.get("visible")
+    conditions = {
+        field["name"]: field.get("visible")
         for field in step.get("data_schema") or []
         if isinstance(field, dict) and config.get(field.get("name", "")) is not None
-    ]
+    }
     return {
-        shown["field"]: shown["value"]
-        for shown in conditions
+        name: (shown["field"], shown["value"])
+        for name, shown in conditions.items()
         # Only Core's short form, a field and its value, is followed.
         if isinstance(shown, dict) and shown.keys() == {"field", "value"}
         if config.get(shown["field"]) is None
@@ -473,7 +492,8 @@ async def replay_snapshot(
         elif step_type == _FlowType.FORM:
             implied = _implied_answers(step, progress.config)
             progress.implied.update(implied)
-            payload = _snapshot_answers(step, {**progress.config, **implied})
+            answers = {**progress.config, **dict(implied.values())}
+            payload = _snapshot_answers(step, answers)
         else:
             return step
         answered = step if step_type == _FlowType.FORM else None
@@ -488,7 +508,7 @@ async def recreate_flow_helper(
     helper_type: str,
     options: dict[str, Any],
     *,
-    implied: dict[str, Any] | None = None,
+    implied: ImpliedAnswers | None = None,
 ) -> dict[str, Any]:
     """Create a deleted helper again from its complete options snapshot.
 
@@ -615,7 +635,7 @@ async def restore_config_entry_options(
     *,
     expected_domain: str | None = None,
     fixed_options: dict[str, Any] | None = None,
-    implied: dict[str, Any] | None = None,
+    implied: ImpliedAnswers | None = None,
 ) -> dict[str, Any]:
     """Put a complete options snapshot back through the entry's options flow.
 

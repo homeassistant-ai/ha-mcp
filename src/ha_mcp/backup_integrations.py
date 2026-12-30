@@ -31,7 +31,11 @@ from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools import component_config_entries
 from .tools.component_api import component_supports, get_component_caps
-from .tools.config_entry_flow import is_component_domain, restore_config_entry_options
+from .tools.config_entry_flow import (
+    ImpliedAnswers,
+    is_component_domain,
+    restore_config_entry_options,
+)
 from .tools.no_component import no_component_only
 
 
@@ -228,7 +232,7 @@ async def _restore_options(
             return restored
     if not options:
         return None
-    implied: dict[str, Any] = {}
+    implied: ImpliedAnswers = {}
     result: dict[str, Any] = await apply_and_verify(
         label,
         partial(

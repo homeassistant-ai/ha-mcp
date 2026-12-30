@@ -28,11 +28,10 @@ from .backup_manager import (
     Replacement,
     safe_failure_detail,
 )
-from .backup_stored_config import put_back, stored_version, without_stored
+from .backup_stored_config import Verdict, put_back, stored_version, without_stored
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools.component_api import component_supports, get_component_caps
-from .tools.config_entry_flow import OptionsFlowError
 from .tools.config_subentry_restore import (
     SubentryRecreationError,
     recreate_config_subentry,
@@ -250,6 +249,20 @@ async def _preflight(client: Any, entity_id: str, config: Any) -> _Checked:
     return _Checked(entry_id, subentry_id, snapshot, data, siblings, current)
 
 
+async def _saved_by_flow(
+    client: Any, entity_id: str, before: dict[str, Any], data: dict[str, Any]
+) -> Verdict:
+    """Whether the reconfigure flow saved: Core ends it with an abort either way,
+    and one that refused leaves the subentry as it was."""
+    try:
+        row = await _fetch_config_subentry(client, entity_id)
+    except _CAPTURE_TRANSIENT_ERRORS as err:
+        log_flow_failure("readback", err)
+        return "unavailable"
+    refused = json_equal(row, before) and not json_equal(before["data"], data)
+    return "mismatched" if refused else "matched"
+
+
 async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> Any:
     """Restore a subentry as Core stored it, or through its reconfigure flow
     where that is not possible (``backup_stored_config``).
@@ -286,11 +299,10 @@ async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> 
         and snapshot["stored"]["unique_id"] != current["stored"]["unique_id"]
     ):
         # Only the integration's own flow moves what hangs on the unique id with
-        # it (Tomorrow.io: its entities). What it leaves out goes back below.
-        try:
-            await reconfigure()
-        except OptionsFlowError as err:
-            log_flow_failure("subentry_reconfigure", err)
+        # it (Tomorrow.io: its entities), so nothing is put back when it refuses.
+        # What it leaves out goes back below.
+        saved = partial(_saved_by_flow, client, entity_id, current, data)
+        await apply_and_verify("Config subentry", reconfigure, saved)
     if (restored := await _put_stored(client, found)) is not None:
         return restored
     expected, keys = _subentry_expectation(snapshot, data)
