@@ -370,7 +370,7 @@ async def test_a_transform_reads_its_hash_back_without_the_registry(
         return bool(data[ATTR_DOMAIN] == "script" and data[ATTR_SERVICE] == "reload")
 
     @callback
-    def note(event: Event) -> None:
+    def note(event: Event[Any]) -> None:
         # In the loop, not in the executor: seen before the readback's lookup.
         saved.append(event)
 

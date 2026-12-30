@@ -8,6 +8,7 @@ File & YAML Tools entry's own services.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -300,7 +301,7 @@ async def test_cancelled_search_is_not_reported_as_a_result(
     search = asyncio.ensure_future(get_yaml(yaml_path="rest", file="packages/*.yaml"))
 
     @callback
-    def cancel_on_read(event: Event) -> None:
+    def cancel_on_read(event: Event[Any]) -> None:
         if event.data[ATTR_SERVICE] == "read_file":
             search.cancel()
 
