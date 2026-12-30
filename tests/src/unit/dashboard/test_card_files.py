@@ -111,15 +111,82 @@ def test_a_card_written_as_several_files_is_checked(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
-def test_a_broken_card_leaves_the_file_it_shares_to_the_next_card(
+def test_text_that_looks_like_an_import_loads_no_file(
     tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """An old file commented out ran beside the new one, and a string that held
+    an import broke the card."""
+    (tmp_path / "old.js").write_text(
+        "globalThis.loaded = ' and the old file';", encoding="utf-8"
+    )
+    entry = _written_card(
+        tmp_path,
+        "// import './old.js';\nlet a; // import './old.js';\n"
+        "/* no longer:\nimport './old.js';\n*/\n"
+        "const texts = [\"import './old.js'\", \"import('./old.js')\"];",
+        "'the card' + (globalThis.loaded || '') + texts.length",
+    )
+
+    page_cards.refresh([entry], {entry})
+
+    [notice] = definitions.validate(SPLIT, page_cards)
+    assert notice.endswith("the card2")
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_cards_files_run_in_the_order_it_names_them(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A card whose first file sets up what the next one uses failed."""
+    (tmp_path / "setup.js").write_text("globalThis.word = 'set up';", "utf-8")
+    core = _written_card(tmp_path, "const { word } = globalThis;", "'' + word")
+    core.rename(tmp_path / "core.js")
+    entry = tmp_path / "card.js"
+    entry.write_text("import './setup.js'; export * from './core.js';", "utf-8")
+
+    page_cards.refresh([entry], {entry})
+
+    [notice] = definitions.validate(SPLIT, page_cards)
+    assert notice.endswith("set up")
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+def test_a_card_may_name_its_imports_below_their_use(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A browser reads them first wherever they stand; the card failed here."""
+    (tmp_path / "words.js").write_text("export const word = 'below';", "utf-8")
+    entry = _written_card(tmp_path, "const said = word;", "said")
+    with entry.open("a", encoding="utf-8") as stream:
+        stream.write("\nimport { word } from './words.js';")
+
+    page_cards.refresh([entry], {entry})
+
+    [notice] = definitions.validate(SPLIT, page_cards)
+    assert notice.endswith("below")
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import { word } from './shared.js'; let x = ;",
+        "import './throws.js'; import { word } from './shared.js';",
+    ],
+)
+def test_a_broken_card_leaves_the_file_it_shares_to_the_next_card(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    source: str,
 ) -> None:
     """The save blamed the working card too."""
     (tmp_path / "shared.js").write_text(
         "export const word = 'shared';", encoding="utf-8"
     )
+    (tmp_path / "throws.js").write_text("throw new Error('broken');", "utf-8")
     broken = tmp_path / "broken.js"
-    broken.write_text("import { word } from './shared.js'; let x = ;", encoding="utf-8")
+    broken.write_text(source, encoding="utf-8")
     entry = _written_card(tmp_path, "import { word } from './shared.js';", "word")
 
     page_cards.refresh([broken, entry], {broken, entry})

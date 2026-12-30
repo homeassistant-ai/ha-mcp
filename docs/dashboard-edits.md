@@ -100,9 +100,12 @@ After a config save the component creates the dashboard's cards the way the
 frontend does, custom cards included, and reports what the frontend would show
 as an error. A custom card may be split into several files: the ones it imports
 from its own folder are loaded with it, and its visual editor when it asks for
-it. The save says how many cards were not checked, why, and where the first of
-them is, for example when its time or memory budget ran out.
+it. A card whose files import each other is not loaded. When some cards were not
+checked, for example because the save's time or memory budget ran out, the save
+says how many, why, and where the first of them is. When no card could be
+checked, it says that instead.
 
-The checker stays loaded for five minutes after its last use, so the next edit
-is faster, and then gives its memory back. `card_check_hold_minutes` (1 to 60)
-sets another time for a longer or shorter pause between two edits.
+The checker stays loaded for about five minutes after its last use, so the next
+edit is faster, and then gives its memory back. `card_check_hold_minutes` (1 to
+60) sets another time for a longer or shorter pause between two edits. It closes
+earlier when an HA-MCP entry unloads or other frontend pages need the room.

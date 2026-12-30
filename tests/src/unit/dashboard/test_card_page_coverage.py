@@ -339,6 +339,30 @@ def test_a_save_ends_before_its_page_is_out_of_memory(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
+def test_large_cards_end_before_a_nearly_full_page_is_out_of_memory(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """After cards that took nothing, several of the largest popular ones passed
+    the page's limit without a look at its memory (#3568)."""
+    fill = tmp_path / "fill.js"
+    fill.write_text(kept_memory(card_page.PAGE_MEMORY - 100 * 1024 * 1024), "utf-8")
+    twelve = "Array.from({ length: 9 }, () => new Array(65536).fill(0))"
+    keep = (
+        "globalThis.more = globalThis.more || [];"
+        f" try {{ more.push({twelve}); }}"
+        " catch (e) { globalThis.more = null; throw new TypeError('no memory'); }"
+    )
+    light = card_file(tmp_path / "light.js", "light-card", "")
+    page_cards.refresh([fill, light, card_file(tmp_path / "k.js", "big-card", keep)])
+    kinds = [*["custom:light-card"] * 30, *["custom:big-card"] * 8]
+    config = _views(*({"type": kind, "n": n} for n, kind in enumerate(kinds)))
+
+    [notice] = definitions.validate(config, page_cards)
+
+    assert "cards not checked (memory budget)" in notice
+
+
+@pytest.mark.usefixtures("fresh_card_state")
 def test_a_card_file_is_loaded_only_into_a_page_with_room_for_it(
     tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:

@@ -270,6 +270,7 @@ function page(op, p) {
     if (op === 'require') { req(String(p)); return {}; }
     if (op === 'track') return { value: __track() };
     if (op === 'module') return { value: __modules[p] };
+    if (op === 'ran') return { value: Object.keys(__runs) };
     if (op === 'wanted') return { value: __wanted.shift() };
     if (op === 'arrived') { __arrived(p.file, new TypeError(p.error)); return {}; }
     if (op === 'call') return { value: globalThis[p.name](p.argument) };
@@ -538,7 +539,9 @@ class _MemoryWatch:
     def __init__(self, allocated: Callable[[], int]) -> None:
         self._allocated = allocated
         self._used = allocated()
-        self._most = 1.0
+        # From the start enough that a group of cards of 16 MB each stays within
+        # what is left; the largest popular one tried took 12.
+        self._most = SPARE_MEMORY / 2
         self._full = self._used >= PAGE_MEMORY
         # The first card goes by the measurement above, the second gets its own.
         self._cards, self._ahead = 1, 2
@@ -671,13 +674,12 @@ class CardPage(CardFileRuntime, FrontendPage):
             self.skipped[path] = _OUT_OF_TIME
             return
         try:
-            source = self._files.source(path, module)
+            source = self._files.source(path, module, self._files_ran())
             if not self._has_room(compiled_size(source.encode())):
-                self._files.discard()
                 self.skipped[path] = _NO_ROOM
                 return
             if module:
-                self._evaluated[path] = self._load_module(source)
+                self._evaluated[path] = self._module(source)
             else:
                 self._run("eval", source)
             self._settle_page()

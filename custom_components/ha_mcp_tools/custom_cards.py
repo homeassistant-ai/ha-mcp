@@ -161,6 +161,7 @@ function card(op, p) {
     if (op === 'boot') { __bootDom(); return {}; }
     if (op === 'track') return { value: __track() };
     if (op === 'module') return { value: __modules[p] };
+    if (op === 'ran') return { value: Object.keys(__runs) };
     if (op === 'wanted') return { value: __wanted.shift() };
     if (op === 'arrived') { __arrived(p.file, new TypeError(p.error)); return {}; }
     if (op === 'pump') { var fs = __timers; __timers = []; fs.forEach(function (f) { try { f(); } catch (e) {} });
@@ -253,7 +254,7 @@ class CardBundle(CardFileRuntime):
         self._limit_preparation()
         number = None
         if module:
-            number = self._load_module(source)
+            number = self._module(source)
         elif error := self._js("eval", source).get("error"):
             raise ValueError(error)
         # What the file queued when it ran.
