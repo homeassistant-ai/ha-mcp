@@ -156,6 +156,8 @@ async def test_enabled_lost_after_a_config_write_is_a_partial_success(
     assert result["enabled_requested"] is False
     assert result["enabled_applied"] is False
     assert result["enabled_error"]["code"] == "CONNECTION_FAILED"
+    # The tool's own reload, which waits for Core's, was lost as well.
+    await hass.async_block_till_done()
     assert state_of(hass) == "on"
     stored = await core_client.get_automation_config(CONFIG_ID)
     assert stored == {"id": CONFIG_ID, **morning(version=2)}
