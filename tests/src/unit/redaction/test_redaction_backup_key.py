@@ -1,4 +1,4 @@
-"""Home Assistant's backup encryption key stays on the server while redact_secrets is on (#3298).
+"""Home Assistant's backup encryption key stays on the server, redact_secrets on or off (#3298, #3573).
 
 The key decrypts every backup. ``backup/config/info`` returns it, and an agent
 sends that command through any raw WebSocket route: ha_call_service's
@@ -17,7 +17,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp import Client
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.redaction import REDACTED_SET
+from ha_mcp.redaction import HIDDEN_BACKUP_KEY
 
 from .._backup_snapshot_core import BackupInstall
 from .._backup_snapshot_core import backup_install as backup_install
@@ -121,13 +121,11 @@ def _reply(route: str, structured: dict[str, Any]) -> Any:
     return structured["result"]
 
 
-# Every route with redaction on, and one with it off: off is one passthrough
-# for all of them.
-CASES = [*((route, True) for route in ROUTES), ("ha_call_service", False)]
+CASES = [(route, redact) for route in ROUTES for redact in (True, False)]
 
 
 @pytest.mark.parametrize(("route", "redact"), CASES)
-async def test_the_backup_key_is_shown_only_with_redaction_off(
+async def test_the_backup_key_is_hidden_with_redaction_on_or_off(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     backup: BackupInstall,
@@ -139,9 +137,9 @@ async def test_the_backup_key_is_shown_only_with_redaction_off(
         hass, core_client, monkeypatch, route, "backup/config/info", {}, redact=redact
     )
 
-    shown = REDACTED_SET if redact else KEY
-    assert _reply(route, structured)["config"]["create_backup"]["password"] == shown
-    assert (KEY in text) is not redact
+    create_backup = _reply(route, structured)["config"]["create_backup"]
+    assert create_backup["password"] == HIDDEN_BACKUP_KEY
+    assert KEY not in text
 
 
 @pytest.mark.parametrize(("route", "redact"), CASES)
@@ -155,7 +153,7 @@ async def test_a_redacted_backup_key_is_not_written_back(
 ) -> None:
     """Sending the read back to change the schedule would replace the key,
     also after redact_secrets is turned off again."""
-    data = {"create_backup": {"password": REDACTED_SET}}
+    data = {"create_backup": {"password": HIDDEN_BACKUP_KEY}}
 
     text, _ = await _send(
         hass,
@@ -206,7 +204,7 @@ async def test_code_mode_gets_the_key_already_redacted(
         'reply["result"]["config"]["create_backup"]["password"]'
     )
 
-    assert await _code_mode(core_client, monkeypatch, code) == REDACTED_SET
+    assert await _code_mode(core_client, monkeypatch, code) == HIDDEN_BACKUP_KEY
 
 
 async def test_a_read_through_a_nested_tool_call_keeps_the_set_marker(
@@ -227,4 +225,6 @@ async def test_a_read_through_a_nested_tool_call_keeps_the_set_marker(
         hass, core_client, monkeypatch, "ha_call_service", "backup/config/info", {}
     )
 
-    assert structured["result"]["config"]["create_backup"]["password"] == REDACTED_SET
+    assert (
+        structured["result"]["config"]["create_backup"]["password"] == HIDDEN_BACKUP_KEY
+    )
