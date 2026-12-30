@@ -533,7 +533,7 @@ async def test_a_non_admin_service_call_goes_over_websocket(
     calls = _register_echo(hass)
 
     with sent_messages(read_only_client) as sent:
-        result = await read_only_client.call_service(
+        result = await read_only_client.call_service_over_rest(
             "ha_mcp_test", "echo", {"word": "hi"}
         )
 
@@ -581,11 +581,11 @@ async def test_other_websocket_service_failures_raise_cores_refusal(
 
 
 @pytest.mark.usefixtures("probe_answered", "admin_service")
-async def test_an_admin_service_call_stays_on_rest(
+async def test_an_admins_rest_service_call_stays_on_rest(
     core_client: HomeAssistantClient,
 ) -> None:
     with sent_messages(core_client) as sent:
-        await core_client.call_service(*ADMIN_SERVICE)
+        await core_client.call_service_over_rest(*ADMIN_SERVICE)
 
     assert "call_service" not in [c.args[0]["type"] for c in sent.call_args_list]
 
@@ -596,7 +596,10 @@ async def test_parallel_admin_only_service_calls_on_an_unanswered_probe_cost_one
 ) -> None:
     with sent_messages(read_only_client) as sent:
         results = await asyncio.gather(
-            *(read_only_client.call_service(*ADMIN_SERVICE) for _ in range(4)),
+            *(
+                read_only_client.call_service_over_rest(*ADMIN_SERVICE)
+                for _ in range(4)
+            ),
             return_exceptions=True,
         )
 
@@ -614,12 +617,12 @@ async def test_a_demoted_admins_service_calls_fall_back_to_websocket(
     failed_logins: Callable[[], int],
 ) -> None:
     """A token demoted after the probe answered must not keep sending 401s."""
-    await core_client.call_service(*ADMIN_SERVICE)
+    await core_client.call_service_over_rest(*ADMIN_SERVICE)
     await _demote(hass, hass_admin_user)
 
     for _ in range(2):
         with pytest.raises(HomeAssistantAdminRequiredError):
-            await core_client.call_service(*ADMIN_SERVICE)
+            await core_client.call_service_over_rest(*ADMIN_SERVICE)
 
     assert failed_logins() == 1
     assert core_client.admin_route_refused is True

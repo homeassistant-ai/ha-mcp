@@ -6,8 +6,7 @@ Retrying the backup cannot help, and the write stays blocked.
 
 Each case runs on a real ``hass`` with the File & YAML Tools entry set up, and
 Core refuses the server's own client: a read-only user's token, a token Core
-never issued, and a token Core revoked after the caller token was fetched (a
-REST 401 whose WebSocket retry is refused as well).
+never issued, and a token Core revoked after the caller token was fetched.
 """
 
 from __future__ import annotations
@@ -39,11 +38,14 @@ _FILE = ("file", "www/x.txt")
 async def _revoked_after_bootstrap(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> HomeAssistantClient:
-    """``client`` once it holds the caller token and Core has revoked its own."""
+    """``client`` once it holds the caller token, Core has revoked its own and
+    the connection Core closes for that is gone."""
     await call_mcp_tools_service(client, "get_allowed_paths", {})
     refresh_token = hass.auth.async_validate_access_token(client.token)
     assert refresh_token is not None
+    socket = await pooled(client)
     hass.auth.async_remove_refresh_token(refresh_token)
+    await socket.disconnect()
     return client
 
 

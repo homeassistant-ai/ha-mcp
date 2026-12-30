@@ -13,7 +13,6 @@ from collections.abc import Callable
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from homeassistant.components import api
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
@@ -30,6 +29,8 @@ from ha_mcp.client.rest_client import (
 from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.smart_search import SmartSearchTools
 from ha_mcp.visibility.model import VisibilityConfig
+
+from .._command_faults import before_handling
 
 _OPTIONAL_READS = [
     "config/area_registry/list",
@@ -129,6 +130,7 @@ async def test_overview_with_filter_disabled_keeps_every_entity(
 
 
 async def test_overview_reads_states_first_then_optional_slices_together(
+    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     overview: SmartSearchTools,
     set_config: Callable[..., VisibilityConfig],
@@ -152,14 +154,11 @@ async def test_overview_reads_states_first_then_optional_slices_together(
             "run_ws_command",
             AsyncMock(wraps=core_client.run_ws_command),
         ) as send,
-        patch.object(
-            api, "async_services_json", wraps=api.async_services_json
-        ) as core_services,
+        before_handling(hass, "get_services", order.core_services),
     ):
         order.attach_mock(states, "states")
         order.attach_mock(services, "services")
         order.attach_mock(send, "send")
-        order.attach_mock(core_services, "core_services")
 
         res = await overview.get_system_overview(detail_level="minimal")
 
@@ -170,7 +169,7 @@ async def test_overview_reads_states_first_then_optional_slices_together(
         i for i, name in enumerate(names) if name == "send"
     )
     assert sorted(call.args[0]["type"] for call in send.await_args_list) == sorted(
-        _OPTIONAL_READS
+        ["get_states", "get_services", *_OPTIONAL_READS]
     )
     services.assert_awaited_once()
 

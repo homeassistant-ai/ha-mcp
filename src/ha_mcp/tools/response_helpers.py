@@ -318,13 +318,12 @@ _TIMESTAMP_METADATA_FIELDS = {
 
 async def fetch_ha_timezone(client: Any) -> tuple[str, bool]:
     """Fetch the HA timezone, preferring the ``ha_mcp_tools`` component's cached
-    ``info`` handshake over a fresh ``/api/config`` REST call.
+    ``info`` handshake over a fresh read of Core's config.
 
     When ``get_component_caps(client)`` reports a non-empty ``timezone`` (an
     additive ``info`` field — see ``ComponentCaps.timezone``), return it
-    directly with NO REST call. Otherwise falls back to the legacy
-    ``client.get_config()`` fetch exactly as before — the path taken when the
-    component is absent or reports it empty.
+    directly. Otherwise ``client.get_config()`` answers: the component is absent
+    or reports it empty.
 
     Staleness trade-off: the component route reads a cached probe, so an HA
     timezone change mid-session keeps serving the value from the last
@@ -350,7 +349,7 @@ async def fetch_ha_timezone(client: Any) -> tuple[str, bool]:
 
 
 async def _ha_timezone_or_error(client: Any) -> tuple[str, Exception | None]:
-    """The time zone, or ``"UTC"`` with what ``/api/config`` failed with."""
+    """The time zone, or ``"UTC"`` with what the config read failed with."""
     caps = await get_component_caps(client)
     if caps is not None and caps.timezone:
         return caps.timezone, None
@@ -462,7 +461,7 @@ async def add_timezone_metadata(
 
     Resolves the Home Assistant time zone via ``fetch_ha_timezone`` (which
     prefers the ``ha_mcp_tools`` component's cached handshake and falls back to
-    ``/api/config``), converts every ``last_changed``, ``last_updated``,
+    Core's config), converts every ``last_changed``, ``last_updated``,
     ``last_reported``, ``when``, and ``last_triggered`` field found anywhere in
     *data* from UTC to that local timezone, then wraps the result in
     ``{"data": ..., "metadata": {...}}``.

@@ -693,7 +693,7 @@ class ServiceTools(EventCallMixin):
                 if should_wait
                 else None
             )
-            result = await self._client.call_service(
+            result = await self._client.call_service_over_rest(
                 domain,
                 service,
                 self._parse_service_data(call.data, entity_id),

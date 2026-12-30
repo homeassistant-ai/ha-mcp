@@ -40,11 +40,6 @@ async def rest_get_or_none(client: Any, path: str) -> Any:
         raise
 
 
-async def rest_post(client: Any, path: str, payload: Any) -> Any:
-    """POST via the client's internal ``_request`` helper."""
-    return await client._request("POST", path, json=payload)
-
-
 async def ws_send(client: Any, message: Mapping[str, Any]) -> Any:
     """Send a WS command over a connection of its own and return its result."""
     ws_client, error = await get_connected_ws_client(

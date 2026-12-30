@@ -1,22 +1,20 @@
-"""Unit tests for ``HomeAssistantClient.get_states()``'s response-shape contract.
+"""What the client's state reads return, and what they raise.
 
-Every ``/states`` reply Home Assistant itself produces on success is a JSON
-array, so ``get_states`` hands it through unchanged. A non-list reply
-(including ``_request``'s own ``{}`` fallback for an empty body) can only come
-from something in front of Home Assistant and means the fetch itself failed,
-not "this instance has zero entities". Callers that verify something against
-the live entity set need that distinction to fail closed.
-
-The list replies are real Core's. The others are a gateway's, answering in
-front of real Core.
+``get_states`` hands Core's list through unchanged. A read that got no answer,
+or one a gateway in front of Core answered with something that is not JSON,
+raises: callers that verify something against the states must fail closed.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
@@ -24,6 +22,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantConnectionError,
 )
 
+from ._command_faults import HELD_WAIT_S, unanswered
 from ._gateway import Gateway
 from ._gateway import gateway as gateway
 from ._gateway import gateway_client as gateway_client
@@ -44,11 +43,7 @@ async def test_get_states_passes_through_a_real_list(
 async def test_get_states_passes_through_a_genuinely_empty_list(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """An empty list IS a list -- isinstance(result, list) accepts it as-is.
-
-    The raise in ``get_states`` is about the shape being wrong, not the count
-    being zero: a ``hass`` with no entities answers ``[]``.
-    """
+    """A ``hass`` with no entities answers ``[]``, which is no failure."""
     assert hass.states.async_all() == []
 
     result = await core_client.get_states()
@@ -56,27 +51,40 @@ async def test_get_states_passes_through_a_genuinely_empty_list(
     assert result == []
 
 
-async def test_get_states_raises_on_a_dict_response(
+async def test_get_states_raises_when_the_connection_drops(
     gateway: Gateway, gateway_client: HomeAssistantClient
 ) -> None:
-    """A dict-shaped body (a gateway's error envelope instead of the expected
-    array) must raise, not silently become []."""
-    gateway.pages = [b'{"error": "something went wrong"}']
+    """An unanswered read must not pass as "zero entities"."""
+    gateway.drops = {"get_states"}
 
     with pytest.raises(HomeAssistantConnectionError):
         await gateway_client.get_states()
 
 
-async def test_get_states_raises_on_an_empty_body(
-    gateway: Gateway, gateway_client: HomeAssistantClient
+@pytest.mark.parametrize(
+    ("command", "read"),
+    [
+        ("get_config", HomeAssistantClient.get_config),
+        ("get_states", HomeAssistantClient.get_states),
+        ("get_services", HomeAssistantClient.get_services),
+        ("config_entries/get", HomeAssistantClient.list_config_entries),
+    ],
+)
+async def test_an_unanswered_read_ends_at_the_configured_timeout(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+    read: Callable[[HomeAssistantClient], Awaitable[Any]],
 ) -> None:
-    """``_request``'s own ``{}`` fallback for an empty body must not read as
-    "zero entities" either -- it is the same non-list shape, reached through
-    a different path inside ``_request``."""
-    gateway.pages = [b""]
+    """``HA_TIMEOUT``, not the WebSocket client's own default, is the wait."""
+    assert await async_setup_component(hass, "config", {})
+    monkeypatch.setattr(core_client, "timeout", HELD_WAIT_S / 10)
 
-    with pytest.raises(HomeAssistantConnectionError):
-        await gateway_client.get_states()
+    async with unanswered(hass, command, monkeypatch):
+        async with asyncio.timeout(HELD_WAIT_S / 2):
+            with pytest.raises(HomeAssistantConnectionError):
+                await read(core_client)
 
 
 _UNREADABLE_BODIES = pytest.mark.parametrize(

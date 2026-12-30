@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from typing import Any
@@ -85,6 +84,32 @@ def answered(
 
 
 @contextmanager
+def state_lists(
+    hass: HomeAssistant, after_first: Callable[[], object]
+) -> Iterator[list[int]]:
+    """The id of each ``get_states`` Core answers meanwhile; ``after_first`` runs
+    once Core has read its states for the first."""
+    core_handler, schema = hass.data[websocket_api.DOMAIN]["get_states"]
+    answers: list[int] = []
+
+    def answer(
+        core: HomeAssistant,
+        connection: websocket_api.ActiveConnection,
+        msg: dict[str, Any],
+    ) -> None:
+        core_handler(core, connection, msg)
+        answers.append(msg["id"])
+        if len(answers) == 1:
+            after_first()
+
+    websocket_api.async_register_command(hass, "get_states", answer, schema)
+    try:
+        yield answers
+    finally:
+        websocket_api.async_register_command(hass, "get_states", core_handler, schema)
+
+
+@contextmanager
 def delivered(socket: HomeAssistantWebSocketClient) -> Iterator[list[str]]:
     """Entity ids of the ``state_changed`` events ``socket`` dispatched meanwhile.
 
@@ -154,19 +179,6 @@ async def rest_only_client(
 ) -> AsyncIterator[HomeAssistantClient]:
     """The server's client on a Home Assistant serving REST but no WebSocket."""
     assert await async_setup_component(hass, "api", {})
-    async with _served_client(hass, aiohttp_client, hass_access_token) as client:
-        yield client
-
-
-@pytest.fixture
-async def api_less_client(
-    hass: HomeAssistant,
-    aiohttp_client: Any,
-    hass_access_token: str,
-    socket_enabled: None,
-) -> AsyncIterator[HomeAssistantClient]:
-    """The server's client on a Home Assistant answering 404 to every API call."""
-    assert await async_setup_component(hass, "websocket_api", {})
     async with _served_client(hass, aiohttp_client, hass_access_token) as client:
         yield client
 
@@ -570,26 +582,6 @@ async def test_discovery_unpublished_automation_times_out(
     assert result is None
 
 
-async def test_discovery_failing_rest_names_the_last_error(
-    api_less_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
-) -> None:
-    """When every sample gets an error answer, the wait keeps sampling to
-    its timeout and the log names the last error, so "REST is down" is not
-    mistaken for "the automation was never published"."""
-    with caplog.at_level(logging.WARNING, logger=ws_waiters.__name__):
-        result = await wait_for_automation_entity_by_unique_id(
-            api_less_client, "uid_wedged", timeout=QUIET_S
-        )
-    assert result is None
-    wedged = [
-        r.getMessage()
-        for r in caplog.records
-        if "every REST sample failing" in r.getMessage()
-    ]
-    assert len(wedged) == 1
-    assert "404" in wedged[0]
-
-
 async def test_ws_discovery_existing_automation_resolves_on_first_sample(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
@@ -611,18 +603,17 @@ async def test_ws_discovery_event_names_the_automation_without_rescan(
 ) -> None:
     """The automation's first state event names its entity_id, with no
     second scan of every state."""
-    publish = {
-        1: lambda: hass.states.async_set(
-            "automation.discovered", "on", {"id": "uid_99"}
-        )
-    }
+
+    def publish() -> None:
+        hass.states.async_set("automation.discovered", "on", {"id": "uid_99"})
+
     async with asyncio.timeout(SETTLES_S):
-        with answered(core_client, publish) as statuses:
+        with state_lists(hass, publish) as answers:
             result = await wait_for_automation_entity_by_unique_id(
                 core_client, "uid_99", timeout=NEVER_S
             )
     assert result == "automation.discovered"
-    assert statuses == [200]
+    assert len(answers) == 1
 
 
 @pytest.mark.usefixtures("events_only")
@@ -640,12 +631,15 @@ async def test_ws_discovery_unrelated_event_does_not_wake_wait(
     """Another domain's entity carrying the id, or another automation, does
     not wake the waiter, so concurrent creates cannot take each other's ids."""
     socket = await pooled_socket(core_client)
-    noise = {1: lambda: hass.states.async_set(entity_id, "on", {"id": unique_id})}
-    with delivered(socket) as events, answered(core_client, noise) as statuses:
+
+    def noise() -> None:
+        hass.states.async_set(entity_id, "on", {"id": unique_id})
+
+    with delivered(socket) as events, state_lists(hass, noise) as answers:
         result = await wait_for_automation_entity_by_unique_id(
             core_client, "uid_42", timeout=QUIET_S
         )
     assert entity_id in events
     assert result is None
     # The first sample and the last one at the timeout; none for the event.
-    assert statuses == [200, 200]
+    assert len(answers) == 2

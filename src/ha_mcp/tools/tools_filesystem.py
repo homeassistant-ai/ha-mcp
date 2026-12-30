@@ -109,8 +109,6 @@ def _get_token_lock(client: Any) -> asyncio.Lock:
 
 async def _registered_tool_services(client: Any) -> dict[str, Any] | None:
     """Return the ``ha_mcp_tools`` services in HA's registry, None for no domain."""
-    # HA /api/services returns a list of {"domain": str, "services": {...}}
-    # objects — stable across all supported HA versions.
     services = await client.get_services()
     for entry in services:
         if isinstance(entry, dict) and entry.get("domain") == MCP_TOOLS_DOMAIN:
@@ -267,7 +265,11 @@ async def call_mcp_tools_service(
         raise_component_outdated(caps.component_version)
     payload = dict(service_data)
     payload[CALLER_TOKEN_FIELD] = token
-    result = await client.call_service(
+    # Core takes 4 MB in a WebSocket message and 16 MB over REST; a restore
+    # sends the whole file.
+    carries_file = "content" in service_data or "edits" in service_data
+    send = client.call_service_over_rest if carries_file else client.call_service
+    result = await send(
         MCP_TOOLS_DOMAIN,
         service,
         payload,
@@ -277,7 +279,7 @@ async def call_mcp_tools_service(
         logger.info("ha_mcp_tools rejected cached token; refetching and retrying once")
         token = await _ensure_caller_token(client, force_refresh=True)
         payload[CALLER_TOKEN_FIELD] = token
-        result = await client.call_service(
+        result = await send(
             MCP_TOOLS_DOMAIN,
             service,
             payload,
@@ -327,7 +329,7 @@ async def _is_mcp_tools_available(client: Any) -> bool:
 async def _probe_tools_services(client: Any) -> bool:
     """``_is_mcp_tools_available`` behind a short per-client TTL memo.
 
-    The live registry probe is an uncached ``GET /api/services`` — HA serves
+    The live registry probe is an uncached ``get_services`` — HA serves
     the whole service registry — and every gated tool call on a current
     component reaches it, so an unbounded per-call probe would put that request
     in front of each file read. Memoizing the verdict for

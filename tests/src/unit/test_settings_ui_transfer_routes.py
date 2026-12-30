@@ -161,7 +161,7 @@ async def test_a_failed_permission_write_restores_files_and_permissions(
     response = await post_settings(monkeypatch, core_client, IMPORT, bundle)
 
     assert (response.status_code, response.json()["error"]) == (500, "restore_failed")
-    assert "Internal Server Error" in response.json()["detail"]
+    assert "tools store unavailable" in response.json()["detail"]
     monkeypatch.setattr(Store, "async_save", save)
     assert await _export(monkeypatch, core_client) == original
 
@@ -595,7 +595,7 @@ async def test_a_lost_permission_reply_that_cannot_be_undone_is_reported(
         500,
         "rollback_incomplete",
     )
-    assert "Request timeout" in response.json()["detail"]
+    assert "Command timeout" in response.json()["detail"]
 
 
 async def test_an_export_waits_for_an_import_in_progress(

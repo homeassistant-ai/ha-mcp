@@ -11,6 +11,7 @@ build the component accepts.
 from __future__ import annotations
 
 import importlib.util
+import sys
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
@@ -21,6 +22,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.requirements import RequirementsNotFound
 from homeassistant.setup import async_setup_component
@@ -493,3 +495,31 @@ async def test_the_dev_group_installs_the_quickjs_the_component_accepts(
     """A dev pin that drifts from the component's makes its own runtime check
     refuse the installed build, so the card tests would run a QuickJS no user gets."""
     await runtime.async_ensure_runtime(hass)
+
+
+async def test_core_does_not_wait_for_idle_quickjs_threads_when_it_stops(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Core's exit waits up to ten seconds for threads that are still alive
+    (#3569), the shared one quickjs-ng 0.17 starts on import included."""
+
+    def threads() -> set[threading.Thread]:
+        return {t for t in threading.enumerate() if t.name.startswith("quickjs-")}
+
+    others = threads()  # the search tests keep some for the whole run
+    # Imported again, so its shared thread is one of this test's own.
+    monkeypatch.delitem(sys.modules, "quickjs", raising=False)
+    await hass.async_add_executor_job(importlib.import_module, "quickjs")
+    await runtime.async_ensure_runtime(hass)
+    page = await hass.async_add_executor_job(
+        runtime.JsRuntime, "f", "function f() { return 1; }"
+    )
+    started = threads() - others
+    assert started
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    for thread in started:
+        await hass.async_add_executor_job(thread.join, 5)
+
+    assert not [thread for thread in started if thread.is_alive()]
+    page.close()

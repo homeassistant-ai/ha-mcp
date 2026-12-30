@@ -25,7 +25,7 @@ async def configured_language(client: Any, subject: str) -> tuple[str, str | Non
     """Core's configured language, plus a warning when it could not be read.
 
     ``frontend/get_translations`` requires a language. Core serves the configured
-    one in ``/api/config``; falling back to English keeps the text usable when
+    one in its config; falling back to English keeps the text usable when
     that read is unavailable, but the caller is told that ``subject`` may be
     untranslated.
     """

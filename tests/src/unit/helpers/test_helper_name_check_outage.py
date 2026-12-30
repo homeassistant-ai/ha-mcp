@@ -24,6 +24,7 @@ from ha_mcp.client.rest_client import (
     HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
+from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.config_helpers.registry import NAME_CHECK_SKIPPED_WARNING
 from ha_mcp.tools.core_refusals import failure_text, later_write_warning
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
@@ -81,6 +82,8 @@ async def test_a_name_check_core_refuses_is_reported_not_read_as_no_duplicate(
     read: str,
 ) -> None:
     await set_up(hass, "input_boolean")
+    # Asked before, as in a running server: it reads the config entries too.
+    assert await get_component_caps(core_client) is None
 
     with registry_lookup_failing(hass, read):
         with pytest.raises(HomeAssistantCommandError) as refused:

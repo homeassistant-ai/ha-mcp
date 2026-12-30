@@ -9,6 +9,7 @@ from typing import Any, cast
 
 from ...client.rest_client import (
     HomeAssistantCommandError,
+    HomeAssistantError,
 )
 from ...client.websocket_client import get_websocket_client
 from ...core_floor import core_floor_warning
@@ -23,7 +24,7 @@ from ..component_api import (
     is_unknown_command,
 )
 from ..core_contract import overview_insights
-from ..helpers import read_or_warn
+from ..helpers import exception_to_structured_error, read_or_warn
 from ..no_component import no_component_only
 from ..response_helpers import warn_ignored
 from ..util_helpers import (
@@ -128,19 +129,24 @@ class OverviewMixin(SearchToolsBase):
     ) -> dict[str, Any]:
         """Collect requested independent sections with full-path error semantics."""
         result: dict[str, Any] = {"success": True}
-        if "system_info" in requested_fields:
-            await self._fetch_system_info(result, detail_level, with_core_config=True)
-        if named := requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
-            if include_notifications:
-                await self._fetch_notifications(result)
-            else:
-                warn_ignored(result, sorted(named), _NOTIFICATIONS_OFF)
-        if requested_fields & _OVERVIEW_REPAIR_FIELDS:
-            await self._fetch_repairs(result, include_dismissed_repairs)
-        if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
-            await self._fetch_insights(
-                result, detail_level, max_entities_per_domain, domains_filter
-            )
+        try:
+            if "system_info" in requested_fields:
+                await self._fetch_system_info(
+                    result, detail_level, with_core_config=True
+                )
+            if named := requested_fields & _OVERVIEW_NOTIFICATION_FIELDS:
+                if include_notifications:
+                    await self._fetch_notifications(result)
+                else:
+                    warn_ignored(result, sorted(named), _NOTIFICATIONS_OFF)
+            if requested_fields & _OVERVIEW_REPAIR_FIELDS:
+                await self._fetch_repairs(result, include_dismissed_repairs)
+            if requested_fields & _OVERVIEW_INSIGHT_FIELDS:
+                await self._fetch_insights(
+                    result, detail_level, max_entities_per_domain, domains_filter
+                )
+        except HomeAssistantError as exc:
+            exception_to_structured_error(exc)
         return result
 
     async def _fetch_system_info(
@@ -307,12 +313,15 @@ class OverviewMixin(SearchToolsBase):
         ``get_system_overview`` on both routes. The server-side-only fields and
         the ``fields=`` projection are applied by ``ha_get_overview`` after this.
         """
-        caps = await get_component_caps(self._client)
-        if component_supports(caps):
-            component_result = await self._overview_via_component(inputs)
-            if component_result is not None:
-                return component_result
-        return await self._legacy_overview(inputs)
+        result: dict[str, Any] | None = None
+        try:
+            if component_supports(await get_component_caps(self._client)):
+                result = await self._overview_via_component(inputs)
+            if result is None:
+                result = await self._legacy_overview(inputs)
+        except HomeAssistantError as exc:
+            exception_to_structured_error(exc)
+        return result
 
     @no_component_only
     async def _legacy_overview(self, inputs: _OverviewInputs) -> dict[str, Any]:

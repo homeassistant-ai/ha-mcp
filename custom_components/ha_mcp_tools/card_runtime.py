@@ -5,7 +5,10 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import sys
 import time
+import weakref
+from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from pathlib import Path
 from typing import Any
@@ -16,6 +19,9 @@ _LOGGER = logging.getLogger(__name__)
 # renovate: datasource=pypi depName=quickjs-ng
 QUICKJS_VERSION = "0.17.0.1"
 QUICKJS_REQUIREMENT = f"quickjs-ng=={QUICKJS_VERSION}"
+_STOP_LISTENER = "ha_mcp_tools_quickjs_stop"
+# Each live runtime's own thread; all of them end with Core.
+live_threads: weakref.WeakSet[ThreadPoolExecutor] = weakref.WeakSet()
 
 
 def _provider_state() -> str:
@@ -101,6 +107,30 @@ async def async_ensure_runtime(hass: Any) -> None:
         if hass.config.skip_pip:
             _LOGGER.warning("QuickJS is missing and pip installation is disabled")
         raise RequirementsNotFound("ha_mcp_tools", [QUICKJS_REQUIREMENT])
+    _stop_threads_with_core(hass)
+
+
+def _stop_threads_with_core(hass: Any) -> None:
+    """End the QuickJS threads when Core stops: its exit waits up to ten
+    seconds for threads that are still alive, idle ones included (#3569)."""
+    from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+    from homeassistant.core import Event, callback
+
+    if hass.data.get(_STOP_LISTENER):
+        return
+    hass.data[_STOP_LISTENER] = True
+
+    @callback
+    def stop(_event: Event) -> None:
+        threads = list(live_threads)
+        # quickjs-ng 0.17 starts a shared one on import; 0.18 has none.
+        function = getattr(sys.modules.get("quickjs"), "Function", None)
+        if shared := getattr(function, "_threadpool", None):
+            threads.append(shared)
+        for thread in threads:
+            thread.shutdown(wait=False)
+
+    hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop)
 
 
 class JsRuntime:
@@ -111,10 +141,15 @@ class JsRuntime:
         import quickjs
 
         self.engine = quickjs.Function(name, source, own_executor=True)
+        live_threads.add(self.engine._threadpool)
 
     def close(self) -> None:
         """Dispose native objects on their creating thread."""
-        self.engine._threadpool.submit(self._dispose).result()
+        try:
+            disposed = self.engine._threadpool.submit(self._dispose)
+        except RuntimeError:  # Core stopped, and the thread with it
+            return
+        disposed.result()
         self.engine._threadpool.shutdown(wait=True)
 
     def _dispose(self) -> None:

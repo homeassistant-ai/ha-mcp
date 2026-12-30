@@ -26,7 +26,6 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.mcp.types import Implementation
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
-    HomeAssistantCommandNotSent,
     HomeAssistantConnectionError,
 )
 from ha_mcp.config import reset_global_settings
@@ -41,6 +40,7 @@ from ._overview_search import smart as smart
 from ._overview_search import tools as tools
 from ._real_server import build_server
 from ._repairs_tool_core import cores_tool
+from ._tool_errors import rejected_call_body
 from ._update_check_sources import PyPI
 from ._update_check_sources import pypi as pypi
 
@@ -261,7 +261,7 @@ async def test_system_info_projection_reads_only_the_config(
 
     assert result["system_info"]["version"] == __version__
     config_read.assert_awaited_once()
-    sent.assert_not_awaited()
+    assert [call.args[0]["type"] for call in sent.await_args_list] == ["get_config"]
     full_collection.assert_not_awaited()
 
 
@@ -287,6 +287,7 @@ async def test_independent_sections_read_only_their_own_commands(
     assert "system_info" in result
     config_read.assert_awaited_once()
     assert sorted(call.args[0]["type"] for call in sent.await_args_list) == [
+        "get_config",
         "persistent_notification/get",
         "repairs/list_issues",
     ]
@@ -662,20 +663,33 @@ async def test_fields_projection_returns_empty_lists_without_warning(
 
 # Core keeps the refused socket's heartbeat timer until it is due.
 @pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_a_rejected_token_fails_the_whole_overview_with_its_code(
+    core_client: HomeAssistantClient,
+) -> None:
+    client = HomeAssistantClient(core_client.base_url, "not-a-token")
+    overview = SearchTools(client, SmartSearchTools(client=client)).ha_get_overview
+    try:
+        body = await rejected_call_body(overview())
+    finally:
+        await client.close()
+
+    assert body["error"]["code"] == "AUTH_INVALID_TOKEN"
+
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_a_rejected_token_is_the_error_and_is_not_sent_again(
     answering: None, component_core_client: HomeAssistantClient
 ) -> None:
     """Every refused login counts toward Core's IP ban."""
     client = HomeAssistantClient(component_core_client.base_url, "not-a-token")
     try:
-        with (
-            patch.object(client, "get_config", wraps=client.get_config) as read_again,
-            pytest.raises(HomeAssistantCommandNotSent, match="Invalid token"),
-        ):
-            await SearchTools(client, SmartSearchTools(client=client)).ha_get_overview(
-                fields=["system_info"]
+        tools = SearchTools(client, SmartSearchTools(client=client))
+        with patch.object(client, "get_config", wraps=client.get_config) as read_again:
+            body = await rejected_call_body(
+                tools.ha_get_overview(fields=["system_info"])
             )
     finally:
         await client.close()
 
+    assert body["error"]["code"] == "AUTH_INVALID_TOKEN"
     read_again.assert_not_called()

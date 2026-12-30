@@ -29,6 +29,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._command_faults import arrival, dropped_on, pooled_socket
@@ -393,6 +394,8 @@ async def test_an_unanswered_config_entries_read_fails_the_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Skipping only the orphan tier would hide that the connection is wedged."""
+    # Asked before, as in a running server: it reads the config entries too.
+    await get_component_caps(client)
     with pytest.raises(ToolError) as excinfo:
         async with held(hass, "config_entries/get", monkeypatch):
             await _dead(client)

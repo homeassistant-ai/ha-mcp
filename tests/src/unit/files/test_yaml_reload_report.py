@@ -7,7 +7,6 @@ about the integrations the edit touches, with every field Core sends.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.config_entries import ConfigEntryDisabler
@@ -17,12 +16,13 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
 from ha_mcp.tools.tools_yaml_config import YamlConfigTools
 
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
+from .._component_frames import dropped, pooled
 from .._config_dir_yaml import write_config_files
 from .._core_setup import set_up_tools_entry
 
@@ -98,19 +98,18 @@ async def test_the_reload_report_is_cores_rows(
 
 @pytest.mark.usefixtures("manager")
 async def test_unreadable_repairs_leave_the_applied_write_with_a_warning(
+    hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
 ) -> None:
     """A connection lost before ``repairs/list_issues`` answers leaves the
     applied write reporting success and saying why it has no repairs. (The
     component depends on Core's repairs integration, so the read is never
     refused for want of it.)"""
-    # The write goes over REST, the repairs read over the WebSocket.
-    component_core_client.run_ws_command = AsyncMock(  # type: ignore[method-assign]
-        side_effect=HomeAssistantConnectionError("connection lost")
-    )
-    result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
-        yaml_path="sensor", action="add", content=LEGACY_TEMPLATE
-    )
+    socket = await pooled(component_core_client)
+    with dropped(hass, "repairs/list_issues", socket):
+        result = await YamlConfigTools(component_core_client).ha_config_set_yaml(
+            yaml_path="sensor", action="add", content=LEGACY_TEMPLATE
+        )
 
     assert result["written"] is True
     assert "repair_issues" not in result
