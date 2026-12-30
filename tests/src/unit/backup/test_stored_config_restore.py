@@ -30,6 +30,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import (
     MockConfigEntry,
@@ -455,9 +456,14 @@ class _RoomsFlow(ConfigFlow):
 async def attic(
     hass: HomeAssistant, entity_registry: er.EntityRegistry
 ) -> AsyncIterator[MockConfigEntry]:
-    """An entry with the room ``attic`` and its ``sensor.room``."""
-    setup = AsyncMock(return_value=None)
-    mock_integration(hass, MockModule(_ROOMS, async_setup_entry=setup))
+    """An entry with the room ``attic`` and its ``sensor.room``; it does not
+    start with ``no_light`` in its data."""
+
+    async def set_up(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        if entry.data.get("no_light"):
+            raise ConfigEntryError("it is dark")
+
+    mock_integration(hass, MockModule(_ROOMS, async_setup_entry=set_up))
     mock_platform(hass, f"{_ROOMS}.config_flow")
     room = ConfigSubentryData(
         data={"room": "attic"}, subentry_type="room", title="Room", unique_id="attic"
@@ -471,14 +477,18 @@ async def attic(
         yield entry
 
 
+@pytest.mark.parametrize("starts", [True, False])
 async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
     hass: HomeAssistant,
     entity_registry: er.EntityRegistry,
     manager: bm.BackupManager,
     attic: MockConfigEntry,
+    starts: bool,
 ) -> None:
     """With the later id left in place, that room could not be added again, and
-    the sensor would come back as a second one."""
+    the sensor would come back as a second one. An entry that does not start
+    with it is named."""
+    hass.config_entries.async_update_entry(attic, data={"no_light": not starts})
     ((key, room),) = attic.subentries.items()
     target = f"{attic.entry_id}/{key}"
     path = await manager.maybe_snapshot("helper_config_subentry", target, force=True)
@@ -496,6 +506,10 @@ async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
     assert sensor is not None
     assert sensor.unique_id == "attic"
     assert result["verification_status"] == "matched"
+    warnings = result["result"].get("warnings", [])
+    assert ["in state setup_error: it is dark" in w for w in warnings] == (
+        [] if starts else [True]
+    )
 
 
 @pytest.mark.parametrize(

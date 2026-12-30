@@ -9,6 +9,7 @@ the subentry's flows where that is not possible (``backup_stored_config``).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -28,7 +29,7 @@ from .backup_manager import (
     Replacement,
     safe_failure_detail,
 )
-from .backup_stored_config import put_back, stored_version, without_stored
+from .backup_stored_config import Verdict, put_back, stored_version, without_stored
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
 from .tools.component_api import component_supports, get_component_caps
@@ -139,21 +140,23 @@ def _subentry_row(
     }
 
 
+def _reads_as_stored(
+    client: Any, found: _Checked
+) -> Callable[[], Coroutine[Any, Any, Verdict]]:
+    """Whether the subentry is the snapshot's, its unique id included."""
+    target = f"{found.entry_id}/{found.subentry_id}"
+    expected = {key: found.snapshot[key] for key in ("title", "data", "stored")}
+    read = partial(_fetch_config_subentry, client, target)
+    return partial(verify_readback, read, expected, tuple(expected))
+
+
 async def _put_stored(client: Any, found: _Checked) -> dict[str, Any] | None:
     """The subentry as Core stored it, under its own id; ``None`` when the
     snapshot records no version or the parent entry has another one now."""
     snapshot = found.snapshot
     if (version := stored_version(snapshot)) is None:
         return None
-    expected = {key: snapshot[key] for key in ("title", "data", "stored")}
-    verify = partial(
-        verify_readback,
-        partial(
-            _fetch_config_subentry, client, f"{found.entry_id}/{found.subentry_id}"
-        ),
-        expected,
-        tuple(expected),
-    )
+    verify = _reads_as_stored(client, found)
     fields = {
         "entry_id": found.entry_id,
         "subentry_id": found.subentry_id,
@@ -282,14 +285,17 @@ async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> 
         await _put_title_back(client, entity_id, snapshot, data)
         return result
 
-    expected, keys = _subentry_expectation(snapshot, data)
     if (
         stored_version(snapshot) == stored_version(current)
         and snapshot["stored"]["unique_id"] != current["stored"]["unique_id"]
     ):
-        expected, keys = {**expected, "stored": snapshot["stored"]}, (*keys, "stored")
-    elif (restored := await _put_stored(client, found)) is not None:
+        verify = _reads_as_stored(client, found)
+        await apply_and_verify("Config subentry", reconfigure, verify)
+        # The write below then finds nothing to change. It waits for the entry's
+        # reload and names an entry that does not run.
+    if (restored := await _put_stored(client, found)) is not None:
         return restored
+    expected, keys = _subentry_expectation(snapshot, data)
     verify = partial(
         verify_readback,
         partial(_fetch_config_subentry, client, entity_id),
