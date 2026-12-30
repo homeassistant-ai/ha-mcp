@@ -92,50 +92,57 @@ configuration:
       per impostazione predefinita. Richiede il riavvio per avere effetto.
   redact_secrets:
     name: Rimuovi Segreti
-    description: 'Rimuove i dati sensibili dalle risposte degli strumenti prima che
-      raggiungano l''assistente AI. Questi vengono sostituiti con un indicatore di
-      impostato/vuoto (in modo che la domanda "questa credenziale è configurata?"
-      riceva comunque risposta): opzioni di app (componente aggiuntivo) e campi di
-      integrazione contrassegnati come password, chiavi private nelle opzioni delle
-      app, i nomi elencati di seguito, gli ID webhook, la chiave di crittografia dei
-      backup di Home Assistant e il codice predefinito di una serratura o di un pannello
-      d''allarme. Quando Supervisor rifiuta le opzioni di un''app, il suo messaggio
-      le quota tutte; vengono sostituite in blocco, incluse le opzioni che non sono
-      segreti. Non viene rilevato nessun altro segreto. Questi elementi vengono sempre
-      rimossi quando questa impostazione è attiva; l''elenco sottostante serve solo
-      ad aggiungerne altri. Le opzioni di integrazione che non sono segreti possono
-      anch''esse essere sostituite, con un avviso nella risposta, quando il modulo
-      che contrassegna i campi password non può essere letto in anticipo. Una password
-      o una chiave oscurata in questo modo, sebbene non un ID webhook o un codice,
-      viene anche rimossa da ogni successiva risposta degli strumenti (i valori più
-      corti di 6 caratteri vengono ignorati, poiché la sostituzione di frammenti piccolissimi
-      corromperebbe output non correlati). Gli strumenti di accesso diretto ai file
-      potrebbero non rispettare in modo coerente "Rimuovi Segreti" o la visibilità
-      delle entità, poiché sono considerati strumenti del tipo di via di fuga. La
-      lettura di un file restituisce il testo del file così come memorizzato, inclusi
-      gli ID webhook, meno le password e le chiavi che il server ha già oscurato.
-      Disattivato per impostazione predefinita.'
+    description: 'Oscura i dati sensibili dalle risposte degli strumenti prima che
+      raggiungano l''assistente IA. Questi vengono sostituiti da un indicatore di
+      impostato/vuoto (in modo che "queste credenziali sono configurate?" rimanga
+      verificabile): le opzioni di app (componente aggiuntivo) e i campi di integrazione
+      contrassegnati come password, le chiavi private nelle opzioni delle app, i nomi
+      elencati di seguito, gli ID dei webhook e il codice predefinito di una serratura
+      o di un pannello di allarme. HA-MCP nasconde sempre la chiave di crittografia
+      del backup nelle impostazioni di backup di Home Assistant, indipendentemente
+      da questa impostazione; una copia della stessa altrove, ad esempio in un file,
+      viene nascosta solo mentre questa opzione è attiva. Quando Supervisor rifiuta
+      le opzioni di un''app, il suo messaggio le quota tutte; vengono sostituite per
+      intero, comprese le opzioni che non sono segrete. Non viene rilevato alcun altro
+      segreto. Questi elementi vengono sempre oscurati mentre questa impostazione
+      è attiva; l''elenco sottostante si limita ad aggiungersi a essi. Anche le opzioni
+      di integrazione che non sono segreti possono essere sostituite, con un avviso
+      nella risposta, quando il modulo che contrassegna i campi password non può essere
+      letto in anticipo. Una password o una chiave oscurata in questo modo, sebbene
+      non un ID webhook o un codice, viene rimossa anche da ogni successiva risposta
+      dello strumento (i valori più corti di 6 caratteri vengono ignorati, poiché
+      la sostituzione di frammenti minuscoli corromperebbe output non correlati).
+      Gli strumenti di accesso diretto ai file potrebbero non rispettare "Rimuovi
+      Segreti" o la visibilità delle entità in modo coerente, poiché sono considerati
+      strumenti di tipo via di fuga. La lettura di un file restituisce il testo del
+      file così come memorizzato, inclusi gli ID dei webhook, meno le password e le
+      chiavi che il server ha già oscurato. Disattivato per impostazione predefinita.'
   redact_app_option_keys:
     name: Nomi aggiuntivi da oscurare
     description: 'Nomi da oscurare, separati da virgole o nuove righe. Un nome è un''opzione
-      di app (componente aggiuntivo) da oscurare come un campo password, per le app
-      il cui schema memorizza un segreto come testo in chiaro (ad esempio backup_password),
-      e anche un campo di qualsiasi risposta di uno strumento (ad esempio access_token).
+      di un''app (componente aggiuntivo) da oscurare come un campo password, per le
+      app il cui schema memorizza un segreto come testo in chiaro (ad esempio backup_password),
+      e anche un campo di qualsiasi risposta dello strumento (ad esempio access_token).
       Scrivi app:name solo per le opzioni delle app, app_slug:name per una singola
       app, o entity_id:name (ad esempio camera.front_door:access_token) per una singola
       entità: questo si applica laddove una risposta contiene il campo all''interno
       del record di quell''entità, mentre una risposta che lo contiene in un''altra
       forma lo mantiene. Viene sostituito solo il campo elencato: lo stesso valore
       in un altro campo, come il token nell''entity_picture di una telecamera, rimane
-      leggibile a meno che anche quel campo non sia elencato. Un campo all''interno
-      del testo, come il contenuto di un file YAML, non viene associato. Finché l''elenco
-      nomina un campo, una scrittura che invia un marcatore di oscuramento viene rifiutata,
-      in modo che un valore oscurato non venga mai salvato sopra quello reale; per
-      scrivere il campo, rimuovilo dall''elenco e leggilo di nuovo. Denominare un
-      gruppo di opzioni copre ogni opzione al suo interno. Questo elenco si limita
-      ad aggiungersi agli oscuramenti predefiniti, che non possono essere disattivati
-      qui. Oscura solo mentre Rimuovi Segreti è attivo; il rifiuto di tale scrittura
-      si applica ogni volta che un campo è elencato. Vuoto per impostazione predefinita.'
+      leggibile a meno che non venga elencato anche quel campo. Un campo all''interno
+      del testo, come il contenuto di un file YAML, non viene corrisposto. Per nascondere
+      il testo ovunque, log inclusi, scrivi un pattern: del testo, seguito da un asterisco
+      (*) per la parte da nascondere. ://*@ nasconde il nome utente e la password
+      o il token in un URL, a meno che non contengano uno spazio, una virgoletta doppia
+      o uno slash non codificato in percentuale. Finché l''elenco nomina un campo
+      o contiene un pattern, una scrittura che restituisce un indicatore di oscuramento
+      viene rifiutata, in modo che un valore oscurato non venga mai salvato sopra
+      quello reale; per scrivere il valore, rimuovi la voce dall''elenco e leggila
+      di nuovo. La denominazione di un gruppo di opzioni copre ogni opzione al suo
+      interno. Questo elenco si limita ad aggiungersi agli oscuramenti predefiniti,
+      che non possono essere disattivati qui. Oscura solo quando Rimuovi Segreti è
+      attivo; il rifiuto di tale scrittura si applica ogni volta che viene elencato
+      un campo o un pattern. Vuoto per impostazione predefinita.'
   legacy_component_fallback:
     name: Fallback per componenti legacy
     description: Usa le funzionalità limitate disponibili senza ha_mcp_tools se il

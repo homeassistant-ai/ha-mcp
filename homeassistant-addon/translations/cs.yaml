@@ -77,42 +77,48 @@ configuration:
       je vyžadován restart.
   redact_secrets:
     name: Redigovat tajemství
-    description: 'Skrývá tajné údaje z odpovědí nástrojů předtím, než dorazí k AI
-      asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže na otázku
-      „je toto pověření nakonfigurováno?“ lze odpovědět): možnosti doplňků (add-on)
-      a pole integrací označená jako hesla, soukromé klíče v možnostech doplňků, níže
-      uvedené názvy, ID webhooků, šifrovací klíč zálohy Home Assistant a výchozí kód
-      zámku nebo alarmu. Když Supervisor odmítne možnosti doplňku, jeho zpráva cituje
-      všechny z nich; jsou nahrazeny jako celek, včetně necitlivých možností. Žádné
-      jiné tajné údaje nejsou detekovány. Tyto údaje jsou skryty vždy, když je toto
-      nastavení zapnuté; níže uvedený seznam je pouze doplňuje. Možnosti integrace,
-      které nejsou tajné, mohou být také nahrazeny (s varováním v odpovědi), pokud
-      nelze předem přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč
-      skrytý tímto způsobem (nikoliv však ID webhooku nebo kód) je rovněž odstraněn
-      z každé pozdější odpovědi nástroje (hodnoty kratší než 6 znaků se přeskočí,
-      protože nahrazování malých fragmentů by poškodilo nesouvisející výstup. Nástroje
-      pro přímý přístup k souborům nemusí důsledně dodržovat „Redigovat tajemství“
-      nebo viditelnost entit, protože jsou považovány za nástroje záchranného typu.
-      Čtení souboru vrátí text souboru v uloženém stavu, včetně ID webhooků, mínus
-      hesla a klíče, které server již skryl. Ve výchozím nastavení vypnuto.'
+    description: 'Odstraní citlivé údaje z odpovědí nástrojů předtím, než dorazí k
+      AI asistentovi. Tyto údaje jsou nahrazeny značkou nastaveno/prázdno (takže dotaz
+      „je toto pověření nastaveno?“ zůstává zodpověditelný): možnosti aplikace (doplňku)
+      a pole integrací označená jako hesla, soukromé klíče v možnostech aplikací,
+      níže uvedené názvy, ID webhooků a výchozí kód zámku nebo alarmu. HA-MCP vždy
+      skrývá šifrovací klíč zálohy v nastavení zálohování v Home Assistant, bez ohledu
+      na toto nastavení; jeho kopie jinde, například v souboru, je skryta pouze tehdy,
+      když je tato možnost zapnutá. Když Supervisor odmítne možnosti aplikace, jeho
+      zpráva cituje všechny; jsou nahrazeny jako celek, včetně možností, které nejsou
+      tajné. Žádné jiné tajemství není detekováno. Tyto údaje jsou vždy skryty, když
+      je toto nastavení zapnuté; níže uvedený seznam je pouze doplňuje. Možnosti integrací,
+      které nejsou tajné, lze také nahradit s varováním v odpovědi, pokud nelze předem
+      přečíst formulář, který označuje pole pro hesla. Heslo nebo klíč takto skryté,
+      s výjimkou ID webhooku nebo kódu, je také odstraněno z každé pozdější odpovědi
+      nástroje (hodnoty kratší než 6 znaků se přeskočí, protože nahrazování malých
+      fragmentů by poškodilo nesouvisející výstup). Nástroje pro přímý přístup k souborům
+      nemusí dodržovat "Redigovat tajemství" nebo viditelnost entit konzistentně,
+      protože jsou považovány za nástroje typu záchranných dveří. Čtení souborů vrací
+      text souboru tak, jak je uložen, včetně ID webhooků, mínus hesla a klíče, které
+      server již skryl. Ve výchozím nastavení vypnuto.'
   redact_app_option_keys:
     name: Další názvy k utajení
-    description: 'Názvy k utajení oddělené čárkami nebo novými řádky. Název je možnost
-      doplňku (add-on), která se má skrýt jako pole hesla, pro doplňky, jejichž schéma
-      ukládá tajný údaj jako prostý text (například backup_password), a také pole
-      jakékoli odpovědi nástroje (například access_token). Napište app:name pouze
-      pro možnosti doplňků, app_slug:name pro jeden doplněk nebo entity_id:name (například
-      camera.front_door:access_token) pro jednu entitu: to platí tam, kde odpověď
-      obsahuje pole uvnitř záznamu dané entitě, přičemž odpověď, která jej obsahuje
-      v jiném tvaru, jej zachová. Nahrazuje se pouze uvedené pole: stejná hodnota
-      v jiném poli, jako je token v entity_picture kamery, zůstává čitelná, pokud
-      toto pole není také uvedeno. Pole uvnitř textu, jako je obsah souboru YAML,
-      se neshoduje. Dokud seznam uvádí pole, zápis, který odešle zpět značku utajení,
-      je odmítnut, takže utajená hodnota se nikdy neuloží přes skutečnou; chcete-li
-      pole napsat, odeberte jej ze seznamu a přečtěte jej znovu. Pojmenování skupiny
-      možností pokrývá každou možnost v ní. Tento seznam pouze doplňuje vestavěná
-      utajení, která zde nelze vypnout. Skrývá pouze tehdy, když je zapnuto Redigovat
-      tajemství; odmítnutí takového zápisu platí vždy, když je pole uvedeno. Ve výchozím
+    description: 'Názvy k zamaskování, oddělené čárkami nebo novými řádky. Název je
+      možností aplikace (doplňku), která se má maskovat jako pole hesla, pro aplikace,
+      jejichž schéma ukládá tajný údaj jako prostý text (například backup_password),
+      a také pole jakékoli odpovědi nástroje (například access_token). Napište app:name
+      pouze pro volby aplikací, app_slug:name pro jednu aplikaci nebo entity_id:name
+      (například camera.front_door:access_token) pro jednu entitu: to platí tam, kde
+      odpověď obsahuje pole uvnitř záznamu dané entity, přičemž odpověď, která jej
+      obsahuje v jiném tvaru, jej zachová. Nahrazuje se pouze uvedené pole: stejná
+      hodnota v jiném poli, jako je token v entity_picture entity kamery, zůstává
+      čitelná, pokud toto pole není také uvedeno. Pole uvnitř textu, jako je obsah
+      souboru YAML, není shodné. Chcete-li skrýt text kdekoli, včetně protokolů, napište
+      vzor: nějaký text a poté * pro část, která se má skrýt. ://*@ skryje uživatelské
+      jméno a heslo nebo token v URL, pokud neobsahují mezerou, dvojité uvozovky nebo
+      lomítko, které není zakódováno v procentech. Zatímco seznam pojmenovává pole
+      nebo obsahuje vzor, zápis, který vrací značku maskování zpět, je odmítnut, takže
+      maskovaná hodnota se nikdy neuloží místo skutečné; chcete-li hodnotu zapsat,
+      odeberte položku ze seznamu a přečtěte ji znovu. Pojmenování skupiny voleb pokrývá
+      každou volbu v ní. Tento seznam přidává pouze k vestavěným maskováním, která
+      zde nelze vypnout. Maskuje se pouze tehdy, když je zapnuto Redigovat tajemství;
+      odmítnutí takového zápisu platí, kdykoli je uvedeno pole nebo vzor. Ve výchozím
       nastavení prázdné.'
   legacy_component_fallback:
     name: Záložní řešení pro starší komponentu

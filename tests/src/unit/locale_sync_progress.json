@@ -1,4 +1,56 @@
 {
+  "messages|advanced.redact_app_option_keys.help": {
+    "english_sha": "ba8a00559e6bca77",
+    "locales": [
+      "ar",
+      "az",
+      "cs",
+      "de",
+      "eo",
+      "es",
+      "fr",
+      "he",
+      "hu",
+      "it",
+      "ko",
+      "nl",
+      "pl",
+      "pt-BR",
+      "ru",
+      "sr",
+      "sr-Latn",
+      "sv",
+      "tr",
+      "zh-Hans",
+      "zh-Hant"
+    ]
+  },
+  "messages|features.redact_secrets.help": {
+    "english_sha": "bfaec2df9e27c2c8",
+    "locales": [
+      "ar",
+      "az",
+      "cs",
+      "de",
+      "eo",
+      "es",
+      "fr",
+      "he",
+      "hu",
+      "it",
+      "ko",
+      "nl",
+      "pl",
+      "pt-BR",
+      "ru",
+      "sr",
+      "sr-Latn",
+      "sv",
+      "tr",
+      "zh-Hans",
+      "zh-Hant"
+    ]
+  },
   "messages|notice.restart.addon": {
     "english_sha": "3b006eecc71320ba",
     "locales": [

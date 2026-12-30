@@ -88,47 +88,54 @@ configuration:
       Vereist een herstart om van kracht te worden.
   redact_secrets:
     name: Geheimen redigeren
-    description: 'Verbergt geheimen in toolantwoorden voordat ze de AI-assistent bereiken.
-      Deze worden vervangen door een marker voor ingesteld/leeg (zodat "is dit inloggegeven
-      geconfigureerd?" beantwoordbaar blijft): opties van app (add-on) en integratievelden
-      die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties, de hieronder
-      vermelde namen, webhook-id''s, de back-up-coderingssleutel van Home Assistant
-      en de standaardcode van een slot of alarmpaneel. Wanneer Supervisor de opties
-      van een app weigert, citeert het bericht ze allemaal; deze worden als geheel
-      vervangen, inclusief niet-geheime opties. Er worden geen andere geheimen gedetecteerd.
-      Deze worden altijd verborgen zolang deze instelling aan staat; de onderstaande
-      lijst is hierop een aanvulling. Integratie-opties die geen geheim zijn, kunnen
-      ook worden vervangen, met een waarschuwing in het antwoord, wanneer het formulier
-      dat de wachtwoordvelden markeert niet vooraf kan worden gelezen. Een wachtwoord
-      of sleutel die op deze manier is verborgen, hoewel geen webhook-id of code,
-      wordt ook verwijderd uit elk later toolantwoord (waarden korter dan 6 tekens
-      worden overgeslagen, omdat het vervangen van kleine fragmenten ongerelateerde
-      uitvoer zou beschadigen). Tools voor directe bestandstoegang respecteren "Geheimen
-      redigeren" of entiteitzichtbaarheid mogelijk niet consistent, aangezien dit
-      wordt beschouwd als escape-hatch-achtige tools. Een gelezen bestand retourneert
-      de bestandsinhoud zoals opgeslagen, inclusief webhook-id''s, minus de wachtwoorden
-      en sleutels die de server al heeft verborgen. Standaard uitgeschakeld.'
+    description: 'Verbergt geheimen in tool-antwoorden voordat ze de AI-assistent
+      bereiken. Deze worden vervangen door een ingesteld/leeg-markering (zodat "is
+      deze inloggegevens geconfigureerd?" beantwoordbaar blijft): app (add-on) opties
+      en integratievelden die zijn gemarkeerd als wachtwoorden, privésleutels in app-opties,
+      de hieronder vermelde namen, webhook-id''s en de standaardcode van een slot
+      of alarmpaneel. HA-MCP verbergt altijd de back-upversleutelingssleutel in de
+      back-upinstellingen van Home Assistant, wat dit ook is ingesteld; een kopie
+      hiervan ergens anders, zoals in een bestand, wordt alleen verborgen zolang dit
+      aan staat. Wanneer Supervisor de opties van een app weigert, citeert het bericht
+      ze allemaal; ze worden als geheel vervangen, inclusief opties die geen geheim
+      zijn. Er wordt geen ander geheim gedetecteerd. Deze worden altijd verborgen
+      zolang deze instelling aan staat; de onderstaande lijst voegt hier alleen aan
+      toe. Integratie-opties die geen geheim zijn, kunnen ook worden vervangen, met
+      een waarschuwing in het antwoord, wanneer het formulier dat de wachtwoordvelden
+      markeert niet vooraf kan worden gelezen. Een wachtwoord of sleutel die op deze
+      manier is verborgen, hoewel geen webhook-id of code, wordt ook verwijderd uit
+      elk later tool-antwoord (waarden korter dan 6 tekens worden overgeslagen, aangezien
+      het vervangen van kleine fragmenten gerelateerde uitvoer zou beschadigen). Tools
+      voor directe bestandslezen respecteren "Geheimen redigeren" of entiteitzichtbaarheid
+      mogelijk niet consistent, aangezien deze worden beschouwd als escape-hatch-achtige
+      tools. Een bestandslezing retourneert bestandstekst zoals opgeslagen, inclusief
+      webhook-id''s, minus de wachtwoorden en sleutels die de server al heeft verborgen.
+      Standaard uit.'
   redact_app_option_keys:
     name: Extra te verbergen namen
     description: 'Namen om te anonimiseren, gescheiden door komma''s of nieuwe regels.
-      Een naam is een app-optie (add-on) om te anonimiseren zoals een wachtwoordveld,
-      voor apps waarvan het schema een geheim als platte tekst opslaat (bijvoorbeeld
-      backup_password), en tevens een veld van elk tool-antwoord (bijvoorbeeld access_token).
-      Schrijf app:naam voor alleen app-opties, app_slug:naam voor één app, of entity_id:naam
+      Een naam is een app (add-on)-optie om te anonimiseren als een wachtwoordveld,
+      voor apps waarvan het schema een geheim opslaat als platte tekst (bijvoorbeeld
+      backup_password), en tevens een veld van elke toolrespons (bijvoorbeeld access_token).
+      Schrijf app:name alleen voor app-opties, app_slug:name voor één app, of entity_id:name
       (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van
-      toepassing wanneer een antwoord het veld bevat binnen het eigen record van die
-      entiteit, en een antwoord dat het in een andere vorm bevat, behoudt het. Alleen
-      het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals
-      het token in de entity_picture van een camera, blijft leesbaar tenzij dat veld
-      ook wordt vermeld. Een veld binnen tekst, zoals de inhoud van een YAML-bestand,
-      wordt niet gematcht. Terwijl de lijst een veld benoemt, wordt een schrijfactie
-      die een anonimiseringstemarkering terugstuurt geweigerd, zodat een geanonimiseerde
-      waarde nooit over de echte wordt opgeslagen; om naar het veld te schrijven,
-      haal je het van de lijst en lees je het opnieuw. Het noemen van een optiegroep
+      toepassing waar een respons het veld bevat binnen het eigen record van die entiteit,
+      en een respons die het in een andere vorm bevat behoudt het. Alleen het vermelde
+      veld wordt vervangen: dezelfde waarde in een ander veld, zoals de token in een
+      entity_picture van een camera, blijft leesbaar tenzij dat veld ook wordt vermeld.
+      Een veld in tekst, zoals de inhoud van een YAML-bestand, wordt niet gematcht.
+      Om tekst ergens te verbergen, inclusief logboeken, schrijf je een patroon: enige
+      tekst, dan een * voor het te verbergen deel. ://*@ verbergt de gebruikersnaam
+      en het wachtwoord of de token in een URL, tenzij deze een spatie, een dubbele
+      aanhalingsteken of een slash bevatten die niet als percent-encoded is. Terwijl
+      de lijst een veld benoemt of een patroon bevat, wordt een schrijfactie die een
+      anonimiseringsmarker terugstuurt geweigerd, zodat een geanonimiseerde waarde
+      nooit over de echte heen wordt opgeslagen; om de waarde te schrijven, haal je
+      het item van de lijst en leest u het opnieuw. Het benoemen van een optiegroep
       dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen,
       die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl Geheimen
       redigeren aan staat; de weigering van een dergelijke schrijfactie is van toepassing
-      wanneer een veld op de lijst staat. Standaard leeg.'
+      wanneer een veld of een patroon op de lijst staat. Standaard leeg.'
   legacy_component_fallback:
     name: Terugvalmechanisme voor verouderde componenten
     description: Gebruik de beperkte functies die beschikbaar zijn zonder ha_mcp_tools

@@ -83,46 +83,53 @@ configuration:
   redact_secrets:
     name: Ocultar Segredos
     description: 'Oculta segredos nas respostas das ferramentas antes que elas cheguem
-      ao assistente de IA. Eles são substituídos por um marcador de definidos/vazios
-      (para que "esta credencial está configurada?" continue respondível): opções
+      ao assistente de IA. Eles são substituídos por um marcador de definido/vazio
+      (para que "esta credencial está configurada?" continue respondendo): opções
       de app (add-on) e campos de integração marcados como senhas, chaves privadas
-      em opções de app, os nomes listados abaixo, IDs de webhook, a chave de criptografia
-      de backup do Home Assistant e o código padrão de uma fechadura ou painel de
-      alarme. Quando o Supervisor recusa as opções de um app, a mensagem dele cita
-      todas elas; elas são substituídas por completo, incluindo opções que não são
-      segredos. Nenhum outro segredo é detectado. Eles são sempre ocultados enquanto
-      esta configuração estiver ativada; a lista abaixo apenas os complementa. Opções
-      de integração que não são segredos também podem ser substituídas, com um aviso
-      na resposta, quando o formulário que marca os campos de senha não puder ser
-      lido com antecedência. Uma senha ou chave ocultada dessa forma, embora não seja
-      um ID de webhook ou um código, também é removida de todas as respostas de ferramentas
-      posteriores (valores com menos de 6 caracteres são ignorados, pois substituir
-      fragmentos minúsculos corromperia saídas não relacionadas). Ferramentas de acesso
-      direto a arquivos podem não respeitar "Ocultar Segredos" ou a visibilidade de
-      entidades de forma consistente, pois são consideradas ferramentas estilo válvula
-      de escape. A leitura de um arquivo retorna o texto do arquivo como armazenado,
-      incluindo IDs de webhook, menos as senhas e chaves que o servidor já ocultou.
-      Desativado por padrão.'
+      em opções de app, os nomes listados abaixo, IDs de webhook e o código padrão
+      de uma fechadura ou painel de alarme. O HA-MCP sempre oculta a chave de criptografia
+      de backup nas configurações de backup do Home Assistant, independentemente desta
+      configuração; uma cópia dela em outro lugar, como em um arquivo, é ocultada
+      apenas enquanto isso estiver ativado. Quando o Supervisor recusa as opções de
+      um app, a mensagem dele cita todas elas; elas são substituídas por completo,
+      incluindo opções que não são segredos. Nenhum outro segredo é detectado. Eles
+      são sempre ocultados enquanto esta configuração estiver ativada; a lista abaixo
+      apenas os adiciona. Opções de integração que não são segredos também podem ser
+      substituídas, com um aviso na resposta, quando o formulário que marca os campos
+      de senha não puder ser lido com antecedência. Uma senha ou chave ocultada dessa
+      forma, embora não seja um ID de webhook ou um código, também é removida de todas
+      as respostas de ferramentas posteriores (valores com menos de 6 caracteres são
+      ignorados, pois substituir fragmentos minúsculos corromperia saídas não relacionadas).
+      Ferramentas de acesso direto a arquivos podem não respeitar "Ocultar Segredos"
+      ou a visibilidade de entidades de forma consistente, pois são consideradas ferramentas
+      do tipo via de escape. A leitura de um arquivo retorna o texto do arquivo como
+      está armazenado, incluindo IDs de webhook, menos as senhas e chaves que o servidor
+      já ocultou. Desativado por padrão.'
   redact_app_option_keys:
     name: Nomes extras para ocultar
-    description: 'Nomes para ocultar, separados por vírgulas ou novas linhas. Um nome
-      é uma opção de app (add-on) para ocultar como um campo de senha, para apps cujo
-      esquema armazena um segredo como texto simples (por exemplo, backup_password),
+    description: 'Nomes a ocultar, separados por vírgulas ou novas linhas. Um nome
+      é uma opção de app (add-on) a ser ocultada como um campo de senha, para apps
+      cujo esquema armazena um segredo como texto simples (por exemplo, backup_password),
       e também um campo de qualquer resposta de ferramenta (por exemplo, access_token).
-      Escreva app:name apenas para opções de app, app_slug:name para um app ou entity_id:name
+      Escreva app:name apenas para opções de app, app_slug:name para um app, ou entity_id:name
       (por exemplo, camera.front_door:access_token) para uma entidade: isso se aplica
-      quando uma resposta contém o campo dentro do próprio registro da entidade, e
-      uma resposta que o contém em outro formato o mantém. Apenas o campo listado
+      quando uma resposta contém o campo dentro do próprio registro dessa entidade,
+      e uma resposta que o contém em outro formato o mantém. Apenas o campo listado
       é substituído: o mesmo valor em outro campo, como o token no entity_picture
       de uma câmera, permanece legível, a menos que esse campo também esteja listado.
       Um campo dentro de texto, como o conteúdo de um arquivo YAML, não é correspondido.
-      Enquanto a lista nomear um campo, uma gravação que envie um marcador de ocultação
-      de volta será recusada, de modo que um valor ocultado nunca seja salvo por cima
-      do real; para gravar o campo, remova-o da lista e leia-o novamente. Nomear um
-      grupo de opções abrange todas as opções nele contidas. Esta lista apenas complementa
-      as ocultações integradas, que não podem ser desativadas aqui. Oculta apenas
-      enquanto Ocultar Segredos estiver ativado; a recusa de tal gravação se aplica
-      sempre que um campo for listado. Vazio por padrão.'
+      Para ocultar texto em qualquer lugar, incluindo logs, escreva um padrão: algum
+      texto, seguido por um * para a parte a ser ocultada. ://*@ oculta o nome de
+      usuário e a senha ou token em uma URL, a menos que contenham um espaço, uma
+      aspa dupla ou uma barra que não esteja codificada em porcentagem. Enquanto a
+      lista nomear um campo ou contiver um padrão, uma gravação que envie um marcador
+      de ocultação de volta será recusada, de modo que um valor ocultado nunca seja
+      salvo por cima do real; para gravar o valor, remova a entrada da lista e leia-a
+      novamente. Nomear um grupo de opções abrange todas as opções nele contidas.
+      Esta lista apenas adiciona às ocultações internas, que não podem ser desativadas
+      aqui. Oculta apenas enquanto Ocultar Segredos estiver ativado; a recusa de tal
+      gravação se aplica sempre que um campo ou padrão estiver listado. Vazio por
+      padrão.'
   legacy_component_fallback:
     name: Fallback de componente legado
     description: Use os recursos limitados disponíveis sem ha_mcp_tools se o componente
