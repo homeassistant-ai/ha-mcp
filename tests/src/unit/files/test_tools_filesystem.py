@@ -361,6 +361,24 @@ async def test_a_write_replaces_the_file_when_told_to_overwrite(
 
 
 @pytest.mark.usefixtures("auto_backup")
+async def test_a_file_too_large_for_a_websocket_message_is_written(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core closes a WebSocket on a message over 4 MB. The WebSocket client
+    sends an accented letter as six bytes, so this 2 MB file would be 6 MB."""
+    await make_file_service(hass)
+    body = "é" * 1024 * 1024
+
+    result = await FilesystemTools(core_client).ha_write_file(
+        path="www/large.txt", content=body, overwrite=False, create_dirs=True
+    )
+
+    assert result["success"] is True
+    written = Path(hass.config.path("www/large.txt"))
+    assert await hass.async_add_executor_job(written.read_text, "utf-8") == body
+
+
+@pytest.mark.usefixtures("auto_backup")
 @pytest.mark.parametrize(("confirm", "kept"), [(False, True), (True, False)])
 async def test_a_file_is_deleted_only_when_confirmed(
     hass: HomeAssistant,

@@ -265,7 +265,11 @@ async def call_mcp_tools_service(
         raise_component_outdated(caps.component_version)
     payload = dict(service_data)
     payload[CALLER_TOKEN_FIELD] = token
-    result = await client.call_service(
+    # Core takes 4 MB in a WebSocket message and 16 MB over REST; a restore
+    # sends the whole file.
+    carries_file = "content" in service_data or "edits" in service_data
+    send = client.call_service_over_rest if carries_file else client.call_service
+    result = await send(
         MCP_TOOLS_DOMAIN,
         service,
         payload,
@@ -275,7 +279,7 @@ async def call_mcp_tools_service(
         logger.info("ha_mcp_tools rejected cached token; refetching and retrying once")
         token = await _ensure_caller_token(client, force_refresh=True)
         payload[CALLER_TOKEN_FIELD] = token
-        result = await client.call_service(
+        result = await send(
             MCP_TOOLS_DOMAIN,
             service,
             payload,

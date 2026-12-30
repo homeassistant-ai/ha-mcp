@@ -554,8 +554,8 @@ class HomeAssistantClient:
         data: dict[str, Any] | None = None,
         return_response: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any]:
-        """Call a service over REST, which reports the changed states: WebSocket
-        does not.
+        """Call a service over REST, which does two things WebSocket does not:
+        report the changed states, and take more than 4 MB of data.
 
         A token that is not an administrator's goes over WebSocket: REST answers
         an admin-only service with a 401 that ``http.ban`` counts (#2546).

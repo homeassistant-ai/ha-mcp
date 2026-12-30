@@ -98,6 +98,26 @@ async def test_restoring_a_file_overwrites_it(
     assert _read(hass, "www/x.css") == "new body"
 
 
+@pytest.mark.parametrize(
+    ("domain", "path"), [("file", "www/x.css"), ("yaml_file", "configuration.yaml")]
+)
+async def test_a_file_too_large_for_a_websocket_message_is_restored(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    file_snapshot_manager: bm.BackupManager,
+    domain: str,
+    path: str,
+) -> None:
+    """Core closes a WebSocket on a message over 4 MB; the backup taken before
+    a delete holds the whole file, however large."""
+    await write_config_files(hass, {path: "old: 1\n"})
+    body = "# " + "x" * 5 * 1024 * 1024 + "\nnew: 1\n"
+
+    await _handler(file_snapshot_manager, domain).restore(core_client, path, body)
+
+    assert _read(hass, path) == body
+
+
 async def test_a_failed_file_write_is_raised(
     core_client: HomeAssistantClient, file_snapshot_manager: bm.BackupManager
 ) -> None:
