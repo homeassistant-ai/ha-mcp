@@ -995,5 +995,5 @@ def test_engine_calls_skip_quickjs_full_garbage_collection(
         custom_cards.describe("a-card")
         assert collections == []
 
-        quickjs.Function("f", "function f() { return 1; }")()
+        quickjs.Function("f", "function f() { return 1; }", own_executor=True)()
         assert collections == ["gc"]

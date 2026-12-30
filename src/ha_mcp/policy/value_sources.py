@@ -158,7 +158,7 @@ async def _fetch_ha_entities(client: Any, params: dict[str, str]) -> list[str]:
 
 
 async def _fetch_ha_config_entries(client: Any, _params: dict[str, str]) -> list[str]:
-    entries = await client._request("GET", "/config/config_entries/entry")
+    entries = await client.run_ws_command({"type": "config_entries/get"})
     if not isinstance(entries, list):
         logger.warning(
             "ha_config_entries: config entry list returned unexpected shape %s",

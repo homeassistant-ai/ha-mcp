@@ -23,6 +23,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_fire_mqtt_message
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.component_api import get_component_caps
 from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._client_spies import sent_messages
@@ -232,12 +233,14 @@ async def test_z2m_bridge_found_by_identifier_and_mqtt_filter_keeps_z2m(
 
 
 async def test_refused_config_entries_read_fails_the_call(
-    hass: HomeAssistant, tools: RegistryTools
+    hass: HomeAssistant, core_client: HomeAssistantClient, tools: RegistryTools
 ) -> None:
     """Without the entries every integration would read as unknown, a negative
     answer the caller could not tell from a real one, so a refused
     ``config_entries/get`` fails the call."""
     _device(hass, "hue", identifiers={("hue", "0xAABB")})
+    # Asked before, as in a running server: it reads the config entries too.
+    assert await get_component_caps(core_client) is None
 
     def refuse(*_args: Any, **_kwargs: Any) -> Any:
         raise HomeAssistantError("entries unavailable")

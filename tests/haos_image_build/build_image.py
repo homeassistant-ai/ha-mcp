@@ -39,12 +39,22 @@ if TYPE_CHECKING:
 if TYPE_CHECKING or __package__:  # imported by the unit tests (and mypy)
     from .dev_addon_tree import stage_dev_addon_tree
     from .python_base import copy_addon_tree
-    from .store_calls import ensure_listed, reload_store
+    from .store_calls import (
+        RepositoryAddError,
+        add_repository,
+        ensure_listed,
+        reload_store,
+    )
     from .supervisor_logs import log_supervisor_tail
 else:  # python3 tests/haos_image_build/build_image.py
     from dev_addon_tree import stage_dev_addon_tree
     from python_base import copy_addon_tree
-    from store_calls import ensure_listed, reload_store
+    from store_calls import (
+        RepositoryAddError,
+        add_repository,
+        ensure_listed,
+        reload_store,
+    )
     from supervisor_logs import log_supervisor_tail
 
 LOG = logging.getLogger("haos_image_build")
@@ -56,7 +66,7 @@ STABLE_HAOS_VERSION = "18.4"
 # renovate: datasource=custom.ha-supervisor-stable depName=home-assistant/supervisor
 STABLE_SUPERVISOR_VERSION = "2026.12.4"
 # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-STABLE_CORE_VERSION = "2026.12.3"
+STABLE_CORE_VERSION = "2026.12.4"
 
 HAOS_VERSION = os.environ.get("HAOS_BUILD_OS_VERSION", STABLE_HAOS_VERSION)
 if re.fullmatch(r"[0-9]+\.[0-9]+(?:\.rc[0-9]+)?", HAOS_VERSION) is None:
@@ -934,29 +944,6 @@ class _SupervisorReadinessTimeout(TimeoutError):
     """Supervisor readiness exhausted its deadline before all constraints held."""
 
 
-def _add_repository(ws: HAWebSocket, repo_url: str) -> None:
-    """Register an addon repository with the Supervisor store.
-
-    Idempotent: HAOS ships the Home Assistant Community Add-ons repo
-    pre-installed, and the Supervisor returns ``"Can't add ..., already in
-    the store"`` for any duplicate add. Treat that as success. Supervisor reads
-    an added repository's apps itself: no reload (a git pull of every repo).
-    """
-    LOG.info("Adding addon repository %s", repo_url)
-    try:
-        ws.supervisor_api(
-            "/store/repositories",
-            method="post",
-            data={"repository": repo_url},
-            timeout=120.0,
-        )
-    except RuntimeError as e:
-        if "already in the store" in str(e):
-            LOG.info("Repository %s already registered, continuing", repo_url)
-            return
-        raise
-
-
 # Wall-clock pause before retrying a transient add-on build failure, giving a
 # flaky apt mirror / npm registry / base-image pull a moment to recover.
 _ADDON_INSTALL_RETRY_DELAY = 20.0
@@ -1145,7 +1132,7 @@ def _install_one(ws: HAWebSocket, addon: Addon) -> str:
     Supervisor's schema-default options.
     """
     if addon.repo:
-        _add_repository(ws, addon.repo)
+        add_repository(ws, addon.repo)
     slug = _discover_slug(ws, addon)
     LOG.info("Installing %s (slug=%s)", addon.name, slug)
     _install_addon_with_retry(ws, slug, timeout=900.0)
@@ -2437,7 +2424,7 @@ def install_addons(ws: HAWebSocket) -> dict[str, str]:
     """
     wait_supervisor_ready(ws)
     _wait_supervisor_running(ws)
-    _add_repository(ws, HA_MCP_ADDON_REPO)
+    add_repository(ws, HA_MCP_ADDON_REPO)
     installed: dict[str, str] = {}
     for addon in ADDONS:
         installed[addon.name] = _install_one(ws, addon)
@@ -2544,7 +2531,12 @@ def main(argv: list[str] | None = None) -> int:
     if not Path("/dev/kvm").exists():
         LOG.error("/dev/kvm not available — HAOS build requires KVM acceleration")
         return 2
-    build(args.work_dir, args.output)
+    try:
+        build(args.work_dir, args.output)
+    except RepositoryAddError as e:
+        LOG.warning("%s; building once more on a fresh VM", e)
+        (args.work_dir / "haos-test-image.qcow2").unlink()
+        build(args.work_dir, args.output)
     return 0
 
 

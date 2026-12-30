@@ -40,22 +40,24 @@ surfaces stop returning operator secrets verbatim:
    response, and ``<entity_id>:<name>`` a field of that entity's record. Only
    that field's value is replaced; the value is not looked for elsewhere,
    and a field inside text (a YAML file's content) is not matched.
+6. **Text the operator lists a pattern for** (#3567): ``://*@`` hides what the
+   ``*`` stands for in any text; see :mod:`ha_mcp.redaction_patterns`.
 
 The set/empty sentinel split keeps the genuinely useful diagnostic — "is
 this credential configured at all?" — answerable without disclosing the
 value. ``ha_manage_app``, the automation and script writes, the
 ``options`` of ``ha_set_entity``, the raw WebSocket routes and the config-entry flow writes reject
 submitted values that are (or contain) a sentinel, the middleware refuses
-them in any write tool's arguments while a response field is listed (5),
+them in any write tool's arguments while 5 or 6 applies,
 and the flow writes also
 reject the component's ``**redacted**`` placeholder — unconditionally, not
 only while the flag is on — so a redacted marker can never be round-tripped
 into a live config (add-on writes still merge from the real, unredacted
 current options server-side).
 
-With the flag off (the default) every redaction path here is a passthrough
-and tool output is byte-identical to the legacy behavior. The sentinel write
-guards are the deliberate exception and stay active either way.
+With the flag off (the default) tool output is passed through unchanged but for
+the backup key of 3, which no agent needs (#3573). The sentinel write guards stay
+active either way.
 """
 
 from __future__ import annotations
@@ -81,6 +83,7 @@ from .error_wording import (
     quotes_refused_options,
 )
 from .errors import ErrorCode, create_error_response
+from .redaction_patterns import hide_listed_patterns, listed_items
 
 # Sentinels emitted in place of secret values. SET/EMPTY preserve the
 # "configured at all?" diagnostic on schema-redacted surfaces; KNOWN marks a
@@ -90,8 +93,11 @@ REDACTED_EMPTY = "<redacted: empty>"
 # In a refusal: names what is hidden, so it is not read as the one refused value.
 REDACTED_OPTIONS = "<redacted: the app's options>"
 REDACTED_KNOWN = "<redacted>"
+# Hidden with the flag off too, so it does not read as the flag's work (#3573).
+HIDDEN_BACKUP_KEY = "<view in settings>"
 
-_SENTINELS = frozenset({REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN, REDACTED_OPTIONS})
+_SENTINELS = {REDACTED_SET, REDACTED_EMPTY, REDACTED_KNOWN, REDACTED_OPTIONS}
+_SENTINELS |= {HIDDEN_BACKUP_KEY}
 
 # Values shorter than this are never registered for the known-value text
 # scrub: substring-replacing a tiny fragment (think a 4-char PIN that also
@@ -203,7 +209,7 @@ def _listed_entries() -> list[tuple[str, str]]:
     entity's record (:class:`_ListedFields`).
     """
     entries: list[tuple[str, str]] = []
-    for entry in re.split(r"[,\n]", get_global_settings().redact_app_option_keys):
+    for entry in listed_items()[0]:
         scope, _sep, name = (part.strip() for part in entry.rpartition(":"))
         if name:
             entries.append((scope, name))
@@ -392,7 +398,7 @@ def redact_refused_options(text: str) -> str:
     return REFUSED_MAPPING.sub(REDACTED_OPTIONS, text)
 
 
-def _hide_quoted_options(text: str) -> str:
+def _hide_quoted_options(text: str, secrets: Sequence[str]) -> str:
     """``text`` without the options in each refusal of them that it quotes.
 
     Core passes such a refusal on, in a service error or its log, without
@@ -405,7 +411,7 @@ def _hide_quoted_options(text: str) -> str:
         parsed = json.loads(text)
     except ValueError:
         return QUOTED_REFUSED_OPTIONS.sub(rf"\1{REDACTED_OPTIONS}", text)
-    return json.dumps(scrub_obj(parsed, ()), indent=2, ensure_ascii=False)
+    return json.dumps(scrub_obj(parsed, secrets), indent=2, ensure_ascii=False)
 
 
 def _redact_addon_options(
@@ -743,13 +749,17 @@ def clear_known_secret_values() -> None:
 
 def scrub_text(text: str, secrets: Sequence[str]) -> str:
     """Replace every occurrence of each known secret with ``<redacted>``, after
-    the app options in each refusal of them that ``text`` quotes.
+    the app options in each refusal of them that ``text`` quotes, and hide what
+    the operator's patterns match in the rest.
 
     ``secrets`` must be ordered longest-first (``known_secret_values``
     provides that) so a secret that is a substring of another cannot leave
     fragments behind.
     """
-    text = _hide_quoted_options(text)
+    text = _hide_quoted_options(text, secrets)
+    text = hide_listed_patterns(
+        text, secrets, REDACTED_KNOWN, lambda parsed: scrub_obj(parsed, secrets)
+    )
     for secret in secrets:
         if secret in text:
             text = text.replace(secret, REDACTED_KNOWN)
@@ -848,16 +858,16 @@ def _json_text_parsed(arguments: dict[str, Any]) -> dict[str, Any]:
 
 async def _refuse_redacted_arguments(context: MiddlewareContext) -> None:
     """Refuse a write whose arguments carry a redaction placeholder, while the
-    operator lists a response field, flag on or off.
+    operator lists a response field or a pattern, flag on or off.
 
     A listed field can be redacted in any tool's read, also of a tool without a
     guard of its own, and Home Assistant would store the placeholder that comes
-    back over the value it stands for. With no field listed nothing changes.
+    back over the value it stands for. With neither listed nothing changes.
     Read tools and the read actions of the mixed tools pass:
     ``ha_report_issue`` quotes tool responses.
     """
     arguments = context.message.arguments or {}
-    if not _ListedFields():
+    if not (_ListedFields() or listed_items()[1]):
         return
     paths = sentinel_option_keys(arguments) or sentinel_option_keys(
         _json_text_parsed(arguments)
@@ -906,7 +916,7 @@ class RedactSecretsMiddleware(Middleware):
     stay innermost so it sees truly raw output (a secret value could embed a
     hidden entity id); since that middleware only refuses or passes through
     — never rewrites — this scrubber still sees the unmodified tool output.
-    Consults the live flag per call and is a passthrough while it is off.
+    Consults the live flag per call; off, it replaces only the backup key.
     """
 
     def __init__(self, get_client: Callable[[], Any]) -> None:
@@ -932,9 +942,9 @@ class RedactSecretsMiddleware(Middleware):
                 # args pass through unchanged.
                 exc.args = tuple(scrub_obj(arg, secrets) for arg in args)
             raise
+        await self._redact_config_credentials(result)
         if not redaction_enabled():
             return result
-        await self._redact_config_credentials(result)
         _redact_listed_fields_of(result)
         secrets = with_serialized_variants(known_secret_values())
         for block in getattr(result, "content", None) or []:

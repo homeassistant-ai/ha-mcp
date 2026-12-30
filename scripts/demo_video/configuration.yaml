@@ -1,0 +1,26 @@
+homeassistant:
+  name: Home
+  country: CA
+  unit_system: metric
+  time_zone: America/Toronto
+  latitude: 45.5
+  longitude: -73.6
+  language: en
+frontend:
+config:
+repairs:
+automation: !include automations.yaml
+input_boolean:
+  garage: {name: Garage state}
+mobile_app:
+template:
+  - cover:
+      - name: Garage door
+        unique_id: garage
+        device_class: garage
+        state: "{{ is_state('input_boolean.garage','on') }}"
+        open_cover: {action: input_boolean.turn_on, target: {entity_id: input_boolean.garage}}
+        close_cover: {action: input_boolean.turn_off, target: {entity_id: input_boolean.garage}}
+    light:
+      - {name: Porch light, unique_id: porch, state: "{{ false }}", turn_on: [], turn_off: []}
+      - {name: Kitchen, unique_id: kitchen, state: "{{ true }}", turn_on: [], turn_off: []}

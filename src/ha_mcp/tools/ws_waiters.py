@@ -2,7 +2,7 @@
 
 Each helper confirms that an operation reached the entity registry or state
 machine before the calling tool returns (#1152): it subscribes to Core's events,
-then samples over REST, and samples again on each event for its entity. The
+then samples the state, and samples again on each event for its entity. The
 subscription is live before the first sample: the sample shows a change that
 came earlier, an event one that comes later. Without a working WebSocket the
 wait raises ``HomeAssistantConnectionError``, and for a rejected token
@@ -30,7 +30,7 @@ from .helpers import read_or_warn
 logger = logging.getLogger(__name__)
 
 POLLING_BACKSTOP_INTERVAL = 2.0
-"""Seconds between REST samples while no event arrives, so a subscription that
+"""Seconds between samples while no event arrives, so a subscription that
 delivers nothing still resolves within the helper's timeout."""
 
 
@@ -110,7 +110,7 @@ async def _ws_wait_for_condition(
 ) -> Any:
     """Subscribe to ``event_types``, then sample now and on each matching event.
 
-    ``sample`` is the REST check that decides whether the wait succeeded: it
+    ``sample`` is the read that decides whether the wait succeeded: it
     returns a truthy value, or ``None`` to keep waiting. ``identifier`` is an
     entity_id, or a descriptor like ``automation[unique_id=...]`` for a wait
     that does not know it (#1395); without ``event_filter`` an event matches
@@ -476,13 +476,7 @@ async def _discover_automation_sample(
     """Sample get_states() looking for an automation whose attributes.id matches unique_id."""
     if captured["entity_id"] is not None:
         return captured["entity_id"]
-    try:
-        states = await client.get_states()
-    except HomeAssistantAPIError as e:
-        logger.debug(f"API error sampling get_states() for unique_id {unique_id}: {e}")
-        captured["last_api_error"] = str(e)
-        return None
-    for state in states:
+    for state in await client.get_states():
         entity_id = state.get("entity_id")
         if not isinstance(entity_id, str) or not entity_id.startswith("automation."):
             continue
@@ -549,10 +543,8 @@ async def wait_for_automation_entity_by_unique_id(
         The discovered entity_id (e.g. ``"automation.morning_routine"``)
         or ``None`` on timeout.
     """
-    # Mutable cells shared between sample and event_filter.
-    # ``entity_id``: stashes the discovered entity_id when filter sees a match.
-    # ``last_api_error``: tracks REST failures for the timeout warning.
-    captured: dict[str, str | None] = {"entity_id": None, "last_api_error": None}
+    # Shared between sample and event_filter, which stores the entity_id it sees.
+    captured: dict[str, str | None] = {"entity_id": None}
 
     async def sample() -> str | None:
         return await _discover_automation_sample(client, unique_id, captured)
@@ -569,17 +561,4 @@ async def wait_for_automation_entity_by_unique_id(
         description="automation entity discovery",
         event_filter=event_filter,
     )
-    if isinstance(result, str):
-        return result
-    # `_ws_wait_for_condition` already logged the generic "timed out" warning
-    # before returning None; just surface the discovery-specific signal when
-    # REST sampling was wedged the whole budget so operators can distinguish
-    # "automation never published" from "REST channel down."
-    if captured["last_api_error"] is not None:
-        logger.warning(
-            "Automation discovery for unique_id %s timed out with every "
-            "REST sample failing; last error: %s",
-            unique_id,
-            captured["last_api_error"],
-        )
-    return None
+    return result if isinstance(result, str) else None

@@ -84,4 +84,4 @@ async def test_rest_client_rejects_invalid_path_segment(
     core_client: HomeAssistantClient,
 ) -> None:
     with pytest.raises(ValueError, match="domain"):
-        await core_client.call_service("test/group", "turn_on")
+        await core_client.call_service_over_rest("test/group", "turn_on")

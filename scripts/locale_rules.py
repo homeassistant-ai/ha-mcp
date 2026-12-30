@@ -179,7 +179,9 @@ _GROUP_SEPARATOR_RE = re.compile(r"[.,   ]")
 # hardening for what the engine can propose, not a repair of the corpus.
 # The cost is one direction of coverage: a filename with a non-ASCII stem,
 # "конфигурация.yaml", is no longer seen as invented either.
-_FILE_PATTERN = r"[A-Za-z0-9_.~*/-]+\.(?:yaml|yml|json|py|md|txt)"
+# It does not start at a hyphen: Hebrew joins its one-letter prepositions to a
+# Latin name with one ("ב-configuration.yaml").
+_FILE_PATTERN = r"[A-Za-z0-9_.~*/][A-Za-z0-9_.~*/-]*\.(?:yaml|yml|json|py|md|txt)"
 _FILE_RE = re.compile(_FILE_PATTERN)
 
 # The invisible bidi marks (ALM, LRM, RLM), embeddings, overrides and isolates.

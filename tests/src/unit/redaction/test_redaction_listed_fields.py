@@ -210,8 +210,13 @@ async def test_a_listed_group_keeps_its_names_and_which_values_are_empty(
 
 @pytest.mark.parametrize(
     ("keys", "redact", "refused"),
-    [("access_token", True, True), ("access_token", False, True), ("", True, False)],
-    ids=["a field listed", "redaction off again", "no field listed"],
+    [
+        ("access_token", True, True),
+        ("access_token", False, True),
+        ("://*@", True, True),
+        ("", True, False),
+    ],
+    ids=["a field listed", "redaction off again", "a pattern listed", "nothing listed"],
 )
 async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
     hass: HomeAssistant,
@@ -225,7 +230,9 @@ async def test_a_write_that_sends_a_redaction_placeholder_is_refused(
     With no field listed the write is sent as before."""
     assert await async_setup_component(hass, "persistent_notification", {})
     with patch.object(
-        core_client, "call_service", AsyncMock(wraps=core_client.call_service)
+        core_client,
+        "call_service_over_rest",
+        AsyncMock(wraps=core_client.call_service_over_rest),
     ) as call_service:
         text, _, is_error = await _call(
             core_client,

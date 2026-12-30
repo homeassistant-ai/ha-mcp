@@ -17,7 +17,6 @@ import json
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
-import httpx
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -28,6 +27,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.errors import ErrorCode, create_error_response
 from ha_mcp.tools.smart_search import SmartSearchTools
 
+from .._command_faults import unanswered
 from .._search_tool import _build_ha_search, _setup_visibility_disabled
 
 
@@ -61,6 +61,7 @@ async def test_empty_config_timeout_keeps_entity_results_and_reports_its_cause(
 
 
 async def test_no_surface_answering_is_a_structured_error(
+    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -70,15 +71,9 @@ async def test_no_surface_answering_is_a_structured_error(
     _setup_visibility_disabled(tmp_path, monkeypatch)
 
     # A domain listing runs the entity surface only.
-    with (
-        patch.object(
-            core_client,
-            "guarded_request",
-            AsyncMock(side_effect=httpx.ReadTimeout("States response did not arrive")),
-        ),
-        pytest.raises(ToolError) as excinfo,
-    ):
-        await _build_ha_search(core_client)(domain_filter="light")
+    async with unanswered(hass, "get_states", monkeypatch):
+        with pytest.raises(ToolError) as excinfo:
+            await _build_ha_search(core_client)(domain_filter="light")
 
     payload = json.loads(str(excinfo.value))
     assert payload["success"] is False

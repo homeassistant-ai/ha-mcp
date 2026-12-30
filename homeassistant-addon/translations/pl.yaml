@@ -80,47 +80,53 @@ configuration:
       ponownego uruchomienia, aby zaczęło obowiązywać.
   redact_secrets:
     name: Redaguj sekrety
-    description: 'Usuwa poufne dane z odpowiedzi narzędzi, zanim dotrą one do asystenta
+    description: 'Usuwa dane poufne z odpowiedzi narzędzi, zanim dotrą one do asystenta
       AI. Są one zastępowane znacznikiem ustawienia/pustej wartości (dzięki czemu
-      na pytanie „czy to poświadczenie jest skonfigurowane?” nadal można odpowiedzieć):
-      opcjami dodatku (app) i polami integracji oznaczonymi jako hasła, kluczami prywatnymi
-      w opcjach dodatków, nazwami wymienionymi poniżej, identyfikatorami webhooków,
-      kluczem szyfrowania kopii zapasowej Home Assistant oraz domyślnym kodem zamka
-      lub panelu alarmowego. Gdy Supervisor odmawia podania opcji dodatku, jego komunikat
-      cytuje je wszystkie; są one zastępowane w całości, w tym opcje, które nie są
-      poufne. Żadne inne dane poufne nie są wykrywane. Są one zawsze ukrywane, gdy
-      to ustawienie jest włączone; poniższa lista je tylko uzupełnia. Opcje integracji,
-      które nie są poufne, również mogą zostać zastąpione z ostrzeżeniem w odpowiedzi,
-      gdy nie można wcześniej odczytać formularza oznaczającego pola haseł. Hasło
-      lub klucz ukryty w ten sposób – choć nie identyfikator webhooka ani kod – jest
-      również usuwany z każdej późniejszej odpowiedzi narzędzia (wartości krótsze
-      niż 6 znaków są pomijane, ponieważ zastępowanie małych fragmentów mogłoby uszkodzić
-      niezwiązane z nimi dane wyjściowe). Narzędzia bezpośredniego dostępu do plików
-      mogą nie uwzględniać konsekwentnie opcji „Redaguj sekrety” lub widoczności encji,
-      ponieważ są uważane za narzędzia typu „wyjścia awaryjnego”. Odczyt pliku zwraca
-      tekst pliku w stanie, w jakim jest zapisany, z uwzględnieniem identyfikatorów
+      nadal można odpowiedzieć na pytanie "czy ten poświadczenie jest skonfigurowane?"):
+      opcje aplikacji (dodatków) oraz pola integracji oznaczone jako hasła, klucze
+      prywatne w opcjach aplikacji, nazwy wymienione poniżej, identyfikatory webhooków
+      oraz domyślny kod zamka lub centrali alarmowej. HA-MCP zawsze ukrywa klucz szyfrowania
+      kopii zapasowej w ustawieniach kopii zapasowych Home Assistant, niezależnie
+      od tego ustawienia; kopia w innym miejscu, np. w pliku, jest ukrywana tylko
+      wtedy ta opcja jest włączona. Gdy Supervisor odrzuca opcje aplikacji, jego komunikat
+      cytuje je wszystkie w całości; są one zastępowane w całości, w tym opcje niebędące
+      poufnymi. Żadne inne tajemnice nie są wykrywane. Są one zawsze ukrywane, gdy
+      ta opcja jest włączona; poniższa lista je tylko uzupełnia. Opcje integracji,
+      które nie są poufne, również mogą zostać zastąpione (z ostrzeżeniem w odpowiedzi),
+      jeśli nie można wcześniej odczytać formularza oznaczającego pola haseł. Hasło
+      lub klucz ukryte w ten sposób (choć nie identyfikator webhooka ani kod) są również
+      usuwane z każdej kolejnej odpowiedzi narzędzia (wartości krótsze niż 6 znaków
+      są pomijane, ponieważ zastępowanie małych fragmentów uszkodziłoby niezwiązane
+      z nimi dane wyjściowe). Narzędzia bezpośredniego dostępu do plików mogą nie
+      uwzględniać konsekwentnie opcji "Redaguj sekrety" ani widoczności encji, ponieważ
+      są uważane za narzędzia typu "wyjścia awaryjnego". Odczyt pliku zwraca tekst
+      pliku w stanie, w jakim jest przechowywany, z uwzględnieniem identyfikatorów
       webhooków, pomniejszony o hasła i klucze, które serwer już ukrył. Domyślnie
       wyłączone.'
   redact_app_option_keys:
     name: Dodatkowe nazwy do ukrycia
     description: 'Nazwy do ukrycia, oddzielone przecinkami lub nowymi liniami. Nazwa
-      to opcja dodatku (app) do ukrycia tak jak pole hasła, dla dodatków, których
-      schemat przechowuje sekret jako zwykły tekst (na przykład backup_password),
+      to opcja aplikacji (dodatku) do ukrycia jak pole hasła (w przypadku aplikacji,
+      których schemat przechowuje poufne dane jako zwykły tekst, na przykład backup_password),
       a także pole dowolnej odpowiedzi narzędzia (na przykład access_token). Wpisz
-      app:name tylko dla opcji dodatku, app_slug:name dla jednego dodatku lub entity_id:name
-      (na przykład camera.front_door:access_token) dla jednej encji: ma to zastosowanie
-      tam, gdzie odpowiedź zawiera pole wewnątrz rekordu danej encji, podczas gdy
-      odpowiedź zawierająca je w innym formacie zachowuje je. Zastępowane jest tylko
-      wymienione pole: ta sama wartość w innym polu, taka jak token w obrazie encji
-      (entity_picture) kamery, pozostaje czytelna, chyba że to pole również zostanie
-      wymienione. Pole wewnątrz tekstu, takie jak zawartość pliku YAML, nie jest dopasowywane.
-      Dopóki lista zawiera dane pole, zapis przesyłający z powrotem znacznik ukrycia
-      jest odrzucany, dzięki czemu ukryta wartość nigdy nie nadpisuje prawdziwej;
-      aby zapisać pole, usuń je z listy i odczytaj ponownie. Wskazanie grupy opcji
-      obejmuje każdą opcję w niej zawartą. Ta lista jedynie uzupełnia wbudowane ukrywanie
-      danych, którego nie można tutaj wyłączyć. Ukrywa dane tylko wtedy, gdy opcja
-      „Redaguj sekrety” jest włączona; odrzucenie takiego zapisu ma zastosowanie za
-      każdym razem, gdy pole jest wymienione na liście. Domyślnie puste.'
+      app:name tylko dla opcji aplikacji, app_slug:name dla jednej aplikacji lub entity_id:name
+      (na przykład camera.front_door:access_token) dla jednej encji: dotyczy to sytuacji,
+      gdy odpowiedź zawiera pole wewnątrz rekordu danej encji, natomiast odpowiedź
+      zawierająca je w innej strukturze zachowuje je bez zmian. Zastępowane jest tylko
+      wymienione pole: ta sama wartość w innym polu, na przykład token w entity_picture
+      kamery, pozostaje czytelna, chyba że to pole również zostanie wymienione. Pole
+      wewnątrz tekstu, takie jak zawartość pliku YAML, nie jest dopasowywane. Aby
+      ukryć tekst w dowolnym miejscu, w tym dzienniki, napisz wzorzec: jakiś tekst,
+      a następnie * dla części do ukrycia. ://*@ ukrywa nazwę użytkownika i hasło
+      lub token w adresie URL, chyba że zawierają one spację, cudzysłów lub ukośnik,
+      który nie jest zakodowany w procentach. Dopóki lista zawiera nazwę pola lub
+      wzorzec, zapis wysyłający z powrotem znacznik ukrycia jest odrzucany, dzięki
+      czemu ukryta wartość nigdy nie nadpisze prawdziwej; aby zapisać wartość, usuń
+      wpis z listy i odczytaj go ponownie. Wskazanie grupy opcji obejmuje każdą opcję
+      w niej zawartą. Ta lista jedynie uzupełnia wbudowane ukrycia, których nie można
+      tutaj wyłączyć. Ukrywa dane tylko wtedy, gdy opcja Redaguj sekrety jest włączona;
+      odrzucenie takiego zapisu obowiązuje zawsze, gdy podane jest pole lub wzorzec.
+      Domyślnie puste.'
   legacy_component_fallback:
     name: Awaryjne przejście na starszy komponent
     description: Użyj ograniczonych funkcji dostępnych bez ha_mcp_tools, jeśli komponent

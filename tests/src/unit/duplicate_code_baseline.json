@@ -7,10 +7,6 @@
     "custom_components/ha_mcp_tools/oauth_dcr.py::_read_capped_body",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_dcr.py::_read_capped_body"
   ],
-  "093537d0d0d4": [
-    "custom_components/ha_mcp_tools/oauth_autoapprove.py::AutoApproveTokenView._ha_auth_token",
-    "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_autoapprove.py::AutoApproveTokenView._ha_auth_token"
-  ],
   "11e11ce8f9fb": [
     "tests/src/e2e/haos_only/test_dashboard_screenshot_addon.py::_set_options",
     "tests/src/e2e/haos_only/test_webhook_proxy_addon.py::_set_options"
@@ -285,6 +281,10 @@
   "ed5d4e154c39": [
     "custom_components/ha_mcp_tools/oauth_autoapprove.py::_json_error",
     "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_autoapprove.py::_json_error"
+  ],
+  "f0da29b1b5e6": [
+    "custom_components/ha_mcp_tools/oauth_autoapprove.py::AutoApproveTokenView._ha_auth_token",
+    "homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_autoapprove.py::AutoApproveTokenView._ha_auth_token"
   ],
   "fbca60b1fbf8": [
     "custom_components/ha_mcp_tools/oauth_ha_auth.py::EnvelopeState",

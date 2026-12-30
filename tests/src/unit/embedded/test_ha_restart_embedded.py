@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.components.homeassistant import async_set_stop_handler
+from homeassistant.components.http import current_request
 from homeassistant.components.recorder import Recorder
 from homeassistant.components.websocket_api.const import ERR_UNKNOWN_COMMAND
 from homeassistant.config import SAFE_MODE_FILENAME
@@ -26,6 +27,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.client.websocket_client import websocket_manager
 from ha_mcp.tools import system_restart
 from ha_mcp.tools.tools_system import SystemTools
 
@@ -117,9 +119,9 @@ async def test_embedded_lost_reply_logs_one_line(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     async def stop_before_replying(hass: HomeAssistant, restart: bool) -> None:
-        # Stopping cancels the request that asked for it, as Core's shutdown
+        # Stopping closes the connection that asked for it, as Core's shutdown
         # does: the client never gets a reply.
-        raise asyncio.CancelledError
+        await websocket_manager.disconnect()
 
     async_set_stop_handler(hass, stop_before_replying)
 
@@ -131,6 +133,34 @@ async def test_embedded_lost_reply_logs_one_line(
     assert record.levelno == logging.WARNING
     assert "dispatched" in record.getMessage()
     assert record.exc_info is None
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert not [e for e in errors if "call_service" in e]
+
+
+@pytest.mark.parametrize("server", ["", "1"], ids=["external", "embedded"])
+async def test_the_restart_holds_no_rest_request_open(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    restarts: list[bool],
+    monkeypatch: pytest.MonkeyPatch,
+    server: str,
+) -> None:
+    """Core's HTTP server waits about 20 seconds for open REST requests before it
+    stops; WebSockets it closes at once (#3569)."""
+    monkeypatch.setenv("HA_MCP_EMBEDDED", server)
+    asked_through: list[str] = []
+
+    async def record_request(hass: HomeAssistant, restart: bool) -> None:
+        request = current_request.get()
+        assert request is not None
+        asked_through.append(request.path)
+
+    async_set_stop_handler(hass, record_request)
+
+    await SystemTools(core_client).ha_restart(confirm=True)
+    await _deferred_restart()
+
+    assert asked_through == ["/api/websocket"]
 
 
 @pytest.mark.usefixtures("embedded")

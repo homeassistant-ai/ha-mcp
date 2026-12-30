@@ -17,25 +17,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.14"
+          # renovate: datasource=github-releases depName=astral-sh/uv
+          version: "0.13.11"
 
-      - name: Install ha-mcp, ruff + pytest
-        # The unit conftest imports ha_mcp and quickjs and loads Core's test
-        # plugin, so install the dev group's pinned pytest-homeassistant (it
-        # brings pytest and Core) and quickjs-ng.
-        run: |
-          set -euo pipefail
-          pins=$(python3 -c 'import tomllib; print(" ".join(d for d in tomllib.load(open("pyproject.toml", "rb"))["dependency-groups"]["dev"] if isinstance(d, str) and d.startswith(("pytest-homeassistant==", "quickjs-ng=="))))')
-          # shellcheck disable=SC2086 # one argument per pin
-          pip install -e . ruff pytest-timeout $pins
+      - name: Install dependencies
+        # From the lock: Core's test plugin breaks on newer releases of
+        # libraries that Core does not pin for pip.
+        run: uv sync --locked --dev
 
       - name: Run the reset transform in place
         id: reset
         run: |
           set -euo pipefail
-          NEW=$(python3 scripts/webhook_proxy_sync.py --direction reset)
+          NEW=$(uv run --no-sync python scripts/webhook_proxy_sync.py --direction reset)
           echo "version=$NEW" >> "$GITHUB_OUTPUT"
           echo "New dev version: $NEW"
 
@@ -45,7 +42,7 @@ jobs:
       - name: Verify transform exactness (drift guards)
         env:
           WEBHOOK_PROXY_TREES_SYNCED: "1"
-        run: python3 -m pytest tests/src/unit/ci/test_webhook_proxy_sync.py -q
+        run: uv run --no-sync python -m pytest tests/src/unit/ci/test_webhook_proxy_sync.py -q
 
       - name: Commit on a branch and open a draft PR
         env:

@@ -109,7 +109,8 @@ CLIENT_TOOL_LIST_REFRESH_STEPS = (
     "server in claude_desktop_config.json: quit and reopen Claude Desktop; "
     "claude.ai: refresh the connector's tools list; Claude Code: /mcp, "
     "reconnect; ChatGPT: open Settings, then the plugin settings, select the "
-    "connector and click Refresh tools; some clients refresh on their own"
+    "connector and click Refresh tools; VS Code: run 'Developer: Reload "
+    "Window'; some clients refresh on their own"
 )
 
 

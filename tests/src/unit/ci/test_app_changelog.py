@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 from homeassistant.components.hassio.const import ADDONS_COORDINATOR
 from homeassistant.components.hassio.entity import HassioAddonEntity
@@ -85,15 +86,17 @@ def test_the_app_version_has_its_heading_in_the_app_changelog() -> None:
     assert _heading(config["version"]).search(script.app_changelog(changelog))
 
 
-def test_every_webhook_proxy_dev_heading_is_a_bare_version() -> None:
-    """That changelog is written by hand, and Home Assistant starts an
+@pytest.mark.parametrize(
+    "app",
+    ["homeassistant-addon-webhook-proxy", "homeassistant-addon-webhook-proxy-dev"],
+)
+def test_every_webhook_proxy_heading_is_a_bare_version(app: str) -> None:
+    """These changelogs are written by hand, and Home Assistant starts an
     update's release notes only at a line that is exactly the new version;
     without one it shows the whole file. Whether the current version has a
     heading is not checked: the dev bump, promote and reset workflows raise
     the version without writing one."""
-    changelog = (
-        _REPO_ROOT / "homeassistant-addon-webhook-proxy-dev/CHANGELOG.md"
-    ).read_text(encoding="utf-8")
+    changelog = (_REPO_ROOT / app / "CHANGELOG.md").read_text(encoding="utf-8")
     assert not re.findall(r"^## (?!\d\S*$).*", changelog, re.MULTILINE)
 
 

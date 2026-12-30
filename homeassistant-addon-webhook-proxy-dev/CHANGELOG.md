@@ -9,6 +9,28 @@ history from before the fork.
 -->
 
 
+## 3.0.8.dev3
+
+_Released 2026-12-29_
+
+- The Python base image moves to its latest digest.
+
+## 3.0.8.dev2
+
+_Released 2026-12-29_
+
+- In `ha_auth` mode, sign-in, token refresh and revocation now work with
+  clients that do not follow a redirect on token requests, such as Google
+  Antigravity (#3561).
+
+## 3.0.8.dev1
+
+_Released 2026-12-28_
+
+The dev version advances after the promotion of `3.0.7.dev5` to stable
+`3.0.7`. The Python base image updates and the bare changelog headings from
+this dev cycle now ship in stable. [Stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#307)
+
 ## 3.0.7.dev5
 
 _Released 2026-12-22_
@@ -45,7 +67,7 @@ _Released 2026-11-27_
 The dev version advances after the promotion of `3.0.6.dev4` to stable
 `3.0.6`. The callback settings for connections with OAuth off, Supervisor
 socket support, configuration mount update, and Python 3.14 image from this
-dev cycle now ship in stable. [Stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#v306-2026-11-27)
+dev cycle now ship in stable. [Stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#306)
 
 ## 3.0.6.dev4
 
@@ -85,7 +107,7 @@ Version line rebased onto stable 3.0.5 by the promotion workflow. The tool
 catalog suffixes, the `ha_auth` fix for Home Assistant serving HTTPS itself,
 the Claude.ai connector steps, the `PYTHON_BASE` build argument and the Core
 2026.11 type annotations developed through 3.0.5.dev6 now ship in stable 3.0.5.
-See the [stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#v305-2026-11-09).
+See the [stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#305).
 Dev and stable runtime code are equivalent apart from flavor identity at this
 promotion.
 
@@ -174,7 +196,7 @@ _Released 2026-09-13_
 Version line rebased onto stable 3.0.3 by the promotion workflow. The discovery
 security and OAuth compatibility fixes, Claude.ai setup updates, and OAuth
 cleanup developed through 3.0.3.dev4 now ship in stable 3.0.3. See the
-[stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#v303-2026-09-13)
+[stable release notes](../homeassistant-addon-webhook-proxy/CHANGELOG.md#303)
 for details and webhook-rotation guidance. Dev and stable runtime code are
 equivalent apart from flavor identity at this promotion.
 

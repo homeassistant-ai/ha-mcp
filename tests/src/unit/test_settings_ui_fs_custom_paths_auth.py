@@ -55,6 +55,9 @@ async def refused(
         await invalid.close()
 
 
+# Core's closed socket keeps its heartbeat timer, as in
+# test_a_rejected_token_is_marked_as_a_token_rejection.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 @pytest.mark.parametrize("method", ["get", "post"])
 async def test_the_editor_names_cores_refusal(
     refused: tuple[HomeAssistantClient, str],

@@ -3,8 +3,8 @@
 Home Assistant core remains the authorization server — the user signs in on
 core's own ``/auth/authorize`` page exactly as before. What changes is what the
 CLIENT learns and calls: the unified ``{OAUTH_BASE}/authorize`` redirects the
-browser into core, and ``{OAUTH_BASE}/token`` forwards the exchange
-server-side. Two problems this kills:
+browser into core, and ``{OAUTH_BASE}/token`` has core answer the exchange.
+Two problems this kills:
 
 * **Cached-endpoint stickiness.** A client that cached our advertised
   endpoints keeps reaching component-owned routes after an auth-mode switch,
@@ -697,7 +697,7 @@ class RefreshDisposition(Enum):
     redirect_uri; the caller must answer ``invalid_grant`` locally instead of
     relaying a guaranteed core failure into its failed-login accounting
     (#2217 review — previously only DCR blobs got that answer, so CIMD
-    identities of the same shape were 307'd into core on every token expiry).
+    identities of the same shape failed in core on every token expiry).
     Reachable only for pre-envelope refresh tokens (#2248), which one
     re-authorize migrates to an envelope that names its identity outright.
     """

@@ -32,7 +32,6 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
-    HomeAssistantConnectionError,
 )
 from ha_mcp.client.websocket_client import (
     HomeAssistantWebSocketClient,
@@ -43,6 +42,7 @@ from ha_mcp.tools.component_api import component_supports, get_component_caps
 from ha_mcp.tools.tools_services import ServiceDiscoveryTools
 
 from ._client_spies import sent_commands, sent_messages
+from ._command_faults import dropped_on
 
 
 @pytest.fixture
@@ -209,25 +209,17 @@ async def test_command_error_falls_back_and_keeps_the_handshake(
 
 @pytest.mark.legacy_component_fallback
 async def test_connection_error_falls_back_to_legacy(
+    hass: HomeAssistant,
     client: HomeAssistantClient,
     component: HomeAssistantClient,
     socket: HomeAssistantWebSocketClient,
 ) -> None:
-    """A WS-down error on the component frame falls back to the REST legacy.
-
-    This tool's legacy path is the REST ``get_services()`` catalog + a
-    per-request WS bridge for translations, NOT the shared pooled WS, so the
-    REST fallback serves the catalog rather than the tool erroring out, and the
-    transient error keeps the positive capability cached.
-    """
+    """A connection that drops on the component frame falls back to the legacy
+    reads, which connect again, and keeps the positive capability cached."""
     assert component_supports(await get_component_caps(client))
 
     with (
-        patch.object(
-            socket,
-            "send_command",
-            AsyncMock(side_effect=HomeAssistantConnectionError("down")),
-        ),
+        dropped_on(hass, "ha_mcp_tools/services_list", socket),
         _legacy_fetches(client) as (rest, bridge),
     ):
         resp = await ServiceDiscoveryTools(client).ha_list_services()

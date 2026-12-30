@@ -12,7 +12,6 @@ server's own registry resolution (``SmartSearchTools.get_entities_by_area``).
 """
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -23,8 +22,9 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import HomeAssistantClient
 
+from .._client_spies import down_after_states
 from .._core_setup import add_test_entry
 from .._search_tool import _build_ha_search
 
@@ -578,9 +578,8 @@ async def test_unreachable_registries_return_no_entities_and_say_why(
     core_client: HomeAssistantClient,
     area_registry: ar.AreaRegistry,
     entity_registry: er.EntityRegistry,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With the WebSocket gone, an area search answers with no entities instead
+    """With the WebSocket gone after the states, an area search answers with no entities instead
     of failing, and warns that the registries were not read, so the empty
     answer is not taken for an empty area."""
     salon = area_registry.async_create("Salon")
@@ -591,13 +590,8 @@ async def test_unreachable_registries_return_no_entities_and_say_why(
         friendly_name="Salon Lamp",
         area_id=salon.id,
     )
-    monkeypatch.setattr(
-        core_client,
-        "run_ws_command",
-        AsyncMock(side_effect=HomeAssistantConnectionError("WebSocket unavailable")),
-    )
-
-    result = await _search(core_client, "salon")
+    with down_after_states(core_client):
+        result = await _search(core_client, "salon")
 
     assert _ids(result) == set()
     assert any("area registry" in w for w in _warnings(result))

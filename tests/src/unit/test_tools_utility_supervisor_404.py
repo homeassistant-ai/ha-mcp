@@ -27,9 +27,7 @@ from ha_mcp._vendor.mcp.types import TextContent
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_logs import register_logs_tools
 
-from ._gateway import Gateway
-from ._gateway import gateway as gateway
-from ._gateway import gateway_client as gateway_client
+from ._component_frames import observed
 from ._supervisor_logs_core import Supervisor
 from ._supervisor_logs_core import core_proxy as core_proxy
 
@@ -65,18 +63,19 @@ async def _core_service_404_suggestions(client: HomeAssistantClient) -> list[str
 
 async def test_app_404_names_the_os_version_without_probing_core(
     supervisor: str,
-    gateway: Gateway,
-    gateway_client: HomeAssistantClient,
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Inside the app Supervisor answered itself; Core is not asked."""
     monkeypatch.setenv("SUPERVISOR_TOKEN", "supervisor-token")
     monkeypatch.setenv("SUPERVISOR_BASE_URL", f"http://{supervisor}")
 
-    suggestions = await _core_service_404_suggestions(gateway_client)
+    with observed(hass, "get_config") as asked:
+        suggestions = await _core_service_404_suggestions(core_client)
 
     assert any(NOT_EXPOSED in s for s in suggestions)
-    assert "GET /api/config" not in gateway.requests
+    assert asked == []
 
 
 async def test_supervised_404_names_the_os_version(
@@ -92,19 +91,20 @@ async def test_supervised_404_names_the_os_version(
 
 
 async def test_unsupervised_404_names_the_install_type(
-    gateway: Gateway, gateway_client: HomeAssistantClient
+    hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
     """Core has no ``hassio``, so its probe confirms the install is unmanaged."""
-    suggestions = await _core_service_404_suggestions(gateway_client)
+    with observed(hass, "get_config") as asked:
+        suggestions = await _core_service_404_suggestions(core_client)
 
     assert any(UNMANAGED in s for s in suggestions)
-    assert "GET /api/config" in gateway.requests
+    assert asked
 
 
 async def test_failed_probe_404_does_not_claim_the_install_is_unmanaged(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    # Core's /api/config fails, so the probe cannot tell either way.
+    # Core's get_config fails, so the probe cannot tell either way.
     with patch.object(
         hass.config, "as_dict", side_effect=HomeAssistantError("config unavailable")
     ):

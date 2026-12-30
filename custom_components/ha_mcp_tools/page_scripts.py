@@ -37,7 +37,7 @@ LINKEDOM = Script("linkedom", "linkedom", "package/worker.js")
 SCRIPTS = (CORE_JS, LINKEDOM)
 
 
-_BUILD = 2
+_BUILD = 3
 
 
 def bundled(script: Script) -> Path:
@@ -113,6 +113,14 @@ def _walk_every_level(source: str) -> str:
     return source
 
 
+# linkedom writes CSS numbers with Intl.NumberFormat, which QuickJS lacks. Only
+# linkedom sees this one: the frontend installs its own where Intl is missing.
+_INTL = """var Intl = { NumberFormat: function (locale, options) {
+  this.format = function (n) { return String(+n.toFixed(options.maximumFractionDigits)); };
+} };
+"""
+
+
 def dom_from_worker(source: str) -> str:
     """linkedom's ``worker.js`` made a plain script that sets ``__linkedom``."""
     source = _walk_every_level(source)
@@ -127,4 +135,4 @@ def dom_from_worker(source: str) -> str:
     exports = "globalThis.__linkedom = {" + ", ".join(names) + "};"
     # A function scope keeps linkedom's internals (its own CSSStyleSheet, ...)
     # from becoming globals a card would mistake for the browser's.
-    return "(function () {\n" + source[: block.start()] + exports + "\n})();"
+    return "(function () {\n" + _INTL + source[: block.start()] + exports + "\n})();"

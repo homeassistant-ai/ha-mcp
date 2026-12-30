@@ -454,6 +454,25 @@ class TestBlockedOperations:
         assert valid is False
         assert "method" in error.lower()
 
+    def test_key_written_as_attribute_is_refused_with_the_key_form(self) -> None:
+        """An agent that writes `config.alias` for a key gets a runtime
+        AttributeError that does not say how to read the key."""
+        valid, error = validate_expression("config['title'] = config.alias")
+
+        assert valid is False
+        assert "['alias']" in error
+
+    def test_sorting_by_an_uncalled_string_method_still_works(self) -> None:
+        """Refusing every uncalled attribute would break a case-insensitive
+        sort, which names the method without calling it."""
+        config = {"aliases": ["B", "a"]}
+
+        result = safe_execute(
+            "config['aliases'] = sorted(config['aliases'], key=str.casefold)", config
+        )
+
+        assert result == {"aliases": ["a", "B"]}
+
     def test_block_subscript_call(self) -> None:
         """Test that calls on subscript results are blocked."""
         expr = "config['fn']()"

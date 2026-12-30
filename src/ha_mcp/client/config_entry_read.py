@@ -1,7 +1,7 @@
 """The read behind :meth:`HomeAssistantClient.get_config_entry`.
 
 Core's WebSocket ``config_entries/get_single`` answers ``{"config_entry":
-fragment}`` or ``not_found``. It is admin-only and the REST list is not, so a
+fragment}`` or ``not_found``. It is admin-only and the entry list is not, so a
 token whose user is not an admin reads the entry from that list.
 """
 

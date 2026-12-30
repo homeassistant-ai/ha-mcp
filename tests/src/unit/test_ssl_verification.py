@@ -60,7 +60,7 @@ async def test_rest_client_refuses_a_self_signed_core_by_default_and_names_the_s
     try:
         assert client.verify_ssl is True
         with pytest.raises(HomeAssistantConnectionError) as excinfo:
-            await client.get_config()
+            await client.get_entity_state("light.kitchen")
     finally:
         await client.close()
 
@@ -70,6 +70,7 @@ async def test_rest_client_refuses_a_self_signed_core_by_default_and_names_the_s
 @pytest.mark.parametrize("source", ["argument", "environment", "oauth"])
 async def test_rest_client_with_verification_off_reaches_a_self_signed_core(
     source: str,
+    hass: HomeAssistant,
     tls_url: str,
     hass_access_token: str,
     monkeypatch: pytest.MonkeyPatch,
@@ -91,12 +92,13 @@ async def test_rest_client_with_verification_off_reaches_a_self_signed_core(
             client = HomeAssistantClient()
         else:
             client = HomeAssistantClient(base_url=tls_url, token=hass_access_token)
+    hass.states.async_set("light.kitchen", "on")
     try:
-        config = await client.get_config()
+        state = await client.get_entity_state("light.kitchen")
     finally:
         await client.close()
 
-    assert config["state"] == "RUNNING"
+    assert state["state"] == "on"
 
 
 @pytest.mark.parametrize("verify_ssl", [False, True])
@@ -120,15 +122,15 @@ async def test_websocket_refuses_a_self_signed_core_by_default(
     """``wss://`` verifies the certificate; the refusal names the SSL error.
 
     Self-signed / hostname-mismatch certs are a common real-world cause, so
-    the surfaced reason must name the SSL error and the log the switch.
+    the surfaced reason and the log name the SSL error and the switch.
     """
     client = HomeAssistantWebSocketClient(tls_url, hass_access_token)
     with caplog.at_level(logging.ERROR, logger=WS_LOGGER):
         assert await client.connect() is False
 
     assert client.last_connect_error is not None
-    assert "SSLCertVerificationError" in client.last_connect_error
-    assert "self-signed" in client.last_connect_error
+    assert "CERTIFICATE_VERIFY_FAILED" in client.last_connect_error
+    assert "HA_VERIFY_SSL=false" in client.last_connect_error
     assert any("HA_VERIFY_SSL=false" in r.getMessage() for r in caplog.records)
 
 

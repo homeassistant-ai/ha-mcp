@@ -267,7 +267,9 @@ async def test_read_or_warn_raises_a_token_core_rejects_on_the_read_itself(
     warnings: list[str] = []
     try:
         with pytest.raises(HomeAssistantAuthError):
-            await read_or_warn(client.get_config(), None, warnings, "system_info")
+            await read_or_warn(
+                client.get_entity_state("sun.sun"), None, warnings, "sun.sun"
+            )
     finally:
         await client.close()
 

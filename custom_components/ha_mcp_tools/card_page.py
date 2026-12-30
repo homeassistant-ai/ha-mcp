@@ -302,6 +302,7 @@ function page(op, p) {
         error: __hass.localize('ui.errors.config.configuration_error') } };
     }
     if (op === 'dashboard') {
+      __timers = [];
       var c = p.config;
       __root.lovelace = { config: c, rawConfig: c, editMode: false, mode: 'storage' };
       // An editor reads the states of its config's entities (weather-forecast).
@@ -322,6 +323,9 @@ function page(op, p) {
       return { value: !!__preloaded[p] && __built.has(__preloaded[p]) };
     }
     if (op === 'check') {
+      // Timers run only while the page loads. One a card set since then holds
+      // that card and its editor in memory for as long as it is queued.
+      __timers = [];
       __errors = [];
       if (__editor) __editor.remove();
       var tag = __customTag(p.type);

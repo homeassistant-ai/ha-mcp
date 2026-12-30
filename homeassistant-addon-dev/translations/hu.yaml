@@ -93,47 +93,55 @@ configuration:
   redact_secrets:
     name: Titkok elrejtése
     description: 'Eltávolítja a titkos adatokat az eszközválaszokból, mielőtt azok
-      elérik az AI asszisztenset. Ezeket egy beállítva/üres jelölővel helyettesíti
-      (így a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad):
-      az app (add-on) beállításai és a jelszóként megjelölt integrációs mezők, az
-      app beálltszain belüli magánkulcsok, az alább felsorolt nevek, a webhook azonosítók,
-      a Home Assistant biztonsági mentés titkosítási kulcsa, valamint a zár vagy riasztóközpont
-      alapértelmezett kódja. Amikor a Supervisor elutasítja egy app beállításait,
-      az üzenete mindegyiket idézi; ezeket egészenként cseréli ki, beleértve a nem
-      titkos beállításokat is. Más titkos adatot nem észlel. Ezeket a rendszer mindig
-      cseréli, amíg ez a beállítás be van kapcsolva; az alábbi lista csak kiegészíti
-      ezeket. A nem titkos integrációs beállítások szintén cserélhetők, a válaszban
-      szereplő figyelmeztetéssel, ha a jelszómezőket megjelölő űrlap nem olvasható
-      előre. Az így cserélt jelszó vagy kulcs – bár nem webhook azonosító vagy kód
-      – minden későbbi eszközválaszból is eltávolításra kerül (a 6 karakternél rövidebb
-      értékeket a rendszer kihagyja, mivel apró töredékek cseréje tönkretenné a nem
-      kapcsolódó kimenetet). A közvetlen fájlelérési eszközök nem feltétlenül veszik
-      figyelembe következetesen a(z) „Titkok elrejtése” beállítást vagy az entitások
-      láthatóságát, mivel ezek réskitörés (escape-hatch) jellegű eszközöknek minősülnek.
-      A fájlolvasás a fájl szövegét a tárolt formájában adja vissza, a webhook azonosítókat
-      beleértve, kivéve a kiszolgáló által már cserélt jelszavakat és kulcsokat. Alapértelmezés
+      elérnék az AI-asszisztenst. Ezeket egy beállított/üres jelölő váltja fel (így
+      a „konfigurálva van ez a hitelesítő adat?” kérdés megválaszolható marad): az
+      alkalmazás (bővítmény) beállításai és a jelszóként megjelölt integrációs mezők,
+      az alkalmazásbeállításokban lévő titkos kulcsok, az alább felsorolt nevek, a
+      webhook-azonosítók, valamint a zár vagy riasztóközpont alapértelmezett kódja.
+      A HA-MCP a beállítástól függetlenül mindig elrejti a biztonsági mentés titkosítási
+      kulcsát a Home Assistant biztonsági mentési beállításaiban; egy máshol, például
+      egy fájlban lévő másolata csak akkor van elrejtve, amikor ez be van kapcsolva.
+      Amikor a Supervisor elutasítja egy alkalmazás beállításait, az üzenete az összeset
+      idézi; ezek egy egészként, a nem titkos beállításokat is beleértve lesznek cserélve.
+      Más titkos adat nem kerül felismerésre. Ezek mindig ki vannak takarva, amikor
+      ez a beállítás be van kapcsolva; az alábbi lista csak kiegészíti őket. Azok
+      az integrációs beállítások, amelyek nem titkosak, szintén cserélhetők a válaszban
+      egy figyelmeztetéssel, ha a jelszómezőket megjelölő űrlap nem olvasható előre.
+      Az így kitakart jelszó vagy kulcs – bár webhook-azonosító vagy kód nem – minden
+      későbbi eszközválaszból is eltávolításra kerül (a 6 karakternél rövidebb értékek
+      ki lesznek hagyva, mivel a parányi töredékek cseréje tönkretenné a nem kapcsolódó
+      kimenetet). A közvetlen fájlelérési eszközök nem feltétlenül tartják tiszteletben
+      konzisztensen a „Titkok elrejtése” lehetőséget vagy az entitások láthatóságát,
+      mivel ezek úgynevezett „menekülőútvonal” (escape-hatch) jellegű eszközök. A
+      fájlolvasás a tárolt formájában adja vissza a fájl szövegét, beleértve a webhook-azonosítókat
+      is, kivéve a szerver által már kitakart jelszavakat és kulcsokat. Alapértelmezés
       szerint ki van kapcsolva.'
   redact_app_option_keys:
     name: További elfedendő nevek
-    description: 'Az elfedendő nevek vesszővel vagy új sorral elválasztva. A név egy
-      app (add-on) beállítás, amelyet jelszómezőként kell elfedni, azon appok esetében,
-      amelyek sémája sima szövegként tárolja a titkos adatot (például backup_password),
-      valamint bármely eszközválasz mezője (például access_token). Kizárólag app beállításokhoz
-      írjon app:name értéket, egy apphoz app_slug:name értéket, vagy egy entitáshoz
-      entity_id:name értéket (például camera.front_door:access_token): ez ott érvényes,
-      ahol a válasz a mezőt az adott entitás saját rekordján belül tartalmazza, míg
-      a más formában tartalmazó válasz megőrzi azt. Csak a felsorolt mező cserélődik
-      ki: ugyanez az érték egy másik mezőben (például a token egy kamera entity_picture
-      tulajdonságában) olvasható marad, hacsak az a mező nincs szintén felsorolva.
-      A szövegen belüli mezők (például egy YAML-fájl tartalma) nem illeszkednek. Amíg
-      a lista megnevez egy mezőt, a visszatérő elfedési jelölőt küldő írási művelet
-      elutasításra kerül, így az elfedett érték sosem írja felül a valódit; a mező
-      módosításához távolítsa el a listáról, majd olvassa be újra. Egy beállítási
-      csoport megnevezése az abban szereplő összes beállításra kiterjed. Ez a lista
-      csak kiegészíti a beépített elfedéseket, amelyek itt nem kapcsolhatók ki. Csak
-      akkor végez elfedést, ha a(z) Titkok elrejtése bebeállítás be van kapcsolva;
-      az ilyen írások elutasítása minden alkalommal érvényes, amikor egy mező szerepel
-      a listán. Alapértelmezés szerint üres.'
+    description: 'Kitakarandó nevek, vesszővel vagy új sorral elválasztva. A név egy
+      olyan alkalmazás (bővítmény) beállítása, amelyet jelszómezőként kell kitakarni
+      azon alkalmazások esetében, amelyek sémája sima szövegként tárol egy titkos
+      adatot (például backup_password), valamint bármely eszközválasz mezője (például
+      access_token). Kizárólag alkalmazásbeállításokhoz írja be, hogy app:name, egy
+      alkalmazáshoz, hogy app_slug:name, vagy egy entitáshoz, hogy entity_id:name
+      (például camera.front_door:access_token): ez olyankor érvényes, amikor a válasz
+      az adott entitás saját rekordján belül tartalmazza a mezőt, míg a más formátumban
+      szereplő választ megőrzi. Csak a felsorolt mező cserélődik ki: ugyanez az érték
+      egy másik mezőben, például a kamera entity_picture-jében lévő token, olvasható
+      marad, hacsak az a mező sincs felsorolva. A szöveggel körbevett mezők, például
+      egy YAML-fájl tartalma, nem egyeznek meg. Ha bárhol el akar rejteni szöveget
+      (beleértve a naplókat is), írjon be egy mintát: valamilyen szöveg, majd egy
+      * a elrejtendő résznél. A ://*@ elrejti a felhasználónevet és a jelszómezőt
+      vagy tokent egy URL-ben, kivéve, ha szközt, dupla idézőjelet vagy olyan perjelet
+      tartalmaznak, amely nincs százalékos kódolással ellátva. Amíg a lista megnevez
+      olyan mezőt vagy mintát tartalmaz, amely egy kitakarási jelölést küld vissza,
+      a rendszer elutasítja az írási műveletet, így a kitakart érték soha nem íródik
+      felül a valóssal; az érték beírásához távolítsa el a bejegyzést a listáról,
+      és olvassa be újra. Egy opciócsoport megnevezése a benne lévő összes opcióra
+      kiterjed. Ez a lista csak a beépített kitakarásokat egészíti ki, amelyek itt
+      nem kapcsolhatók ki. Csak akkor takar ki, ha a Titkok elrejtése be van kapcsolva;
+      az ilyen írás elutasítása mindannyiszor érvényes, amikor egy mező vagy minta
+      szerepel a listán. Alapértelmezés szerint üres.'
   legacy_component_fallback:
     name: Örökölt komponens-visszaesés
     description: Használja a korlátozott funkciókat, amelyek az ha_mcp_tools nélkül

@@ -2,7 +2,21 @@
 
 <!-- version list -->
 
-## v3.0.6 (2026-11-27)
+## 3.0.7
+
+_Released 2026-12-28_
+
+### Maintenance
+
+- The app builds on a newer Python base image, which brings Python 3.14.11,
+  OpenSSL 3.5.10 and Debian's updated `libc6`, `libzstd1` and `zlib1g`
+  packages. The proxy itself behaves as before.
+- Home Assistant now shows only the pending releases' notes for an update of
+  this app, instead of the whole changelog (#3301).
+
+## 3.0.6
+
+_Released 2026-11-27_
 
 ### Breaking change for connections with OAuth turned off
 
@@ -22,7 +36,9 @@
 - The app uses the supported `homeassistant_config` mount at the existing
   `/config` path and builds its image on Python 3.14.
 
-## v3.0.5 (2026-11-09)
+## 3.0.5
+
+_Released 2026-11-09_
 
 ### Features
 
@@ -56,7 +72,9 @@
 - Match Home Assistant Core 2026.11's type annotations for the repairs flow,
   the webhook handler and the protected-resource view. No behavior change.
 
-## v3.0.4 (2026-10-10)
+## 3.0.4
+
+_Released 2026-10-10_
 
 ### Features
 
@@ -84,7 +102,9 @@
 - Move the OAuth discovery views' provider contract into its own module
   (`oauth_metadata.py`), without changing behavior.
 
-## v3.0.3 (2026-09-13)
+## 3.0.3
+
+_Released 2026-09-13_
 
 ### Security
 
@@ -120,7 +140,9 @@
   constant in validation and error messages, without changing their behavior.
 
 
-## v3.0.2 (2026-08-24)
+## 3.0.2
+
+_Released 2026-08-24_
 
 ### Bug Fixes
 
@@ -137,7 +159,9 @@
 
 
 
-## v3.0.1 (2026-08-18)
+## 3.0.1
+
+_Released 2026-08-18_
 
 ### Documentation
 
@@ -156,7 +180,9 @@
   full Home Assistant restart, so following the old instruction could leave
   the previous OAuth behaviour in force. The instruction now says so.
 
-## v3.0.0 (2026-08-16)
+## 3.0.0
+
+_Released 2026-08-16_
 
 ### Changed
 
@@ -226,7 +252,9 @@
   HTTPS port 443 (#2080).
 
 
-## v2.1.0 (2026-07-26)
+## 2.1.0
+
+_Released 2026-07-26_
 
 ### Features
 
@@ -249,7 +277,9 @@
   streams occupy the pool.
 
 
-## v2.0.5 (2026-07-20)
+## 2.0.5
+
+_Released 2026-07-20_
 
 ### Bug Fixes
 
@@ -269,7 +299,9 @@
   the token responses and the custom-component twin.
 
 
-## v2.0.4 (2026-07-18)
+## 2.0.4
+
+_Released 2026-07-18_
 
 ### Refactoring
 
@@ -278,7 +310,9 @@
   synced from the dev flavor's 2.0.3.dev2. No behavior change.
 
 
-## v2.0.3 (2026-07-18)
+## 2.0.3
+
+_Released 2026-07-18_
 
 ### Bug Fixes
 
@@ -287,7 +321,9 @@
   when the filesystem cannot honor the mode.
 
 
-## v2.0.2 (2026-07-13)
+## 2.0.2
+
+_Released 2026-07-13_
 
 ### Changed
 
@@ -301,7 +337,9 @@
   access.
 
 
-## v2.0.1 (2026-07-04)
+## 2.0.1
+
+_Released 2026-07-04_
 
 ### Added
 
@@ -312,7 +350,9 @@
   alone. The token itself is never logged.
 
 
-## v2.0.0 (2026-07-03)
+## 2.0.0
+
+_Released 2026-07-03_
 
 > **POTENTIAL BREAKING CHANGE (OAuth users).** This release changes the default
 > OAuth mode for *new* enables. Upgrades are engineered to be safe — existing
@@ -376,7 +416,9 @@
   ranges (Claude.ai connects from Anthropic's network, `160.79.104.0/21`).
 
 
-## v1.2.3 (2026-07-01)
+## 1.2.3
+
+_Released 2026-07-01_
 
 ### Added
 
@@ -404,7 +446,9 @@
   non-object JWT payload instead of raising `AttributeError`.
 
 
-## v1.2.2 (2026-06-29)
+## 1.2.2
+
+_Released 2026-06-29_
 
 ### Fixed
 
@@ -422,7 +466,9 @@
   (issue #1708).
 
 
-## v1.2.1 (2026-06-28)
+## 1.2.1
+
+_Released 2026-06-28_
 
 ### Added
 
@@ -454,7 +500,9 @@
   example `invalid client id` on the consent page).
 
 
-## v1.2.0 (2026-06-15)
+## 1.2.0
+
+_Released 2026-06-15_
 
 ### Added
 
@@ -471,28 +519,36 @@
   add a quick public-reachability check for diagnosing "Couldn't reach MCP
   server".
 
-## v1.1.0 (2026-05-09)
+## 1.1.0
+
+_Released 2026-05-09_
 
 ### Added
 
 - Optional OAuth 2.1 authentication mode for the webhook proxy (beta)
   ([#1184](https://github.com/homeassistant-ai/ha-mcp/pull/1184))
 
-## v1.0.2 (2026-05-03)
+## 1.0.2
+
+_Released 2026-05-03_
 
 ### Fixed
 
 - Surface webhook registration failures instead of silently loading
   ([#1101](https://github.com/homeassistant-ai/ha-mcp/pull/1101))
 
-## v1.0.1 (2026-03-07)
+## 1.0.1
+
+_Released 2026-03-07_
 
 ### Fixed
 
 - Correct webhook proxy Dockerfile COPY paths for Supervisor builds
   ([#725](https://github.com/homeassistant-ai/ha-mcp/pull/725))
 
-## v1.0.0 (2026-03-06)
+## 1.0.0
+
+_Released 2026-03-06_
 
 ### Added
 

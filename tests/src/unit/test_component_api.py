@@ -66,7 +66,13 @@ from ha_mcp.tools.tools_entities import EntityTools
 
 from ._client_spies import sent_commands
 from ._command_faults import dropped_on, pooled_socket, received, remove_commands
-from ._component_frames import BOTH_SETTINGS, older_component
+from ._component_frames import (
+    BOTH_SETTINGS,
+    dropped,
+    observed,
+    older_component,
+    pooled,
+)
 from ._server_entry import add_server_entry, set_up
 from ._tool_errors import rejected_call_body
 
@@ -414,19 +420,17 @@ async def test_setup_finishing_between_the_reads_is_not_a_failed_setup(
     entry.add_to_hass(hass)
     core_config = Config.as_dict
 
-    with patch.object(
-        core_client, "list_config_entries", wraps=core_client.list_config_entries
-    ) as reads:
+    with observed(hass, "config_entries/get") as reads:
 
         def loaded_by_now(config: Config) -> dict[str, Any]:
-            if reads.await_count:
+            if reads:
                 entry.mock_state(hass, ConfigEntryState.LOADED)
             return core_config(config)
 
         monkeypatch.setattr(Config, "as_dict", loaded_by_now)
         body = await rejected_call_body(get_component_caps(core_client))
 
-    assert reads.await_count == 2
+    assert len(reads) == 2
     assert body["error"]["code"] == "COMPONENT_STARTING"
 
 
@@ -489,10 +493,10 @@ async def test_a_failed_entry_read_is_not_an_absent_component(
     remove_commands(hass, "ha_mcp_tools/info")
     await _restart_core(component_core_client)
 
-    component_core_client.list_config_entries = AsyncMock(  # type: ignore[method-assign]
-        side_effect=HomeAssistantConnectionError("connection lost")
-    )
-    with pytest.raises(ComponentDiscoveryError, match="connection lost"):
+    with (
+        dropped(hass, "config_entries/get", await pooled(component_core_client)),
+        pytest.raises(ComponentDiscoveryError, match="connection"),
+    ):
         await get_component_caps(component_core_client, strict=True)
     component_commands.async_register_commands(hass)
 

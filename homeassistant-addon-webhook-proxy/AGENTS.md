@@ -23,7 +23,9 @@ the HA config-entry domain, and `/config/custom_components/mcp_proxy`). `/data/*
 leaks into the dev tree. `homeassistant-addon-webhook-proxy-dev/mcp_proxy_dev/oauth_redirect_allowlist.py`
 is a byte-identical copy of `custom_components/ha_mcp_tools/oauth_redirect_allowlist.py`,
 kept equal by `tests/src/unit/oauth/test_oauth_redirect_allowlist.py`: edit the source and
-copy it over. The promote workflow brings the stable copy level.
+copy it over. The promote workflow brings the stable copy level. `oauth_core_handler.py`
+beside it is a copy of the component's file on the same terms, kept equal by
+`tests/src/unit/oauth/test_oauth_autoapprove_ha_auth_token.py`.
 `homeassistant-addon-webhook-proxy-dev/supervisor_transport.py` is likewise a
 byte-identical copy of `homeassistant-addon/supervisor_transport.py`, kept equal by
 `tests/addon/test_addon_startup.py`: edit the main app's file and copy it over.
@@ -78,8 +80,7 @@ is `started`. `start.py:_sibling_is_running` matches the sibling by exact slug o
   `_Released <date>_` line below it: Home Assistant shows an app update's release
   notes from the line that is exactly the new version up to the first line that
   starts with the installed one (installed `3.0.7.dev1` stops at `## 3.0.7.dev10`
-  too), and the whole file when no line is the new version (#3301). Stable's
-  headings move to this form on its next promote PR.
+  too), and the whole file when no line is the new version (#3301).
 
 ## Promotion (dev -> stable)
 When the dev flavor is ready to become stable, run the `Webhook Proxy — Promote Dev to

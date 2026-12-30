@@ -518,7 +518,13 @@ class CustomCards:
                     frozenset(types),
                 )
                 self._page_key = key
-            results = self._page.check(config, cards, seconds, clock, states)
+            try:
+                results = self._page.check(config, cards, seconds, clock, states)
+            except Exception:
+                # A page too full to take the dashboard would fail every later
+                # save; the next one makes a new page.
+                self._close_page()
+                raise
             not_loaded = {str(p): r for p, r in self._page.skipped.items()}
             not_loaded.update({r["resource"]: r["reason"] for r in self._unsupported})
             return PageCheck(results, not_loaded, self._page.headings)

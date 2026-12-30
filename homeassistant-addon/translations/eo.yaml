@@ -77,45 +77,50 @@ configuration:
       Postulas restartigon por ekvalidi.
   redact_secrets:
     name: Redakti Sekretojn
-    description: 'Redaktas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
-      Ĉi tiuj estas anstataŭigitaj per aro/malplena markilo (do "ĉu ĉi tiu akreditaĵo
-      estas agordita?" restas respondecbata): opcioj de app (add-on) kaj integriĝaj
-      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en opcioj de app, la nomoj
-      listigitaj sube, identigiloj de rethokoj (webhook ids), la ĉifra ŝlosilo de
-      la sekurkopio de Home Assistant kaj la defaŭlta kodo de seruro aŭ alarman Sfero.
-      Kiam Supervisor rifuzas la opciojn de app, ĝia mesaĝo citas ĉiujn; ili estas
-      anstataŭigitaj kiel tuto, inkluzive de opcioj kiuj ne estas sekretoj. Neniu
-      alia sekreto estas detektita. Ĉi tiuj ĉiam estas redaktitaj dum ĉi tiu agordo
+    description: 'Kaŝas sekretojn el ilaj respondoj antaŭ ol ili atingas la AI-asistanton.
+      Ĉi tiuj estas anstataŭigitaj per aro/malplena markilo (tiel "ĉu ĉi tiu akreditaĵo
+      estas agordita?" restas respondecdebla): aplikaĵaj (aldonaĵaj) opcioj kaj integriĝaj
+      kampoj markitaj kiel pasvortoj, privataj ŝlosiloj en aplikaĵaj opcioj, la nomoj
+      listigitaj sube, interretkaptilaj (webhook) identigiloj kaj la defaŭlta kodo
+      de seruro aŭ alarmpanelo. HA-MCP ĉiam kaŝas la rezervan ĉifran ŝlosilon en la
+      rezervaj agordoj de Home Assistant, negrave kiel ĉi tiu estas agordita; kopio
+      de ĝi aliloke, kiel en dosiero, estas kaŝita nur dum ĉi tiu funkcio estas ŝaltita.
+      Kiam Supervisor rifuzas la opciojn de aplikaĵo, ĝia mesaĝo citas ĉiujn el ili;
+      ili estas anstataŭigitaj kiel tuto, inkluzive de opcioj kiuj ne estas sekretoj.
+      Neniu alia sekreto estas detektita. Ĉi tiuj ĉiam estas kaŝitaj dum ĉi tiu agordo
       estas ŝaltita; la suba listo nur aldonas al ili. Integriĝaj opcioj kiuj ne estas
       sekretoj povas esti anstataŭigitaj same, kun averto en la respondo, kiam la
-      formularo kiu markas la pasvortajn kampojn ne povas esti legita antaŭe. Pasvorto
-      aŭ ŝlosilo redaktita tiamaniere, kvankam ne identigilo de rethoko (webhook id)
-      aŭ kodo, estas ankaŭ forigita de ĉiu posta il-respondo (valoroj pli mallongaj
-      ol 6 signoj estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn koruptus
-      nerilatan eliron). Iloj de rekta dosiera aliro eble ne konformas al "Redakti
-      Sekretojn" aŭ al videbleco de entoj konsekvente, ĉar ili estas konsiderataj
-      iloj de tipo de sav-elirejo (escape-hatch). Dosiera lego resendas dosieran tekston
-      kiel konservite, inkluzive de identigiloj de rethokoj, minus la pasvortoj kaj
-      ŝlosiloj kiujn la servilo jam redaktis. Malŝaltita defaŭlte.'
+      formularo kiu markas la pasvortajn kampojn ne povas esti legata anticipe. Pasvorto
+      aŭ ŝlosilo kaŝita tiamaniere, kvankam ne interretkaptila identigilo aŭ kodo,
+      estas ankaŭ forigita el ĉiu posta ila respondo (valoroj pli mallongaj ol 6 signoj
+      estas preterlasitaj, ĉar anstataŭigi etajn fragmentojn corruptionus ne-rilatan
+      eliron). Iloj por rekta dosieralireso eble ne konsekvence observas "Redakti
+      Sekretojn" aŭ entecan videblecon, ĉar ili estas konsiderataj iloj de tipo de
+      eskapvojo. Dosierlegaĵo resendas dosiertekston kiel konservite, inkluzive de
+      interretkaptilaj identigiloj, minus la pasvortoj kaj ŝlosiloj kiujn la servilo
+      jam kaŝis. Malŝaltita defaŭlte.'
   redact_app_option_keys:
     name: Kromaĵaj nomoj por redakti
-    description: 'Nomoj por redakti, disigitaj per komoj aŭ novaj linioj. Nomo estas
-      opcio de app (add-on) por redakti kiel pasvorta kampo, por aplikaĵoj kies skemo
-      konservas sekreton kiel plata teksto (ekzemple backup_password), kaj ankaŭ kampo
-      de iu ajn il-respondo (ekzemple access_token). Skribu app:name nur por opcioj
-      de app, app_slug:name por unu app, aŭ entity_id:name (ekzemple camera.front_door:access_token)
-      por unu ento: tio aplikiĝas tie, kie respondo tenas la kampon ene de la propra
-      rekordo de tiu ento, kaj respondo kiu tenas ĝin en alia formo konservas ĝin.
+    description: 'Nomoj por kaŝi, apartigitaj per komoj aŭ novaj linioj. Nomo estas
+      aplikaĵa (aldonaĵa) opcio por kaŝi kiel pasvortan kampon, por aplikaĵoj kies
+      skemo konservas sekreton kiel plata teksto (ekzemple backup_password), kaj ankaŭ
+      kampo de iu ila respondo (ekzemple access_token). Skribu app:name nur por aplikaĵaj
+      opcioj, app_slug:name por unu aplikaĵo, aŭ entity_id:name (ekzemple camera.front_door:access_token)
+      por unu enteco: tio aplikiĝas tie, kie respondo tenas la kampon ene de la propra
+      rikordo de tiu enteco, kaj respondo kiu tenas ĝin en alia formo konservas ĝin.
       Nur la listigita kampo estas anstataŭigita: la sama valoro en alia kampo, kiel
-      la token en la entity_picture de fotilo, restas legebla krom se tiu kampo estas
-      listigita ankaŭ. Kampo interne de teksto, kiel la enhavo de YAML-dosiero, ne
-      estas kongruigita. Dum la listo nomas kampon, skribado kiu resendas redaktan
-      markilon estas rifuzita, do redaktita valoro neniam estas konservita super la
-      vera; por skribi la kampon, prenu ĝin el la listo kaj legu ĝin denove. Nomi
-      opciogrupon kovras ĉiun opcion en ĝi. Ĉi tiu listo nur aldonas al la enkonstruitaj
-      redaktoj, kiuj ne povas esti malŝaltitaj ĉi tie. Redaktas nur dum Redakti Sekretojn
-      estas ŝaltita; la rifuzo de tia skribado aplikiĝas kiam ajn kampo estas listigita.
-      Malplena defaŭlte.'
+      la valuto en la entity_picture de fotilo, restas legebla krom se tiu kampo estas
+      listigita same. Kampo ene de teksto, kiel enhavo de YAML-dosiero, ne estas kongruigita.
+      Por kaŝi tekston ie ajn, inkluzive de protokoloj, skribu ŝablonon: iom da teksto,
+      tiam * por la kaŝenda parto. ://*@ kaŝas la uzantnomon kaj pasvorton aŭ signon
+      en URL, krom se ili tenas spacon, duoblan citilon aŭ oblikvon kiu ne estas procent-kodita.
+      Dum la listo nomas kampon aŭ tenas ŝablonon, skribo kiu sendas kaŝan markilon
+      reen estas rifuzita, do kaŝita valoro neniam estas konservita super la reala;
+      por skribi la valoron, deprenu la enskribaĵon de la listo kaj legu ĝin denove.
+      Nomi opcian grupon kovras ĉiun opcion en ĝi. Ĉi tiu listo nur aldonas al la
+      enkonstruitaj kaŝadoj, kiuj ne povas esti malŝaltitaj ĉi tie. Kaŝas nur dum
+      Redakti Sekretojn estas ŝaltita; la rifuzo de tia skribo aplikiĝas kiam ajn
+      kampo aŭ ŝablonoj estas listigitaj. Malplena defaŭlte.'
   legacy_component_fallback:
     name: Rezerva solvo por malnovaj komponantoj
     description: Uzu la limigitajn funkciojn haveblajn sen ha_mcp_tools se la komponuzo

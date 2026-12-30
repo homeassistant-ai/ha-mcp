@@ -91,48 +91,55 @@ configuration:
   redact_secrets:
     name: Geheimnisse schwärzen
     description: 'Entfernt Geheimnisse aus Tool-Antworten, bevor sie den KI-Assistenten
-      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (sodass
-      "ist diese Zugangsangabe konfiguriert?" beantwortet werden kann): Add-On-Optionen
-      und Integrationsfelder, die als Passwörter markiert sind, private Schlüssel
-      in Add-On-Optionen, die unten aufgeführten Namen, Webhook-IDs, der Verschlüsselungsschlüssel
-      für Home Assistant-Backups sowie der Standardcode eines Schlosses oder Alarmanlagen-Panels.
-      Wenn der Supervisor die Optionen eines Add-Ons ablehnt, zitiert dessen Nachricht
-      alle davon; sie werden als Ganzes ersetzt, einschließlich nicht geheimer Optionen.
-      Es werden keine anderen Geheimnisse erkannt. Diese werden immer entfernt, solange
-      diese Einstellung aktiv ist; die Liste unten ergänzt sie nur. Integrationsoptionen,
-      die keine Geheimnisse sind, können ebenfalls ersetzt werden, mit einer Warnung
-      in der Antwort, wenn das Formular, das die Passwortfelder markiert, nicht im
-      Voraus gelesen werden kann. Ein auf diese Weise bereinigtes Passwort oder ein
-      bereinigter Schlüssel (jedoch keine Webhook-ID und kein Code) wird zudem aus
-      jeder späteren Tool-Antwort entfernt (Werte, die kürzer als 6 Zeichen sind,
-      werden übersprungen, da das Ersetzen winziger Fragmente zusammenhängende Ausgaben
-      beschädigen würde). Tools für direkten Dateizugriff respektieren "Geheimnisse
-      schwärzen" oder die Sichtbarkeit von Entitäten möglicherweise nicht konsistent,
-      da sie als Tools im Notausstiegs-Stil gelten. Ein Dateilesevorgang gibt den
-      Dateitext im gespeicherten Zustand zurück, einschließlich Webhook-IDs, abzüglich
-      der Passwörter und Schlüssel, die der Server bereits bereinigt hat. Standardmäßig
-      aus.'
+      erreichen. Diese werden durch eine Markierung für gesetzt/leer ersetzt (damit
+      „Ist dieses Zugangsdatum konfiguriert?“ beantwortbar bleibt): App-Optionen (Add-on)
+      und als Passwörter markierte Integrationsfelder, private Schlüssel in App-Optionen,
+      die unten aufgeführten Namen, Webhook-IDs und der Standardcode eines Schlosses
+      oder Alarm-Panels. HA-MCP verbirgt den Backup-Verschlüsselungsschlüssel in den
+      Home Assistant-Backup-Einstellungen immer, unabhängig von dieser Einstellung;
+      eine Kopie davon an anderer Stelle, wie zum Beispiel in einer Datei, wird nur
+      ausgeblendet, während dies eingeschaltet ist. Wenn Supervisor die Optionen einer
+      App verweigert, zitiert dessen Nachricht alle; sie werden als Ganzes ersetzt,
+      einschließlich Optionen, die kein Geheimnis sind. Es werden keine anderen Geheimnisse
+      erkannt. Diese werden immer zensiert, während diese Einstellung aktiv ist; die
+      Liste unten fügt lediglich weitere hinzu. Integrationsoptionen, die keine Geheimnisse
+      sind, können ebenfalls ersetzt werden – mit einer Warnung in der Antwort –,
+      wenn das Formular, das die Passwortfelder markiert, nicht im Voraus gelesen
+      werden kann. Ein auf diese Weise zensiertes Passwort oder ein solcher Schlüssel
+      (jedoch keine Webhook-ID und kein Code) wird zudem aus jeder späteren Tool-Antwort
+      entfernt (Werte, die kürzer als 6 Zeichen sind, werden übersprungen, da das
+      Ersetzen winziger Fragmente zusammenhängende Ausgaben beschädigen würde). Tools
+      für direkten Dateizugriff berücksichtigen Geheimnisse schwärzen oder die Entitätssichtbarkeit
+      möglicherweise nicht konsistent, da sie als Tools im Stil von Notfallausgängen
+      gelten. Ein Dateilesevorgang gibt den Dateitext wie gespeichert zurück, einschließlich
+      Webhook-IDs, abzüglich der Passwörter und Schlüssel, die der Server bereits
+      zensiert hat. Standardmäßig aus.'
   redact_app_option_keys:
     name: Zusätzliche Namen zum Bereinigen
-    description: 'Namen zum Bereinigen, getrennt durch Kommas oder neue Zeilen. Ein
-      Name ist eine Add-On-Option, die wie ein Passwortfeld bereinigt werden soll
-      (bei Add-Ons, deren Schema ein Geheimnis als Klartext speichert, zum Beispiel
+    description: 'Namen zum Zensieren, getrennt durch Kommas oder neue Zeilen. Ein
+      Name ist eine App-Option (Add-on), die wie ein Passwortfeld zensiert werden
+      soll (für Apps, deren Schema ein Geheimnis als Klartext speichert, wie zum Beispiel
       backup_password), sowie ein Feld jeder Tool-Antwort (zum Beispiel access_token).
-      Schreibe app:name nur für Add-On-Optionen, app_slug:name für ein Add-On oder
-      entity_id:name (zum Beispiel camera.front_door:access_token) für eine Entität:
-      Dies gilt dort, wo eine Antwort das Feld innerhalb des Datensatzes dieser Entität
-      enthält; eine Antwort, die es in einer anderen Form enthält, behält es. Nur
-      das aufgeführte Feld wird ersetzt: derselbe Wert in einem anderen Feld, wie
-      etwa das Token im entity_picture einer Kamera, bleibt lesbar, es sei denn, dieses
-      Feld ist ebenfalls aufgeführt. Ein Feld in Texten, wie etwa dem Inhalt einer
-      YAML-Datei, wird nicht abgeglichen. Solange die Liste ein Feld benennt, wird
-      ein Schreibvorgang, der eine Bereinigungsmarkierung zurücksendet, abgelehnt,
-      sodass ein bereinigter Wert niemals über den echten geschrieben wird; nimm das
-      Feld von der Liste und lies es erneut, um es zu beschreiben. Die Benennung einer
-      Optionsgruppe umfasst jede Option darin. Diese Liste ergänzt nur die integrierten
-      Bereinigungen, die hier nicht ausgeschaltet werden können. Bereinigt nur, solange
-      Geheimnisse schwärzen aktiv ist; die Ablehnung eines solchen Schreibvorgangs
-      gilt immer dann, wenn ein Feld aufgelistet ist. Standardmäßig leer.'
+      Schreibe app:name nur für App-Optionen, app_slug:name für eine App oder entity_id:name
+      (zum Beispiel camera.front_door:access_token) für eine Entität: Dies gilt, wenn
+      eine Antwort das Feld im eigenen Datensatz dieser Entität enthält, während eine
+      Antwort, die es in einer anderen Form enthält, es beibehält. Nur das aufgelistete
+      Feld wird ersetzt: Derselbe Wert in einem anderen Feld, wie etwa das Token im
+      entity_picture einer Kamera, bleibt lesbar, es sei denn, dieses Feld wird ebenfalls
+      aufgelistet. Ein Feld innerhalb von Text, wie etwa dem Inhalt einer YAML-Datei,
+      wird nicht abgeglichen. Um Text an beliebiger Stelle (einschließlich Protokollen)
+      zu verbergen, schreibe ein Muster: etwas Text, gefolgt von einem * für den zu
+      verbergenden Teil. ://*@ verbirgt den Benutzernamen und das Passwort oder Token
+      in einer URL, es sei denn, sie enthalten ein Leerzeichen, ein doppeltes Anführungszeichen
+      oder einen Schrägstrich, der nicht prozentual kodiert ist. Solange die Liste
+      ein Feld benannt oder ein Muster enthält, wird ein Schreibvorgang, der eine
+      Zensurmarkierung zurücksendet, verweigert, sodass ein zensierter Wert niemals
+      über den echten gespeichert wird; um den Wert zu schreiben, nimm den Eintrag
+      von der Liste und lies ihn erneut. Die Benennung einer Optionsgruppe deckt jede
+      Option darin ab. Diese Liste ergänzt nur die integrierten Zensuren, die hier
+      nicht ausgeschaltet werden können. Zensiert nur, während Geheimnisse schwärzen
+      aktiv ist; die Verweigerung eines solchen Schreibvorgangs gilt immer dann, wenn
+      ein Feld oder ein Muster aufgelistet ist. Standardmäßig leer.'
   legacy_component_fallback:
     name: Fallback auf veraltete Komponente
     description: Nutze die begrenzten Funktionen, die ohne ha_mcp_tools verfügbar

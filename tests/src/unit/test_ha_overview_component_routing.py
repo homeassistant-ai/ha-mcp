@@ -142,20 +142,17 @@ def _only_core_owned_reads(spies: list[AsyncMock], *, hidden: bool = False) -> b
     """Beside the component's ``overview``, only Core's config and notifications
     are read, Core's own config and repairs tools through the component's
     ``llm_tool_call``, and the component's hidden set when a filter is active."""
-    states, services, config, run = spies
+    states, services, _, run = spies
     sent = sorted(call.args[0]["type"] for call in run.await_args_list)
     expected = [
+        "get_config",
         "persistent_notification/get",
         "ha_mcp_tools/llm_tool_call",
         "ha_mcp_tools/llm_tool_call",
     ]
     if hidden:
         expected.append("ha_mcp_tools/hidden_entities")
-    return (
-        states.await_count == services.await_count == 0
-        and config.await_count == 1
-        and sent == sorted(expected)
-    )
+    return states.await_count == services.await_count == 0 and sent == sorted(expected)
 
 
 def _overview_frames(spy: AsyncMock) -> int:
@@ -192,14 +189,17 @@ class TestRouting:
         assert _overview_frames(sent) == 1
 
     @pytest.mark.parametrize(
-        ("fields", "config_reads", "commands"),
+        ("fields", "commands"),
         [
-            (["system_summary"], 1, []),
-            (["domain_stats", "notifications"], 0, ["persistent_notification/get"]),
-            (["domain_stats", "repairs"], 0, ["ha_mcp_tools/llm_tool_call"]),
-            (["domain_stats", "system_info"], 1, ["ha_mcp_tools/llm_tool_call"]),
-            (["domain_stats", "ai_insights"], 0, ["ha_mcp_tools/overview_insights"]),
-            (["domain_stats", "home_summaries"], 0, ["ha_mcp_tools/overview_insights"]),
+            (["system_summary"], ["get_config"]),
+            (["domain_stats", "notifications"], ["persistent_notification/get"]),
+            (["domain_stats", "repairs"], ["ha_mcp_tools/llm_tool_call"]),
+            (
+                ["domain_stats", "system_info"],
+                ["ha_mcp_tools/llm_tool_call", "get_config"],
+            ),
+            (["domain_stats", "ai_insights"], ["ha_mcp_tools/overview_insights"]),
+            (["domain_stats", "home_summaries"], ["ha_mcp_tools/overview_insights"]),
         ],
     )
     async def test_a_projected_overview_reads_only_what_it_returns(
@@ -209,18 +209,15 @@ class TestRouting:
         component: HomeAssistantClient,
         socket: HomeAssistantWebSocketClient,
         fields: list[str],
-        config_reads: int,
         commands: list[str],
     ) -> None:
         """Core's config is read for ``system_info`` or the summary's version;
         the notifications, the repairs, the URLs in use and the frontend's rules
         only for their own keys."""
-        with _legacy_reads(client) as spies, sent_commands(socket) as sent:
+        with sent_commands(socket) as sent:
             resp = await _tools(client).ha_get_overview(fields=fields)
-        config = spies[2]
 
         assert resp["success"] is True
-        assert config.await_count == config_reads
         assert [
             call.args[0]
             for call in sent.await_args_list

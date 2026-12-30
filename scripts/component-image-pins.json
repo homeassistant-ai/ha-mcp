@@ -1,5 +1,5 @@
 {
-  "core": "2026.12.3",
+  "core": "2026.12.4",
   "exact": [
     "aiodhcpwatcher",
     "aiodiscover",
