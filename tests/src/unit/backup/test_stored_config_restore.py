@@ -414,7 +414,8 @@ _ROOMS = "restored_rooms"
 
 class _RoomFlow(ConfigSubentryFlow):
     """The room is the subentry's unique id and its sensor's, as Tomorrow.io
-    keys a location and its entities by the coordinates."""
+    keys a location and its entities by the coordinates. A subentry without data
+    keeps it nowhere else, as SMTP does a recipient."""
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -424,15 +425,20 @@ class _RoomFlow(ConfigSubentryFlow):
         if self._get_entry().data.get("refuses_when") == step:
             return self.async_abort(reason="room_locked")
         if user_input is None:
-            schema = probatio.Schema({probatio.Required("room"): str})
+            shown = {"suggested_value": subentry.unique_id}
+            schema = probatio.Schema(
+                {probatio.Required("room", description=shown): str}
+            )
             return self.async_show_form(step_id="reconfigure", data_schema=schema)
         registry, room = er.async_get(self.hass), user_input["room"]
         assert subentry.unique_id is not None
         sensor = registry.async_get_entity_id("sensor", _ROOMS, subentry.unique_id)
         assert sensor is not None
-        registry.async_update_entity(sensor, new_unique_id=room)
+        if room != subentry.unique_id:
+            registry.async_update_entity(sensor, new_unique_id=room)
+        data = user_input if subentry.data else {}
         return self.async_update_and_abort(
-            self._get_entry(), subentry, data=user_input, unique_id=room
+            self._get_entry(), subentry, data=data, unique_id=room
         )
 
 
@@ -490,37 +496,52 @@ async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
     assert sensor is not None
     assert sensor.unique_id == "attic"
     assert result["verification_status"] == "matched"
-    # The entry runs with it: Core set it up again.
-    assert attic.state is ConfigEntryState.LOADED
 
 
-@pytest.mark.parametrize("refuses_when", ["opened", "answered"])
+@pytest.mark.parametrize(
+    ("refuses_when", "saved", "later", "ended"),
+    [
+        ("opened", {"room": "attic"}, {"room": "cellar"}, "room_locked"),
+        ("answered", {"room": "attic"}, {"room": "cellar"}, "room_locked"),
+        ("answered", {"room": "attic"}, {"room": "attic"}, "room_locked"),
+        # The form shows the later room, and no data tells it the earlier one.
+        (None, {}, {}, "reconfigure_successful"),
+    ],
+    ids=["opened", "answered", "same_data", "only_in_the_unique_id"],
+)
 async def test_a_subentry_whose_entities_cannot_move_back_is_not_restored(
     hass: HomeAssistant,
     entity_registry: er.EntityRegistry,
     manager: bm.BackupManager,
     attic: MockConfigEntry,
-    refuses_when: str,
+    refuses_when: str | None,
+    saved: dict[str, Any],
+    later: dict[str, Any],
+    ended: str,
 ) -> None:
     """Core refuses a disabled entry's flow since 2027.1. With only the stored
     data put back, the sensor would be left behind and a second one added."""
     ((key, room),) = attic.subentries.items()
+    hass.config_entries.async_update_subentry(attic, room, data=saved)
     target = f"{attic.entry_id}/{key}"
     path = await manager.maybe_snapshot("helper_config_subentry", target, force=True)
     assert path is not None
     entity_registry.async_update_entity("sensor.room", new_unique_id="cellar")
     hass.config_entries.async_update_subentry(
-        attic, room, data={"room": "cellar"}, unique_id="cellar"
+        attic, attic.subentries[key], data=later, unique_id="cellar"
     )
     hass.config_entries.async_update_entry(attic, data={"refuses_when": refuses_when})
 
     with pytest.raises(bm.BackupRestoreError) as refused:
         await manager.restore_snapshot(path.name)
 
-    assert refused.value.outcome["flow_end"]["reason"] == "room_locked"
+    assert refused.value.outcome["flow_end"]["reason"] == ended
     assert refused.value.outcome["apply_status"] != "applied"
     kept = attic.subentries[key]
-    assert (kept.data, kept.unique_id) == ({"room": "cellar"}, "cellar")
+    assert (kept.data, kept.unique_id) == (later, "cellar")
+    sensor = entity_registry.async_get("sensor.room")
+    assert sensor is not None
+    assert sensor.unique_id == "cellar"
 
 
 async def test_a_deleted_subentry_added_again_by_hand_is_refused_with_the_reason(

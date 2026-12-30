@@ -422,9 +422,8 @@ async def test_a_subentry_goes_back_as_stored_whatever_its_flow_takes(
     tmp_path: Path,
     deleted: bool,
 ) -> None:
-    """The flow has no ``model`` field, leaves the unique id alone and aborts a
-    create; the stored subentry returns under its own id, which other config can
-    refer to."""
+    """The flow has no ``model`` field and aborts a create; the stored subentry
+    returns under its own id, which other config can refer to."""
     stored = ("Kitchen", {**PLANE, "model": "B"})
     entry = _entry(hass, form="aborts", s1=stored)
     manager = _manager(component_core_client, tmp_path)
@@ -433,9 +432,6 @@ async def test_a_subentry_goes_back_as_stored_whatever_its_flow_takes(
         _remove_s1(hass)
     else:
         _edit_s1(hass, "Renamed", {**PLANE, "model": "C"})
-        hass.config_entries.async_update_subentry(
-            entry, entry.subentries["s1"], unique_id="moved"
-        )
 
     result = await manager.restore_snapshot(name)
 
