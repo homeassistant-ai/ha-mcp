@@ -117,9 +117,12 @@ def _loaded(path: Path) -> str:
 
 def _exports(text: str) -> tuple[str, dict[str, str]]:
     """``text`` without its exports, and what each exported name is in it."""
-    exports: dict[str, str] = {}
+    # What looks like a comment can follow a string that holds ``/*``, so that is
+    # read too, below the exports that are none.
+    found: dict[bool, dict[str, str]] = {False: {}, True: {}}
 
     def replace(match: re.Match[str]) -> str:
+        exports = found[_is_statement(match)]
         if match["default"]:
             exports["default"] = match["named"] or _DEFAULT
             return "" if match["named"] else f"const {_DEFAULT} ="
@@ -128,7 +131,7 @@ def _exports(text: str) -> tuple[str, dict[str, str]]:
         exports.update((name, own) for own, name in _pairs(match["names"] or ""))
         return ""
 
-    return _EXPORT.sub(replace, text), exports
+    return _EXPORT.sub(replace, text), found[False] | found[True]
 
 
 def _returned(exports: dict[str, str]) -> str:
@@ -168,24 +171,21 @@ class CardFiles:
         ``SourceTooLarge`` when they are more than the limit."""
         self.read[path] = mtime(path)
         self._start(ran)
-        text = self._read(path)
         if not module:
-            return text
+            return self._read(path)
         file = path.resolve()
+        if file in self._ran:  # another card's file imported it
+            return f"await __runs[{_name(file)}];"
         self._folders[file] = file.parent
-        text = self._linked(file, text)
-        if any("__import(" in part for part in [*self._parts, text]):
-            # A file loaded later may import the card's own file, whose text keeps
-            # its exports: a default one without a name cannot be read.
-            exports = self._passed_on[file] | _exports(text)[1]
-            if exports.get("default") == _DEFAULT:
-                del exports["default"]
-            self._exported[file] = set(exports)
-            text = (
-                f"__runs[{_name(file)}] = Promise.resolve();\n{text}\n"
-                f";{_loaded(file)} = {_returned(exports)};"
-            )
-        return "".join([*self._parts, text])
+        # Another file may import the card's own, which runs once like any other.
+        text, exports = _exports(self._linked(file, self._read(path)))
+        exports = self._passed_on[file] | exports
+        self._exported[file] = set(exports)
+        self._parts.append(
+            f"__runs[{_name(file)}] = Promise.resolve();\n{text}\n"
+            f";{_loaded(file)} = {_returned(exports)};"
+        )
+        return "".join(self._parts)
 
     def later(self, path: Path, ran: Iterable[str]) -> str:
         """The source to load for a file asked for with ``import()``. The card

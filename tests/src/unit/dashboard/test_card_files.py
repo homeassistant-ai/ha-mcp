@@ -93,7 +93,8 @@ def test_a_card_written_as_several_files_is_checked(
     )
     (tmp_path / "named.js").write_text(
         "export default class Named { static word = 'named'; }\n"
-        "Named.word += ' itself';\nexport let later = 'early';\nlater = 'late';\n",
+        "Named.word += ' itself';\nexport let later = 'early';\nlater = 'late';\n"
+        "// export default old;\n/* export { gone as later } */\n",
         encoding="utf-8",
     )
     entry = _written_card(
@@ -148,6 +149,31 @@ def test_a_cards_files_run_in_the_order_it_names_them(
 
     [notice] = definitions.validate(SPLIT, page_cards)
     assert notice.endswith("set up")
+
+
+@pytest.mark.usefixtures("fresh_card_state")
+@pytest.mark.parametrize("order", [("shared.js", "card.js"), ("card.js", "shared.js")])
+def test_a_resource_another_card_imports_runs_once(
+    tmp_path: Path,
+    page_cards: cc.CustomCards,
+    definitions: cd.CardDefinitions,
+    order: tuple[str, str],
+) -> None:
+    """What it set up was set up twice, unlike in the browser."""
+    (tmp_path / "shared.js").write_text(
+        "globalThis.runs = (globalThis.runs || 0) + 1;\n"
+        "export const runs = () => globalThis.runs;\nexport default 'shared';",
+        encoding="utf-8",
+    )
+    _written_card(
+        tmp_path, "import name, { runs } from './shared.js';", "name + runs()"
+    )
+    files = [tmp_path / name for name in order]
+
+    page_cards.refresh(files, set(files))
+
+    [notice] = definitions.validate(SPLIT, page_cards)
+    assert notice.endswith("shared1")
 
 
 @pytest.mark.usefixtures("fresh_card_state")
