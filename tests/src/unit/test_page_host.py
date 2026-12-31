@@ -193,6 +193,38 @@ def test_a_page_a_reader_filled_is_made_again_for_the_next(shared: SharedPage) -
     assert after is not filled
 
 
+def test_a_run_a_used_page_has_no_room_for_gets_a_new_page(shared: SharedPage) -> None:
+    """A search over a large install failed once, on a page the tools before it
+    had filled to just below where it is made again."""
+
+    def fill(part: int) -> Callable[[_First], HostedPage]:
+        def run(first: _First) -> HostedPage:
+            first.page.call("__fill", PAGE_MEMORY * part // 10)
+            return first.page
+
+        return run
+
+    used = shared.use(_First, time.monotonic() + 60, fill(3))
+    kept = shared.use(_First, time.monotonic() + 60, lambda first: first.page)
+    answered = shared.use(_First, time.monotonic() + 60, fill(6))
+
+    assert kept is used
+    assert answered is not used
+
+
+def test_a_run_that_fails_on_a_new_page_is_not_run_again(shared: SharedPage) -> None:
+    runs = []
+
+    def refused(reader: PageReader) -> None:
+        runs.append(reader.page)
+        raise ValueError("Core refused it")
+
+    with pytest.raises(ValueError, match="Core refused it"):
+        shared.use(PageReader, time.monotonic() + 60, refused)
+
+    assert len(runs) == 1
+
+
 def test_no_reader_defines_a_name_of_another() -> None:
     """The scripts of all readers run on one page: the later one would replace
     the other's function."""

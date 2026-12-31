@@ -537,30 +537,46 @@ class SharedPage(RuntimeHolder):
     ) -> T:
         """``run`` with ``reader``'s part of the page, waiting for its turn until
         ``deadline``. A page whose run raised is closed and made again next
-        time; one whose run timed out is kept."""
+        time; one whose run timed out is kept. A run that fails on a page
+        earlier runs used gets a new page once: it may have lacked the memory
+        they left taken."""
         with self._using(remaining(deadline)):
+            used = self._page is not None
             try:
-                page = self._page = self._page or HostedPage(self._build)
-                # What another reader left is not this one's.
-                page.leave()
-                if reader not in self._readers:
-                    self._readers[reader] = reader(page)
-            except Exception:
-                # The caller may have timed out and answered already.
-                _LOGGER.warning("A frontend page did not load", exc_info=True)
-                self._close_runtimes()
-                raise
-            try:
-                result = run(cast("R", self._readers[reader]))
+                return self._run(reader, run)
             except TimeoutError:
                 raise
             except Exception:
-                self._close_runtimes()
-                raise
-            # The next reader may need as much again.
-            if page.allocated > PAGE_MEMORY // 2:
-                self._close_runtimes()
-            return result
+                if not used:
+                    raise
+            remaining(deadline)
+            return self._run(reader, run)
+
+    def _run[R: PageReader, T](
+        self, reader: Callable[[HostedPage], R], run: Callable[[R], T]
+    ) -> T:
+        try:
+            page = self._page = self._page or HostedPage(self._build)
+            # What another reader left is not this one's.
+            page.leave()
+            if reader not in self._readers:
+                self._readers[reader] = reader(page)
+        except Exception:
+            # The caller may have timed out and answered already.
+            _LOGGER.warning("A frontend page did not load", exc_info=True)
+            self._close_runtimes()
+            raise
+        try:
+            result = run(cast("R", self._readers[reader]))
+        except TimeoutError:
+            raise
+        except Exception:
+            self._close_runtimes()
+            raise
+        # The next reader may need as much again.
+        if page.allocated > PAGE_MEMORY // 2:
+            self._close_runtimes()
+        return result
 
     def _close_runtimes(self) -> None:
         page, self._page = self._page, None
