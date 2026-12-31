@@ -105,7 +105,11 @@ checked, for example because the save's time or memory budget ran out, the save
 says how many, why, and where the first of them is. When no card could be
 checked, it says that instead.
 
-The checker stays loaded for about five minutes after its last use, so the next
-edit is faster, and then gives its memory back. `card_check_hold_minutes` (1 to
-60) sets another time for a longer or shorter pause between two edits. It closes
-earlier when an HA-MCP entry unloads or other frontend pages need the room.
+The checker stays loaded for a minute or two after its last use, so the next
+edit is faster, and then gives its memory back. `card_check_hold_minutes` (0 to
+60) sets another time for a longer pause between two edits, and 0 gives the
+memory back with the save. It closes earlier when an HA-MCP entry unloads.
+
+To save the memory altogether, turn off **Check dashboard cards after a save**
+in the settings page's Server Settings tab (`HAMCP_DASHBOARD_CARD_CHECK=false`).
+A save then says that the check is turned off. Describing a card still loads it.

@@ -34,8 +34,7 @@ from .custom_cards import (
 )
 from .frontend_build import FrontendBuild
 from .frontend_text import frontend_strings
-from .page_host import HostedPage, kept_page, nothing_asked
-from .search_page import FrontendSearch
+from .page_host import HostedPage, PageReader, nothing_asked, shared_page
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
@@ -48,9 +47,6 @@ _LOGGER = logging.getLogger(__name__)
 _CREATE = "src/panels/lovelace/create-element/create-card-element.ts"
 _PICKER = "src/panels/lovelace/editor/lovelace-cards.ts"
 _EDITOR = "src/panels/lovelace/editor/card-editor/hui-card-element-editor.ts"
-# Every card's class and editor fit in it with what shown editors leave behind:
-# the engine collects that at one and a half times what is in use.
-_EDITORS_MEMORY = 256 * 1024 * 1024
 _EDITORS_JS = r"""
 // __asked counts the questions: an answer that comes after the next question
 // was asked (the page is kept when one runs out of time) is dropped.
@@ -206,22 +202,17 @@ def _named(states: dict[str, Any], config: Any) -> dict[str, Any]:
     )
 
 
-class _CardEditors(HostedPage):
+class _CardEditors(PageReader):
     """The frontend's card picker lists and its card editor."""
 
-    def __init__(self, build: FrontendBuild) -> None:
-        super().__init__(build, _CREATE, _PICKER, _EDITOR, memory=_EDITORS_MEMORY)
-        try:
-            self.load(_EDITORS_JS)
-            self.picked: list[str] = self.call(
-                "__loadCards",
-                {"create": self.module(_CREATE), "picker": self.module(_PICKER)},
-            )
-            # The build's static files sit beside its modules.
-            self._strings = frontend_strings(build.root, "en", "lovelace")
-        except BaseException:
-            self.close()
-            raise
+    def __init__(self, page: HostedPage) -> None:
+        super().__init__(page, _CREATE, _PICKER, _EDITOR, script=_EDITORS_JS)
+        self.picked: list[str] = page.call(
+            "__loadCards",
+            {"create": page.module(_CREATE), "picker": page.module(_PICKER)},
+        )
+        # The build's static files sit beside its modules.
+        self._strings = frontend_strings(page.build.root, "en", "lovelace")
 
     def new_card(
         self, card_type: str, states: dict[str, Any], areas: dict[str, Any]
@@ -236,25 +227,25 @@ class _CardEditors(HostedPage):
             "config": {"components": []},
             "language": "en",
         }
-        # The picker's hass has the page's texts; a card asks Core nothing here.
-        self._answer = nothing_asked
-        self.localize("en", self._strings)
+        page = self.page
+        # The picker's hass has the page's texts.
+        page.localize("en", self._strings)
         asked = {"type": card_type, "hass": hass, "language": "en"}
-        self.call("__stubOf", asked)
-        self.settle()
-        stub = self.call("__stubbed")
+        page.call("__stubOf", asked)
+        page.settle()
+        stub = page.call("__stubbed")
         if stub is None:  # still loading: the page is kept for the next call
             raise TimeoutError(f"the {card_type} card did not answer in time")
         if "unknown" in stub:
             return None
         config: dict[str, Any] = stub["config"]
-        self.call("__takenOf", {**asked, "config": config})
-        self.settle()
-        checked = self.call("__takenRead")
+        page.call("__takenOf", {**asked, "config": config})
+        page.settle()
+        checked = page.call("__takenRead")
         if checked is None:
             raise TimeoutError(f"the {card_type} card's editor did not answer in time")
         taken = checked["keys"]
-        self.show(
+        page.show(
             "hui-card-element-editor",
             {**hass, "states": _named(states, config)},
             nothing_asked,
@@ -262,12 +253,12 @@ class _CardEditors(HostedPage):
             value=config,
             lovelace={"views": []},
         )
-        fields: list[dict[str, Any]] = self.call("__shownFields")
-        for tab in self.call("__tabs")[1:]:
-            self.call("__openTab", tab)
-            self.settle()
-            fields += self.call("__shownFields")
-        alerts: list[str] = self.call("__shownAlerts")
+        fields: list[dict[str, Any]] = page.call("__shownFields")
+        for tab in page.call("__tabs")[1:]:
+            page.call("__openTab", tab)
+            page.settle()
+            fields += page.call("__shownFields")
+        alerts: list[str] = page.call("__shownAlerts")
         # The editor shows in an alert what its check of the config threw.
         said = dict.fromkeys(
             filter(None, [stub["failed"], checked.get("failed"), *alerts])
@@ -280,14 +271,13 @@ class CardDefinitions(FrontendBuild):
 
     def __init__(self, root: Path) -> None:
         super().__init__(root)
-        self.search = FrontendSearch(self)
         self._strings = _load_strings(root)
         if not {f"{_I18N}entities.name", f"{_I18N}tile.name"} <= self._strings.keys():
             raise ValueError("The frontend names no cards")
 
     def editors[T](self, run: Callable[[_CardEditors], T]) -> T:
-        return kept_page(self, _CardEditors).use(
-            time.monotonic() + CARD_WORK_SECONDS, run
+        return shared_page(self).use(
+            _CardEditors, time.monotonic() + CARD_WORK_SECONDS, run
         )
 
     def card_types(self) -> list[dict[str, Any]]:
@@ -777,13 +767,19 @@ def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:
 
 
 async def async_card_warnings(
-    hass: HomeAssistant, config: dict[str, Any], hold_minutes: int | None = None
+    hass: HomeAssistant,
+    config: dict[str, Any],
+    hold_minutes: int | None = None,
+    *,
+    turned_off: bool = False,
 ) -> list[str]:
     """Advisory warnings for a saved dashboard; never fails the write.
     ``hold_minutes``: how long the dashboard page and the card sandboxes are
-    kept for the next save."""
+    kept for the next save. ``turned_off``: say so instead of checking."""
     if not _cards(config):
         return []
+    if turned_off:
+        return [f"{_NOT_CHECKED}the card check is turned off in the HA-MCP settings"]
     custom: CustomCards | None = None
     deadline = time.monotonic() + CARD_WORK_SECONDS
     try:

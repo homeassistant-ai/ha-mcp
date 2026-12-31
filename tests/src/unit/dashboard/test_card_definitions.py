@@ -308,16 +308,15 @@ def test_a_card_without_an_editor_form_lists_no_fields_and_claims_no_coverage(
 def test_new_cards_do_not_add_up_in_the_editors_memory(
     definitions: cd.CardDefinitions,
 ) -> None:
-    """The picker and editor page is kept for the process, and every card
-    described makes a new editor on it. The page's engine frees what is left
-    every few dozen cards, so the lowest level of one stretch is compared with
-    that of the next."""
+    """The page is kept while it is used, and every card described makes a new
+    editor on it. The page's engine frees what is left every few dozen cards, so
+    the lowest level of one stretch is compared with that of the next."""
 
     def grown(page: Any) -> int:
         used = []
         for _ in range(120):
             page.new_card("tile", {}, {})
-            used.append(page.memory)
+            used.append(page.page.memory)
         return int(min(used[75:]) - min(used[30:75]))
 
     assert definitions.editors(grown) < 8 * 1024 * 1024

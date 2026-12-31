@@ -13,6 +13,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandNotSent
 from ..client.websocket_client import get_websocket_client
+from ..config import get_global_settings
 from .component_api import (
     component_failed,
     component_supports,
@@ -39,8 +40,9 @@ CardCheckHoldParam = Annotated[
     int | None,
     Field(
         description="Minutes the card checker stays loaded for your next edit "
-        "(default 5). Raise it before a longer pause.",
-        ge=1,
+        "(default 1). Raise it before a longer pause; 0 frees its memory with "
+        "this save.",
+        ge=0,
         le=60,
     ),
 ]
@@ -57,8 +59,11 @@ class DashboardEditOptions:
     card_check_hold_minutes: int | None = None
 
     def fields(self) -> dict[str, Any]:
-        """The command's fields for what differs from its defaults."""
+        """The command's fields for what differs from its defaults, the user's
+        ``dashboard_card_check`` setting included."""
         fields: dict[str, Any] = {}
+        if not get_global_settings().dashboard_card_check:
+            fields["check_cards"] = False
         if self.take_control:
             fields["take_control"] = True
         if self.card_check_hold_minutes is not None:

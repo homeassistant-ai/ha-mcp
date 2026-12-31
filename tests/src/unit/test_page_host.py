@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 import json
+import re
+import time
 from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import ClassVar
 
 import pytest
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
+from custom_components.ha_mcp_tools import page_host
+from custom_components.ha_mcp_tools.card_page import PAGE_MEMORY
 from custom_components.ha_mcp_tools.page_host import (
     CoreAnswers,
     HostedPage,
+    PageReader,
+    SharedPage,
     nothing_asked,
+    shared_page,
 )
 from custom_components.ha_mcp_tools.search_page import GROUP_SOURCE
 
@@ -36,6 +45,16 @@ function __askOnATimer() {
 function __pick(p) {
   return typeof __export(p.module, function () { return p.every; });
 }
+"""
+_FIRST_JS = """
+var __ran = false, __filled = null;
+function __standIn() {
+  __refused.push('refused to the first');
+  globalThis.setTimeout = function () { return 0; };
+}
+function __onATimer() { setTimeout(function () { __ran = true; }, 0); }
+function __timerRan() { return __ran; }
+function __fill(bytes) { __filled = new Uint8Array(bytes).fill(1); }
 """
 
 
@@ -111,6 +130,81 @@ def test_an_element_a_page_does_not_show_is_an_error(page: HostedPage) -> None:
 
     with pytest.raises(ValueError, match="shows no ha-no-such-element"):
         page.handed("ha-no-such-element", "data")
+
+
+class _First(PageReader):
+    """A reader that stands in for the page's timers, as the updates' does."""
+
+    def __init__(self, page: HostedPage) -> None:
+        super().__init__(page, _DIALOG_SOURCE, script=_FIRST_JS)
+
+
+@pytest.fixture
+def shared() -> Iterator[SharedPage]:
+    page = shared_page(real_definitions())
+    try:
+        yield page
+    finally:
+        page.release()
+
+
+def test_a_reader_finds_nothing_of_the_one_before(shared: SharedPage) -> None:
+    """One that ran out of time leaves its page as it was: the next tool would
+    wait for timers that never run, or fail on a refusal or an unanswered
+    command that is not its own."""
+
+    class Caller:
+        unanswered: ClassVar[list[str]] = []
+
+        def __call__(self, sent: str) -> str:
+            return nothing_asked(sent)
+
+    def runs_out_of_time(first: _First) -> None:
+        first.page.show("hui-dialog-save-config", _SHOWN, Caller())
+        first.page.call("__standIn")
+        Caller.unanswered.append("repairs/list_issues")
+        first.page.settle()
+
+    def next_one(second: PageReader) -> tuple[HostedPage, list[str], bool]:
+        page = second.page
+        page.call("__onATimer")
+        page.settle()
+        return page, page.call("__refusals"), page.call("__timerRan")
+
+    used = shared.use(_First, time.monotonic() + 60, lambda first: first.page)
+    with pytest.raises(TimeoutError, match="repairs/list_issues"):
+        shared.use(_First, time.monotonic() + 60, runs_out_of_time)
+    page, refusals, ran = shared.use(PageReader, time.monotonic() + 60, next_one)
+
+    assert page is used
+    assert (refusals, ran) == ([], True)
+
+
+def test_a_page_a_reader_filled_is_made_again_for_the_next(shared: SharedPage) -> None:
+    """The next one would run out of memory on what this one left."""
+
+    def fill(first: _First) -> HostedPage:
+        first.page.call("__fill", PAGE_MEMORY * 6 // 10)
+        return first.page
+
+    filled = shared.use(_First, time.monotonic() + 60, fill)
+    after = shared.use(PageReader, time.monotonic() + 60, lambda reader: reader.page)
+
+    assert after is not filled
+
+
+def test_no_reader_defines_a_name_of_another() -> None:
+    """The scripts of all readers run on one page: the later one would replace
+    the other's function."""
+    defined: dict[str, str] = {}
+    for path in sorted(Path(page_host.__file__).parent.glob("*.py")):
+        source = path.read_text(encoding="utf-8")
+        if "PageReader" not in source:
+            continue
+        names = re.findall(r"^(?:var|function) (__\w+)", source, re.MULTILINE)
+        assert not {n: defined[n] for n in names if n in defined}, path.name
+        defined.update(dict.fromkeys(names, path.name))
+    assert len(set(defined.values())) > 5
 
 
 async def test_a_closed_connection_sends_core_nothing(

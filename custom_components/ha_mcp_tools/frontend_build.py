@@ -177,8 +177,8 @@ class FrontendBuild:
         self._source_files: dict[str, list[tuple[Path, int]]] | None = None
         self._located: dict[str, str | None] = {}
         self._runtime_id: str | None = None
-        # The pages kept for this build, see ``page_host.kept_page``.
-        self.kept_pages: dict[Any, Any] = {}
+        # The page kept for this build, see ``page_host.shared_page``.
+        self.shared_page: Any = None
         self._index()
 
     def _index(self) -> None:

@@ -36,7 +36,7 @@ from homeassistant.util.json import json_loads
 
 from . import card_definitions as cd
 from .component_command import ComponentCommand
-from .page_host import HostedPage, kept_page
+from .page_host import HostedPage, PageReader, shared_page
 from .websocket_api.registries import _area_row
 from .websocket_api.registry import _resolve_registries
 from .websocket_api.search import _search_hidden, _visibility_param_schema
@@ -102,20 +102,15 @@ NOT_FOUND = (
 )
 
 
-class InsightRules(HostedPage):
+class _InsightRules(PageReader):
     """The frontend's rules for the overview."""
 
-    def __init__(self, build: FrontendBuild) -> None:
-        super().__init__(build, *SOURCES.values())
-        try:
-            self.load(_INSIGHTS_JS)
-            self.call(
-                "__loadInsights",
-                {rule: self.module(source) for rule, source in SOURCES.items()},
-            )
-        except BaseException:
-            self.close()
-            raise
+    def __init__(self, page: HostedPage) -> None:
+        super().__init__(page, *SOURCES.values(), script=_INSIGHTS_JS)
+        page.call(
+            "__loadInsights",
+            {rule: page.module(source) for rule, source in SOURCES.items()},
+        )
 
 
 def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
@@ -123,9 +118,10 @@ def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
         {split_entity_id(entity_id)[0] for entity_id in data["states"]}
     )
     try:
-        found = kept_page(build, InsightRules).use(
+        found = shared_page(build).use(
+            _InsightRules,
             time.monotonic() + cd.CARD_WORK_SECONDS,
-            lambda page: page.call("__insights", data),
+            lambda rules: rules.page.call("__insights", data),
         )
     except ValueError as err:
         # A layout the reader does not know, or a rule that failed on this data.

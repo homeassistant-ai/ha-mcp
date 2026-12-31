@@ -30,8 +30,8 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
 from custom_components.ha_mcp_tools import search_page
-from custom_components.ha_mcp_tools.page_host import CoreAnswers
-from custom_components.ha_mcp_tools.search_page import FrontendSearch, SearchPage
+from custom_components.ha_mcp_tools.page_host import CoreAnswers, shared_page
+from custom_components.ha_mcp_tools.search_page import SearchPage
 from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -530,7 +530,10 @@ async def test_a_frontend_that_cannot_run_the_search_is_the_searchs_error(
     """A frontend update can move or rename what the search looks for."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     build = real_definitions()
-    monkeypatch.setattr(build, "module_at", lambda _: None)
+    module_at = build.module_at
+    monkeypatch.setattr(
+        build, "module_at", lambda s: None if "quick-bar" in s else module_at(s)
+    )
     monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=build))
 
     with pytest.raises(ToolError, match=r"has no .*quick-bar/ha-quick-bar\.ts"):
@@ -548,9 +551,7 @@ async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
     hass.states.async_set("light.lamp", "on")
     # A file that exports no such rule.
     monkeypatch.setattr(search_page, "GROUP_SOURCE", "src/data/system_log.ts")
-    monkeypatch.setattr(
-        search_definitions, "search", FrontendSearch(search_definitions)
-    )
+    monkeypatch.setattr(search_definitions, "shared_page", None)
 
     with pytest.raises(ToolError, match="could not be read"):
         await search(query="light.lamp", result_fields=["is_group"])
@@ -595,6 +596,12 @@ async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
     assert deadlines[0] - before == pytest.approx(100, abs=5)
 
 
+def _use[T](
+    definitions: cd.CardDefinitions, deadline: float, run: Callable[[SearchPage], T]
+) -> T:
+    return shared_page(definitions).use(SearchPage, deadline, run)
+
+
 @pytest.fixture
 async def answers(
     hass: HomeAssistant, hass_admin_user: User
@@ -625,12 +632,14 @@ async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
             "config": {"components": []},
         }
         deadline = time.monotonic() + seconds
-        return search_definitions.search.use(
-            deadline, lambda page: page.find(home, {}, answers, "lamp", deadline)
+        return _use(
+            search_definitions,
+            deadline,
+            lambda page: page.find(home, {}, answers, "lamp", deadline),
         )
 
     def current() -> SearchPage:
-        return search_definitions.search.use(time.monotonic() + 30, lambda page: page)
+        return _use(search_definitions, time.monotonic() + 30, lambda page: page)
 
     every, one = hass.states.async_all(), hass.states.async_all()[:1]
     before = current()
@@ -654,11 +663,11 @@ async def test_searches_do_not_add_up_in_the_pages_memory(
         used = []
         for _ in range(15):
             page.filter(home, {}, answers, time.monotonic() + 30)
-            used.append(page.memory)
+            used.append(page.page.memory)
         return min(used[-4:]) - min(used[1:5])
 
     grew = await hass.async_add_executor_job(
-        search_definitions.search.use, time.monotonic() + 60, grown
+        _use, search_definitions, time.monotonic() + 60, grown
     )
     assert grew < 8 * 1024 * 1024
 
@@ -666,17 +675,15 @@ async def test_searches_do_not_add_up_in_the_pages_memory(
 def test_a_search_waits_for_the_page_only_until_its_deadline(
     search_definitions: cd.CardDefinitions,
 ) -> None:
-    search = search_definitions.search
-
     def second(_page: SearchPage) -> None:
         with pytest.raises(TimeoutError):
-            search.use(time.monotonic() + 0.2, lambda _: None)
+            _use(search_definitions, time.monotonic() + 0.2, lambda _: None)
 
-    search.use(time.monotonic() + 30, second)
+    _use(search_definitions, time.monotonic() + 30, second)
 
 
 def test_a_page_that_failed_is_not_used_again() -> None:
-    search = FrontendSearch(real_definitions())
+    definitions = real_definitions()
     pages: list[SearchPage] = []
 
     def fail(page: SearchPage) -> None:
@@ -684,9 +691,9 @@ def test_a_page_that_failed_is_not_used_again() -> None:
         raise ValueError("probe")
 
     with pytest.raises(ValueError, match="probe"):
-        search.use(time.monotonic() + 60, fail)
-    search.use(time.monotonic() + 60, pages.append)
-    pages[1].close()
+        _use(definitions, time.monotonic() + 60, fail)
+    _use(definitions, time.monotonic() + 60, pages.append)
+    pages[1].page.close()
 
     assert pages[0] is not pages[1]
 
@@ -774,15 +781,15 @@ async def test_a_device_and_an_area_filter_list_what_is_in_both(
 def test_a_page_whose_run_failed_is_closed_and_made_again() -> None:
     """What a failed run left of the page is not read by the next one."""
     # Its own page: the shared one must outlive this test.
-    search = FrontendSearch(real_definitions())
+    definitions = real_definitions()
     deadline = time.monotonic() + 60
-    first = search.use(deadline, lambda page: page)
+    first = _use(definitions, deadline, lambda page: page)
 
     with pytest.raises(ValueError):
-        search.use(deadline, lambda page: page.call("__noSuchFunction"))
+        _use(definitions, deadline, lambda page: page.page.call("__noSuchFunction"))
 
-    second = search.use(deadline, lambda page: page)
-    second.close()
+    second = _use(definitions, deadline, lambda page: page)
+    second.page.close()
     assert second is not first
 
 
@@ -798,7 +805,7 @@ async def test_a_filter_the_entities_page_does_not_have_is_an_error(
         with pytest.raises(ValueError, match="the Entities page has no ha-filter-gone"):
             page.filter(home, {"ha-filter-gone": []}, answers, deadline)
 
-    await hass.async_add_executor_job(search_definitions.search.use, deadline, refused)
+    await hass.async_add_executor_job(_use, search_definitions, deadline, refused)
 
 
 async def test_a_label_does_not_bring_the_area_of_a_labelled_device(

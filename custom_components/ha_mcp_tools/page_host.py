@@ -19,7 +19,7 @@ import queue
 import threading
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.websocket_api.connection import ActiveConnection
 from homeassistant.components.websocket_api.const import ERR_TIMEOUT
@@ -29,6 +29,7 @@ from homeassistant.util.json import json_loads
 
 from . import page_scripts
 from .card_page import _SETTLE_SECONDS, LOCALIZE, PAGE_MEMORY, FrontendPage
+from .error_wording import stopped_at_time_limit
 from .runtime_holders import RuntimeHolder
 
 if TYPE_CHECKING:
@@ -55,6 +56,8 @@ var __hassOfPage = null, __app = null, __page = null, __refused = [], __localize
 // the dialogs it opens.
 var __called = [], __unsent = [], __recording = false, __shown = 0, __dialogs = [], __dialog = null, __subscribed = 0;
 var __formatters = null;
+// The page's own, which a reader may stand in for while its page is shown.
+var __setTimeout = globalThis.setTimeout;
 // The lists a page takes by context that Core did not give: it shows nothing of them.
 var __listsRefused = [];
 // A shown page asks Core what it asks, as in a browser. Once the caller acts on
@@ -185,11 +188,12 @@ function __hassFor(p, shown) {
 // is not sent.
 function __leave() {
   if (__app) __app.remove();
-  __app = null; ++__shown;
+  __app = null; ++__shown; __refused = []; __listsRefused = [];
+  globalThis.setTimeout = __setTimeout;
 }
 function __show(p) {
   __leave();
-  __refused = []; __listsRefused = []; __called = []; __unsent = []; __recording = false; __dialogs = []; __dialog = null; __subscribed = 0;
+  __called = []; __unsent = []; __recording = false; __dialogs = []; __dialog = null; __subscribed = 0;
   __hassOfPage = __hassFor(p, ++__shown);
   __app = document.createElement('home-assistant');
   __app.hass = __hassOfPage;
@@ -358,41 +362,58 @@ async def core_answers(hass: HomeAssistant, context: Context) -> CoreAnswers:
 class HostedPage(FrontendPage):
     """Pages of the frontend, by their source files; one is shown at a time."""
 
-    def __init__(
-        self, build: FrontendBuild, *sources: str, memory: int = PAGE_MEMORY
-    ) -> None:
+    def __init__(self, build: FrontendBuild, *sources: str) -> None:
         super().__init__(build)
-        self._sources = sources
-        self._answer: Callable[[str], str] | None = None
+        self._answer: Callable[[str], str] = nothing_asked
         self._localized: tuple[str, dict[str, str]] | None = None
         try:
-            modules = self._start(
-                page_scripts.read_bundled(),
-                {
-                    "localize": LOCALIZE,
-                    **_FORMATTERS,
-                    **{source: source for source in sources},
-                },
-                memory,
-            )
+            # With the caller's: an error names every file the build lacks.
+            wanted = {"localize": LOCALIZE, **_FORMATTERS, **{s: s for s in sources}}
+            modules = self._start(page_scripts.read_bundled(), wanted, PAGE_MEMORY)
             self._localize_module = modules["localize"]
-            self._modules = modules
+            self._modules: dict[str, str] = {}
             self._context_call("add_callable", "__core", self._ask)
             self.load(_HOST_JS)
             self.call("__loadFormatters", {kind: modules[kind] for kind in _FORMATTERS})
-            for source in sources:
-                self._run("require", modules[source])
-            self.settle()
+            self.add(*sources)
         except BaseException:
             self.close()
             raise
 
+    def add(self, *sources: str) -> None:
+        """Load the build's modules of more of the frontend's source files."""
+        for source, module in self._found({s: s for s in sources}).items():
+            self._run("require", module)
+            self._modules[source] = module
+        self.settle()
+
+    def leave(self) -> None:
+        """Leave what the page shows; until it shows something else, Core is
+        asked nothing."""
+        self.call("__leave")
+        self._answer = nothing_asked
+
     def _ask(self, sent: str) -> str:
-        assert self._answer is not None
         return self._answer(sent)
 
     def call(self, name: str, argument: Any = None) -> Any:
         return self._run("call", {"name": name, "argument": argument})
+
+    def call_until(self, deadline: float, name: str, argument: Any) -> Any:
+        """Stop the call at ``deadline`` (``time.monotonic``). QuickJS counts the
+        process's CPU time, so a busy host can move the stop either way."""
+        import quickjs  # installed at runtime
+
+        self._context_call("set_time_limit", remaining(deadline))
+        try:
+            return self.call(name, argument)
+        except quickjs.JSException as err:
+            if stopped_at_time_limit(err):
+                raise TimeoutError from err
+            raise
+        finally:
+            # Off again: under a limit QuickJS refuses the calls that ask Core.
+            self._context_call("set_time_limit", -1)
 
     def load(self, script: str) -> None:
         """Run ``script``, which defines what reads the page."""
@@ -425,7 +446,8 @@ class HostedPage(FrontendPage):
         translations it finds."""
         # Left before this caller's ``answer`` is the page's: getting the texts
         # lets the page run, and with it what the one before still had to ask.
-        self.call("__leave")
+        self.leave()
+        self._shown = tag
         self._answer = answer
         self.localize(hass["language"], strings)
         self.call(
@@ -464,9 +486,9 @@ class HostedPage(FrontendPage):
         why = "; ".join(self.call("__refusals"))
         if found is None or "missing" in found:
             lacks = f"shows no {tag}" if found is None else f"hands {tag} no {name}"
-            raise ValueError(f"{', '.join(self._sources)} {lacks}{why and f' ({why})'}")
+            raise ValueError(f"{self._shown} {lacks}{why and f' ({why})'}")
         if self.call("__listRefusals"):
-            raise ValueError(f"{', '.join(self._sources)} was refused: {why}")
+            raise ValueError(f"{self._shown} was refused: {why}")
         return found["value"]
 
 
@@ -478,56 +500,74 @@ def remaining(deadline: float) -> float:
     return left
 
 
-class KeptPage[P: HostedPage](RuntimeHolder):
-    """A page of one frontend build, made when it is used and kept for the next
-    use."""
+class PageReader:
+    """What one feature reads on the page all of them share (``SharedPage``).
+    The names its ``script`` defines are its own among the readers'."""
 
-    def __init__(
-        self, build: FrontendBuild, make: Callable[[FrontendBuild], P]
-    ) -> None:
+    def __init__(self, page: HostedPage, *sources: str, script: str = "") -> None:
+        self.page = page
+        page.add(*sources)
+        page.load(script)
+
+
+class SharedPage(RuntimeHolder):
+    """The one page of a frontend build that every reader uses, made when it is
+    used and kept for the next use, whichever reader's. Almost all of its memory
+    is what any page of the frontend needs."""
+
+    def __init__(self, build: FrontendBuild) -> None:
         self._build = build
-        self._make = make
-        self._page: P | None = None
+        self._page: HostedPage | None = None
+        self._readers: dict[Callable[[HostedPage], PageReader], PageReader] = {}
         super().__init__()
 
-    def use[T](self, deadline: float, run: Callable[[P], T]) -> T:
-        """``run`` with the page, waiting for its turn until ``deadline``. A page
-        whose run raised is closed and made again next time; one whose run
-        timed out is kept."""
+    def use[R: PageReader, T](
+        self,
+        reader: Callable[[HostedPage], R],
+        deadline: float,
+        run: Callable[[R], T],
+    ) -> T:
+        """``run`` with ``reader``'s part of the page, waiting for its turn until
+        ``deadline``. A page whose run raised is closed and made again next
+        time; one whose run timed out is kept."""
         with self._using(remaining(deadline)):
-            if self._page is None:
-                self._make_room()
-                try:
-                    self._page = self._make(self._build)
-                except Exception:
-                    # The caller may have timed out and answered already.
-                    _LOGGER.warning("A frontend page did not load", exc_info=True)
-                    raise
             try:
-                return run(self._page)
+                page = self._page = self._page or HostedPage(self._build)
+                # What another reader left is not this one's.
+                page.leave()
+                if reader not in self._readers:
+                    self._readers[reader] = reader(page)
+            except Exception:
+                # The caller may have timed out and answered already.
+                _LOGGER.warning("A frontend page did not load", exc_info=True)
+                self._close_runtimes()
+                raise
+            try:
+                result = run(cast("R", self._readers[reader]))
             except TimeoutError:
                 raise
             except Exception:
                 self._close_runtimes()
                 raise
-
-    @property
-    def keeps_runtimes(self) -> bool:
-        return self._page is not None
+            # The next reader may need as much again.
+            if page.allocated > PAGE_MEMORY // 2:
+                self._close_runtimes()
+            return result
 
     def _close_runtimes(self) -> None:
         page, self._page = self._page, None
+        self._readers = {}
         if page is not None:
             page.close()
 
 
-_KEPT = threading.Lock()
+_SHARED = threading.Lock()
 
 
-def kept_page[P: HostedPage](
-    build: FrontendBuild, make: Callable[[FrontendBuild], P]
-) -> KeptPage[P]:
-    """The page ``make`` makes, kept with ``build``."""
-    with _KEPT:
-        kept: KeptPage[P] = build.kept_pages.setdefault(make, KeptPage(build, make))
-        return kept
+def shared_page(build: FrontendBuild) -> SharedPage:
+    """The page the readers of ``build`` share."""
+    with _SHARED:
+        if build.shared_page is None:
+            build.shared_page = SharedPage(build)
+        shared: SharedPage = build.shared_page
+        return shared

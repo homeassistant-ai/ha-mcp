@@ -26,7 +26,13 @@ from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_text import frontend_strings
 from .overview_insights import frontend_sources
-from .page_host import CoreAnswers, HostedPage, core_answers, kept_page
+from .page_host import (
+    CoreAnswers,
+    HostedPage,
+    PageReader,
+    core_answers,
+    shared_page,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -93,16 +99,11 @@ def _fix(page: HostedPage) -> dict[str, Any]:
     }
 
 
-class _RepairsPage(HostedPage):
-    """The Repairs page, kept: a click on a repair opens its dialog."""
+class _RepairsPage(PageReader):
+    """The Repairs page: a click on a repair opens its dialog."""
 
-    def __init__(self, build: FrontendBuild) -> None:
-        super().__init__(build, SOURCE)
-        try:
-            self.load(_REPAIRS_JS)
-        except BaseException:
-            self.close()
-            raise
+    def __init__(self, page: HostedPage) -> None:
+        super().__init__(page, SOURCE, script=_REPAIRS_JS)
 
 
 def _statistics_issues(
@@ -116,8 +117,8 @@ def _statistics_issues(
     listed = json.loads(answers(json.dumps({"type": "repairs/list_issues"})))
     rows: dict[str, dict[str, Any]] = {}
 
-    def read(page: _RepairsPage) -> dict[str, Any]:
-        found = {}
+    def read(repairs: _RepairsPage) -> dict[str, Any]:
+        page, found = repairs.page, {}
         # One the Repairs page no longer lists has no dialog to read.
         for issue_id in filter(rows.__contains__, issue_ids):
             texts = _open(page, answers, shown, strings, rows[issue_id])
@@ -144,8 +145,8 @@ def _statistics_issues(
             for row in listed["result"]["issues"]
             if row["domain"] == SENSOR_DOMAIN
         )
-        found = kept_page(build, _RepairsPage).use(
-            time.monotonic() + cd.CARD_WORK_SECONDS, read
+        found = shared_page(build).use(
+            _RepairsPage, time.monotonic() + cd.CARD_WORK_SECONDS, read
         )
     except ValueError as err:
         return {

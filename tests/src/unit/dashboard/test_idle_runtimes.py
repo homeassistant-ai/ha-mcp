@@ -20,15 +20,14 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.ha_mcp_tools import runtime_holders
-from custom_components.ha_mcp_tools.page_host import HostedPage
+from custom_components.ha_mcp_tools.page_host import PageReader
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import get_global_settings
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 
 from .._card_definitions_core import (
-    MINIMAL_DOM,
     CardIndex,
     InstallCustomCard,
-    card_file,
     cc,
     cd,
 )
@@ -148,6 +147,36 @@ async def test_a_save_can_ask_for_a_shorter_or_longer_hold(
     assert quickjs_threads() == 0
 
 
+@pytest.mark.parametrize(
+    ("checks", "hold", "says"),
+    [(True, 0, "a verdict"), (False, None, "turned off")],
+)
+async def test_a_save_can_leave_no_memory_behind(
+    installed_custom_card: InstallCustomCard,
+    card_index: CardIndex,
+    component_core_client: HomeAssistantClient,
+    quickjs_threads: Threads,
+    monkeypatch: pytest.MonkeyPatch,
+    checks: bool,
+    hold: int | None,
+    says: str,
+) -> None:
+    """A machine with little memory would run short of it after every save, or
+    already during the check."""
+    monkeypatch.setattr(get_global_settings(), "dashboard_card_check", checks)
+    await installed_custom_card("kept-card", "throw new Error('a verdict');")
+    result = await DashboardConfigTools(component_core_client).ha_config_set_dashboard(
+        url_path="freed-dashboard",
+        title="Freed",
+        config={"views": [{"cards": [{"type": "custom:kept-card"}]}]},
+        card_check_hold_minutes=hold,
+        MandatoryBPS=False,
+    )
+
+    assert says in "\n".join(result["warnings"])
+    assert quickjs_threads() == 0
+
+
 async def test_a_longer_hold_survives_a_check_that_timed_out_and_a_later_save(
     hass: HomeAssistant,
     installed_custom_card: InstallCustomCard,
@@ -175,67 +204,6 @@ async def test_a_longer_hold_survives_a_check_that_timed_out_and_a_later_save(
 
     await later(15 * 60)
     assert quickjs_threads()
-
-
-def test_only_so_many_are_kept_at_once(tmp_path: Path) -> None:
-    """Each kind of page a session uses would add its memory to the others'.
-    The one that would be closed first makes room, once there is something to
-    make it for."""
-    runtime_holders.live_holders.clear()  # what earlier tests left
-    card = tmp_path / "a-card.js"
-    card_file(card, "a-card")
-    kept = [cc.CustomCards(MINIMAL_DOM) for _ in range(runtime_holders.MAX_KEPT)]
-    one_more = cc.CustomCards(MINIMAL_DOM)
-    try:
-        for custom in [*kept, kept[0]]:
-            custom.refresh([card])
-        one_more.refresh([])
-        assert all(custom.keeps_runtimes for custom in kept)
-
-        one_more.refresh([card])
-
-        assert one_more.keeps_runtimes
-        assert [custom.keeps_runtimes for custom in kept] == [True, False, True, True]
-    finally:
-        for custom in [*kept, one_more]:
-            custom.close()
-
-
-async def test_a_page_of_the_frontend_makes_room_past_one_in_use(
-    hass: HomeAssistant, card_index: CardIndex, tmp_path: Path
-) -> None:
-    """A long check would otherwise let every other kind of page add up."""
-    runtime_holders.live_holders.clear()  # what earlier tests left
-    card = card_file(tmp_path / "a-card.js", "a-card")
-    kept = [cc.CustomCards(MINIMAL_DOM) for _ in range(runtime_holders.MAX_KEPT)]
-    definitions = await cd.async_get_definitions(hass)
-    assert definitions is not None
-    started, go_on = threading.Event(), threading.Event()
-
-    def clock() -> float:  # read by the check once it has its turn
-        started.set()
-        assert go_on.wait(20)
-        return time.monotonic()
-
-    def check() -> object:
-        return kept[0].check_cards(definitions, {}, [], 1, clock, deadline=0)
-
-    try:
-        for custom in kept:
-            await hass.async_add_executor_job(custom.refresh, [card])
-        call = hass.async_add_executor_job(check)
-        assert await hass.async_add_executor_job(started.wait, 10)
-
-        await _describe_a_card(hass)
-
-        assert [custom.keeps_runtimes for custom in kept] == [True, False, True, True]
-        go_on.set()
-        with pytest.raises(TimeoutError):
-            await call
-    finally:
-        go_on.set()
-        for custom in kept:
-            custom.close()
 
 
 def test_a_card_file_that_did_not_load_is_not_run_again_after_an_idle_close(
@@ -298,10 +266,10 @@ async def test_an_unload_leaves_a_page_in_use_to_the_idle_check(
     assert definitions is not None
     started, go_on = threading.Event(), threading.Event()
 
-    def busy(page: HostedPage) -> object:
+    def busy(reader: PageReader) -> object:
         started.set()
         assert go_on.wait(10)
-        return page.call("__refusals")
+        return reader.page.call("__refusals")
 
     call = hass.async_add_executor_job(definitions.editors, busy)
     assert await hass.async_add_executor_job(started.wait, 10)

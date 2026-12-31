@@ -485,7 +485,6 @@ class CustomCards(RuntimeHolder):
         kept = [p for p, (_, bundle) in self._bundles.items() if bundle is not None]
         for oldest in kept[: max(0, len(kept) + 1 - TOTAL_MEMORY // BUNDLE_MEMORY)]:
             self._close_sandbox(oldest)
-        self._make_room()
         try:
             return CardBundle(
                 self._dom,
@@ -547,7 +546,7 @@ class CustomCards(RuntimeHolder):
                 if same and self._page is not None:
                     types |= self._page.types
                 self._close_page()
-                self._make_room()
+
                 self._page = CardPage(
                     build,
                     self._dom,
@@ -573,12 +572,6 @@ class CustomCards(RuntimeHolder):
         """Dispose every sandbox and the page."""
         with self._lock:
             self._close_runtimes()
-
-    @property
-    def keeps_runtimes(self) -> bool:
-        # Read without the lock, so from a copy.
-        bundles = list(self._bundles.values())
-        return self._page is not None or any(bundle for _, bundle in bundles)
 
     def _close_runtimes(self) -> None:
         for path in self._bundles:

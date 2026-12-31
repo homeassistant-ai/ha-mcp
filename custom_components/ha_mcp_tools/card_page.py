@@ -492,11 +492,7 @@ class FrontendPage(JsRuntime):
         self._context_call("set_memory_limit", memory)
         self._context_call("add_callable", "__chunk", self.build._chunk_source)
         self._context_call("add_callable", "__static", self._static_file)
-        wanted = {"intl": _INTL, **sources}
-        found = {k: self.build.module_at(s) for k, s in wanted.items()}
-        modules = {k: v for k, v in found.items() if v is not None}
-        if missing := sorted(wanted[k] for k in found.keys() - modules.keys()):
-            raise ValueError(f"the frontend build has no {', '.join(missing)} module")
+        modules = self._found({"intl": _INTL, **sources})
         for step, payload in (
             ("eval", dom),
             ("boot", self.build._runtime_id),
@@ -504,6 +500,14 @@ class FrontendPage(JsRuntime):
         ):
             self._run(step, payload)
         self._settle_page()
+        return modules
+
+    def _found(self, wanted: dict[str, str]) -> dict[str, str]:
+        """The build's module of each source file in ``wanted``, by its key."""
+        found = {k: self.build.module_at(s) for k, s in wanted.items()}
+        modules = {k: v for k, v in found.items() if v is not None}
+        if missing := sorted(wanted[k] for k in found.keys() - modules.keys()):
+            raise ValueError(f"the frontend build has no {', '.join(missing)} module")
         return modules
 
     def _static_file(self, url: str) -> str | None:
