@@ -201,7 +201,9 @@ def test_no_reader_defines_a_name_of_another() -> None:
         source = path.read_text(encoding="utf-8")
         if "PageReader" not in source:
             continue
-        names = re.findall(r"^(?:var|function) (__\w+)", source, re.MULTILINE)
+        names = re.findall(r"^function (__\w+)", source, re.MULTILINE)
+        for declared in re.findall(r"^var (.*)", source, re.MULTILINE):
+            names += re.findall(r"(?:^|, )(__\w+)", declared)
         assert not {n: defined[n] for n in names if n in defined}, path.name
         defined.update(dict.fromkeys(names, path.name))
     assert len(set(defined.values())) > 5
