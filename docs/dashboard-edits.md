@@ -103,7 +103,10 @@ from its own folder are loaded with it, and its visual editor when it asks for
 it. A card whose files import each other is not loaded. When some cards were not
 checked, for example because the save's time or memory budget ran out, the save
 says how many, why, and where the first of them is. When no card could be
-checked, it says that instead.
+checked, it says that instead. The memory is measured between cards. A custom
+card that creates the cards in it itself, such as stack-in-card, makes all of
+them in one step, so on a nearly full page it can still run out of memory, and
+the save may not say so.
 
 The checker stays loaded for a minute or two after its last use, so the next
 edit is faster, and then gives its memory back. `card_check_hold_minutes` (0 to
