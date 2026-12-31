@@ -9,7 +9,7 @@ rest:
 - a snapshot without that record, taken by an older ha-mcp;
 - an older version of an entry that holds more than options (data, subentries or
   a unique id), whose migration can need what no backup holds;
-- a subentry whose entry has another version now.
+- a subentry whose entry has another version now, or whose unique id changed.
 """
 
 from __future__ import annotations

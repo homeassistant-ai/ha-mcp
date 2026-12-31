@@ -9,6 +9,7 @@ the subentry's flows where that is not possible (``backup_stored_config``).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from functools import partial
 from typing import Any, NamedTuple
 
@@ -139,21 +140,23 @@ def _subentry_row(
     }
 
 
+def _reads_as_stored(
+    client: Any, found: _Checked, *keys: str
+) -> Callable[[], Coroutine[Any, Any, Verdict]]:
+    """Whether ``keys`` of the subentry are the snapshot's."""
+    target = f"{found.entry_id}/{found.subentry_id}"
+    expected = {key: found.snapshot[key] for key in keys}
+    read = partial(_fetch_config_subentry, client, target)
+    return partial(verify_readback, read, expected, keys)
+
+
 async def _put_stored(client: Any, found: _Checked) -> dict[str, Any] | None:
     """The subentry as Core stored it, under its own id; ``None`` when the
     snapshot records no version or the parent entry has another one now."""
     snapshot = found.snapshot
     if (version := stored_version(snapshot)) is None:
         return None
-    expected = {key: snapshot[key] for key in ("title", "data", "stored")}
-    verify = partial(
-        verify_readback,
-        partial(
-            _fetch_config_subentry, client, f"{found.entry_id}/{found.subentry_id}"
-        ),
-        expected,
-        tuple(expected),
-    )
+    verify = _reads_as_stored(client, found, "title", "data", "stored")
     fields = {
         "entry_id": found.entry_id,
         "subentry_id": found.subentry_id,
@@ -249,23 +252,11 @@ async def _preflight(client: Any, entity_id: str, config: Any) -> _Checked:
     return _Checked(entry_id, subentry_id, snapshot, data, siblings, current)
 
 
-async def _saved_by_flow(
-    client: Any, entity_id: str, before: dict[str, Any], data: dict[str, Any]
-) -> Verdict:
-    """Whether the reconfigure flow saved: Core ends it with an abort either way,
-    and one that refused leaves the subentry as it was."""
-    try:
-        row = await _fetch_config_subentry(client, entity_id)
-    except _CAPTURE_TRANSIENT_ERRORS as err:
-        log_flow_failure("readback", err)
-        return "unavailable"
-    refused = json_equal(row, before) and not json_equal(before["data"], data)
-    return "mismatched" if refused else "matched"
-
-
 async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> Any:
     """Restore a subentry as Core stored it, or through its reconfigure flow
-    where that is not possible (``backup_stored_config``).
+    where that is not possible (``backup_stored_config``) or its unique id
+    changed: only the integration's own flow moves what hangs on that with it
+    (Tomorrow.io: its entities).
 
     In the flow, a snapshot field none of the reconfigure forms offers must still
     match the stored one. When Home Assistant marks the last form (``last_step``)
@@ -298,11 +289,10 @@ async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> 
         stored_version(snapshot) == stored_version(current)
         and snapshot["stored"]["unique_id"] != current["stored"]["unique_id"]
     ):
-        # Only the integration's own flow moves what hangs on the unique id with
-        # it (Tomorrow.io: its entities), so nothing is put back when it refuses.
-        # What it leaves out goes back below.
-        saved = partial(_saved_by_flow, client, entity_id, current, data)
-        await apply_and_verify("Config subentry", reconfigure, saved)
+        moved = _reads_as_stored(client, found, "stored")
+        await apply_and_verify("Config subentry", reconfigure, moved)
+        # With the unique id back, the write below restores what the flow left
+        # out, waits for the entry's reload and names an entry that does not run.
     if (restored := await _put_stored(client, found)) is not None:
         return restored
     expected, keys = _subentry_expectation(snapshot, data)
