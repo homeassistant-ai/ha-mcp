@@ -527,8 +527,9 @@ class CustomCards(RuntimeHolder):
 
         types = {
             t
-            for c, _ in cards
-            if isinstance(t := c.get("type"), str) and not t.startswith("custom:")
+            for card in cards
+            if isinstance(t := card.config.get("type"), str)
+            and not t.startswith("custom:")
         }
         with self._using(hold_seconds=hold_seconds):
             if deadline is not None and clock() >= deadline:

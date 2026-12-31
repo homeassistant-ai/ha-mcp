@@ -468,6 +468,8 @@ class CardToCheck(NamedTuple):
 
     config: dict[str, Any]
     type_only: bool = False
+    # How many of the positions right behind it stand in this card.
+    inside: int = 0
 
 
 def _error_card(value: dict[str, Any] | None) -> ErrorCard | None:
@@ -561,6 +563,47 @@ class _MemoryWatch:
     def measure_next(self) -> None:
         """Measure before the next card: this one loads a file."""
         self._ahead = 1
+
+    def before(self, cards: int) -> int | None:
+        """What the page holds before the ``cards`` that stand in a stack, for
+        ``room_again``; ``None`` when they and the stack fit at 16 MB a card."""
+        most = 2 * cards * SPARE_MEMORY
+        if not cards or self._used + self._most + most <= PAGE_MEMORY:
+            return None
+        return self._allocated()
+
+    def room_again(self, before: int | None) -> bool:
+        """Whether the page has room for what it took since ``before``: a stack
+        makes all its cards again, in one call."""
+        return before is None or 2 * self._allocated() - before <= PAGE_MEMORY
+
+
+def _stacks_last(
+    cards: Sequence[CardToCheck],
+    memory: _MemoryWatch,
+    check: Callable[[dict[str, Any], bool], CardCheck],
+) -> list[CardCheck]:
+    """The answer for each of ``cards``. Those that stand in a card are checked
+    before it, which shows whether the page has room for it."""
+    results = [CardCheck("no_room")] * len(cards)
+
+    def check_at(index: int) -> int:
+        """Returns the index behind the card and those in it."""
+        card, type_only, inside = cards[index]
+        first, end = index + 1, index + 1 + inside
+        before = memory.before(sum(not c.type_only for c in cards[first:end]))
+        following = first
+        while following < end:
+            following = check_at(following)
+        full = any(result.state == "no_room" for result in results[first:end])
+        if not full and memory.room_again(before):
+            results[index] = check(card, type_only)
+        return end
+
+    following = 0
+    while following < len(cards):
+        following = check_at(following)
+    return results
 
 
 class CardPage(CardFileRuntime, FrontendPage):
@@ -738,12 +781,12 @@ class CardPage(CardFileRuntime, FrontendPage):
                 return CardCheck("no_room")
             return self._check_card(card, type_only, seen, unresponsive, editorless)
 
-        results = [check_card(card, type_only) for card, type_only in cards]
+        results = _stacks_last(cards, memory, check_card)
         # A module that finished during the save may have defined a card found
         # undefined before it: the frontend creates it again then. That card
         # may let another module finish, so this repeats until none does.
         while self._read_module_outcomes():
-            for index, (card, type_only) in enumerate(cards):
+            for index, (card, type_only, _) in enumerate(cards):
                 error = results[index].error
                 if error is not None and error.defined is False:
                     results[index] = check_card(card, type_only)

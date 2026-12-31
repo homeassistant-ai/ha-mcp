@@ -363,6 +363,31 @@ def test_large_cards_end_before_a_nearly_full_page_is_out_of_memory(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
+def test_a_stack_the_page_has_no_room_for_is_not_created(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """A stack makes all its cards in one call: they ran out of memory there,
+    where QuickJS can crash Home Assistant, and the save said nothing."""
+    # The three cards of 12 MB fit once, not a second time.
+    fill = tmp_path / "fill.js"
+    fill.write_text(kept_memory(card_page.PAGE_MEMORY - 118 * 1024 * 1024), "utf-8")
+    twelve = "Array.from({ length: 9 }, () => new Array(65536).fill(0))"
+    keep = (
+        "globalThis.more = globalThis.more || [];"
+        f" try {{ more.push({twelve}); }} catch (e) {{ globalThis.more = null; throw e; }}"
+    )
+    page_cards.refresh([fill, card_file(tmp_path / "k.js", "big-card", keep)])
+    big, tile = {"type": "custom:big-card"}, {"type": "markdown", "content": "a"}
+    stack = {"type": "vertical-stack", "cards": [big] * 3}
+
+    [notice] = definitions.validate(
+        _views({"type": "vertical-stack", "cards": [tile] * 9}, stack), page_cards
+    )
+
+    assert notice == "1 card not checked (memory budget), first at views[0].cards[1]"
+
+
+@pytest.mark.usefixtures("fresh_card_state")
 def test_a_card_file_is_loaded_only_into_a_page_with_room_for_it(
     tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:

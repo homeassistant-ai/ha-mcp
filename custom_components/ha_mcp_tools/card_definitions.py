@@ -351,10 +351,15 @@ class CardDefinitions(FrontendBuild):
         ``hass.states`` holds for the card editors (``config_states``).
         ``hold_seconds``: how long ``custom`` keeps its runtimes afterwards."""
         partial_paths: set[str] = set()
-        positions = [
-            (path, CardToCheck(card, path in partial_paths))
+        found = [
+            (path, card)
             for path, card in _cards(config, partial_paths)
             if path not in partial_paths or _type_written(card)
+        ]
+        paths = [path for path, _ in found]
+        positions = [
+            (path, CardToCheck(card, path in partial_paths, _inside(paths, index)))
+            for index, (path, card) in enumerate(found)
         ]
         warnings: list[str] = []
         not_checked: list[str] = []
@@ -390,6 +395,14 @@ def _type_written(card: dict[str, Any]) -> bool:
     return (
         isinstance(card_type, str) and "${" not in card_type and "[[[" not in card_type
     )
+
+
+def _inside(paths: list[str], index: int) -> int:
+    """How many of the ``paths`` behind the one at ``index`` stand in it."""
+    end = index + 1
+    while end < len(paths) and paths[end].startswith(f"{paths[index]}."):
+        end += 1
+    return end - index - 1
 
 
 def _unavailable(reason: str | None) -> str:
@@ -442,7 +455,7 @@ def _page_report(
         _LOGGER.debug("The dashboard page could not check cards", exc_info=True)
         return None
     report = _PageReport(page)
-    for (path, (card, _)), result in zip(positions, page.cards, strict=True):
+    for (path, (card, *_)), result in zip(positions, page.cards, strict=True):
         report.add(path, card, result)
     return report
 
