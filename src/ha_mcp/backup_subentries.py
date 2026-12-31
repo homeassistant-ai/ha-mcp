@@ -141,13 +141,13 @@ def _subentry_row(
 
 
 def _reads_as_stored(
-    client: Any, found: _Checked
+    client: Any, found: _Checked, *keys: str
 ) -> Callable[[], Coroutine[Any, Any, Verdict]]:
-    """Whether the subentry is the snapshot's, its unique id included."""
+    """Whether ``keys`` of the subentry are the snapshot's."""
     target = f"{found.entry_id}/{found.subentry_id}"
-    expected = {key: found.snapshot[key] for key in ("title", "data", "stored")}
+    expected = {key: found.snapshot[key] for key in keys}
     read = partial(_fetch_config_subentry, client, target)
-    return partial(verify_readback, read, expected, tuple(expected))
+    return partial(verify_readback, read, expected, keys)
 
 
 async def _put_stored(client: Any, found: _Checked) -> dict[str, Any] | None:
@@ -156,7 +156,7 @@ async def _put_stored(client: Any, found: _Checked) -> dict[str, Any] | None:
     snapshot = found.snapshot
     if (version := stored_version(snapshot)) is None:
         return None
-    verify = _reads_as_stored(client, found)
+    verify = _reads_as_stored(client, found, "title", "data", "stored")
     fields = {
         "entry_id": found.entry_id,
         "subentry_id": found.subentry_id,
@@ -289,10 +289,10 @@ async def _restore_config_subentry(client: Any, entity_id: str, config: Any) -> 
         stored_version(snapshot) == stored_version(current)
         and snapshot["stored"]["unique_id"] != current["stored"]["unique_id"]
     ):
-        verify = _reads_as_stored(client, found)
-        await apply_and_verify("Config subentry", reconfigure, verify)
-        # The write below then finds nothing to change. It waits for the entry's
-        # reload and names an entry that does not run.
+        moved = _reads_as_stored(client, found, "stored")
+        await apply_and_verify("Config subentry", reconfigure, moved)
+        # With the unique id back, the write below restores what the flow left
+        # out, waits for the entry's reload and names an entry that does not run.
     if (restored := await _put_stored(client, found)) is not None:
         return restored
     expected, keys = _subentry_expectation(snapshot, data)

@@ -416,7 +416,8 @@ _ROOMS = "restored_rooms"
 class _RoomFlow(ConfigSubentryFlow):
     """The room is the subentry's unique id and its sensor's, as Tomorrow.io
     keys a location and its entities by the coordinates. A subentry without data
-    keeps it nowhere else, as SMTP does a recipient."""
+    keeps it nowhere else, as SMTP does a recipient. Any other data stays, as
+    with a Fish Audio voice."""
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
@@ -437,7 +438,7 @@ class _RoomFlow(ConfigSubentryFlow):
         assert sensor is not None
         if room != subentry.unique_id:
             registry.async_update_entity(sensor, new_unique_id=room)
-        data = user_input if subentry.data else {}
+        data = {**subentry.data, **user_input} if subentry.data else {}
         return self.async_update_and_abort(
             self._get_entry(), subentry, data=data, unique_id=room
         )
@@ -486,8 +487,8 @@ async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
     starts: bool,
 ) -> None:
     """With the later id left in place, that room could not be added again, and
-    the sensor would come back as a second one. An entry that does not start
-    with it is named."""
+    the sensor would come back as a second one. A setting made since, which the
+    flow keeps, goes too, and an entry that does not start is named."""
     hass.config_entries.async_update_entry(attic, data={"no_light": not starts})
     ((key, room),) = attic.subentries.items()
     target = f"{attic.entry_id}/{key}"
@@ -495,7 +496,7 @@ async def test_a_reconfigured_subentry_gets_its_unique_id_and_entities_back(
     assert path is not None
     entity_registry.async_update_entity("sensor.room", new_unique_id="cellar")
     hass.config_entries.async_update_subentry(
-        attic, room, data={"room": "cellar"}, unique_id="cellar"
+        attic, room, data={"room": "cellar", "lamp": "on"}, unique_id="cellar"
     )
 
     result = await manager.restore_snapshot(path.name)
