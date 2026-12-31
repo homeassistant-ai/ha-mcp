@@ -16,7 +16,7 @@
   "src/ha_mcp/tools/tools_bug_report.py": 1003,
   "src/ha_mcp/tools/tools_code.py": 1419,
   "src/ha_mcp/tools/tools_config_automations.py": 1395,
-  "src/ha_mcp/tools/tools_config_dashboards.py": 3522,
+  "src/ha_mcp/tools/tools_config_dashboards.py": 3521,
   "src/ha_mcp/tools/tools_config_scenes.py": 1230,
   "src/ha_mcp/tools/tools_config_scripts.py": 1118,
   "src/ha_mcp/tools/tools_dev.py": 1163,
