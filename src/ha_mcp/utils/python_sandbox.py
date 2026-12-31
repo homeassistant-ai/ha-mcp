@@ -375,7 +375,7 @@ def safe_execute_expression(
             value should be returned
 
     Returns:
-        The value of ``result_key`` in the local namespace after execution
+        The value of ``result_key`` in the namespace after execution
 
     Raises:
         PythonSandboxError: If expression validation fails or execution errors
@@ -397,15 +397,17 @@ def safe_execute_expression(
             f"result_key {result_key!r} not found in variables",
         )
 
-    safe_globals: dict[str, Any] = {
+    # One namespace: a lambda or generator body looks names up in the globals
+    # only, so variables kept in separate locals would be undefined there.
+    namespace: dict[str, Any] = {
+        **variables,
         "__builtins__": dict(SAFE_BUILTINS),
         "__name__": "__main__",
         "__doc__": None,
     }
-    safe_locals: dict[str, Any] = dict(variables)
 
     try:
-        exec(expr, safe_globals, safe_locals)
+        exec(expr, namespace)
     except MemoryError, RecursionError:
         # Resource exhaustion — let the host decide. Reframing
         # "ran out of memory" as "your transform was bad" would
@@ -425,7 +427,7 @@ def safe_execute_expression(
         detail = _truncate_for_error(f"{type(e).__name__}: {e}")
         raise PythonSandboxExecutionError(detail) from e
 
-    return safe_locals[result_key]
+    return namespace[result_key]
 
 
 def safe_execute(expr: str, config: dict[str, Any]) -> dict[str, Any]:

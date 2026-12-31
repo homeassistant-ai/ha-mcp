@@ -17,19 +17,14 @@ from .backup_manager import (
     DomainHandler,
     MandatoryBackupError,
 )
+from .backup_snapshot_identity import config_id
 from .client.rest_client import HomeAssistantError
-
-
-def scene_key(config: Any) -> str | None:
-    """The storage key of the scene a snapshot holds: its config's ``id``."""
-    key = config.get("id") if isinstance(config, dict) else None
-    return key if isinstance(key, str) and key else None
 
 
 async def current_scene_key(client: Any, entity_id: str, config: Any) -> str | None:
     """The storage key of the scene a snapshot holds, None once no scene is
     stored under it; the snapshot's own id for a config without one."""
-    key = scene_key(config)
+    key = config_id(config)
     if key is None:
         return entity_id
     return key if await client._config_exists("scene", key) else None
@@ -50,7 +45,7 @@ async def fetch_scene(client: Any, entity_id: str) -> Any:
 
 async def restore_scene(client: Any, entity_id: str, config: Any) -> Any:
     return await client.upsert_scene_config(
-        config, entity_id, resolved_id=scene_key(config)
+        config, entity_id, resolved_id=config_id(config)
     )
 
 
@@ -65,7 +60,7 @@ async def _safety_target(client: Any, entity_id: str, config: Any) -> str | None
 
 
 async def _live_target(_client: Any, entity_id: str, config: Any) -> str:
-    return scene_key(config) or entity_id
+    return config_id(config) or entity_id
 
 
 HANDLER = DomainHandler(
