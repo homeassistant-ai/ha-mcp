@@ -388,6 +388,19 @@ def test_a_stack_the_page_has_no_room_for_is_not_created(
 
 
 @pytest.mark.usefixtures("fresh_card_state")
+def test_a_custom_card_may_define_the_cards_that_stand_in_it(
+    tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
+) -> None:
+    """Checked before it, such a card was called missing."""
+    inner = "class extends HTMLElement { setConfig() {} }"
+    define = f"customElements.define('inner-card', {inner});"
+    page_cards.refresh([card_file(tmp_path / "outer.js", "outer-card", define)])
+    card = {"type": "custom:outer-card", "cards": [{"type": "custom:inner-card"}]}
+
+    assert definitions.validate(_views(card), page_cards) == []
+
+
+@pytest.mark.usefixtures("fresh_card_state")
 def test_a_card_file_is_loaded_only_into_a_page_with_room_for_it(
     tmp_path: Path, page_cards: cc.CustomCards, definitions: cd.CardDefinitions
 ) -> None:

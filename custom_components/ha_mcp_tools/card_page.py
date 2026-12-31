@@ -583,20 +583,24 @@ def _stacks_last(
     memory: _MemoryWatch,
     check: Callable[[dict[str, Any], bool], CardCheck],
 ) -> list[CardCheck]:
-    """The answer for each of ``cards``. Those that stand in a card are checked
-    before it, which shows whether the page has room for it."""
+    """The answer for each of ``cards``. Those that a card creates are checked
+    before it, which shows whether the page has room for it. A custom card goes
+    before those in it, whose elements it may define."""
     results = [CardCheck("no_room")] * len(cards)
 
     def check_at(index: int) -> int:
         """Returns the index behind the card and those in it."""
         card, type_only, inside = cards[index]
         first, end = index + 1, index + 1 + inside
-        before = memory.before(sum(not c.type_only for c in cards[first:end]))
+        created = sum(not c.type_only for c in cards[first:end])
+        if not created:
+            results[index] = check(card, type_only)
+        before = memory.before(created)
         following = first
         while following < end:
             following = check_at(following)
         full = any(result.state == "no_room" for result in results[first:end])
-        if not full and memory.room_again(before):
+        if created and not full and memory.room_again(before):
             results[index] = check(card, type_only)
         return end
 
