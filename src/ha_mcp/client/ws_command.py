@@ -24,7 +24,7 @@ from .exceptions import (
 from .websocket_log import frame_for_log
 
 if TYPE_CHECKING:
-    from .rest_client import HomeAssistantClient
+    from .rest.transport import RestTransport
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +84,7 @@ async def _read_render_verdict(
         ) from e
 
 
-async def _acquire(client: HomeAssistantClient, message: dict[str, Any]) -> Any:
+async def _acquire(client: RestTransport, message: dict[str, Any]) -> Any:
     """The pooled socket for this client's credentials."""
     from .websocket_client import get_websocket_client
 
@@ -199,7 +199,7 @@ async def render_verdict(ws_client: Any, message: dict[str, Any]) -> dict[str, A
 
 
 async def _answer(
-    client: HomeAssistantClient,
+    client: RestTransport,
     message: dict[str, Any],
     expected_error_codes: frozenset[str],
     listen: float | None,
@@ -227,7 +227,7 @@ async def _answer(
 
 
 async def send_ws_command(
-    client: HomeAssistantClient,
+    client: RestTransport,
     message: dict[str, Any],
     *,
     expected_error_codes: frozenset[str] = frozenset(),

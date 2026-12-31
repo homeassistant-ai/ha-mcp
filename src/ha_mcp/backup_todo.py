@@ -26,15 +26,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from .backup_entities import fetch_entity
-from .backup_ha_io import require_dict, require_list, rest_get_or_none, ws_send
-from .backup_manager import (
+from .backup_engine.errors import (
     _CAPTURE_TRANSIENT_ERRORS,
     BackupRestoreError,
-    DomainHandler,
     MandatoryBackupError,
-    get_backup_manager,
 )
+from .backup_engine.handlers import DomainHandler
+from .backup_entities import fetch_entity
+from .backup_ha_io import require_dict, require_list, rest_get_or_none, ws_send
+from .backup_manager import get_backup_manager
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from .config import get_global_settings
 from .tools.component_todo import todo_item

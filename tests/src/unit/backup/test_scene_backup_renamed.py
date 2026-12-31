@@ -13,7 +13,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
-from ha_mcp.backup_manager import BackupManager, MandatoryBackupError
+from ha_mcp.backup_engine.errors import MandatoryBackupError
+from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.backup_on_demand import capture_on_demand
 

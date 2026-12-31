@@ -19,6 +19,12 @@ from homeassistant.helpers import entity_registry as er
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine.errors import (
+    BackupRestoreError,
+    InvalidBackupSnapshotError,
+    MandatoryBackupError,
+)
+from ha_mcp.backup_engine.handlers import DomainHandler
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantError
 from ha_mcp.utils.registry_update_lock import registry_update_lock
 
@@ -62,7 +68,7 @@ def _area(registry: er.EntityRegistry, entity_id: str = "light.desk") -> Any:
 async def test_a_rename_between_lookup_and_lock_writes_nothing(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     lookup_command: str,
     desk: Desk,
@@ -83,7 +89,7 @@ async def test_a_rename_between_lookup_and_lock_writes_nothing(
                     "light", "hue", "other", suggested_object_id="desk"
                 )
 
-        with pytest.raises(bm.BackupRestoreError) as err:
+        with pytest.raises(BackupRestoreError) as err:
             await asyncio.wait_for(restore, timeout=60)
 
     assert err.value.outcome["reason"] == "entity_identity_mismatch"
@@ -165,7 +171,7 @@ async def test_a_rename_during_the_safety_backup_stops_the_restore(
             _rename(entity_registry, "light.lamp"),
             when=lambda msg: "entity_id" in msg,
         ),
-        pytest.raises(bm.MandatoryBackupError),
+        pytest.raises(MandatoryBackupError),
     ):
         await entity_manager.restore_snapshot(path.name)
 
@@ -224,7 +230,7 @@ async def test_a_rename_past_the_held_locks_stops_the_restore(
         before_command(
             hass, lookup_command, rename, nth=3, when=lambda msg: "entity_id" not in msg
         ),
-        pytest.raises(bm.BackupRestoreError) as err,
+        pytest.raises(BackupRestoreError) as err,
     ):
         await entity_manager.restore_snapshot(path.name)
 
@@ -291,8 +297,8 @@ async def test_an_entry_not_locked_before_the_safety_backup_is_not_written(
     path = await entity_snapshot(entity_manager, desk.entity_id)
     entity_registry.async_update_entity(desk.entity_id, area_id=desk.kitchen)
 
-    async def restore() -> bm.BackupRestoreError:
-        with written(hass) as seen, pytest.raises(bm.BackupRestoreError) as err:
+    async def restore() -> BackupRestoreError:
+        with written(hass) as seen, pytest.raises(BackupRestoreError) as err:
             await entity_manager.restore_snapshot(path.name)
         assert write_count(seen) == 0
         return err.value
@@ -348,7 +354,7 @@ async def test_a_backup_without_an_entity_id_is_refused(
 
     with (
         written(hass) as seen,
-        pytest.raises(bm.InvalidBackupSnapshotError, match="names no entity_id"),
+        pytest.raises(InvalidBackupSnapshotError, match="names no entity_id"),
     ):
         await entity_manager.restore_snapshot(name)
 
@@ -381,7 +387,7 @@ async def test_a_removed_entity_is_named_by_its_entity_id(
     entity_registry.async_remove(desk.entity_id)
 
     _, current = await entity_manager.snapshot_comparison(path.name)
-    with pytest.raises(bm.BackupRestoreError) as err:
+    with pytest.raises(BackupRestoreError) as err:
         await entity_manager.restore_snapshot(path.name)
 
     assert current is None
@@ -405,7 +411,7 @@ async def test_an_entity_now_holding_the_old_id_stops_the_rename_back(
         "light", "hue", "other", suggested_object_id="desk"
     )
 
-    with written(hass) as seen, pytest.raises(bm.BackupRestoreError) as err:
+    with written(hass) as seen, pytest.raises(BackupRestoreError) as err:
         await entity_manager.restore_snapshot(path.name)
 
     assert err.value.outcome["reason"] == "entity_id_collision"

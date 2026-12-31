@@ -39,6 +39,7 @@ from ha_mcp.tools.tools_entities import EntityTools
 from ha_mcp.tools.tools_groups import GroupTools
 from ha_mcp.tools.tools_hacs import HacsTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 from ha_mcp.tools.tools_labels import LabelTools
 from ha_mcp.tools.tools_registry import RegistryTools
 from ha_mcp.tools.tools_resources import ResourceTools
@@ -291,7 +292,7 @@ BLANK_IDENTIFIER_CALLS = [
         name="set_group",
     ),
     _case(
-        lambda c, v: IntegrationTools(c).ha_remove_helpers_integrations(
+        lambda c, v: IntegrationRemovalTools(c).ha_remove_helpers_integrations(
             target=v, confirm=True
         ),
         "target",

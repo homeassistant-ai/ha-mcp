@@ -319,14 +319,11 @@ ignore = [
 # Parenthesizing a concatenation adds two lines, and these files are over the
 # module-size limit, which no change may grow. Remove an entry when its file
 # is split below the limit and its concatenations are parenthesized.
-"src/ha_mcp/backup_manager.py" = ["ISC004"]
-"src/ha_mcp/server.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_addons.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_code.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_config_dashboards.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_config_scenes.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_dev.py" = ["ISC004"]
-"src/ha_mcp/tools/tools_integrations.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_registry.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_service.py" = ["ISC004"]
 "src/ha_mcp/tools/tools_system.py" = ["ISC004"]

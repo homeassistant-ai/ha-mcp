@@ -23,6 +23,7 @@ from homeassistant.helpers import label_registry as lr
 
 from ha_mcp import backup_flow_helpers, config
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
 from .._backup_core import SnapshotClock, add_label, snapshot_of
@@ -130,7 +131,7 @@ async def test_template_safety_opt_out_still_refuses_failed_capture(
 
     monkeypatch.setattr(tempfile, "mkstemp", disk_full)
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(source.name, take_safety_backup=False)
 
     assert caught.value.outcome["reason"] == "backup_capture_failed"
@@ -196,7 +197,7 @@ async def test_refusal_keeps_selected_source_at_retention_one(
             "submit_options_flow_step",
             wraps=component_core_client.submit_options_flow_step,
         ) as submitted,
-        pytest.raises(bm.BackupRestoreError, match="no restore form offers") as caught,
+        pytest.raises(BackupRestoreError, match="no restore form offers") as caught,
     ):
         await manager.restore_snapshot(source.name)
 
@@ -277,7 +278,7 @@ async def test_verification_rejects_type_distinct_options(
         )
     await hass.async_block_till_done()
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(source.name)
     await hass.async_block_till_done()
 
@@ -305,7 +306,7 @@ async def test_lost_reply_reports_uncertainty_with_observed_readback(
         AsyncMock(side_effect=HomeAssistantConnectionError("reply lost")),
     )
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(source.name)
 
     assert caught.value.outcome["apply_status"] == "unknown"
@@ -458,7 +459,7 @@ async def test_missing_safety_at_pin_handoff_refuses_apply(
         return path
 
     monkeypatch.setattr(manager, "maybe_snapshot", capture_then_lose_it)
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(source.name)
 
     assert caught.value.outcome["apply_status"] == "not_applied"
@@ -539,7 +540,7 @@ async def test_unavailable_readback_retains_apply_knowledge(
         )
     _then_unreachable(monkeypatch, component_core_client)
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(source.name)
 
     assert caught.value.outcome["apply_status"] == (

@@ -19,6 +19,7 @@ from homeassistant.helpers import entity_registry as er
 
 from ha_mcp import backup_flow_helpers
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
 from .._backup_core import forget_stored_version
@@ -95,11 +96,11 @@ async def test_diff_rejects_non_string_snapshot_identity(
 
 async def _refused_before_reading_home_assistant(
     hass: HomeAssistant, manager: bm.BackupManager, path: Path
-) -> bm.BackupRestoreError:
+) -> BackupRestoreError:
     """Restore ``path``; it must be refused before anything is read from Core."""
     with (
         received(hass, HELPERS_LIST) as reads,
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await manager.restore_snapshot(path.name)
     assert reads[HELPERS_LIST] == []
@@ -170,7 +171,7 @@ async def test_recreated_identity_readback_mismatch_is_reported(
 
     with (
         then_after(hass, "config/entity_registry/update", rename_again),
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await deleted_template.manager.restore_snapshot(deleted_template.name)
 
@@ -199,7 +200,7 @@ async def test_invalid_entity_metadata_is_a_snapshot_refusal(
 
     edit_snapshot(path, change)
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await deleted_template.manager.restore_snapshot(deleted_template.name)
 
     assert caught.value.outcome["reason"] == "invalid_snapshot"
@@ -231,7 +232,7 @@ async def test_unavailable_verification_logs_safe_local_cause(
 
     with (
         caplog.at_level(logging.WARNING),
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await manager.restore_snapshot(source.name)
 
@@ -257,7 +258,7 @@ async def test_unknown_recreation_logs_step_and_type_without_remote_payload(
         ),
     )
 
-    with caplog.at_level(logging.WARNING), pytest.raises(bm.BackupRestoreError):
+    with caplog.at_level(logging.WARNING), pytest.raises(BackupRestoreError):
         await deleted_template.manager.restore_snapshot(deleted_template.name)
 
     # The one flow Core has open is the creation flow, and it got the answer.

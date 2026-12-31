@@ -89,6 +89,8 @@ MODULE_PRESETS = {
 MODULE_SPLIT_EXPANSIONS = {
     # ha_get_logs moved out of tools_utility in the #2279 split.
     "tools_utility": {"tools_logs"},
+    # ha_remove_helpers_integrations has its own module.
+    "tools_integrations": {"tools_integrations_remove"},
 }
 
 

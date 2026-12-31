@@ -30,8 +30,8 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
+from ha_mcp.client.rest.transport import NON_ADMIN_TOKEN_WARNING
 from ha_mcp.client.rest_client import (
-    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )

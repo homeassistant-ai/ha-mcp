@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse
 from .. import backup_manager
 from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
-from ..backup_manager import (
+from ..backup_engine.errors import (
     _CAPTURE_TRANSIENT_ERRORS,
     BackupReadError,
     BackupRestoreError,

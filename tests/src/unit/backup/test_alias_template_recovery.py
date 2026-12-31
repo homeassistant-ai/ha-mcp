@@ -14,7 +14,7 @@ from homeassistant.setup import async_setup_component
 from ha_mcp import backup_manager as bm
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings, reset_global_settings
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 RENAMED = "sensor.renamed_example"
 CUSTOM_NAME = "Custom name"
@@ -69,7 +69,7 @@ async def test_alias_deletion_captures_before_remove_and_restores_exact_snapshot
     assert stale is not None
     before = {row["name"] for row in manager.list_snapshots()}
 
-    removed = await IntegrationTools(
+    removed = await IntegrationRemovalTools(
         component_core_client
     ).ha_remove_helpers_integrations(
         target=RENAMED, helper_type="template", confirm=True, wait=False

@@ -36,7 +36,7 @@ from ha_mcp.tools.component_registry_lookup import (
     fetch_entities_for_config_entry_via_component,
     resolve_entities_via_component,
 )
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._client_spies import sent_commands
 from .._routing_core import (
@@ -117,7 +117,7 @@ def _flow_helper(hass: HomeAssistant) -> FlowHelper:
 
 
 async def _remove_button(client: HomeAssistantClient, target: str) -> dict[str, Any]:
-    result: dict[str, Any] = await IntegrationTools(
+    result: dict[str, Any] = await IntegrationRemovalTools(
         client
     ).ha_remove_helpers_integrations(
         target=target, helper_type="input_button", confirm=True, wait=False
@@ -126,7 +126,7 @@ async def _remove_button(client: HomeAssistantClient, target: str) -> dict[str, 
 
 
 async def _remove_flow(client: HomeAssistantClient, target: str) -> dict[str, Any]:
-    result: dict[str, Any] = await IntegrationTools(
+    result: dict[str, Any] = await IntegrationRemovalTools(
         client
     ).ha_remove_helpers_integrations(
         target=target, helper_type="min_max", confirm=True, wait=False
@@ -280,7 +280,7 @@ async def test_an_entity_the_component_misses_but_core_has_is_not_reported_missi
     socket = await pooled_socket(client)
 
     with sent_commands(socket) as sent, pytest.raises(ToolError) as exc:
-        await IntegrationTools(client).ha_remove_helpers_integrations(
+        await IntegrationRemovalTools(client).ha_remove_helpers_integrations(
             target="timer.tea", helper_type="timer", confirm=True, wait=False
         )
 

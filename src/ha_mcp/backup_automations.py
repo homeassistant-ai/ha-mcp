@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .backup_manager import DomainHandler
+from .backup_engine.handlers import DomainHandler
 from .client.rest_client import HomeAssistantError
 
 

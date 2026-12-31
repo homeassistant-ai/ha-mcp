@@ -15,7 +15,10 @@ from functools import partial
 from typing import Any
 
 from .backup_diff import _TEXT_KIND
-from .backup_manager import DomainHandler, HandlerFamily
+from .backup_engine.handlers import (
+    DomainHandler,
+    HandlerFamily,
+)
 from .tools.blueprint_sources import resolve_blueprint_source
 
 

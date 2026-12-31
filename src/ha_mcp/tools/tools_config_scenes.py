@@ -15,12 +15,11 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import SceneIdNotAnEntityError
+from ..client.rest.scenes import SceneResolution, SceneStorageConfigNotFoundError
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantError,
-    SceneIdNotAnEntityError,
-    SceneResolution,
-    SceneStorageConfigNotFoundError,
 )
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam

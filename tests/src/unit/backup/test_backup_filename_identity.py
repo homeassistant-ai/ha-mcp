@@ -155,13 +155,15 @@ async def test_parallel_captures_with_the_same_stem_do_not_overwrite(
         nullcontext()
         if link_supported
         else patch(
-            "ha_mcp.backup_manager.os.link",
+            "ha_mcp.backup_engine.capture.os.link",
             side_effect=OSError(errno.EOPNOTSUPP, "hard links unavailable"),
         )
     )
     with (
         link,
-        patch("ha_mcp.backup_manager.tempfile", SimpleNamespace(mkstemp=overlap)),
+        patch(
+            "ha_mcp.backup_engine.capture.tempfile", SimpleNamespace(mkstemp=overlap)
+        ),
     ):
         first, second = await asyncio.gather(
             capture(hass, manager, longer),
@@ -201,8 +203,8 @@ async def test_parallel_publication_with_mixed_hard_link_permissions(
         return file_write_lock(*args, **kwargs)
 
     with (
-        patch("ha_mcp.backup_manager.file_write_lock", side_effect=observe_lock),
-        patch("ha_mcp.backup_manager.os", wraps=os) as backup_os,
+        patch("ha_mcp.backup_engine.capture.file_write_lock", side_effect=observe_lock),
+        patch("ha_mcp.backup_engine.capture.os", wraps=os) as backup_os,
     ):
         backup_os.name = os.name
         backup_os.path = SimpleNamespace(lexists=check_target)
@@ -238,7 +240,7 @@ async def test_publication_preserves_a_snapshot_created_at_the_selected_name(
 
         return competing_write
 
-    with patch("ha_mcp.backup_manager.os", wraps=os) as backup_os:
+    with patch("ha_mcp.backup_engine.capture.os", wraps=os) as backup_os:
         backup_os.name = os.name
         backup_os.rename.side_effect = occupy_before_publish(os.rename)
         backup_os.link.side_effect = occupy_before_publish(os.link)

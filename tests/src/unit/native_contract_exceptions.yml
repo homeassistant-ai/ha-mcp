@@ -759,7 +759,7 @@ exceptions:
   symbol: restore_integration
   expr: disabled_by is None
   reason: Restore re-enables an entry the snapshot saved as enabled (HA-MCP backup).
-- path: src/ha_mcp/backup_manager.py
+- path: src/ha_mcp/backup_engine/storage.py
   rule: core-value
   symbol: _validate_snapshot_envelope
   expr: ('domain', 'entity_id')
@@ -774,14 +774,14 @@ exceptions:
   symbol: _legacy_stamps
   expr: frozenset({'created_at', 'modified_at'})
   reason: 'Read only by the frozen no-component registry restore (_legacy_stamps, no_component_only), when the component''s registry_fields gives no answer: Core serves no list of its stamped registry fields without the component; the component path reads registry_fields.'
-- path: src/ha_mcp/client/rest_client.py
+- path: src/ha_mcp/client/rest/transport.py
   rule: string-list
   symbol: <module>
   expr: _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
   reason: The HTTP safe methods (RFC 9110), not Home Assistant values.
-- path: src/ha_mcp/client/rest_client.py
+- path: src/ha_mcp/client/rest/logs.py
   rule: core-value
-  symbol: HomeAssistantClient._is_supervised_install
+  symbol: LogsMixin._is_supervised_install
   expr: '''hassio'' in components'
   reason: Reads Core's own list of loaded integrations (/api/config) for the Supervisor integration, as the frontend does, to pick the log route.
 - path: src/ha_mcp/client/websocket_client.py
@@ -4484,9 +4484,9 @@ exceptions:
   symbol: IntegrationTools.ha_get_integration
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''diagnostics_data_path must be a string, got {type(diagnostics_data_path).__name__}'', context={''parameter'': ''diagnostics_data_path''})'
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: refusal
-  symbol: IntegrationTools.ha_remove_helpers_integrations
+  symbol: IntegrationRemovalTools.ha_remove_helpers_integrations
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ''Deletion not confirmed. Set confirm=True to proceed.'', context={''target'': target, ''helper_type'': helper_type, ''warning'': ''This will delete the helper or integration. Recovery is not guaranteed.''})'
   reason: 'HA-MCP safeguard: a destructive or irreversible action needs confirm=True.'
 - path: src/ha_mcp/tools/tools_integrations.py
@@ -4499,34 +4499,34 @@ exceptions:
   symbol: _reject_stray_subentry_id
   expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, 'subentry_id applies only with entry_settings here', suggestions=["Reconfigure a config subentry with ha_config_set_helper(helper_type='config_subentry', entry_id=..., subentry_type=..., subentry_id=...)."])
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: result-prose
-  symbol: IntegrationTools._delete_config_subentry
+  symbol: IntegrationRemovalTools._delete_config_subentry
   expr: '{''message'': f''Successfully deleted config subentry: {subentry_id}''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: result-prose
-  symbol: IntegrationTools._delete_resolved_flow_helper
+  symbol: IntegrationRemovalTools._delete_resolved_flow_helper
   expr: '{''message'': f''Successfully deleted {helper_type} (entry: {entry_id}, {len(entity_ids)} sub-entities).''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: result-prose
-  symbol: IntegrationTools._delete_simple_helper_fallback
+  symbol: IntegrationRemovalTools._delete_simple_helper_fallback
   expr: 'create_error_response(ErrorCode.ENTITY_NOT_FOUND, f''Helper {entity_id} not found. May indicate it was already removed, never existed, or the identifier is a typo. Verify with ha_search() before retrying.'', context={''target'': target, ''helper_type'': helper_type, ''entity_id'': entity_id})'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: result-prose
-  symbol: IntegrationTools._delete_simple_helper_fallback
+  symbol: IntegrationRemovalTools._delete_simple_helper_fallback
   expr: 'create_error_response(ErrorCode.SERVICE_CALL_FAILED, f''Helper {target} could not be deleted: its registry entry exists, but no unique_id to delete it by was read from it.'', suggestions=[''Re-enable the entity via '' + ''ha_set_entity(enabled=True), then retry '' + ''deletion.'', ''Or inspect the entity registry entry '' + ''directly to confirm unique_id presence.''], context={''target'': target, ''entity_id'': entity_id})'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: result-prose
-  symbol: IntegrationTools._delete_simple_via_unique_id
+  symbol: IntegrationRemovalTools._delete_simple_via_unique_id
   expr: '{''message'': f''Successfully deleted {helper_type}: {target} (entity: {entity_id}).''}'
   reason: HA-MCP's own report of what the tool did.
-- path: src/ha_mcp/tools/tools_integrations.py
+- path: src/ha_mcp/tools/tools_integrations_remove.py
   rule: result-prose
-  symbol: IntegrationTools.ha_remove_helpers_integrations
+  symbol: IntegrationRemovalTools.ha_remove_helpers_integrations
   expr: '{''warning'': ''This will delete the helper or integration. Recovery is not guaranteed.''}'
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: src/ha_mcp/tools/tools_labels.py

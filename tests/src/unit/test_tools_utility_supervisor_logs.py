@@ -390,7 +390,7 @@ class TestTheCredentialToFix:
         permission and a role too low (#1126)."""
         app_route.supervisor.reply("", status=403)
 
-        with caplog.at_level(logging.WARNING, logger="ha_mcp.client.rest_client"):
+        with caplog.at_level(logging.WARNING, logger="ha_mcp.client.rest.logs"):
             error = await refusal(app_route, target)
 
         for hint in ("unrecognized", "hassio_api", "hassio_role", "manager"):

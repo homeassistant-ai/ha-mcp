@@ -31,6 +31,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from custom_components.ha_mcp_tools import websocket_api as tools_api
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine.handlers import DomainHandler
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._command_faults import received, unanswered
@@ -112,7 +113,7 @@ def entity_manager(
 
 
 @pytest.fixture
-def entity_handler(entity_manager: bm.BackupManager) -> bm.DomainHandler:
+def entity_handler(entity_manager: bm.BackupManager) -> DomainHandler:
     """The manager's ``entity`` handler: ``fetch`` and ``restore``."""
     handler = entity_manager.handler_for("entity")
     assert handler is not None

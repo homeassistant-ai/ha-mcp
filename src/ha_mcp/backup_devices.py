@@ -10,8 +10,8 @@ from __future__ import annotations
 from functools import partial
 from typing import Any
 
+from .backup_engine.handlers import DomainHandler
 from .backup_ha_io import ws_send
-from .backup_manager import DomainHandler
 from .backup_registry_items import compare_row
 from .tools.component_devices import fetch_device_via_component
 

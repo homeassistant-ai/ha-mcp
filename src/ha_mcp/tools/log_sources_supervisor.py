@@ -25,8 +25,8 @@ from ..client.journal_window import (
     read_logs_window,
     window_start,
 )
+from ..client.rest.logs import MIN_LOG_WINDOW_LINES
 from ..client.rest_client import (
-    MIN_LOG_WINDOW_LINES,
     HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantConnectionError,

@@ -35,10 +35,8 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.server.context import Context
 
-from ..client.rest_client import (
-    NON_ADMIN_TOKEN_WARNING,
-    HomeAssistantAdminRequiredError,
-)
+from ..client.rest.transport import NON_ADMIN_TOKEN_WARNING
+from ..client.rest_client import HomeAssistantAdminRequiredError
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response
 from ..instance_identifier import canonical_tool_name

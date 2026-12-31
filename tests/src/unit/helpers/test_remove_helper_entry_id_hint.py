@@ -10,7 +10,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 
 async def test_flow_helper_entry_id_with_helper_type_error_says_to_omit_it(
@@ -20,7 +20,7 @@ async def test_flow_helper_entry_id_with_helper_type_error_says_to_omit_it(
     told to omit helper_type, not only to search for an entity_id.
     """
     assert await async_setup_component(hass, "config", {})
-    tools = IntegrationTools(core_client)
+    tools = IntegrationRemovalTools(core_client)
 
     with pytest.raises(ToolError) as exc_info:
         await tools.ha_remove_helpers_integrations(
