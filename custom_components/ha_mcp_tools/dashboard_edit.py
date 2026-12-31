@@ -257,7 +257,7 @@ async def async_edit_dashboard(
                     "Dashboard save completed, but its current config could not be verified. "
                     "Read the dashboard before editing it again."
                 ),
-                *await async_card_warnings(hass, fallback),
+                *(await _card_warnings(hass, fallback, msg)).get("warnings", []),
             ],
         }
     return {
