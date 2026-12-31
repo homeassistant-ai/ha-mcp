@@ -27,7 +27,7 @@ from homeassistant.loader import IntegrationNotFound, async_get_integration
 from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_build import unreadable
-from .page_host import HostedPage, kept_page
+from .page_host import HostedPage, PageReader, shared_page
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -87,33 +87,26 @@ function __rated(entries) {
 """
 
 
-class _HealthRules(HostedPage):
+class _HealthRules(PageReader):
     """The frontend's health function and the fetch helpers its dialog uses."""
 
-    def __init__(self, build: FrontendBuild) -> None:
+    def __init__(self, page: HostedPage) -> None:
         sources = [source for source, _command in _FETCHED.values()]
-        super().__init__(build, _SOURCE, *sources)
-        try:
-            self.load(_HEALTH_JS)
-            fetched = {
-                key: [self.module(source), command]
-                for key, (source, command) in _FETCHED.items()
-            }
-            self.call(
-                "__loadHealth", {"health": self.module(_SOURCE), "fetched": fetched}
-            )
-        except BaseException:
-            self.close()
-            raise
+        super().__init__(page, _SOURCE, *sources, script=_HEALTH_JS)
+        fetched = {
+            key: [page.module(source), command]
+            for key, (source, command) in _FETCHED.items()
+        }
+        page.call("__loadHealth", {"health": page.module(_SOURCE), "fetched": fetched})
 
     def rate(
         self, entries: list[dict[str, Any]], replies: dict[str, Any]
     ) -> list[dict[str, Any]]:
-        self.call("__fetch", replies)
-        self.settle()
-        if refused := self.call("__refusals"):
+        self.page.call("__fetch", replies)
+        self.page.settle()
+        if refused := self.page.call("__refusals"):
             raise ValueError("; ".join(refused))
-        rated: list[dict[str, Any]] = self.call("__rated", entries)
+        rated: list[dict[str, Any]] = self.page.call("__rated", entries)
         return rated
 
 
@@ -125,9 +118,10 @@ def _rate(
             "status": "unavailable",
             "reason": str(unreadable(_SOURCE)),
         }
-    rated = kept_page(build, _HealthRules).use(
+    rated = shared_page(build).use(
+        _HealthRules,
         time.monotonic() + cd.CARD_WORK_SECONDS,
-        lambda page: page.rate(entries, replies),
+        lambda health: health.rate(entries, replies),
     )
     return {
         "status": "available",

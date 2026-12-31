@@ -64,7 +64,12 @@ from .component_api import (
     invalidate_caps,
     is_unknown_command,
 )
-from .component_dashboard_edit import edit_dashboard_via_component
+from .component_dashboard_edit import (
+    CardCheckHoldParam,
+    DashboardEditOptions,
+    TakeControlParam,
+    edit_dashboard_via_component,
+)
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
@@ -2406,13 +2411,7 @@ class DashboardConfigTools:
             bool,
             Field(description='Make it the default dashboard ("Set as default").'),
         ] = False,
-        take_control: Annotated[
-            bool,
-            Field(
-                description="An edit that drops a strategy dashboard's strategy: "
-                "True once the user accepted the notice Home Assistant returned."
-            ),
-        ] = False,
+        take_control: TakeControlParam = False,
         overview_preferences: Annotated[
             dict[str, Any] | None,
             JSON_STRING_COERCION,
@@ -2441,8 +2440,7 @@ class DashboardConfigTools:
         view_path: Annotated[
             str | None,
             Field(
-                description="With return_screenshot: stable Lovelace "
-                "views[].path to render."
+                description="With return_screenshot: the stable views[].path to render."
             ),
         ] = None,
         patch: Annotated[
@@ -2456,6 +2454,7 @@ class DashboardConfigTools:
                 "Strings in value are preserved literally."
             ),
         ] = None,
+        card_check_hold_minutes: CardCheckHoldParam = None,
     ) -> dict[str, Any] | ToolResult:
         """Create or update a Home Assistant dashboard.
 
@@ -2475,7 +2474,6 @@ class DashboardConfigTools:
           expression where possible; a later call needs a fresh config_hash from
           ha_config_get_dashboard().
         - config: new dashboards only, or a full restructure. Replaces everything.
-          Omit it to create a dashboard without initial config.
 
         Use ha_config_get_dashboard(entity_id=...) to get the path of any card,
         and ha_search / ha_get_overview to find entity IDs — never guess them.
@@ -2577,6 +2575,7 @@ class DashboardConfigTools:
                     )
                 )
 
+            options = DashboardEditOptions(take_control, card_check_hold_minutes)
             if patch is not None:
                 return await self._run_dashboard_patch(
                     url_path,
@@ -2584,7 +2583,7 @@ class DashboardConfigTools:
                     patch,
                     pre_resolved_from,
                     MandatoryBPS,
-                    take_control=take_control,
+                    options=options,
                     return_screenshot=return_screenshot,
                     screenshot_options=screenshot_options,
                 )
@@ -2596,7 +2595,7 @@ class DashboardConfigTools:
                     python_transform,
                     pre_resolved_from,
                     MandatoryBPS,
-                    take_control=take_control,
+                    options=options,
                     return_screenshot=return_screenshot,
                     screenshot_options=screenshot_options,
                 )
@@ -2615,7 +2614,7 @@ class DashboardConfigTools:
                 ),
                 set_default=set_default,
                 overview_preferences=overview_preferences,
-                take_control=take_control,
+                options=options,
                 pre_resolved_from=pre_resolved_from,
                 pre_fetched_dashboards=pre_fetched_dashboards,
                 return_screenshot=return_screenshot,
@@ -2803,7 +2802,7 @@ class DashboardConfigTools:
         pre_resolved_from: str | None,
         MandatoryBPS: bool,
         *,
-        take_control: bool = False,
+        options: DashboardEditOptions,
         return_screenshot: bool,
         screenshot_options: DashboardScreenshotOptions,
     ) -> dict[str, Any] | ToolResult:
@@ -2834,7 +2833,7 @@ class DashboardConfigTools:
             expected_hash=config_hash,
             config=transformed_config,
             action="python_transform",
-            take_control=take_control,
+            options=options,
         )
         if native_result is None:
             self._validate_strategy_dashboard_replacement(
@@ -2885,7 +2884,7 @@ class DashboardConfigTools:
         pre_resolved_from: str | None,
         MandatoryBPS: bool,
         *,
-        take_control: bool = False,
+        options: DashboardEditOptions,
         return_screenshot: bool,
         screenshot_options: DashboardScreenshotOptions,
     ) -> dict[str, Any] | ToolResult:
@@ -2918,7 +2917,7 @@ class DashboardConfigTools:
             expected_hash=config_hash,
             patch=parsed_patch,
             action="patch",
-            take_control=take_control,
+            options=options,
         )
         if result is None:
             current = await self._fetch_and_verify_dashboard_hash(
@@ -3144,12 +3143,12 @@ class DashboardConfigTools:
         dashboard_exists: bool,
         *,
         metadata_updated: bool = False,
-        take_control: bool = False,
+        options: DashboardEditOptions,
     ) -> tuple[bool, str | None, dict[str, Any], dict[str, Any] | None]:
         """Preserve prior registry writes on any configuration-update failure."""
         try:
             return await self._prepare_and_save_dashboard_config(
-                url_path, config, config_hash, dashboard_exists, take_control
+                url_path, config, config_hash, dashboard_exists, options
             )
         except (asyncio.CancelledError, Exception) as exc:
             if dashboard_exists and not metadata_updated:
@@ -3195,7 +3194,7 @@ class DashboardConfigTools:
         config: dict[str, Any] | str,
         config_hash: str | None,
         dashboard_exists: bool,
-        take_control: bool = False,
+        options: DashboardEditOptions,
     ) -> tuple[bool, str | None, dict[str, Any], dict[str, Any] | None]:
         """Return (updated, warning, saved config, native result) for either backend."""
         parsed_config = parse_json_param(config, "config")
@@ -3218,7 +3217,7 @@ class DashboardConfigTools:
             url_path,
             expected_hash=config_hash if dashboard_exists else None,
             config=config_dict,
-            take_control=take_control,
+            options=options,
         )
         if native_result is not None:
             native_warning = _large_dashboard_replacement_warning(
@@ -3270,7 +3269,7 @@ class DashboardConfigTools:
         metadata: registry.DashboardMetadata,
         set_default: bool,
         overview_preferences: dict[str, Any] | None,
-        take_control: bool,
+        options: DashboardEditOptions,
         pre_resolved_from: str | None,
         pre_fetched_dashboards: list[dict[str, Any]] | None,
         return_screenshot: bool,
@@ -3308,7 +3307,7 @@ class DashboardConfigTools:
                 config_hash,
                 dashboard_exists,
                 metadata_updated=metadata_updated,
-                take_control=take_control,
+                options=options,
             )
             if config_warning:
                 warnings.append(config_warning)

@@ -42,7 +42,7 @@ __all__ = [
     "card_name",
     "card_source",
     "constrained_core",
-    "counted_full_collections",
+    "counted_context_calls",
     "cc",
     "cd",
     "custom_cards",
@@ -53,6 +53,7 @@ __all__ = [
     "frontend_strings",
     "frontend_text",
     "page_scripts",
+    "kept_memory",
     "not_in_the_editor",
     "page_cards",
     "real_definitions",
@@ -146,6 +147,14 @@ def card_source(tag: str, *members: str) -> str:
         f"class {name} extends HTMLElement {{\n{body}\n}}\n"
         f"customElements.define({tag!r}, {name});\n"
     )
+
+
+def kept_memory(size: int) -> str:
+    """JavaScript that keeps about ``size`` bytes of the page's memory, in parts
+    QuickJS takes 1.4 MB for."""
+    parts = int(size / 1.4 / 1024 / 1024)
+    part = "new Array(65536).fill(0)"
+    return f"globalThis.kept = Array.from({{ length: {parts} }}, () => {part});"
 
 
 def assert_described_without_a_form(described: dict[str, Any] | None) -> None:
@@ -362,12 +371,14 @@ async def installed_custom_card(
 
 
 @contextmanager
-def counted_full_collections(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
-    """The quickjs contexts created meanwhile, and each call to ``gc`` on one."""
+def counted_context_calls(
+    monkeypatch: pytest.MonkeyPatch, *methods: str
+) -> Iterator[list[str]]:
+    """Each call to one of ``methods`` on a quickjs context created meanwhile."""
     import quickjs
 
     context_type = quickjs.Context
-    collections: list[str] = []
+    calls: list[str] = []
 
     class Counted:
         def __init__(self) -> None:
@@ -375,15 +386,15 @@ def counted_full_collections(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[s
 
         def __getattr__(self, name: str) -> Any:
             attribute = getattr(self.context, name)
-            if name != "gc":
+            if name not in methods:
                 return attribute
 
             def counting(*args: Any) -> Any:
-                collections.append(name)
+                calls.append(name)
                 return attribute(*args)
 
             return counting
 
     with monkeypatch.context() as patch:
         patch.setattr(quickjs, "Context", Counted)
-        yield collections
+        yield calls
