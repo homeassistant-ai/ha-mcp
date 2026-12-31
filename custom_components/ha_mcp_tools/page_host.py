@@ -18,7 +18,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.components.websocket_api.connection import ActiveConnection
@@ -260,10 +260,14 @@ function __export(module, test) {
 class CoreAnswers:
     """Core's answers to the commands a page sends, as ``user``. The page keeps
     count of those Core refuses (``__refusals``); ``unanswered`` names those
-    Core was too slow for."""
+    Core was too slow for. ``unasked`` are commands Core is not sent: what the
+    caller reads does not need their answer."""
 
-    def __init__(self, hass: HomeAssistant, user: User) -> None:
+    def __init__(
+        self, hass: HomeAssistant, user: User, unasked: Collection[str] = ()
+    ) -> None:
         self._hass = hass
+        self._unasked = unasked
         self.unanswered: list[str] = []
         # Set on Core's loop, read on the page's thread, which may outlast it.
         self._closed = False
@@ -290,6 +294,8 @@ class CoreAnswers:
             return "null"  # the caller has answered: kept, like a page left
         message = json_loads(sent)
         assert isinstance(message, dict)
+        if message["type"] in self._unasked:
+            return nothing_asked(sent)
         try:
             return self._ask(message)
         except TimeoutError:
@@ -352,11 +358,13 @@ def nothing_asked(sent: str) -> str:
     return "null"
 
 
-async def core_answers(hass: HomeAssistant, context: Context) -> CoreAnswers:
+async def core_answers(
+    hass: HomeAssistant, context: Context, unasked: Collection[str] = ()
+) -> CoreAnswers:
     """Core's answers for the user of ``context``, who sent the command."""
     user = await hass.auth.async_get_user(context.user_id or "")
     assert user is not None  # Core ran the command for this user
-    return CoreAnswers(hass, user)
+    return CoreAnswers(hass, user, unasked)
 
 
 class HostedPage(FrontendPage):

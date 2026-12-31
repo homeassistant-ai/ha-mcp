@@ -265,7 +265,10 @@ async def _update_installs(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     shown = _shown(hass, states)
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
-        answers = await core_answers(hass, msg["ha_mcp_context"])
+        # An install must not depend on notes read from a vendor's site.
+        answers = await core_answers(
+            hass, msg["ha_mcp_context"], unasked=("update/release_notes",)
+        )
         try:
             installs = await hass.async_add_executor_job(
                 _installs, build, answers, shown, msg.get("backup")

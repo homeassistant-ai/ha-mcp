@@ -168,6 +168,32 @@ class TestPage:
         )
 
 
+async def test_release_notes_that_do_not_load_block_no_install(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """One update's notes, often read from its vendor's site, must not stop the
+    installs of all updates asked for with it."""
+    with_notes = INSTALL | UpdateEntityFeature.RELEASE_NOTES
+    await set_up_updates(
+        hass,
+        SoftwareUpdate("update.notes_fail", features=with_notes),
+        SoftwareUpdate("update.other", features=INSTALL),
+    )
+
+    def refuse(msg: dict[str, Any]) -> None:
+        raise HomeAssistantError("the vendor's site did not answer")
+
+    with before_handling(hass, "update/release_notes", refuse):
+        result = await ws_result(
+            component_ws,
+            "ha_mcp_tools/update_installs",
+            entity_ids=["update.notes_fail", "update.other"],
+        )
+
+    disabled = {eid: i["button_disabled"] for eid, i in result["installs"].items()}
+    assert disabled == {"update.notes_fail": False, "update.other": False}
+
+
 class TestUnreadableCode:
     """A frontend whose code the component no longer finds, or whose code
     fails, is the command's error: nothing is answered from a guess."""
