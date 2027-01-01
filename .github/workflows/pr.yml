@@ -47,7 +47,10 @@ jobs:
   component-version-gate:
     name: Component Version Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 5 → 10: a checkout whose first two connections to github.com timed out
+    # (133 s and 136 s) took 4 min 57 s, and the job was cancelled after its
+    # check had passed.
+    timeout-minutes: 10
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
