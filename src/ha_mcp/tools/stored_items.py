@@ -53,9 +53,7 @@ class StoredItem(NamedTuple):
 
 class SavedItem(NamedTuple):
     """What Core's editor stored. Without a ``reload_error`` the reload the save
-    started has ended, so the item's entity is the one it describes.
-    ``entity_id`` is None while Core has no entity for the item, ``version`` when
-    the item was gone again after the save."""
+    started has ended, so the item's entity is the one it describes."""
 
     version: str | None
     reload_error: HomeAssistantError | None
@@ -87,7 +85,7 @@ async def read_stored(client: Any, domain: str, key: str) -> StoredItem | None:
     stored = reply["stored"]
     if stored is None:
         return None
-    return StoredItem(stored["config"], stored["config_version"], core_compares=True)
+    return StoredItem(stored["config"], stored["config_version"], True)
 
 
 def _raise_changed(domain: str, key: str, message: str, action: str) -> NoReturn:
