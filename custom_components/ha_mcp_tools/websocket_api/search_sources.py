@@ -129,8 +129,9 @@ def group_members(
         ids = kept.get(ATTR_GROUP_ENTITIES)
         if ids is None and (state := hass.states.get(entity_id)):
             ids = state.attributes.get(ATTR_ENTITY_ID)
-        # Other entities keep a single id of their own under ``entity_id``.
-        found[entity_id] = None if ids is None or isinstance(ids, str) else list(ids)
+        # Other entities keep a single value of their own under ``entity_id``.
+        several = isinstance(ids, (list, tuple, set, frozenset))
+        found[entity_id] = list(ids) if several else None
     return found
 
 
