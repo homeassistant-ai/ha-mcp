@@ -42,7 +42,6 @@ from ..errors import ErrorCode, create_error_response
 from ..instance_identifier import canonical_tool_name
 from .backup_access import snapshot_route_refusal
 from .helpers import log_tool_usage, raise_tool_error, redacting_replies
-from .llm_api_tools import with_backup_limits
 from .sandbox_ws import sandbox_ws_reply
 from .tool_hints import write_hints
 from .util_helpers import component_service_refusal, normalized_path, raw_ws_refusal
@@ -853,7 +852,7 @@ class _SandboxBridge:
             return {"error": refusal}
         logger.debug("sandbox.ws_send type=%r", msg_type)
         try:
-            return await sandbox_ws_reply(self.client, with_backup_limits(message))
+            return await sandbox_ws_reply(self.client, message)
         except Exception as exc:
             logger.warning("ws_send(type=%r) failed", msg_type, exc_info=True)
             return {"error": str(exc)[:200]}

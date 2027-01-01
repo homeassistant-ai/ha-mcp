@@ -8,6 +8,7 @@ from ..client.exceptions import (
     TemplateRenderError,
     TemplateRenderTimeout,
 )
+from .llm_api_tools import with_backup_limits
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +25,7 @@ async def sandbox_ws_reply(client: Any, message: dict[str, Any]) -> dict[str, An
     render = message.get("type") == "render_template"
     kept = {"template": message.get("template")} if render else {}
     try:
-        result = await client.run_ws_command(message)
+        result = await client.run_ws_command(with_backup_limits(message))
     except (HomeAssistantCommandError, TemplateRenderTimeout) as failure:
         reply = {"success": False, "error": str(failure), **kept}
         if isinstance(failure, HomeAssistantCommandError):
