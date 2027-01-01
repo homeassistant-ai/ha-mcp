@@ -43,9 +43,10 @@ script write by ``script.<x>`` whose key differs from ``<x>`` falls back to
 that entity. Removal resolvers retain their own error policies.
 
 **GET-path invariant:** the automation/script/scene *config-get* tools never
-read the config body through the component — its in-process ``raw_config``
-freshness lags the config file between a write and the next completed reload,
-so the body always comes from Core's REST config endpoint. Registry rows may
+read a stored body from the loaded entity: its ``raw_config`` lags the config
+file between a write and the next completed reload, so the body always comes
+from the file, through Core's config editor or its REST config endpoint
+(``stored_items``). Registry rows may
 come from the component: the scene get resolves a bare id through
 ``entity_lookup``, while the scene entity resolver gates its component branch
 (caps probe included) behind ``allow_component`` for removals, and the

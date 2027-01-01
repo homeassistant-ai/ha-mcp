@@ -156,21 +156,32 @@ class TestEntityIdForm:
         with pytest.raises(ToolError):
             await orphaned_key.ha_config_get_scene(scene_id=match["scene_id"])
 
+    @pytest.mark.parametrize("hashed", [False, True])
     async def test_remove_deletes_a_scene_create_scene_named_after_another_key(
-        self, hass: HomeAssistant, orphaned_key: ConfigSceneTools
+        self, hass: HomeAssistant, orphaned_key: ConfigSceneTools, hashed: bool
     ) -> None:
-        """scene.key_a from scene.create is no stored scene; key_a stays."""
+        """scene.key_a from scene.create is no stored scene; key_a stays. With
+        key_a's config_hash nothing is deleted: the hash is of another scene
+        than the one that would go."""
         await hass.services.async_call(
             "scene", "create", {"scene_id": "key_a", "entities": TV_ON}, blocking=True
         )
         before = await stored_scenes(hass)
-
-        result = await orphaned_key.ha_config_remove_scene(
-            scene_id="scene.key_a", wait=True
+        stored = await orphaned_key.ha_config_get_scene(scene_id="key_a")
+        remove = orphaned_key.ha_config_remove_scene(
+            scene_id="scene.key_a",
+            wait=True,
+            config_hash=stored["config_hash"] if hashed else None,
         )
 
-        assert result["success"] is True
-        assert hass.states.get("scene.key_a") is None
+        if hashed:
+            with pytest.raises(ToolError) as exc:
+                await remove
+            assert error_of(exc)["code"] == "VALIDATION_FAILED"
+            assert hass.states.get("scene.key_a") is not None
+        else:
+            assert (await remove)["success"] is True
+            assert hass.states.get("scene.key_a") is None
         assert await stored_scenes(hass) == before
 
     async def test_remove_of_a_yaml_scene_named_after_another_key_names_no_key(

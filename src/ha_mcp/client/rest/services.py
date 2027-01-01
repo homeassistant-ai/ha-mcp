@@ -26,12 +26,15 @@ class ServicesMixin(RestTransport):
         return_response: bool = False,
         *,
         connection_may_close: bool = False,
+        answer: bool = False,
     ) -> list[dict[str, Any]] | dict[str, Any]:
         """Call a Home Assistant service over WebSocket, as the frontend does.
 
         Core's refusal raises ``HomeAssistantCommandError`` with its code. With
         ``return_response``, a dict with the ``service_response``. WebSocket
-        reports no changed states, so that list is empty.
+        reports no changed states, so that list is empty. With ``answer``,
+        Core's own answer instead: the call's ``context``, and the ``response``
+        when one was asked for.
         ``connection_may_close``: see ``ws_command.send_ws_command``.
         """
         try:
@@ -53,6 +56,8 @@ class ServicesMixin(RestTransport):
                     "and this token's user is not an administrator"
                 ) from refusal
             raise
+        if answer:
+            return result or {}
         if return_response:
             return {
                 "changed_states": [],

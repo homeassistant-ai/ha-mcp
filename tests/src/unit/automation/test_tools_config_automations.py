@@ -421,12 +421,11 @@ class TestFullConfigSetAutomationIdKey:
         self,
         hass: HomeAssistant,
         tools: AutomationConfigTools,
-        core_client: HomeAssistantClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """The automation is saved; failing the call would invite a retry that
         writes it a second time."""
-        with config_reads_lost_at_entity_wait(hass, core_client, monkeypatch):
+        with config_reads_lost_at_entity_wait(hass, monkeypatch):
             result = await _set(tools, config=_config(alias="Saved"))
 
         assert result["success"] is True
@@ -466,14 +465,14 @@ class TestAutomationUpsertResolvedThreading:
         assert kwargs["wait_for_entity"] is False
         assert result["operation"] == "updated"
 
-    async def test_a_creation_has_no_target_and_waits_for_its_entity(
+    async def test_a_creation_waits_for_its_entity(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
     ) -> None:
         with upserts(core_client) as upsert:
             result = await _set(tools, config=REPLACEMENT)
 
         args, kwargs = upsert.call_args
-        assert args[1] is None
+        assert args[1] == result["unique_id"] != CONFIG_ID
         assert kwargs["wait_for_entity"] is True
         assert result["operation"] == "created"
 
@@ -773,6 +772,8 @@ class TestSetAutomationCategoryValidation:
         assert entry is not None
         assert entry.categories == {"automation": lighting}
         assert result["category"] == lighting
+        # The registry entry Core answered the category write with is passed on.
+        assert result["entity_entry"]["categories"] == {"automation": lighting}
 
     @pytest.mark.parametrize("write", [_replace, _transform])
     async def test_a_category_without_an_entity_to_carry_it_is_reported(

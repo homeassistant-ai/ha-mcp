@@ -47,7 +47,8 @@ jobs:
   component-version-gate:
     name: Component Version Gate
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Leaves room for the checkout's connection retries.
+    timeout-minutes: 10
     if: github.event_name == 'pull_request'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

@@ -68,7 +68,9 @@ async def test_rejected_stale_automation_cannot_replace_or_run_the_accepted_edit
                 "run_actions": True,
             },
         )
-        assert "modified since last read" in extract_error_message(refused).lower()
+        # Core's words where its editor compares the hash, HA-MCP's elsewhere.
+        said = extract_error_message(refused).lower()
+        assert "modified since last read" in said or "read it again" in said
         after_refusal = await case.mcp.call_tool_success(
             "ha_config_get_automation", {"entity_id": identifier}
         )

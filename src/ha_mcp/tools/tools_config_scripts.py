@@ -6,7 +6,6 @@ Home Assistant script configurations.
 """
 
 import functools
-import logging
 from typing import Annotated, Any, Literal, NoReturn, cast
 
 from pydantic import Field
@@ -79,13 +78,11 @@ from .loaded_config import (
 )
 from .reference_validator import validate_config_references as ref_check
 from .script_sequence_run import refuse_misused_run_control, run_script_sequence
-from .script_write_finalize import finalize_script_write
+from .script_write_finalize import finalize_script_write, save_script
+from .stored_items import DeleteHashParam, StoredItem, delete_stored, read_stored
 from .tool_hints import read_only_hints, write_hints
 from .util_helpers import list_visible_registry_ids
 from .ws_waiters import verify_entity_removed
-
-logger = logging.getLogger(__name__)
-
 
 # Scripts attach the same files as automations: a script sequence uses
 # actions, conditions and ``wait_for_trigger``. The actions file comes first
@@ -178,9 +175,8 @@ class ConfigScriptTools:
                 ],
             )
 
-            # A stored body comes from the REST config endpoint, which reads
-            # the config file; the entity's raw_config lags it until the
-            # reload after a write completes.
+            # A stored body is read from the config file; the entity's
+            # raw_config lags it until the reload after a write completes.
             try:
                 return await self._legacy_get_script(script_id)
             except YamlDefinedError as err:
@@ -202,24 +198,21 @@ class ConfigScriptTools:
     async def _legacy_get_script(
         self, script_id: str, loaded: LoadedDefinition | None = None
     ) -> dict[str, Any]:
-        """Assemble the script-get response: the body from REST, or ``loaded``
+        """Assemble the script-get response: the stored body, or ``loaded``
         for a YAML-defined script; the registry row, load failure and
         references from the component's lookup, or, without it, the row and
         load failure from Core's registry and repairs commands."""
         look = functools.partial(automation_lookup, self._client, domain="script")
         if loaded is None:
-            config_result = await self._fetch_script_config_envelope(script_id)
-            actual_config = config_result.get("config", config_result)
-            key = config_result.get("script_id")
-            lookup = await look(unique_id=key) if key else None
+            stored, key = await self._read_script(script_id)
+            actual_config, config_hash_value = stored.config, stored.version
+            lookup = await look(unique_id=key)
         else:
             actual_config = loaded.config
+            config_hash_value = compute_config_hash(actual_config)
             lookup = await look(entity_id=loaded.entity_id)
             row = (lookup or {}).get("entity") or {}
             key = row.get("unique_id") or loaded.entity_id.removeprefix("script.")
-        # The category is injected after hashing so a failed registry read
-        # does not change the hash.
-        config_hash_value = compute_config_hash(actual_config)
         warnings: list[str] = loaded.warnings if loaded else []
         entity_id: str | None = loaded.entity_id if loaded else None
         if lookup is None:
@@ -243,23 +236,11 @@ class ConfigScriptTools:
         if cat_id:
             actual_config["category"] = cat_id
 
-        # The canonical storage key, for later ha_config_*_script calls; an
-        # envelope without it is a client contract violation, logged.
-        if key is None:
-            logger.warning(
-                "get_script_config envelope missing 'script_id' for "
-                "input %r; falling back to caller input. This indicates "
-                "a rest_client contract violation.",
-                script_id,
-            )
-            key = script_id
-
         response: dict[str, Any] = {
             "success": True,
             "action": "get",
+            # The canonical storage key, for later ha_config_*_script calls.
             "script_id": key,
-            # The script body, not the REST envelope, as the automation get
-            # returns it; the hash is computed over the body too.
             "config": actual_config,
             "config_hash": config_hash_value,
             "source": loaded.source if loaded else STORAGE_SOURCE,
@@ -301,51 +282,32 @@ class ConfigScriptTools:
             )
         )
 
-    async def _fetch_script_config_envelope(self, script_id: str) -> dict[str, Any]:
-        """The REST client's ``{success, script_id, config}`` envelope; a 404
-        raises through ``_raise_script_not_found``."""
-        try:
-            return cast(dict[str, Any], await self._client.get_script_config(script_id))
-        except HomeAssistantAPIError as e:
-            if e.status_code == 404:
-                await self._raise_script_not_found(script_id)
-            raise
-
-    async def _get_script_config_internal(
-        self, script_id: str
-    ) -> tuple[dict[str, Any], str, str | None]:
-        """``(body, config_hash, resolved_id)`` for a write: the stored body
-        and the storage key the REST client resolved the input to, which the
-        upsert reuses. ``resolved_id`` is None only if the envelope omits
-        ``script_id``; the write then resolves the caller's id again. A script
-        with nothing stored raises through ``_fetch_script_config_envelope``.
-        """
-        config_result = await self._fetch_script_config_envelope(script_id)
-        actual_config = config_result.get("config", config_result)
-        config_hash_value = compute_config_hash(actual_config)
-        resolved_id = config_result.get("script_id")
-        return actual_config, config_hash_value, resolved_id
+    async def _read_script(self, script_id: str) -> tuple[StoredItem, str]:
+        """The script ``script_id`` names as stored, and its storage key; one with
+        nothing stored raises through ``_raise_script_not_found``."""
+        key: str = await self._client._resolve_script_id(script_id)
+        stored = await read_stored(self._client, "script", key)
+        if stored is None:
+            await self._raise_script_not_found(script_id)
+        return stored, key
 
     async def _fetch_and_verify_hash(
         self, script_id: str, config_hash: str, action: str
-    ) -> tuple[dict[str, Any], str | None]:
-        """Fetch current script config and verify config_hash for optimistic locking.
+    ) -> tuple[dict[str, Any], str]:
+        """The stored body and storage key of a script about to be written.
 
-        Returns ``(actual_config, resolved_id)`` — the inner script body and the
-        storage key the REST client resolved the input to. Threading
-        ``resolved_id`` lets the upsert call site skip a second lookup; it is
-        ``None`` when the envelope omitted the key, so the upsert resolves the
-        id again rather than writing to the caller slug. Raises
-        ToolError when a bare ``script_id`` resolved to another script's key, or
-        when the hash does not match (conflict).
+        Raises ToolError when a bare ``script_id`` resolved to another script's
+        key, or when the stored version is not ``config_hash`` (conflict); a
+        ``set`` leaves that comparison to Core's editor where there is one.
         """
-        (
-            actual_config,
-            current_hash,
-            resolved_id,
-        ) = await self._get_script_config_internal(script_id)
+        stored, resolved_id = await self._read_script(script_id)
+        actual_config = stored.config
         refuse_write_by_bare_id_of_another_key("script", script_id, resolved_id)
-        if current_hash != config_hash:
+        if stored.core_compares and action == "set":
+            # Core's editor compares the version as it writes. A transform still
+            # runs only on the version the caller read.
+            return actual_config, resolved_id
+        if stored.version != config_hash:
             raise_tool_error(
                 create_error_response(
                     ErrorCode.SERVICE_CALL_FAILED,
@@ -363,23 +325,21 @@ class ConfigScriptTools:
         self,
         config: dict[str, Any],
         script_id: str,
-        resolved_id: str | None,
+        resolved_id: str,
+        config_hash: str | None,
         bp_warnings: BestPracticeCheckResult,
     ) -> dict[str, Any]:
-        """Upsert, threading a pre-resolved storage key when available.
+        """Save under the storage key ``resolved_id``, over ``config_hash`` alone
+        when one is given.
 
-        ``script_id`` is always the CALLER's identifier (used to default a
-        missing alias). ``resolved_id``, the storage key the tool resolved, is
-        passed as the write target so the REST client skips the redundant
-        entity-registry lookup; ``None`` lets the REST
-        client resolve. Passing the caller id separately keeps a renamed
-        script's alias caller-facing. A 400 carrying the config view's
-        verdict is raised with Core's text and its hints, as for automations;
-        any other API error propagates unchanged.
+        ``script_id``, the CALLER's identifier, names a script without an alias,
+        so a renamed script's alias stays caller-facing. A config Core refuses is
+        raised with Core's text and its hints, as for automations; any other API
+        error propagates unchanged.
         """
         try:
-            result: dict[str, Any] = await self._client.upsert_script_config(
-                config, script_id, resolved_id=resolved_id
+            result = await save_script(
+                self._client, config, script_id, resolved_id, config_hash
             )
         except HomeAssistantAPIError as e:
             await raise_if_core_rejected(
@@ -686,6 +646,7 @@ class ConfigScriptTools:
                     script_id,
                     transformed_config,
                     resolved_id,
+                    config_hash,
                     python_transform,
                     bp_warnings,
                     MandatoryBPS,
@@ -743,6 +704,7 @@ class ConfigScriptTools:
                 script_id,
                 effective_category,
                 resolved_key,
+                config_hash,
                 wait,
                 bp_warnings,
                 MandatoryBPS,
@@ -847,7 +809,9 @@ class ConfigScriptTools:
             data["variables"] = variables
         service = "turn_on" if run == "start" else "turn_off"
         try:
-            await self._client.call_service("script", service, data)
+            answer: dict[str, Any] = await self._client.call_service(
+                "script", service, data, answer=True
+            )
         except LOOKUP_ERRORS as exc:
             exception_to_structured_error(
                 exc,
@@ -858,6 +822,7 @@ class ConfigScriptTools:
             "action": run,
             "script_id": script_id,
             "entity_id": entity_id,
+            **answer,
         }
         attach_skill_content(
             response,
@@ -869,7 +834,7 @@ class ConfigScriptTools:
 
     async def _prepare_script_transform(
         self, script_id: str, config_hash: str | None, python_transform: str
-    ) -> tuple[dict[str, Any], str | None]:
+    ) -> tuple[dict[str, Any], str]:
         """Validate + run a script python_transform.
 
         Returns ``(transformed_config, resolved_id)``. Enforces config_hash,
@@ -928,7 +893,8 @@ class ConfigScriptTools:
         self,
         script_id: str,
         transformed_config: dict[str, Any],
-        resolved_id: str | None,
+        resolved_id: str,
+        config_hash: str | None,
         python_transform: str,
         bp_warnings: BestPracticeCheckResult,
         MandatoryBPS: bool,
@@ -937,17 +903,11 @@ class ConfigScriptTools:
     ) -> dict[str, Any]:
         """Validate references, upsert, finalize (hash, wait, category), and build the response."""
         references = await ref_check(self._client, transformed_config, "script")
-        # Save transformed config. ``_fetch_and_verify_hash`` already
-        # resolved the storage key; pass it as the write target so the
-        # upsert skips a second entity-registry lookup.
-        # ``script_id`` stays the caller id (the fetched config already
-        # carries an alias here, so the default is a no-op, but keep the
-        # contract consistent).
         result = await self._upsert_script(
-            transformed_config, script_id, resolved_id, bp_warnings
+            transformed_config, script_id, resolved_id, config_hash, bp_warnings
         )
         await finalize_script_write(
-            self._client, result, script_id, resolved_id, wait, effective_category
+            self._client, result, script_id, wait, effective_category
         )
 
         response: dict[str, Any] = {
@@ -980,20 +940,19 @@ class ConfigScriptTools:
         best-practice checks and skill-content attachment as every other
         script write.
         """
-        current_config, fetched_hash, _ = await self._get_script_config_internal(
-            script_id
-        )
+        stored, _ = await self._read_script(script_id)
         taken, blueprint_path = await take_control_config(
-            self._client, "script", script_id, current_config
+            self._client, "script", script_id, stored.config
         )
-        return TakenControl(taken, blueprint_path, fetched_hash)
+        return TakenControl(taken, blueprint_path, stored.version)
 
     async def _commit_script_config(
         self,
         config_dict: dict[str, Any],
         script_id: str,
         effective_category: str | None,
-        resolved_key: str | None,
+        resolved_key: str,
+        config_hash: str | None,
         wait: bool,
         bp_warnings: BestPracticeCheckResult,
         MandatoryBPS: bool,
@@ -1004,11 +963,11 @@ class ConfigScriptTools:
         """Validate references, upsert, finalize (hash, wait, category), and build the response."""
         references = await ref_check(self._client, config_dict, "script")
         result = await self._upsert_script(
-            config_dict, script_id, resolved_key, bp_warnings
+            config_dict, script_id, resolved_key, config_hash, bp_warnings
         )
 
         await finalize_script_write(
-            self._client, result, script_id, resolved_key, wait, effective_category
+            self._client, result, script_id, wait, effective_category
         )
 
         if bp_warnings:
@@ -1054,6 +1013,7 @@ class ConfigScriptTools:
                 default=True,
             ),
         ] = True,
+        config_hash: DeleteHashParam = None,
     ) -> dict[str, Any]:
         """Delete a Home Assistant script.
 
@@ -1062,6 +1022,8 @@ class ConfigScriptTools:
         Deletes a script from Home Assistant's editable script storage
         (``scripts.yaml``, as the UI and ha_config_set_script write it); a
         script defined elsewhere in YAML is refused, naming its file.
+        ``deleted_config`` is the config that was stored (from Home Assistant
+        2027.1 on, with the ha_mcp_tools component).
 
         WARNING: Deleting a script that is used by automations may cause those automations to fail.
         """
@@ -1079,12 +1041,23 @@ class ConfigScriptTools:
             )
             # The delete goes by the key; the wait needs the entity, which is
             # gone from the registry once its script is deleted.
-            key = script_id if bare else None
+            key = (
+                script_id if bare else await self._client._resolve_script_id(script_id)
+            )
             unverified: list[str] = []
             entity_id = wait and await script_entity_or_warning(
                 self._client, script_id, key, unverified, "Deletion not verified"
             )
-            result = await self._client.delete_script_config(script_id)
+            deleted = await delete_stored(self._client, "script", key, config_hash)
+            if deleted is None and config_hash is not None:
+                _, key = await self._fetch_and_verify_hash(
+                    script_id, config_hash, "delete"
+                )
+            result: dict[str, Any] = (
+                {"script_id": key, "deleted_config": deleted}
+                if deleted is not None
+                else await self._client.delete_script_config(key)
+            )
             if entity_id:
                 await verify_entity_removed(self._client, entity_id, result)
             if unverified:

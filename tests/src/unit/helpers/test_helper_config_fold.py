@@ -420,7 +420,8 @@ async def test_empty_category_clears_the_scope(
     entry = entity_registry.async_get(entity_id)
     assert entry is not None
     assert "helpers" not in (entry.categories or {})
-    assert result == {"category": None}
+    assert result["category"] is None
+    assert result["entity_entry"]["categories"] == {}
 
 
 async def test_websocket_create_failure_code(

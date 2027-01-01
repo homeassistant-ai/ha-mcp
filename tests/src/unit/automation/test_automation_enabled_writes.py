@@ -267,6 +267,8 @@ async def test_run_actions_on_a_write_runs_the_written_actions(
     assert "enabled_applied" not in result
     assert "warnings" not in result, result
     assert [run.data["version"] for run in runs] == [2]
+    # Core's own answer to the reload the write sends is passed on.
+    assert result["reload"]["context"]["id"]
 
 
 @MODES

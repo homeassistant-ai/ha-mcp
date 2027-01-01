@@ -513,7 +513,8 @@ class TestApplyEntityCategoryWriter:
 
         await _apply(core_client, kitchen, category, result)
 
-        assert result == {"category": category}
+        assert result["category"] == category
+        assert result["entity_entry"]["categories"] == {"light": category}
         entry = entity_registry.async_get(kitchen)
         assert entry is not None
         assert entry.categories == {"light": category}

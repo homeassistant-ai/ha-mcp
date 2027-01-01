@@ -196,7 +196,17 @@ class TestSceneLifecycle:
         )
         assert "light.kitchen_lights" not in get_data_4["config"].get("entities", {})
 
-        # 4. Delete
+        # 4. Delete. One that names the replaced version deletes nothing: refused
+        # as changed, or, without the component, as a check it cannot make.
+        refused = await mcp.call_tool_failure(
+            "ha_config_remove_scene",
+            {"scene_id": scene_id, "config_hash": get_data_3["config_hash"]},
+        )
+        assert (
+            "Read it again" in refused["error"]["message"]
+            or "modified since last read" in refused["error"]["message"]
+            or refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        ), refused
         await MCPAssertions(mcp_client).call_tool_success(
             "ha_get_state", {"entity_id": "scene.e2e_basic"}
         )
@@ -581,10 +591,9 @@ class TestSceneLifecycle:
         self, mcp_client, cleanup_tracker
     ):
         """capture_devices saves the device's light without entity_only, as the
-        editor saves a picked device. The membership rules are pinned in the
-        unit tests; this one sends capture_devices through the MCP schema to
-        the component's device read and its read of the frontend's ignored
-        domains."""
+        editor saves a picked device. Which entities a device gives is pinned
+        in the unit tests; this one sends capture_devices through the MCP
+        schema to the component's read of the device's entities."""
         scene_id = f"capture_device_{uuid4().hex[:8]}"
         cleanup_tracker.track("scene", f"scene.{scene_id}")
         mcp = MCPAssertions(mcp_client)

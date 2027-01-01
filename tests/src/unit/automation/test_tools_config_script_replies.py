@@ -11,7 +11,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.client.rest_client import HomeAssistantConnectionError
+from ha_mcp.tools import script_write_finalize
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 
 from .._tool_errors import rejected_call_body
@@ -176,14 +177,13 @@ async def test_a_write_says_whether_it_created_or_updated_the_script(
 
 
 async def test_a_failed_read_back_keeps_the_write_successful(
-    hass: HomeAssistant, tools: ConfigScriptTools, core_client: HomeAssistantClient
+    hass: HomeAssistant, tools: ConfigScriptTools
 ) -> None:
-    """Core stored the script; only its hash is missing, and a warning says so.
-    A transform reads the script before its write, so it is not driven here."""
+    """Core stored the script; only its hash is missing, and a warning says so."""
     arguments = await write_arguments(tools, "full_config", KEY)
     with patch.object(
-        core_client,
-        "get_script_config",
+        script_write_finalize,
+        "read_stored",
         side_effect=HomeAssistantConnectionError("offline"),
     ):
         result = await tools.ha_config_set_script(script_id=KEY, **arguments)

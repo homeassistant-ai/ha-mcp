@@ -212,7 +212,7 @@ async def test_the_category_check_before_an_assignment_asks_the_component(
             client, "light.lamp", lighting.category_id, "automation", result
         )
 
-    assert result == {"category": lighting.category_id}
+    assert result["category"] == lighting.category_id
     entry = entity_registry.async_get("light.lamp")
     assert entry is not None
     assert entry.categories == {"automation": lighting.category_id}

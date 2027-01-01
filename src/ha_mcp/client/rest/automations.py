@@ -15,6 +15,34 @@ from .transport import RestTransport
 logger = logging.getLogger(__name__)
 
 
+def automation_body(
+    config: dict[str, Any], unique_id: str, *, new: bool = False
+) -> dict[str, Any]:
+    """The config with its storage key as ``id``. One that holds another id is
+    refused: Core stores by the inner id, so the write would overwrite the
+    automation that has it (#1404)."""
+    config_id = config.get("id")
+    if config_id is None or str(config_id) == str(unique_id):
+        return config if "id" in config else {**config, "id": unique_id}
+    if new:
+        raise HomeAssistantAPIError(
+            "Cannot create automation with explicit config['id']="
+            f"{config_id!r}: Home Assistant stores by the inner id, "
+            "which would silently overwrite an existing automation. "
+            "Omit 'id' from config to auto-generate, or pass entity_id "
+            "to update an existing automation.",
+            status_code=400,
+        )
+    raise HomeAssistantAPIError(
+        f"Mismatched automation id: the target's config id is "
+        f"{unique_id!r}, but config['id']={config_id!r}. "
+        "Refusing to write to prevent overwriting the wrong automation. "
+        f"Remove 'id' from config or set it to the target's config id "
+        f"({unique_id!r}).",
+        status_code=400,
+    )
+
+
 class AutomationsMixin(RestTransport):
     """Reads and writes automation configs."""
 
@@ -101,9 +129,7 @@ class AutomationsMixin(RestTransport):
         Args:
             config: Automation configuration dictionary, sent as given
             identifier: Optional automation entity_id or config id (None = create new)
-            _resolved: When True, ``identifier`` is already the config id (the
-                caller resolved it), so the entity_id lookup is skipped. The
-                #1404 config-id mismatch guard below still applies.
+            _resolved: ``identifier`` is the config id; skip the entity_id lookup.
             wait_for_entity: Poll for the entity the write registers, as a
                 creation does, and report it as ``entity_id``.
 
@@ -122,33 +148,7 @@ class AutomationsMixin(RestTransport):
                 else await self._resolve_automation_id(identifier)
             )
 
-        # Reject mismatch between resolved storage key and inner ``config["id"]``.
-        # HA stores by the inner id field even though the URL carries one too —
-        # a divergence silently overwrites the automation whose unique_id matches
-        # the inner id, while reporting success for the URL target (#1404).
-        config_id = config.get("id")
-        if config_id is not None and str(config_id) != str(unique_id):
-            if identifier is None:
-                raise HomeAssistantAPIError(
-                    "Cannot create automation with explicit config['id']="
-                    f"{config_id!r}: Home Assistant stores by the inner id, "
-                    "which would silently overwrite an existing automation. "
-                    "Omit 'id' from config to auto-generate, or pass entity_id "
-                    "to update an existing automation.",
-                    status_code=400,
-                )
-            raise HomeAssistantAPIError(
-                f"Mismatched automation id: the target's config id is "
-                f"{unique_id!r}, but config['id']={config_id!r}. "
-                "Refusing to write to prevent overwriting the wrong automation. "
-                f"Remove 'id' from config or set it to the target's config id "
-                f"({unique_id!r}).",
-                status_code=400,
-            )
-
-        # Core stores by the body's id, so it carries the target's.
-        if unique_id and "id" not in config:
-            config = {**config, "id": unique_id}
+        config = automation_body(config, unique_id, new=identifier is None)
 
         try:
             response = await self._request(

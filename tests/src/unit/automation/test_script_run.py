@@ -71,7 +71,10 @@ async def test_run_start_passes_variables(
         "script",
         "turn_on",
         {"entity_id": "script.morning", "variables": {"brightness": 50}},
+        answer=True,
     )
+    # Core's own answer to the call is passed on.
+    assert result["context"]["id"]
     upsert.assert_not_called()
 
 
@@ -88,8 +91,9 @@ async def test_run_stop_calls_turn_off(
 
     assert result["action"] == "stop"
     call_service.assert_awaited_once_with(
-        "script", "turn_off", {"entity_id": "script.morning"}
+        "script", "turn_off", {"entity_id": "script.morning"}, answer=True
     )
+    assert result["context"]["id"]
 
 
 @pytest.mark.unit

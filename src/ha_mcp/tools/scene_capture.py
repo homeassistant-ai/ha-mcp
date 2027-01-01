@@ -11,7 +11,6 @@ from ..client.exceptions import (
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_remedy
 from .component_api import ask_component
-from .component_devices import fetch_device_via_component
 from .helpers import exception_to_structured_error, raise_tool_error
 from .no_component import no_component_only
 from .search.state import fetch_states_via_component
@@ -71,28 +70,20 @@ def _refuse_without_component(read: str, context: dict[str, Any]) -> NoReturn:
 async def _device_members(
     client: Any, device_ids: list[str], problems: list[dict[str, Any]]
 ) -> dict[str, list[str]]:
-    """Each device's entities as the scene editor's device picker lists them:
-    its registry entries with no entity category, not hidden, outside the
-    domains the editor ignores, which the component reads from the installed
-    frontend. The rows come from the component's device read; an unknown
-    device is added to ``problems``."""
+    """Each device's entities a scene can hold, as Core gives them through the
+    component: those an action on the device reaches (Core's target expansion),
+    in a domain Core restores when a scene is activated. An unknown device is
+    added to ``problems``."""
     members: dict[str, list[str]] = {}
     if not device_ids:
         return members
-    editor = await ask_component(client, "scene_ignored_domains")
-    if editor is None:
+    reply = await ask_component(client, "scene_device_entities", device_ids=device_ids)
+    if reply is None:
         _refuse_without_component(
-            "read of the domains the scene editor ignores",
-            {"device_ids": device_ids},
+            "read of a device's entities", {"device_ids": device_ids}
         )
-    ignored = editor["domains"]
-    for device_id in device_ids:
-        reply = await fetch_device_via_component(
-            client, device_id, include_entities=True
-        )
-        if reply is None or not isinstance(reply.get("entities"), list):
-            _refuse_without_component("device read", {"device_id": device_id})
-        if reply["device"] is None:
+    for device_id, entity_ids in reply["devices"].items():
+        if entity_ids is None:
             problems.append(
                 create_error_response(
                     ErrorCode.RESOURCE_NOT_FOUND,
@@ -102,13 +93,7 @@ async def _device_members(
                 )
             )
             continue
-        members[device_id] = [
-            row["entity_id"]
-            for row in reply["entities"]
-            if not row.get("entity_category")
-            and not row.get("hidden_by")
-            and row["entity_id"].split(".")[0] not in ignored
-        ]
+        members[device_id] = entity_ids
     return members
 
 
@@ -125,10 +110,9 @@ async def read_captures(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """The current states of ``entity_ids`` and of the devices' entities, keyed
     by Core's entity_id, as the scene editor stores them: a state with all its
-    attributes. A device entity without a state is skipped, as the editor skips
-    it; the second value maps each device to the entity_ids captured from it. An
-    unknown device and a picked entity without a state are added to
-    ``problems``."""
+    attributes. A device entity without a state is skipped; the second value
+    maps each device to the entity_ids captured from it. An unknown device and
+    a picked entity without a state are added to ``problems``."""
     devices = await _device_members(client, device_ids, problems)
     member_ids = [e for members in devices.values() for e in members]
     states = await _read_states(client, list(dict.fromkeys([*entity_ids, *member_ids])))
@@ -189,5 +173,5 @@ def report_devices(result: dict[str, Any], by_device: dict[str, list[str]]) -> N
         return
     result["captured_devices"] = by_device
     if empty := [device for device, got in by_device.items() if not got]:
-        hint = f"HA-MCP hint: {', '.join(empty)} may have no entity the scene editor saves."
+        hint = f"HA-MCP hint: {', '.join(empty)} may have no entity a scene restores."
         result["hint"] = " ".join(filter(None, [result.get("hint"), hint]))

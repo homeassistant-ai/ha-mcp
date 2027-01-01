@@ -4,78 +4,60 @@
 answers for a loaded scene, with ``secrets.yaml`` values redacted.
 ``ha_mcp_tools/scene_check`` has Core's scene editor judge one scene's body, so a
 refusal comes with the call's other problems and before anything is written.
-``ha_mcp_tools/scene_ignored_domains`` returns the scene editor's ignored domains.
-
-The scene editor leaves entities of these domains out of a picked device's
-entities and out of its entity picker. The list exists only in the frontend, so
-the installed editor is shown for a new scene on a page host (``page_host``) and
-the domains are those it hands its entity picker to leave out.
+``ha_mcp_tools/scene_device_entities`` returns, for each device, the entities a
+scene can hold: those Core's own target expansion gives for the device (an
+action on it reaches them), in a domain Core restores when a scene is activated
+(one with a ``reproduce_state`` platform, which Core's API does not serve).
 """
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.const import CONF_PLATFORM
+from homeassistant.const import ATTR_DEVICE_ID, CONF_PLATFORM
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.core import split_entity_id
+from homeassistant.helpers import target
+from homeassistant.loader import IntegrationNotFound, async_get_integration
 
-from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .core_tool import call_core_tool
-from .frontend_build import unreadable
 from .helper_collections import _INVALID_ERRORS
 from .loaded_config import _redacted, _secret_values, yaml_files
-from .page_host import HostedPage, nothing_asked
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
-    from .frontend_build import FrontendBuild
 
-_SOURCE = "src/panels/config/scene/ha-scene-editor.ts"
-
-
-def read_ignored_domains(
-    build: FrontendBuild, shown: dict[str, Any] | None = None
-) -> list[str]:
-    """The domains the scene editor of ``build`` has its entity picker leave out;
-    ``shown`` is the ``hass`` the editor is given."""
-    hass = shown or {"states": {}, "config": {"components": []}, "language": "en"}
-    page = HostedPage(build, _SOURCE)
+async def _restores(hass: HomeAssistant, domain: str) -> bool:
+    """Whether Core restores ``domain``'s entities when a scene is activated."""
     try:
-        route = {"prefix": "/config/scene", "path": "/edit/new"}
-        page.show("ha-scene-editor", hass, nothing_asked, scenes=[], route=route)
-        try:
-            domains = page.handed("ha-entity-picker", "excludeDomains")
-        except ValueError as err:
-            raise unreadable(_SOURCE, err) from err
-    finally:
-        page.close()
-    if not isinstance(domains, list) or not domains:
-        raise unreadable(_SOURCE)
-    return domains
+        integration = await async_get_integration(hass, domain)
+    except IntegrationNotFound:
+        return False
+    return bool(integration.platforms_exists(("reproduce_state",)))
 
 
-async def _scene_ignored_domains(
+async def _scene_device_entities(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    shown = {
-        "states": {},
-        "config": hass.config.as_dict(),
-        "language": hass.config.language,
-    }
-    try:
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_frontend_build(hass)
-            domains = await hass.async_add_executor_job(
-                read_ignored_domains, build, shown
-            )
-    except ValueError as err:
-        raise HomeAssistantError(str(err)) from err
-    return {"domains": domains}
+    """``{devices: {device_id: [entity_id, ...]}}``; ``None`` for a device Core
+    does not know."""
+    devices: dict[str, list[str] | None] = {}
+    for device_id in msg["device_ids"]:
+        selected = target.async_extract_referenced_entity_ids(
+            hass, target.TargetSelection({ATTR_DEVICE_ID: [device_id]})
+        )
+        if selected.missing_devices:
+            devices[device_id] = None
+            continue
+        devices[device_id] = [
+            entity_id
+            for entity_id in sorted(selected.indirectly_referenced)
+            if await _restores(hass, split_entity_id(entity_id)[0])
+        ]
+    return {"devices": devices}
 
 
 async def _scene_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -145,8 +127,8 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         handler=_scene_check,
     ),
     ComponentCommand(
-        name="scene_ignored_domains",
-        schema={},
-        handler=_scene_ignored_domains,
+        name="scene_device_entities",
+        schema={vol.Required("device_ids"): [str]},
+        handler=_scene_device_entities,
     ),
 )

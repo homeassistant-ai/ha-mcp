@@ -18,6 +18,7 @@ from homeassistant.util.yaml import dump
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import script_write_finalize, stored_items
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 
 from .._config_dir_yaml import (
@@ -81,9 +82,10 @@ async def _stored(client: HomeAssistantClient) -> dict[str, Any]:
     return config
 
 
-def _spy_upsert(client: HomeAssistantClient) -> Any:
+def _spy_save() -> Any:
+    """Spy on the save every script write starts with, on either route."""
     return patch.object(
-        client, "upsert_script_config", wraps=client.upsert_script_config
+        script_write_finalize, "save_stored", wraps=stored_items.save_stored
     )
 
 
@@ -101,7 +103,7 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
         }
     )
 
-    with _spy_upsert(component_core_client) as upsert:
+    with _spy_save() as upsert:
         result = await tools.ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, wait=False
         )
@@ -141,7 +143,7 @@ async def test_refuses_a_script_that_uses_no_blueprint(
 ) -> None:
     await _scripts(hass, {"alias": "Hand written", "sequence": [{"delay": 1}]})
 
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await ConfigScriptTools(component_core_client).ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, wait=False
         )
@@ -163,7 +165,7 @@ async def test_refuses_to_combine_with_another_write_mode(
     component_core_client: HomeAssistantClient,
     extra: dict[str, Any],
 ) -> None:
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await tools.ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, **extra
         )
@@ -195,13 +197,13 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
 
     with (
         patch.object(editor, "load_yaml", read_after_another_writer),
-        _spy_upsert(component_core_client) as upsert,
         pytest.raises(ToolError) as exc,
     ):
         await tools.ha_config_set_script(
             script_id=_SID, take_control_of_blueprint=True, wait=False
         )
 
-    assert "conflict" in error_of(exc)["message"]
-    upsert.assert_not_awaited()
+    # Core's own words where its editor compares the version, HA-MCP's elsewhere.
+    said = error_of(exc)["message"]
+    assert "conflict" in said or "Read it again" in said
     assert (await _stored(component_core_client))["alias"] == "renamed by someone else"
