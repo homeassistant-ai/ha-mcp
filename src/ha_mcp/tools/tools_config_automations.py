@@ -1014,7 +1014,7 @@ class AutomationConfigTools:
             resolved_entity_id,
             enabled,
             wait,
-            target=entity_id,
+            target=None if result.get("entity_not_verified") else entity_id,
             run_actions=run_actions,
         )
         _sync_post_write_automation_result(result, resolved_entity_id)

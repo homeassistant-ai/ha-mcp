@@ -782,20 +782,24 @@ class TestSetAutomationCategoryValidation:
         lighting: str,
         write: Callable[..., Awaitable[dict[str, Any]]],
     ) -> None:
+        """One lookup answers for the category and for ``enabled``: a second one
+        only made the caller wait again."""
         await store_unloaded(hass, [ORPHAN])
         await stop_loading_automations(hass)
         orphan_hash = compute_config_hash(ORPHAN)
 
-        with registration_polls():
+        with registration_polls() as polls:
             result = await write(
                 tools,
                 entity_id=ORPHAN_ID,
                 config_hash=orphan_hash,
                 category=lighting,
+                enabled=False,
                 wait=False,
             )
 
         assert result["success"] is True
+        polls.assert_awaited_once()
         assert result["entity_not_verified"] is True
         assert "category" not in result
 
