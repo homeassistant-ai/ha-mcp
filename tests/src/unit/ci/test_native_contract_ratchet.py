@@ -176,6 +176,21 @@ _JUDGED_BY_CORE = (
             "def f(x):\n    return {'warnings': [f'{i} is off' for i in x]}\n",
         ),
         ("result-prose", "def f(x):\n    return {'error': f\"{x or 'not loaded'}\"}\n"),
+        (
+            "discarded-reply",
+            "async def f(client):\n    await client.run_ws_command({'type': 'x'})\n",
+        ),
+        (
+            "discarded-reply",
+            (
+                "class T:\n    async def f(self):\n"
+                "        await self._client.call_service('light', 'turn_on')\n"
+            ),
+        ),
+        (
+            "discarded-reply",
+            "async def f(ws_client):\n    await ws_client.send_command('x')\n",
+        ),
     ],
     ids=[
         "is-none",
@@ -221,6 +236,9 @@ _JUDGED_BY_CORE = (
         "joined-list",
         "comprehension",
         "text-in-a-formatted-value",
+        "answer-thrown-away",
+        "the-tools-client",
+        "websocket-client",
     ],
 )
 def test_each_kind_of_copy_is_reported_under_its_rule(
@@ -323,6 +341,10 @@ def test_single_core_value_literal_is_found(
             "def f(parts, a, b):\n"
             "    return {'error': '; '.join(parts), 'message': f'{a}: {b}'}\n"
         ),
+        "async def f(client):\n    return await client.run_ws_command({'type': 'x'})\n",
+        "async def f(ws_client, sub):\n    await ws_client.release_subscription(sub)\n",
+        "async def f(client):\n    await manager_for(client).snapshot()\n",
+        "async def f(store):\n    await store.save()\n",
     ],
     ids=[
         "own-literal",
@@ -333,13 +355,17 @@ def test_single_core_value_literal_is_found(
         "another-objects-method",
         "handed-neither",
         "joined-without-a-word",
+        "answer-returned",
+        "subscription-released",
+        "a-helpers-method",
+        "no-client",
     ],
 )
 def test_own_words_and_python_lists_are_not_findings(
     repo: Path, capsys: pytest.CaptureFixture[str], source: str
 ) -> None:
-    """A parameter of HA-MCP's own values, a module's __all__ and a refusal on
-    the verdict Core gave hold no rule."""
+    """A parameter of HA-MCP's own values, a module's __all__, a refusal on the
+    verdict Core gave and an answer that is kept or never sent hold no rule."""
     base = _base(repo, {TOOL: "X = 1\n"})
     _write(repo, {TOOL: source})
 
