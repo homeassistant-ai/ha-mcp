@@ -682,6 +682,7 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
                 entry.entity_id, "on", {"friendly_name": f"{room} Gateway {name}"}
             )
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    hass.states.async_set("sensor.east", "on", {"friendly_name": "Øst"})
     states = sorted(hass.states.async_all(), key=lambda state: state.entity_id)
     home = {
         "states": {s.entity_id: json_loads(s.as_dict_json) for s in states},
@@ -715,6 +716,8 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
         "garage",
         "swich",
         "te",
+        "ost",
+        "sensor.conservatory_gateway_temperature_reading_of_the_floor",
         "nothing like it",
     ]
 
