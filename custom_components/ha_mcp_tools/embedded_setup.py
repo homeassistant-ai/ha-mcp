@@ -273,6 +273,11 @@ def _swap_url_host(base: str, host: str) -> str:
     return parsed._replace(netloc=netloc).geturl()
 
 
+def _url_host(host: str) -> str:
+    """``host`` as a URL spells it: an IPv6 address needs brackets."""
+    return f"[{host}]" if ":" in host else host
+
+
 def _dedup_hosts(primary: str | None, extra: list[str] | None) -> list[str]:
     """Ordered unique hosts, ``primary`` (the canonical get_url host) first."""
     ordered: list[str] = []
@@ -375,7 +380,7 @@ def build_connect_urls(
         # Guarded on the secret path so a missing one omits the line instead of
         # rendering a valid-looking URL without its credential segment.
         urls.extend(
-            f"http://{host}:{port}{secret_path} (direct access)"
+            f"http://{_url_host(host)}:{port}{secret_path} (direct access)"
             for host in lan_hosts or ["<home-assistant-ip>"]
         )
     return urls

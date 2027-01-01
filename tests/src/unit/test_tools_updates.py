@@ -490,13 +490,14 @@ async def answered(
 ) -> None:
     """Return once Core has answered the refresh's call: the tool is done, or
     it waits on a timer due in about 15 seconds. Waits on wall time (the answer
-    follows I/O with Core) without a timer."""
+    follows I/O with Core), a moment each round: a loop that never waits
+    starves the thread that reads the Updates page."""
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         due = [h.when() - hass.loop.time() for h in timers(hass) - besides]
         if call.done() or any(14 < seconds <= 15 for seconds in due):
             return
-        await asyncio.sleep(0)
+        await asyncio.sleep(0.01)
     raise AssertionError("the refresh neither finished nor waited")
 
 

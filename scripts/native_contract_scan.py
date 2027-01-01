@@ -3,7 +3,7 @@
 #2632 moves every tool onto what Home Assistant serves: Core's registries,
 schemas, flows and errors, through the component, with Core's API as the
 fallback. A copy kept by hand drifts the day Core changes. This module finds
-five kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
+seven kinds of copy; ``scripts/native_contract_ratchet.py`` decides which of
 them fail.
 
 - ``core-value``: a value from one of Core's vocabularies, read from the
@@ -38,6 +38,8 @@ them fail.
   cut from it (``FRONTEND_SOURCE_READS``), or JavaScript of ours that uses a
   private ``._member``. Either breaks with the next frontend release. It is
   keyed by the call, or by the private member.
+- ``discarded-reply``: an awaited command, or call on an object named
+  ``*client*``, that keeps no answer (``scripts/discarded_reply.py``).
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the
@@ -63,6 +65,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Literal, NamedTuple
 
+from discarded_reply import discarded_reply  # type: ignore[import-not-found]
 from script_names import (  # type: ignore[import-not-found]
     ScriptNames,
     outer_parts,
@@ -79,6 +82,7 @@ type Rule = Literal[
     "judged-read",
     "result-prose",
     "frontend-internals",
+    "discarded-reply",
 ]
 CORE_VALUE: Rule = "core-value"
 STRING_LIST: Rule = "string-list"
@@ -86,6 +90,7 @@ REFUSAL: Rule = "refusal"
 JUDGED_READ: Rule = "judged-read"
 RESULT_PROSE: Rule = "result-prose"
 FRONTEND_INTERNALS: Rule = "frontend-internals"
+DISCARDED_REPLY: Rule = "discarded-reply"
 RULES: tuple[Rule, ...] = (
     CORE_VALUE,
     STRING_LIST,
@@ -93,6 +98,7 @@ RULES: tuple[Rule, ...] = (
     JUDGED_READ,
     RESULT_PROSE,
     FRONTEND_INTERNALS,
+    DISCARDED_REPLY,
 )
 
 # core-value is scanned across both production trees; the other rules cover
@@ -711,6 +717,11 @@ class _Scanner(ast.NodeVisitor):
                 if value in vocabulary:
                     self._add(CORE_VALUE, node, f"a {name} value")
                     break
+        self.generic_visit(node)
+
+    def visit_Expr(self, node: ast.Expr) -> None:
+        if self.results and discarded_reply(node):
+            self._add(DISCARDED_REPLY, node.value)
         self.generic_visit(node)
 
     # judged-read, refusal and result-prose

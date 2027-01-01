@@ -61,6 +61,15 @@ def reject_malformed_dashboard_lists(
     )
 
 
+def reject_malformed_view_lists(view: Any, url_path: str, *, source: _Source) -> None:
+    """:func:`reject_malformed_dashboard_lists` for one view on its own."""
+    fields: dict[str, Any] = {}
+    _collect_view_lists(view, "view", fields)
+    reject_malformed_list_fields(
+        fields, tuple(fields), {"url_path": url_path}, source=source
+    )
+
+
 def reject_malformed_dashboard_config(config: Any, url_path: str) -> None:
     """Check a replacement config, whether it arrived as a dict or a JSON string."""
     try:

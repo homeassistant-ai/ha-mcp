@@ -88,6 +88,9 @@ server uses them only when the component's version equals its own.
 * ``ha_mcp_tools/entity_aliases`` — Core's own names for a set of entity_ids
   (``er.async_get_entity_aliases``), which the statistics listing's query
   matches.
+* ``ha_mcp_tools/dashboard_edit`` and ``ha_mcp_tools/dashboard_view_edit`` — save
+  a whole dashboard, or save or delete one view with Core's own tools. See
+  ``dashboard_edit.py`` and ``dashboard_view.py``.
 * ``ha_mcp_tools/dashboards`` — Lovelace dashboards read in-process, four modes.
   ``list`` returns each dashboard's ``LovelaceConfig.config`` as Core's
   ``lovelace/dashboards/list`` sends it, with an additive per-row ``mode`` so the
@@ -371,6 +374,7 @@ from .. import (
     core_reads,
     core_tool,
     dashboard_cards_ws,
+    dashboard_view,
     energy_suggestions,
     entity_restore,
     entity_settings,
@@ -441,6 +445,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     core_reads,
     core_tool,
     dashboard_cards_ws,
+    dashboard_view,
     dashboards,
     energy_suggestions,
     entity_restore,

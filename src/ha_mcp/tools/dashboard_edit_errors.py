@@ -63,6 +63,37 @@ _EDIT_SUGGESTIONS = {
         "Read the dashboard again with ha_config_get_dashboard",
         "Use its fresh config_hash and rebase the edit on the current config",
     ],
+    "view_conflict": [
+        "Read the view again with ha_config_get_dashboard(view_index=...)",
+        "Use its fresh config_version and rebase the edit on the current view",
+    ],
+    "view_index_needed": [
+        "Pass view_index with config_version to replace, transform or delete that view",
+        "To add a view, pass view_action='save' and config without config_version",
+    ],
+    "view_not_read": [
+        "Read the current views with ha_config_get_dashboard(view_index=...)",
+        (
+            "On Home Assistant older than 2027.1 one view cannot be edited: edit "
+            "the whole dashboard with its config_hash instead"
+        ),
+    ],
+    "view_tools_missing": [
+        "Editing one view needs Home Assistant 2027.1 or newer",
+        "Edit the whole dashboard with its config_hash instead",
+    ],
+    "core_refused": [
+        "Read the current views with ha_config_get_dashboard(view_index=...)",
+        (
+            "Home Assistant's 'view' is view_index and its 'view_config' is config, "
+            "or python_transform with a view_index; an edit of one view takes no "
+            "patch"
+        ),
+        (
+            "If Home Assistant takes no view edits for this dashboard, edit the "
+            "whole dashboard with its config_hash instead"
+        ),
+    ],
     "recovery_mode": [
         "Resolve Home Assistant recovery mode before retrying the dashboard edit",
     ],
@@ -98,6 +129,10 @@ def raise_dashboard_edit_error(
         "unauthorized": ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS,
         "invalid_format": ErrorCode.VALIDATION_FAILED,
         "write_not_sent": ErrorCode.CONNECTION_FAILED,
+        "core_refused": ErrorCode.VALIDATION_FAILED,
+        "view_tools_missing": ErrorCode.VALIDATION_FAILED,
+        "view_index_needed": ErrorCode.VALIDATION_FAILED,
+        "view_not_read": ErrorCode.RESOURCE_NOT_FOUND,
     }.get(code, ErrorCode.SERVICE_CALL_FAILED)
     suggestions = _EDIT_SUGGESTIONS.get(
         code,
