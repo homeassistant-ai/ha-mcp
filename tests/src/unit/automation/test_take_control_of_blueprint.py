@@ -22,6 +22,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.backup_manager import get_backup_manager
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import get_global_settings, reset_global_settings
+from ha_mcp.tools import automation_save, stored_items
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from .._card_definitions_core import real_definitions
@@ -90,10 +91,9 @@ async def _stored(client: HomeAssistantClient) -> dict[str, Any]:
     return await client.get_automation_config("abc123unique")
 
 
-def _spy_upsert(client: HomeAssistantClient) -> Any:
-    return patch.object(
-        client, "upsert_automation_config", wraps=client.upsert_automation_config
-    )
+def _spy_save() -> Any:
+    """Spy on the save every automation write starts with, on either route."""
+    return patch.object(automation_save, "save_stored", wraps=stored_items.save_stored)
 
 
 async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
@@ -110,7 +110,7 @@ async def test_saves_cores_rendering_in_place_of_the_blueprint_link(
         }
     )
 
-    with _spy_upsert(component_core_client) as upsert:
+    with _spy_save() as upsert:
         result = await tools.ha_config_set_automation(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
@@ -158,7 +158,7 @@ async def test_without_the_component_nothing_is_written(
     keeps."""
     await _automations(hass, _BLUEPRINT_AUTOMATION)
 
-    with _spy_upsert(core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await AutomationConfigTools(core_client).ha_config_set_automation(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
@@ -175,7 +175,7 @@ async def test_a_frontend_without_the_editor_is_an_error_not_a_guess(
     monkeypatch.setattr(FrontendBuild, "module_at", lambda _build, _source: None)
 
     with (
-        _spy_upsert(component_core_client) as upsert,
+        _spy_save() as upsert,
         pytest.raises(ToolError) as exc,
     ):
         await tools.ha_config_set_automation(
@@ -214,7 +214,7 @@ async def test_refuses_an_automation_that_uses_no_blueprint(
     }
     await _automations(hass, hand_written)
 
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await AutomationConfigTools(component_core_client).ha_config_set_automation(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
@@ -229,7 +229,7 @@ async def test_requires_an_entity_id(
     tools: AutomationConfigTools, component_core_client: HomeAssistantClient
 ) -> None:
     """There is no automation to convert without one."""
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await tools.ha_config_set_automation(take_control_of_blueprint=True)
 
     assert error_of(exc)["code"] == "VALIDATION_INVALID_PARAMETER"
@@ -250,7 +250,7 @@ async def test_refuses_to_combine_with_another_write_mode(
     extra: dict[str, Any],
 ) -> None:
     """Take control replaces the whole config, so pairing it is a caller mistake."""
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await tools.ha_config_set_automation(
             entity_id=_ID, take_control_of_blueprint=True, **extra
         )
@@ -272,7 +272,7 @@ async def test_a_missing_input_is_reported_as_a_validation_failure(
     }
     await _automations(hass, missing_light)
 
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with _spy_save() as upsert, pytest.raises(ToolError) as exc:
         await AutomationConfigTools(component_core_client).ha_config_set_automation(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
@@ -360,15 +360,15 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
 
     with (
         patch.object(editor, "load_yaml", read_after_another_writer),
-        _spy_upsert(component_core_client) as upsert,
         pytest.raises(ToolError) as exc,
     ):
         await tools.ha_config_set_automation(
             entity_id=_ID, take_control_of_blueprint=True, wait=False
         )
 
-    assert "conflict" in error_of(exc)["message"]
-    upsert.assert_not_awaited()
+    # Core's own words where its editor compares the version, HA-MCP's elsewhere.
+    said = error_of(exc)["message"]
+    assert "conflict" in said or "Read it again" in said
     assert (await _stored(component_core_client))["alias"] == "renamed by someone else"
 
 
@@ -376,7 +376,7 @@ async def test_an_explicit_caller_hash_still_wins(
     tools: AutomationConfigTools, component_core_client: HomeAssistantClient
 ) -> None:
     """A caller locking against a config THEY read keeps that guarantee."""
-    with _spy_upsert(component_core_client) as upsert, pytest.raises(ToolError) as exc:
+    with pytest.raises(ToolError) as exc:
         await tools.ha_config_set_automation(
             entity_id=_ID,
             take_control_of_blueprint=True,
@@ -384,5 +384,6 @@ async def test_an_explicit_caller_hash_still_wins(
             wait=False,
         )
 
-    assert "conflict" in error_of(exc)["message"]
-    upsert.assert_not_awaited()
+    said = error_of(exc)["message"]
+    assert "conflict" in said or "Read it again" in said
+    assert "use_blueprint" in await _stored(component_core_client)

@@ -1129,9 +1129,9 @@ class TestConfigHashMismatch:
         assert result["error"]["code"] == "SERVICE_CALL_FAILED", (
             f"expected SERVICE_CALL_FAILED, got: {result['error']['code']}"
         )
-        assert "modified since last read" in result["error"]["message"], (
-            f"expected guard message pin, got: {result['error']['message']}"
-        )
+        # Core's own words since 2027.1, HA-MCP's before.
+        said = result["error"]["message"]
+        assert "modified since last read" in said or "Read it again" in said, said
         logger.info("Stale hash correctly rejected")
 
     async def test_update_with_correct_hash_succeeds(

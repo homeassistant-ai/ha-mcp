@@ -24,7 +24,6 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..redaction import sentinel_option_keys
-from ..utils.config_hash import compute_config_hash
 from ..utils.python_sandbox import safe_execute
 from ..utils.skill_loader import (
     BEST_PRACTICES_SKILL_NAME as _HA_BEST_PRACTICES_SKILL_NAME,
@@ -190,20 +189,6 @@ def requested_category(category: Any, config: dict[str, Any]) -> Any:
     in_config = config.pop("category", None)
     asked = category if category is not None else in_config
     return clearable_value(asked, "category") or "" if isinstance(asked, str) else asked
-
-
-async def read_back_hash(
-    read: Awaitable[dict[str, Any] | None], result: dict[str, Any], what: str
-) -> str | None:
-    """Hash of the body Core stored, alone or under the ``config`` of a client
-    read; the write is saved even if the read fails, so that is a warning."""
-    warnings: list[str] = result.pop("warnings", [])
-    stored = await read_or_warn(read, None, warnings, what, after_write=True)
-    if warnings:
-        result["warnings"] = warnings
-    if stored is None:
-        return None
-    return compute_config_hash(stored.get("config", stored))
 
 
 async def apply_entity_category(

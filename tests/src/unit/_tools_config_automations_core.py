@@ -14,6 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
+from ha_mcp.tools import automation_save
 from ha_mcp.utils import skill_loader
 
 from ._receipt_faults import on_receipt
@@ -88,15 +89,15 @@ def loaded_at_second_entity_wait(hass: HomeAssistant) -> Iterator[None]:
 
 @contextmanager
 def config_reads_lost_at_entity_wait(
-    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
-    """Once a write's wait for its entity subscribes, the client's automation
-    config reads get no answer."""
+    """Once a write's wait for its entity subscribes, reads of the saved
+    automation get no answer."""
 
     def lose(msg: dict[str, Any]) -> None:
         monkeypatch.setattr(
-            client,
-            "get_automation_config",
+            automation_save,
+            "read_stored",
             AsyncMock(side_effect=HomeAssistantConnectionError("network down")),
         )
 

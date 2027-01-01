@@ -16,12 +16,14 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from homeassistant.components import scene as core_scene
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import component_config_reads
+from ha_mcp.tools.component_api import component_absent
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._command_faults import registry_lookup_failing
@@ -285,7 +287,7 @@ async def test_the_registry_entry_of_a_removed_yaml_scene_blocks_no_create(
     )
 
     assert "warnings" not in result
-    stored = await component_core_client.get_scene_config(key, _resolved=True)
+    stored = await component_core_client.get_scene_config(key)
     assert stored["config"]["name"] == name
 
 
@@ -541,6 +543,11 @@ async def test_a_stored_scenes_own_key_costs_no_extra_config_read(
     hass: HomeAssistant, routed_client: HomeAssistantClient, call: str
 ) -> None:
     """The component, or without it the registry entry of ``scene.mykey``,
-    names ``mykey``'s own scene: resolving it reads no config."""
+    names ``mykey``'s own scene: resolving it reads no config. Core's config
+    editor, which 2026.12 lacks, serves the reads of the call itself; only the
+    set's existence check stays on the REST API."""
     reads = await _config_reads_by_own_key(hass, routed_client, call)
-    assert reads == _OWN_READS[call]
+    by_editor = hasattr(core_scene, "async_get_config_editor") and not (
+        component_absent(routed_client)
+    )
+    assert reads == (int(call == "set") if by_editor else _OWN_READS[call])

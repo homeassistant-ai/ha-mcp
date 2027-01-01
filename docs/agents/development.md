@@ -388,8 +388,11 @@ Concrete owners worth preserving in the map are
 `tools/best_practice_checker.py`, `utils/fuzzy_search.py`,
 `utils/skill_loader.py`, `utils/python_sandbox.py`, and
 `utils/kill_signal_diagnostics.py`.
+`tools/stored_items.py` reads and writes automations, scripts and scenes through
+Core's config editor, whose `config_version` is their `config_hash`.
 `utils/config_hash.py` is the shared optimistic-locking implementation for
-automation, script, scene, dashboard, and energy configuration.
+dashboard and energy configuration, and for those three where Core's editor
+cannot be reached.
 
 Registry label updates follow the shared [concurrency strategy](../registry-label-concurrency.md).
 

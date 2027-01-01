@@ -149,28 +149,26 @@ class ScenesMixin(RestTransport):
         self,
         scene_id: str,
         resolved_id: str,
-        resolution: SceneResolution | None,
+        resolution: SceneResolution,
     ) -> NoReturn:
         """Translate a scene config-API 404 into the right exception.
 
         A ``registry_hit``, or a state (:meth:`_scene_state_exists`) on a miss
         that is no ``leftover``, is a scene without editable storage config
         (:class:`SceneStorageConfigNotFoundError`, issue #1971); else the 404 is
-        a missing scene. ``resolution`` None (the ``_resolved`` re-fetch) skips
-        the state check: a 404 there is a disappearance.
+        a missing scene.
         """
-        if resolution is not None:
-            if resolution.registry_hit:
-                raise SceneStorageConfigNotFoundError(
-                    resolution.entity_id or scene_id,
-                    platform=resolution.platform,
-                    storage_key=resolved_id,
-                    disabled=resolution.disabled,
-                )
-            if not resolution.leftover and await self._scene_state_exists(resolved_id):
-                raise SceneStorageConfigNotFoundError(
-                    scene_id, platform=None, storage_key=resolved_id
-                )
+        if resolution.registry_hit:
+            raise SceneStorageConfigNotFoundError(
+                resolution.entity_id or scene_id,
+                platform=resolution.platform,
+                storage_key=resolved_id,
+                disabled=resolution.disabled,
+            )
+        if not resolution.leftover and await self._scene_state_exists(resolved_id):
+            raise SceneStorageConfigNotFoundError(
+                scene_id, platform=None, storage_key=resolved_id
+            )
         msg = f"Scene not found: {scene_id}"
         if resolved_id != scene_id:
             msg += f" (resolved storage key: {resolved_id})"
@@ -180,7 +178,6 @@ class ScenesMixin(RestTransport):
         self,
         scene_id: str,
         *,
-        _resolved: bool = False,
         resolution: SceneResolution | None = None,
     ) -> dict[str, Any]:
         """Get Home Assistant scene configuration by scene_id.
@@ -188,24 +185,11 @@ class ScenesMixin(RestTransport):
         ``resolution`` lets a caller that already ran :meth:`_resolve_scene` pass
         the full outcome through: the endpoint uses its ``storage_key`` and its
         ``registry_hit``/``platform`` drive the config-404 classification (issue
-        #1971) with no extra lookup. It takes precedence over ``_resolved``.
-
-        ``_resolved=True`` signals ``scene_id`` is already the resolved storage
-        key (the caller ran :meth:`resolve_scene_id`), skipping the redundant
-        registry lookup. ``resolve_scene_id`` is idempotent, so the result is
-        identical either way. This fast path is the internal re-fetch of an
-        already-resolved scene (its sole caller is the post-write re-fetch), where
-        a subsequent 404 is a genuine disappearance, not the not-storage-scene
-        case; the ``registry_hit``/``platform`` signals a config 404 needs are
-        deliberately unavailable there.
+        #1971) with no extra lookup.
         """
-        if resolution is not None:
-            resolved_id = resolution.storage_key
-        elif _resolved:
-            resolved_id = scene_id
-        else:
+        if resolution is None:
             resolution = await self._resolve_scene(scene_id)
-            resolved_id = resolution.storage_key
+        resolved_id = resolution.storage_key
         try:
             endpoint = self.config_path("scene", resolved_id)
             response = await self._request("GET", endpoint)

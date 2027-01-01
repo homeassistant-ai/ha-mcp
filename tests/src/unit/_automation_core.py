@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.ha_mcp_tools import websocket_api
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools import automation_save, stored_items
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
 from ._config_writes import automation_tools
@@ -86,9 +87,10 @@ def upserts(client: HomeAssistantClient) -> Iterator[AsyncMock]:
 
 
 @contextmanager
-def config_reads(client: HomeAssistantClient) -> Iterator[AsyncMock]:
-    """Spy on the automation config read; Core still answers it."""
+def saves() -> Iterator[AsyncMock]:
+    """Spy on the save every automation write starts with, through Core's config
+    editor or its REST API; Core still answers it."""
     with patch.object(
-        client, "get_automation_config", wraps=client.get_automation_config
+        automation_save, "save_stored", wraps=stored_items.save_stored
     ) as spy:
         yield spy

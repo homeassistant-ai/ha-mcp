@@ -18,6 +18,7 @@ from typing import Any, Literal, NoReturn, cast
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 
+from ..client.exceptions import ConfigRejected
 from ..client.rest_client import HomeAssistantAPIError, HomeAssistantError
 from ..client.websocket_client import get_websocket_client
 from ..client_error_responses import core_validation_errors
@@ -59,8 +60,11 @@ def verdict_errors(verdict: dict[str, Any]) -> dict[str, Any]:
 
 
 def core_rejection_text(exc: HomeAssistantAPIError) -> str | None:
-    """The config view's verdict ("Key malformed: " / "Message malformed: ")
-    from a write's 400; None for any other error or 400 body."""
+    """What Core's config editor refused a write with, or its config view's verdict
+    ("Key malformed: " / "Message malformed: ") from a 400; None for any other
+    error or 400 body."""
+    if isinstance(exc, ConfigRejected):
+        return str(exc)
     if exc.status_code != 400 or not isinstance(exc.response_data, dict):
         return None
     message = exc.response_data.get("message")
@@ -118,7 +122,11 @@ async def raise_if_core_rejected(
     if core_text is None:
         return
     context = {**context, **core_validation_errors(exc)}
-    if config_key_malformed(core_text):
+    if (
+        exc.key_refused
+        if isinstance(exc, ConfigRejected)
+        else config_key_malformed(core_text)
+    ):
         # Core refused the key before it judged the config: no config hint applies.
         suggestions = [f"Use the {domain} id Core suggests in its message"]
         if bp_warnings:

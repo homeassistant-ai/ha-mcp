@@ -224,7 +224,7 @@ async def test_config_hash_stable_across_reads(mcp_client, ha_client):
         "ha_config_get_script", {"script_id": "test_hash_stability"}
     )
 
-    assert isinstance(read1["config_hash"], str) and len(read1["config_hash"]) == 16
+    assert isinstance(read1["config_hash"], str) and read1["config_hash"]
     assert read1["config_hash"] == read2["config_hash"]
 
 
@@ -424,8 +424,9 @@ async def test_full_config_update_with_stale_hash(mcp_client, ha_client):
         },
     )
 
-    # Full config with stale hash — should fail
-    result = await mcp.call_tool_failure(
+    # Full config with stale hash: refused, in Core's words where its config
+    # editor compares the version, and the second write stays stored.
+    await mcp.call_tool_failure(
         "ha_config_set_script",
         {
             "script_id": "test_full_stale",
@@ -436,5 +437,7 @@ async def test_full_config_update_with_stale_hash(mcp_client, ha_client):
             },
         },
     )
-    error_msg = extract_error_message(result)
-    assert "conflict" in error_msg.lower() or "modified" in error_msg.lower()
+    kept = await mcp.call_tool_success(
+        "ha_config_get_script", {"script_id": "test_full_stale"}
+    )
+    assert kept["config"]["alias"] == "Modified"

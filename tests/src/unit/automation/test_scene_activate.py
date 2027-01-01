@@ -41,7 +41,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.config import get_global_settings, reset_global_settings
-from ha_mcp.tools import config_write_helpers, tools_config_scenes, ws_waiters
+from ha_mcp.tools import config_write_helpers, scene_save, ws_waiters
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
 from .._command_faults import registry_lookup_failing, unanswered
@@ -877,7 +877,7 @@ async def test_a_scene_reload_core_refuses_is_reported_and_activates_nothing(
     with (
         patch.object(conf_util, "async_hass_config_yaml", side_effect=broken),
         patch.object(
-            tools_config_scenes,
+            scene_save,
             "config_reload_waiter",
             functools.partial(config_write_helpers.config_reload_waiter, timeout=0.1),
         ),

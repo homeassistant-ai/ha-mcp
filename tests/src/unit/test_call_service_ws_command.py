@@ -7,6 +7,7 @@ client's WebSocket send) proves a refused command never left the server.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -287,7 +288,9 @@ def test_the_sandbox_leaves_the_general_settings_to_ha_call_service() -> None:
 
 
 def test_every_tool_a_blocklisted_command_points_to_exists() -> None:
-    assert set(BLOCKED_WS_WRITE_COMMANDS.values()) <= all_registered_tools().keys()
+    named = re.findall(r"\bha_\w+", " ".join(BLOCKED_WS_WRITE_COMMANDS.values()))
+
+    assert set(named) <= all_registered_tools().keys()
 
 
 @pytest.mark.usefixtures("component_ws")

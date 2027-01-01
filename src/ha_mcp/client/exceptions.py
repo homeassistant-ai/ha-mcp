@@ -129,6 +129,21 @@ class HomeAssistantAPIError(HomeAssistantError):
         )
 
 
+class ConfigRejected(HomeAssistantAPIError):
+    """Core's config editor refused an item's config, or the key it was sent
+    under (``key_refused``). A 400, as Core's config API answers it."""
+
+    def __init__(
+        self,
+        message: str,
+        errors: list[dict[str, Any]] | None = None,
+        *,
+        key_refused: bool = False,
+    ):
+        super().__init__(message, 400, {"errors": errors})
+        self.key_refused = key_refused
+
+
 class SceneIdNotAnEntityError(HomeAssistantAPIError):
     """``scene.<id>`` is no registered entity, while storage key ``<id>`` holds a
     scene. A 404, so a backup snapshot reads the call's target as absent; the

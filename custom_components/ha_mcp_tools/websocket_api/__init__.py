@@ -114,6 +114,9 @@ server uses them only when the component's version equals its own.
   automation's or, with ``domain: "script"``, a
   script's registry row, validation repair issue and references (``lookup``).
   See ``automation_config.py``.
+* ``ha_mcp_tools/config_editor`` — a stored automation, script or scene read,
+  saved or deleted through Core's own config editor, which checks the version
+  the caller read and writes under one lock. See ``config_editor.py``.
 * ``ha_mcp_tools/config_references`` — a proposed automation, script or scene
   validated by Core, its references collected by Core's own helpers and
   checked against Core's registries, and each entity target put to Core's
@@ -165,9 +168,9 @@ server uses them only when the component's version equals its own.
 * ``ha_mcp_tools/scene_config`` — a loaded scene's config from Core's own
   ``scene__get_config`` tool, secrets redacted: Core's config API reads only the
   scenes stored in ``scenes.yaml``. See ``scene_editor.py``.
-* ``ha_mcp_tools/scene_ignored_domains`` — the domains the scene editor leaves
-  out of a picked device's entities, read from the installed frontend build,
-  the only place the list exists. See ``scene_editor.py``.
+* ``ha_mcp_tools/scene_device_entities`` — the entities of a device a scene can
+  hold: those Core's target expansion gives for it, in a domain Core restores
+  (a ``reproduce_state`` platform). See ``scene_editor.py``.
 * ``ha_mcp_tools/config_keys`` — the top-level keys an automation or script
   config takes, read from Core's schema for the domain and the blueprint
   instance fields. See ``config_keys.py``.
@@ -361,6 +364,7 @@ from .. import (
     backup_agents,
     blueprint_checks,
     blueprint_take_control,
+    config_editor,
     config_entry_health,
     config_file_items,
     config_keys,
@@ -430,6 +434,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     blueprint_take_control,
     call_event,
     call_service,
+    config_editor,
     config_entries,
     config_entry_health,
     config_file_items,

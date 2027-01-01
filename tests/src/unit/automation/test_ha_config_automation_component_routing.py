@@ -36,10 +36,10 @@ from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 from .._automation_core import (
     COMPONENT,
     FALLBACK,
-    config_reads,
     entity_id_of,
     load_automations_file,
     routed_automation_tools,
+    saves,
     upserts,
 )
 from .._client_spies import sent_messages
@@ -97,7 +97,7 @@ class TestComponentValidation:
         """A hand-kept rename map missed every key it did not list and went
         stale with each Core release; the hint now comes from what is loaded.
         ``battery.low`` is the 2026.7 rename agents still write."""
-        with upserts(core_client) as upsert:
+        with saves() as save:
             body = await _rejection(
                 tools,
                 config={"triggers": [{"trigger": "battery.low"}], "actions": []},
@@ -112,7 +112,7 @@ class TestComponentValidation:
         assert body["platform_description"] == json.loads(
             json.dumps(live["battery.became_low"])
         )
-        upsert.assert_not_awaited()
+        save.assert_not_awaited()
 
     async def test_a_passing_verdict_writes(
         self, tools: AutomationConfigTools, core_client: HomeAssistantClient
@@ -140,10 +140,10 @@ class TestComponentValidation:
                 "Unanswered Validate"
             )
         else:
-            with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+            with saves() as save, pytest.raises(ToolError) as exc:
                 await _created(tools, "Unanswered Validate")
             assert error_body(exc)["ha_error_code"] == "unknown_command"
-            upsert.assert_not_awaited()
+            save.assert_not_awaited()
         assert await component_api.get_component_caps(core_client) is not before
 
 
@@ -256,13 +256,13 @@ class TestOperationFromExistence:
 
 
 async def test_an_entity_id_the_registry_lacks_is_not_found_never_created(
-    tools: AutomationConfigTools, core_client: HomeAssistantClient
+    tools: AutomationConfigTools,
 ) -> None:
-    with upserts(core_client) as upsert, pytest.raises(ToolError) as exc:
+    with saves() as save, pytest.raises(ToolError) as exc:
         await _set(tools, entity_id="automation.ghost", config={})
 
     assert error_body(exc)["error"]["code"] == "RESOURCE_NOT_FOUND"
-    upsert.assert_not_awaited()
+    save.assert_not_awaited()
 
 
 class TestComponentLookup:
@@ -275,7 +275,7 @@ class TestComponentLookup:
         result = await _set(
             tools, config={"alias": "Lights", "triggers": [], "actions": [_PORCH]}
         )
-        unique_id, entity_id = str(result["unique_id"]), str(result["entity_id"])
+        entity_id = str(result["entity_id"])
         label = lr.async_get(hass).async_create("Evening")
         category = cr.async_get(hass).async_create(scope="automation", name="Lighting")
         er.async_get(hass).async_update_entity(
@@ -287,7 +287,7 @@ class TestComponentLookup:
             {"type": "config/entity_registry/get", "entity_id": entity_id}
         )
 
-        with config_reads(core_client) as reads, sent_messages(core_client) as sent:
+        with sent_messages(core_client) as sent:
             got = await tools.ha_config_get_automation(entity_id=entity_id)
 
         assert got["entity"] == row
@@ -297,11 +297,10 @@ class TestComponentLookup:
         assert "related" not in got
         assert got["config"]["category"] == category.category_id
         assert "warnings" not in got
-        # The body still comes from Core's REST read, never the component.
-        reads.assert_awaited_once_with(unique_id)
-        assert {c.args[0]["type"] for c in sent.call_args_list} == {
-            "ha_mcp_tools/automation_config"
-        }
+        assert [c.args[0]["type"] for c in sent.call_args_list] == [
+            "ha_mcp_tools/automation_config",
+            "ha_mcp_tools/config_editor",
+        ]
 
     async def test_an_unloaded_automation_says_why_it_has_no_references(
         self, hass: HomeAssistant, tools: AutomationConfigTools

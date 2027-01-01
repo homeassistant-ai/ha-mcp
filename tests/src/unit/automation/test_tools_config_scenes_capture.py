@@ -22,7 +22,6 @@ from ha_mcp.tools import scene_capture, ws_waiters
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_config_scenes import ConfigSceneTools
 
-from .._component_core import ws_call
 from .._component_frames import older_component
 from .._receipt_faults import at_entity_wait
 from .._tools_config_scenes_core import (
@@ -436,9 +435,9 @@ class TestCaptureThroughTheComponent:
 
 
 def _lamp(hass: HomeAssistant, entity_registry: er.EntityRegistry) -> str:
-    """Device "lamp": ``light.lamp`` is on; the scene editor leaves out its
-    sensor, its config light, its hidden light and its disabled light, which
-    has no state."""
+    """Device "lamp": ``light.lamp`` is on. Core restores no sensor in a scene
+    and reaches neither the config light nor the hidden light through the
+    device; the disabled light has no state."""
     entry = MockConfigEntry(domain="test")
     entry.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(
@@ -468,8 +467,8 @@ def _lamp(hass: HomeAssistant, entity_registry: er.EntityRegistry) -> str:
 
 
 class TestDeviceCapture:
-    """``capture_devices`` saves a device as the scene editor's device picker
-    does: its entities the editor lists, without ``entity_only``."""
+    """``capture_devices`` saves the entities of a device that a scene can
+    hold, as Core gives them, without ``entity_only``."""
 
     @pytest.fixture
     async def tools(
@@ -480,7 +479,7 @@ class TestDeviceCapture:
     ) -> ConfigSceneTools:
         return await scene_tools(hass, component_core_client, monkeypatch)
 
-    async def test_a_device_saves_the_entities_the_editor_lists(
+    async def test_a_device_saves_only_the_entities_a_scene_restores(
         self,
         hass: HomeAssistant,
         entity_registry: er.EntityRegistry,
@@ -501,6 +500,35 @@ class TestDeviceCapture:
         # The disabled light is listed too, but has no state to capture.
         assert saved["captured_devices"] == {lamp: ["light.lamp"]}
         assert "hint" not in saved
+
+    async def test_a_device_gives_its_child_devices_entities_too(
+        self,
+        hass: HomeAssistant,
+        entity_registry: er.EntityRegistry,
+        tools: ConfigSceneTools,
+    ) -> None:
+        """An action on a device reaches its child devices, so a capture of the
+        device holds their entities as well."""
+        lamp = _lamp(hass, entity_registry)
+        [entry] = hass.config_entries.async_entries("test")
+        child = dr.async_get(hass).async_get_or_create_child(
+            config_entry_id=entry.entry_id,
+            identifiers={("test", "lamp_socket")},
+            parent_device_id=lamp,
+        )
+        entity_registry.async_get_or_create(
+            "switch", "test", "socket", suggested_object_id="socket", device_id=child.id
+        )
+        hass.states.async_set("switch.socket", "on")
+
+        saved = await tools.ha_config_set_scene(
+            scene_id="movie",
+            config={"name": "Movie"},
+            capture_devices=[lamp],
+            wait=False,
+        )
+
+        assert saved["captured_devices"] == {lamp: ["light.lamp", "switch.socket"]}
 
     async def test_an_entity_also_picked_on_its_own_is_entity_only(
         self,
@@ -563,7 +591,7 @@ class TestDeviceCapture:
         entity_registry: er.EntityRegistry,
         tools: ConfigSceneTools,
     ) -> None:
-        """The editor saves such a scene without entities."""
+        """Core stores a scene without entities."""
         lamp = _lamp(hass, entity_registry)
         hass.states.async_remove("light.lamp")
 
@@ -642,15 +670,3 @@ class TestDeviceCapture:
 
         assert body["error"]["code"] == "COMPONENT_OUTDATED"
         assert await stored_scenes(hass) == before
-
-
-async def test_the_installed_frontend_names_the_editors_ignored_domains(
-    component_ws: Any,
-) -> None:
-    """The component shows the frontend's scene editor and reads the domains
-    it has its entity picker leave out."""
-    reply = await ws_call(component_ws, "ha_mcp_tools/scene_ignored_domains")
-
-    domains = reply["result"]["domains"]
-    assert {"scene", "sensor"} <= set(domains)
-    assert "light" not in domains
