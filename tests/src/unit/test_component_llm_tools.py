@@ -321,3 +321,29 @@ async def test_cores_user_and_session_tools_are_refused(
         "config__list_refresh_tokens",
         "config__list_users",
     }
+
+
+@since_2027_1
+@pytest.mark.usefixtures("core_apis")
+async def test_both_commands_hold_back_the_tools_of_an_integration_they_name(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """The server's backup controls reach Core's backup tools on either command:
+    none of them, or only the ones Core annotates as read-only."""
+    assert await async_setup_component(hass, "backup", {})
+    read, write = "backup__get_config", "backup__create_backup"
+    reads_only = {"read_only_tools_of": ["backup"]}
+
+    none = await _call(component_ws, read, api="homeassistant", no_tools_of=["backup"])
+    started = await _call(component_ws, write, api="homeassistant", **reads_only)
+    together = await ws_result(
+        component_ws,
+        "ha_mcp_tools/core_tools",
+        calls=[{"tool": read}, {"tool": write}],
+        **reads_only,
+    )
+
+    assert none == {"refused": "integration"}
+    assert started == {"refused": "integration_read_only"}
+    assert "answer" in together["answers"][0]
+    assert together["answers"][1] == {"refused": "integration_read_only"}

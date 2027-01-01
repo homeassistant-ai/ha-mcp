@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import llm_api
@@ -27,6 +28,7 @@ from ha_mcp.tools.tools_call_assist import CallAssistTools, register_call_assist
 from ha_mcp.utils.usage_logger import get_recent_logs
 
 from ._client_spies import sent_messages
+from ._core_llm_tools import since_2027_1
 from ._llm_api_helpers import (
     LooseTool,
     SpoiledTool,
@@ -281,6 +283,47 @@ async def test_a_tool_that_calls_actions_is_held_to_the_backup_controls(
 
     assert control in body["error"]["message"]
     spy.assert_not_awaited()
+
+
+@since_2027_1
+@pytest.mark.parametrize(
+    ("control", "value", "held", "called"),
+    [
+        (
+            "enable_snapshot_actions",
+            False,
+            ["backup__create_backup", "backup__get_config"],
+            [],
+        ),
+        ("backup_read_only", True, ["backup__create_backup"], ["backup__get_config"]),
+    ],
+)
+@pytest.mark.usefixtures("pantry")
+async def test_cores_own_backup_tools_are_held_to_the_backup_controls(
+    hass: HomeAssistant,
+    tool: CallAssistTools,
+    monkeypatch: pytest.MonkeyPatch,
+    control: str,
+    value: bool,
+    held: list[str],
+    called: list[str],
+) -> None:
+    """Core's backup tools name no action, so a backup was started with Backup
+    Read Only on, and the backups were read with snapshot actions off."""
+    assert await async_setup_component(hass, "backup", {})
+    settings = get_global_settings()
+    monkeypatch.setattr(settings, "enable_snapshot_actions", True)
+    monkeypatch.setattr(settings, "backup_read_only", False)
+    monkeypatch.setattr(settings, control, value)
+
+    for name in held:
+        body = await rejected_call_body(
+            tool.ha_call_assist(llm_api="homeassistant", tool=name, data={})
+        )
+        assert control in body["error"]["message"]
+    for name in called:
+        answer = await tool.ha_call_assist(llm_api="homeassistant", tool=name, data={})
+        assert answer["success"] is True
 
 
 @pytest.mark.usefixtures("pantry")

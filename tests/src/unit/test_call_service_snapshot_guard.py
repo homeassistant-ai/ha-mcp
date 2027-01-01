@@ -29,6 +29,7 @@ from ha_mcp.config import Settings, get_global_settings
 from ha_mcp.tools.tools_service import ServiceTools
 
 from ._code_mode import run_custom_tool
+from ._core_llm_tools import since_2027_1
 from ._supervisor_core import load_supervisor_api, supervisor_requests
 from ._tool_errors import error_of
 
@@ -405,6 +406,31 @@ class TestCodeModeBridges:
 
         sent.ws.assert_awaited_once_with({"type": "backup/info"})
         assert result["success"] is True
+
+    @since_2027_1
+    async def test_ws_send_holds_cores_backup_tools_to_the_controls(
+        self,
+        hass: HomeAssistant,
+        settings: Settings,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A raw frame that calls one of Core's backup tools gets the limits the
+        settings give, whatever limits it came with."""
+        for domain in ("llm", "homeassistant", "backup"):
+            assert await async_setup_component(hass, domain, {})
+        monkeypatch.setattr(settings, "backup_read_only", True)
+        frame = {
+            "type": "ha_mcp_tools/core_tools",
+            "calls": [{"tool": "backup__create_backup"}],
+            "read_only_tools_of": [],
+        }
+
+        result = await run_custom_tool(
+            component_core_client, monkeypatch, f"await ws_send({frame!r})"
+        )
+
+        assert result["result"] == {"answers": [{"refused": "integration_read_only"}]}
 
     @pytest.mark.parametrize(
         "endpoint",
