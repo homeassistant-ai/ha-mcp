@@ -58,7 +58,7 @@ async def client(
 
 
 async def read_view(
-    client: HomeAssistantClient, index: int, url_path: str = URL, **kwargs: Any
+    client: HomeAssistantClient, index: int, url_path: str | None = URL, **kwargs: Any
 ) -> dict[str, Any]:
     result: dict[str, Any] = await DashboardConfigTools(client).ha_config_get_dashboard(
         url_path=url_path, view_index=index, **kwargs
@@ -315,10 +315,11 @@ async def test_a_view_that_is_not_there_is_not_read(
 
 
 @CORE_HAS_VIEW_TOOLS
+@pytest.mark.parametrize("url_path", [None, "default"])
 async def test_a_view_of_the_default_dashboard_is_read_under_cores_name_for_it(
-    client: HomeAssistantClient,
+    client: HomeAssistantClient, url_path: str | None
 ) -> None:
-    result = await read_view(client, 0, "default")
+    result = await read_view(client, 0, url_path)
 
     assert (result["url_path"], result["configured"]) == ("lovelace", False)
 

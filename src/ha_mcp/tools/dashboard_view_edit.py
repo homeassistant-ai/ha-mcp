@@ -104,8 +104,9 @@ def view_path_hints(view_index: int | None) -> tuple[str, ...]:
 async def read_dashboard_view(
     client: Any, url_path: str | None, view_index: int
 ) -> dict[str, Any]:
-    """Core's overview of the dashboard's views, with one view's config."""
-    core_path = "lovelace" if url_path in (None, "default") else url_path
+    """Core's overview of the dashboard's views, with one view's config; no
+    ``url_path`` reads the default dashboard."""
+    core_path = "lovelace" if url_path is None else url_path
     answer = await ask_core_tool(
         client,
         "lovelace__get_dashboard_config",
