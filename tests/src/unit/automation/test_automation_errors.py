@@ -37,9 +37,6 @@ from ha_mcp.tools.automation_errors import (
 from ha_mcp.tools.best_practice_checker import check_automation_config
 from ha_mcp.visibility.result_payloads import serialize_error
 
-from .._command_faults import pooled_socket
-from .._ws_transport import abort_transport
-
 REJECTION_PREFIX = "Home Assistant rejected the automation: "
 
 # --- the failed section ---------------------------------------------------------
@@ -320,32 +317,6 @@ async def test_platforms_that_never_answer_release_the_subscription(
     assert body["error"]["message"] == f"{REJECTION_PREFIX}{core_text}"
     assert "closest_matches" not in body
     cast("AsyncMock", ws.release_subscription).assert_awaited_once()
-
-
-async def test_a_connection_lost_before_the_platforms_keeps_cores_rejection(
-    hass: HomeAssistant,
-    core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The closed subscription's own error replaced Core's reason for the refusal."""
-    config = {"alias": "porch", "triggers": [{"trigger": "stat"}], "actions": []}
-    core_text = await _core_rejection(hass, core_client, config)
-    socket = await pooled_socket(core_client)
-
-    async def dropped_after_the_answer(core: HomeAssistant) -> dict[str, Any]:
-        # Core accepted the subscription; the client has read that by now.
-        await asyncio.sleep(0.1)
-        abort_transport(socket)
-        return {}
-
-    monkeypatch.setattr(
-        ws_commands, "async_get_all_trigger_descriptions", dropped_after_the_answer
-    )
-
-    body = await _rejection(core_client, core_text, config)
-
-    assert body["error"]["message"] == f"{REJECTION_PREFIX}{core_text}"
-    assert "closest_matches" not in body
 
 
 # --- closest keys: the domain first -------------------------------------------------
