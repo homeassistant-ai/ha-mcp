@@ -385,8 +385,10 @@ class SystemOverviewMixin(_SearchBase):
             all_entities = stats["all_entities"]
             if max_entities_per_domain and len(all_entities) > max_entities_per_domain:
                 if detail_level == "minimal":
-                    # Random sample so minimal isn't biased to early entities
-                    selected_entities = random.sample(
+                    # Random sample so minimal isn't biased to early entities.
+                    # Seeded: limit/offset pages are cut from this sample, so
+                    # every call has to draw the same one.
+                    selected_entities = random.Random(domain).sample(
                         all_entities, max_entities_per_domain
                     )
                 else:
