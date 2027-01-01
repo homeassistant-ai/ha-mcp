@@ -470,6 +470,27 @@ async def test_a_failed_readback_keeps_the_committed_save(
     assert save.await_count == 1
 
 
+async def test_a_card_check_turned_off_stays_off_when_the_readback_fails(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """The switch is for a machine with too little memory for the check."""
+    body = {"title": "Before", "views": [{"cards": [{"type": "tile"}]}]}
+    await _dashboard(hass, component_ws, body)
+    loads = 0
+
+    async def readback_fails() -> None:
+        nonlocal loads
+        loads += 1
+        if loads > 1:
+            raise RuntimeError("readback failed")
+
+    with _wrap(hass, "async_load", before=readback_fails):
+        result = await _edit(hass, _patch_request(body, check_cards=False))
+
+    assert result["post_write_verified"] is False
+    assert [w for w in result["warnings"] if "turned off in the HA-MCP settings" in w]
+
+
 async def test_another_writer_during_persistence_is_what_the_readback_returns(
     hass: HomeAssistant, component_ws: MockHAClientWebSocket
 ) -> None:

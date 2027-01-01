@@ -13,11 +13,11 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ..client.rest.scenes import SceneResolution
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
-    SceneResolution,
 )
 from ..client.websocket_client import get_websocket_client
 from .component_api import (

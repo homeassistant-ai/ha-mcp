@@ -1,9 +1,6 @@
 """Event-bus listener count lookup for the Home Assistant REST client.
 
-``HomeAssistantClient`` is well over the module-size ratchet line, so this read
-lives here as a free function taking the client rather than growing that
-module. It reads Core's ``GET /api/events`` and returns
-``{event_type: listener_count}``.
+Reads Core's ``GET /api/events`` and returns ``{event_type: listener_count}``.
 """
 
 import logging

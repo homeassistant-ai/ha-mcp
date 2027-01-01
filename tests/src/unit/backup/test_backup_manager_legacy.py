@@ -16,6 +16,7 @@ from homeassistant.helpers import label_registry as lr
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine.errors import MandatoryBackupError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._backup_core import (
@@ -176,7 +177,7 @@ async def test_a_failed_safety_snapshot_blocks_a_legacy_restore(
     await _legacy(hass, **{BAK: "a: 1\n"})
     break_backup_dir(backup_settings, monkeypatch, tmp_path)
 
-    with pytest.raises(bm.MandatoryBackupError):
+    with pytest.raises(MandatoryBackupError):
         await file_snapshot_manager.restore_snapshot(LEGACY)
 
     assert _read(hass, "configuration.yaml") == "a: OLD\n"

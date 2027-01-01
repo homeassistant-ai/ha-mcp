@@ -20,7 +20,8 @@ from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 
 from custom_components.ha_mcp_tools.websocket_api import registries
-from ha_mcp.backup_manager import BackupManager, BackupRestoreError
+from ha_mcp.backup_engine.errors import BackupRestoreError
+from ha_mcp.backup_manager import BackupManager
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandError,

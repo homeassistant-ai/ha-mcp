@@ -22,7 +22,13 @@ from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_text import frontend_strings
 from .overview_insights import frontend_sources
-from .page_host import CoreAnswers, HostedPage, core_answers, kept_page
+from .page_host import (
+    CoreAnswers,
+    HostedPage,
+    PageReader,
+    core_answers,
+    shared_page,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant, State
@@ -72,10 +78,10 @@ function __showSkipped() {
     { detail: { item: { value: 'show_skipped' } } }));
 }
 // The page's timers, held until they are run one by one, the shortest first.
-var __held = [], __setTimeout = null;
+var __held = [];
 function __check() {
   __acting();
-  __called = []; __dialogs = []; __held = []; __setTimeout = globalThis.setTimeout;
+  __called = []; __dialogs = []; __held = [];
   globalThis.setTimeout = function (run, delay) { __held.push({ run: run, delay: delay || 0 }); return __held.length; };
   __click(__page.shadowRoot.querySelector('[slot="toolbar-icon"] > ha-icon-button'));
 }
@@ -123,29 +129,24 @@ def _shown(hass: HomeAssistant, states: list[State]) -> dict[str, Any]:
     }
 
 
-class _UpdatesPage(HostedPage):
-    """The Updates page, kept between reads."""
-
-    def __init__(self, build: FrontendBuild, source: str | None = None) -> None:
-        super().__init__(build, source or PAGE_SOURCE)
-        try:
-            self.load(_UPDATES_JS)
-        except BaseException:
-            self.close()
-            raise
+def _updates_page(page: HostedPage) -> PageReader:
+    return PageReader(page, PAGE_SOURCE, script=_UPDATES_JS)
 
 
-class _UpdateDialog(_UpdatesPage):
-    """An update's dialog, kept between reads."""
-
-    def __init__(self, build: FrontendBuild) -> None:
-        super().__init__(build, DIALOG_SOURCE)
+def _update_dialog(page: HostedPage) -> PageReader:
+    return PageReader(page, DIALOG_SOURCE, script=_UPDATES_JS)
 
 
-def _use[P: HostedPage, T](
-    build: FrontendBuild, page: type[P], run: Callable[[P], T]
+def _use[T](
+    build: FrontendBuild,
+    reader: Callable[[HostedPage], PageReader],
+    run: Callable[[HostedPage], T],
 ) -> T:
-    return kept_page(build, page).use(time.monotonic() + cd.CARD_WORK_SECONDS, run)
+    return shared_page(build).use(
+        reader,
+        time.monotonic() + cd.CARD_WORK_SECONDS,
+        lambda updates: run(updates.page),
+    )
 
 
 def _refused(page: HostedPage) -> None:
@@ -165,7 +166,7 @@ def _page(
     texts = frontend_strings(build.root, shown["language"], "config")
     strings = {k: v for k, v in texts.items() if k.startswith(_PAGE_STRINGS)}
 
-    def read(page: _UpdatesPage) -> dict[str, Any]:
+    def read(page: HostedPage) -> dict[str, Any]:
         page.show("ha-config-section-updates", shown, answers, {**strings, **titles})
         # The page lists the updates without what Core refuses it, such as
         # Supervisor's info, as in a browser; not without a list it shows.
@@ -201,7 +202,7 @@ def _page(
             "check_wait": waited,
         }
 
-    return _use(build, _UpdatesPage, read)
+    return _use(build, _updates_page, read)
 
 
 async def updates_page(
@@ -236,7 +237,7 @@ def _installs(
     shown: dict[str, Any],
     backup: bool | None,
 ) -> dict[str, Any]:
-    def read(page: _UpdateDialog) -> dict[str, Any]:
+    def read(page: HostedPage) -> dict[str, Any]:
         installs = {}
         for entity_id, state in shown["states"].items():
             page.show("more-info-update", shown, answers, stateObj=state)
@@ -250,7 +251,7 @@ def _installs(
             installs[entity_id] = found
         return installs
 
-    return _use(build, _UpdateDialog, read)
+    return _use(build, _update_dialog, read)
 
 
 async def _update_installs(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -264,7 +265,10 @@ async def _update_installs(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     shown = _shown(hass, states)
     async with asyncio.timeout(cd.CARD_WORK_SECONDS):
         build = await cd.async_frontend_build(hass)
-        answers = await core_answers(hass, msg["ha_mcp_context"])
+        # An install must not depend on notes read from a vendor's site.
+        answers = await core_answers(
+            hass, msg["ha_mcp_context"], unasked=("update/release_notes",)
+        )
         try:
             installs = await hass.async_add_executor_job(
                 _installs, build, answers, shown, msg.get("backup")

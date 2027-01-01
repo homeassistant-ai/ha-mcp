@@ -32,7 +32,7 @@ from pytest_homeassistant.common import (
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import ws_waiters
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._command_faults import dropped_on, pooled_socket
 from .._core_setup import install_custom_helper
@@ -44,17 +44,19 @@ from .._tool_errors import rejected_call_body
 @pytest.fixture(autouse=True)
 def _immediate_registry_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     """Core answers at once; the retry backoff only adds time."""
-    monkeypatch.setattr("ha_mcp.tools.tools_integrations.REGISTRY_RETRY_BASE_DELAY", 0)
+    monkeypatch.setattr(
+        "ha_mcp.tools.tools_integrations_remove.REGISTRY_RETRY_BASE_DELAY", 0
+    )
 
 
 @pytest.fixture
 async def tools(
     hass: HomeAssistant, core_client: HomeAssistantClient
-) -> IntegrationTools:
+) -> IntegrationRemovalTools:
     # ``config`` serves the registry commands and the config entry delete.
     assert await async_setup_component(hass, "config", {})
     assert await async_setup_component(hass, "input_button", {})
-    return IntegrationTools(core_client)
+    return IntegrationRemovalTools(core_client)
 
 
 async def _button(hass: HomeAssistant, client: HomeAssistantClient) -> tuple[str, str]:
@@ -85,13 +87,13 @@ async def _stored_buttons(client: HomeAssistantClient) -> set[str]:
     return {str(item["id"]) for item in listed}
 
 
-async def _remove(tools: IntegrationTools, target: str, **kwargs: Any) -> Any:
+async def _remove(tools: IntegrationRemovalTools, target: str, **kwargs: Any) -> Any:
     return await tools.ha_remove_helpers_integrations(
         target=target, confirm=True, **{"wait": False, **kwargs}
     )
 
 
-async def _refusal(tools: IntegrationTools, target: str, **kwargs: Any) -> Any:
+async def _refusal(tools: IntegrationRemovalTools, target: str, **kwargs: Any) -> Any:
     return (await rejected_call_body(_remove(tools, target, **kwargs)))["error"]
 
 
@@ -148,7 +150,7 @@ async def unloadable_helper(
 
 
 async def test_an_entry_id_deletes_that_config_entry(
-    hass: HomeAssistant, tools: IntegrationTools
+    hass: HomeAssistant, tools: IntegrationRemovalTools
 ) -> None:
     entry = MockConfigEntry(domain="utility_meter")
     entry.add_to_hass(hass)
@@ -166,7 +168,7 @@ async def test_an_entry_id_deletes_that_config_entry(
 
 async def test_an_entry_deleted_without_unloading_says_a_restart_is_needed(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     unloadable_helper: tuple[MockConfigEntry, str],
 ) -> None:
     entry, _ = unloadable_helper
@@ -178,7 +180,7 @@ async def test_an_entry_deleted_without_unloading_says_a_restart_is_needed(
 
 
 async def test_an_unknown_entry_id_points_the_caller_at_ha_get_integration(
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
 ) -> None:
     """A typo'd entry_id is reported missing, with where to look it up."""
     error = await _refusal(tools, "ghost_entry")
@@ -189,13 +191,15 @@ async def test_an_unknown_entry_id_points_the_caller_at_ha_get_integration(
 
 
 async def test_a_refused_entry_delete_is_not_reported_as_a_missing_entry(
-    hass: HomeAssistant, tools: IntegrationTools, read_only_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    read_only_client: HomeAssistantClient,
 ) -> None:
     """Core refuses a non-admin's delete; that is not "not found"."""
     entry = MockConfigEntry(domain="utility_meter")
     entry.add_to_hass(hass)
 
-    error = await _refusal(IntegrationTools(read_only_client), entry.entry_id)
+    error = await _refusal(IntegrationRemovalTools(read_only_client), entry.entry_id)
 
     assert error["code"] == "AUTH_INVALID_TOKEN"
     assert hass.config_entries.async_get_entry(entry.entry_id) is not None
@@ -205,7 +209,9 @@ async def test_a_refused_entry_delete_is_not_reported_as_a_missing_entry(
 
 
 async def test_a_disabled_helper_is_deleted_through_its_registry_entry(
-    hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    core_client: HomeAssistantClient,
 ) -> None:
     """#1057: a disabled helper has no state (Core answers its state read
     with 404), yet its registry entry still names what to delete."""
@@ -225,7 +231,7 @@ async def test_a_disabled_helper_is_deleted_through_its_registry_entry(
     ids=["not_found", "invalid_format"],
 )
 async def test_a_helper_in_neither_state_nor_registry_is_reported_missing(
-    tools: IntegrationTools, target: str
+    tools: IntegrationRemovalTools, target: str
 ) -> None:
     """Core answers the registry read with not_found, or invalid_format for an
     id that cannot name an entity; the caller is told to check with ha_search."""
@@ -239,7 +245,7 @@ async def test_a_helper_in_neither_state_nor_registry_is_reported_missing(
 
 async def test_a_refused_state_read_is_not_reported_as_a_missing_helper(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     read_only_client: HomeAssistantClient,
     hass_read_only_user: MockUser,
 ) -> None:
@@ -248,7 +254,7 @@ async def test_a_refused_state_read_is_not_reported_as_a_missing_helper(
     hass_read_only_user.mock_policy({})
 
     error = await _refusal(
-        IntegrationTools(read_only_client),
+        IntegrationRemovalTools(read_only_client),
         f"input_button.blocked_{uuid.uuid4().hex[:8]}",
         helper_type="input_button",
     )
@@ -258,7 +264,7 @@ async def test_a_refused_state_read_is_not_reported_as_a_missing_helper(
 
 async def test_a_disabled_entry_without_a_unique_id_is_not_reported_removed(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
 ) -> None:
@@ -283,7 +289,7 @@ async def test_a_disabled_entry_without_a_unique_id_is_not_reported_removed(
 @pytest.mark.parametrize("disabled", [False, True], ids=["state_present", "disabled"])
 async def test_an_unreadable_registry_entry_is_not_reported_missing(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     disabled: bool,
 ) -> None:
@@ -309,7 +315,7 @@ async def test_an_unreadable_registry_entry_is_not_reported_missing(
 
 
 async def test_an_entity_with_a_state_but_no_registry_entry_is_not_reported_missing(
-    hass: HomeAssistant, tools: IntegrationTools
+    hass: HomeAssistant, tools: IntegrationRemovalTools
 ) -> None:
     """A timer state set through the API has no registry entry; the caller
     learns that, not that the timer is missing."""
@@ -324,14 +330,14 @@ async def test_an_entity_with_a_state_but_no_registry_entry_is_not_reported_miss
 
 async def test_a_delete_core_refuses_is_reported_with_its_reason(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     read_only_client: HomeAssistantClient,
 ) -> None:
     storage_id, entity_id = await _button(hass, core_client)
 
     error = await _refusal(
-        IntegrationTools(read_only_client), entity_id, helper_type="input_button"
+        IntegrationRemovalTools(read_only_client), entity_id, helper_type="input_button"
     )
 
     assert error["code"] == "AUTH_INSUFFICIENT_PERMISSIONS"
@@ -341,7 +347,7 @@ async def test_a_delete_core_refuses_is_reported_with_its_reason(
 
 
 async def test_a_yaml_helper_is_reported_as_not_deletable_here(
-    hass: HomeAssistant, tools: IntegrationTools
+    hass: HomeAssistant, tools: IntegrationRemovalTools
 ) -> None:
     """Core has its registry entry but no stored item, so the delete is not
     found; the caller learns it is a YAML helper."""
@@ -359,7 +365,9 @@ async def test_a_yaml_helper_is_reported_as_not_deletable_here(
 
 
 async def test_a_dropped_registry_read_is_a_connection_error(
-    hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    core_client: HomeAssistantClient,
 ) -> None:
     """No answer to the registry read is not evidence the helper is missing."""
     storage_id, entity_id = await _button(hass, core_client)
@@ -373,7 +381,9 @@ async def test_a_dropped_registry_read_is_a_connection_error(
 
 
 async def test_waiting_for_a_removed_helper_adds_no_warning(
-    hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    core_client: HomeAssistantClient,
 ) -> None:
     _, entity_id = await _button(hass, core_client)
 
@@ -391,7 +401,9 @@ async def test_waiting_for_a_removed_helper_adds_no_warning(
 
 
 async def test_a_helper_still_present_after_the_wait_is_listed(
-    hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    core_client: HomeAssistantClient,
 ) -> None:
     _, entity_id = await _button(hass, core_client)
 
@@ -414,7 +426,7 @@ async def test_a_helper_still_present_after_the_wait_is_listed(
 
 
 async def test_a_flow_helper_missing_from_registry_and_state_is_reported_missing(
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
 ) -> None:
     error = await _refusal(tools, "template.ghost", helper_type="template")
 
@@ -425,7 +437,7 @@ async def test_a_flow_helper_missing_from_registry_and_state_is_reported_missing
 
 
 async def test_a_yaml_flow_helper_is_reported_as_not_storage_based(
-    tools: IntegrationTools, entity_registry: er.EntityRegistry
+    tools: IntegrationRemovalTools, entity_registry: er.EntityRegistry
 ) -> None:
     """A template entity without a config entry is YAML-configured."""
     entity = entity_registry.async_get_or_create(
@@ -439,7 +451,9 @@ async def test_a_yaml_flow_helper_is_reported_as_not_storage_based(
 
 
 async def test_a_helper_type_never_deletes_another_integrations_entry(
-    hass: HomeAssistant, tools: IntegrationTools, entity_registry: er.EntityRegistry
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    entity_registry: er.EntityRegistry,
 ) -> None:
     """group + a Hue light would otherwise remove the whole Hue integration."""
     hue = MockConfigEntry(domain="hue")
@@ -453,7 +467,9 @@ async def test_a_helper_type_never_deletes_another_integrations_entry(
 
 
 async def test_an_entry_removed_meanwhile_is_cores_404_not_a_success(
-    hass: HomeAssistant, tools: IntegrationTools, entity_registry: er.EntityRegistry
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    entity_registry: er.EntityRegistry,
 ) -> None:
     """The entry the registry named is gone when the delete reaches Core."""
     entry, entity_ids = _meter_entry(hass, entity_registry, "peak")
@@ -475,7 +491,7 @@ async def test_an_entry_removed_meanwhile_is_cores_404_not_a_success(
 
 
 async def test_a_flow_helper_deleted_without_unloading_says_a_restart_is_needed(
-    tools: IntegrationTools, unloadable_helper: tuple[MockConfigEntry, str]
+    tools: IntegrationRemovalTools, unloadable_helper: tuple[MockConfigEntry, str]
 ) -> None:
     _, entity_id = unloadable_helper
 
@@ -486,7 +502,9 @@ async def test_a_flow_helper_deleted_without_unloading_says_a_restart_is_needed(
 
 
 async def test_sub_entities_still_present_after_the_wait_are_listed(
-    hass: HomeAssistant, tools: IntegrationTools, entity_registry: er.EntityRegistry
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    entity_registry: er.EntityRegistry,
 ) -> None:
     """utility_meter: one sub-entity is gone, the other outlives the wait."""
     _, (peak, offpeak) = _meter_entry(hass, entity_registry, "peak", "offpeak")

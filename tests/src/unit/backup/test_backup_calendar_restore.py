@@ -24,6 +24,7 @@ from homeassistant.exceptions import HomeAssistantError as CoreHomeAssistantErro
 from pytest_homeassistant.typing import MockHAClientWebSocket, WebSocketGenerator
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.storage import SCHEMA_VERSION
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantClient,
@@ -126,7 +127,7 @@ async def _snapshot(
     (manager.backup_dir / name).write_text(
         yaml.safe_dump(
             {
-                "schema_version": bm.SCHEMA_VERSION,
+                "schema_version": SCHEMA_VERSION,
                 "domain": "calendar_event",
                 "entity_id": f"{target}::{uid}",
                 "config": {"calendar_entity_id": target, **event, **extra},

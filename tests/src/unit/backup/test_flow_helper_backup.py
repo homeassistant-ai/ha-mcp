@@ -25,8 +25,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from ha_mcp import backup_entity_ids
+from ha_mcp import backup_engine, backup_entity_ids
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
@@ -86,7 +87,7 @@ async def _changed_then_restored(
     settings: SimpleNamespace,
     entry: MockConfigEntry,
     **changed: Any,
-) -> tuple[AsyncMock, bm.BackupRestoreError | None]:
+) -> tuple[AsyncMock, BackupRestoreError | None]:
     """Snapshot the meter as an older release did, change ``changed`` in Core,
     restore the snapshot through the options form;
     returns the spy on the options submits and the restore's error."""
@@ -99,7 +100,7 @@ async def _changed_then_restored(
     ) as submitted:
         try:
             await handler.restore(client, entry.entry_id, snapshot)
-        except bm.BackupRestoreError as err:
+        except BackupRestoreError as err:
             return submitted, err
         finally:
             await hass.async_block_till_done()
@@ -193,7 +194,9 @@ async def test_a_failed_read_of_core_helper_flows_is_not_logged_as_no_helper(
         result = await _edit(client, "flow_backup_unlisted")(helper_id="entry-1")
 
     assert result["success"] is True
-    levels = {r.levelno for r in caplog.records if r.name == bm.logger.name}
+    levels = {
+        r.levelno for r in caplog.records if r.name.startswith(backup_engine.__name__)
+    }
     expected = logging.WARNING if list_read == "no-answer" else logging.INFO
     assert levels == {expected}
 
@@ -340,7 +343,7 @@ async def test_entities_renamed_before_a_later_one_fails_are_reported(
     assert len(snapshot["entities"]) == 2
     assert await hass.config_entries.async_remove(entry.entry_id)
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await handler.restore(client, entry.entry_id, snapshot)
     await hass.async_block_till_done()
 

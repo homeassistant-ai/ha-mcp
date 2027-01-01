@@ -377,16 +377,23 @@ class TestToolAnnotations:
         """Tools registered directly on the server must also set openWorldHint.
 
         get_all_tools() only scans src/ha_mcp/tools, so ha_get_skill_guide --
-        registered in server.py via self.mcp.tool(...) -- would otherwise keep
-        the implicit open-world default. Parse server.py's AST and assert every
-        self.mcp.tool(...) registration carries openWorldHint.
+        registered in server_skills.py via self.mcp.tool(...) -- would otherwise
+        keep the implicit open-world default. Parse the server class's modules
+        and assert every self.mcp.tool(...) registration carries openWorldHint.
         """
-        server_py = get_tools_dir().parent / "server.py"
-        tree = ast.parse(server_py.read_text(encoding="utf-8"), filename=str(server_py))
+        package = get_tools_dir().parent
+        statements = [
+            node
+            for name in ("server.py", "server_skills.py")
+            for node in ast.parse(
+                (package / name).read_text(encoding="utf-8"), filename=name
+            ).body
+        ]
 
         registrations = [
             node
-            for node in ast.walk(tree)
+            for statement in statements
+            for node in ast.walk(statement)
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "tool"
@@ -394,7 +401,7 @@ class TestToolAnnotations:
             and node.func.value.attr == "mcp"
         ]
         assert registrations, (
-            "no self.mcp.tool(...) registrations found in server.py -- "
+            "no self.mcp.tool(...) registrations found in the server modules -- "
             "the scanner's shape assumption drifted"
         )
 
@@ -403,7 +410,7 @@ class TestToolAnnotations:
         # rather than "<unknown>".
         constants = {
             target.id: node.value.value
-            for node in tree.body
+            for node in statements
             if isinstance(node, ast.Assign)
             and isinstance(node.value, ast.Constant)
             and isinstance(node.value.value, str)
@@ -435,7 +442,7 @@ class TestToolAnnotations:
 
         assert not missing, (
             f"server-registered tools missing openWorldHint: {missing}. Add it to "
-            "the annotations in the self.mcp.tool(...) call in server.py."
+            "the annotations in the self.mcp.tool(...) call."
         )
 
     def test_search_proxy_tools_have_open_world_hint(self):

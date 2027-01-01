@@ -14,7 +14,7 @@ from .client.exceptions import (
     HomeAssistantConnectionError,
     TemplateRenderTimeout,
 )
-from .client.rest_client import NON_ADMIN_TOKEN_WARNING
+from .client.rest.transport import NON_ADMIN_TOKEN_WARNING
 from .errors import (
     ErrorCode,
     create_auth_error,

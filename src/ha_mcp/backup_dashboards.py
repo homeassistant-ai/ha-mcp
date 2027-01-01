@@ -20,13 +20,13 @@ from typing import Any
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from .backup_ha_io import ws_send
-from .backup_manager import (
+from .backup_engine.errors import (
     _CAPTURE_TRANSIENT_ERRORS,
     BackupRestoreError,
-    DomainHandler,
     InvalidBackupSnapshotError,
 )
+from .backup_engine.handlers import DomainHandler
+from .backup_ha_io import ws_send
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from .tools.dashboard_read_errors import CONFIG_NOT_FOUND_CODE

@@ -295,7 +295,7 @@ async def post_write_entity(
     of ``script.<id>`` and refuses a bare id that names another key, so the
     registry named it as this script's entity.
     """
-    if not (wait or category or activate):
+    if not (wait or category is not None or activate):
         return None
     storage_key = storage_key.removeprefix(f"{domain}.")
     bare_id = (caller_id or storage_key).removeprefix(f"{domain}.")

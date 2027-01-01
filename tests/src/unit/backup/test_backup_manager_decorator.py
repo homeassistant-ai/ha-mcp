@@ -30,6 +30,7 @@ from custom_components.ha_mcp_tools.const import DOMAIN
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.errors import MandatoryBackupError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantError
 from ha_mcp.errors import ErrorCode, create_error_response
 from ha_mcp.tools.auto_backup import (
@@ -345,8 +346,8 @@ def test_a_capture_failure_caused_by_a_missing_entry_is_found_behind_another_cau
         try:
             raise component_error
         except ToolError:
-            raise bm.MandatoryBackupError("capture failed") from RuntimeError("other")
-    except bm.MandatoryBackupError as failure:
+            raise MandatoryBackupError("capture failed") from RuntimeError("other")
+    except MandatoryBackupError as failure:
         assert refusal_behind_capture_failure(failure) is component_error
 
 
@@ -355,7 +356,7 @@ def test_a_structured_error_with_another_code_is_not_unwrapped() -> None:
     unwrapping an unrelated one would hand the caller a remediation that has
     nothing to do with why the write was blocked."""
     unrelated = _structured(ErrorCode.AUTH_INSUFFICIENT_PERMISSIONS, "cannot read")
-    failure = bm.MandatoryBackupError("could not read the current state")
+    failure = MandatoryBackupError("could not read the current state")
     failure.__cause__ = unrelated
 
     assert refusal_behind_capture_failure(failure) is None
@@ -363,7 +364,7 @@ def test_a_structured_error_with_another_code_is_not_unwrapped() -> None:
 
 def test_a_plain_text_tool_error_in_the_chain_is_tolerated() -> None:
     """Not every ToolError carries a JSON body."""
-    failure = bm.MandatoryBackupError("could not read the current state")
+    failure = MandatoryBackupError("could not read the current state")
     failure.__cause__ = ToolError("something went wrong")
 
     assert refusal_behind_capture_failure(failure) is None

@@ -31,15 +31,12 @@ from homeassistant.util.json import json_loads
 from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .frontend_build import unreadable
-from .page_host import HostedPage, kept_page, nothing_asked
+from .page_host import HostedPage, PageReader, nothing_asked, shared_page
 
 if TYPE_CHECKING:
     from .frontend_build import FrontendBuild
 
 _DIALOG = "src/panels/config/logs/dialog-system-log-detail.ts"
-# The dialog's page loads at the first read and is kept; a log read does not wait
-# for it longer than this, and the next one finds it loaded.
-_ATTRIBUTION_SECONDS = 10
 _SHOWN = {"states": {}, "config": {"components": []}, "language": "en"}
 
 
@@ -53,19 +50,15 @@ def _sample() -> dict[str, Any]:
     return system_log.LogEntry(record, re.compile("")).to_dict()
 
 
-class _LogDialog(HostedPage):
+class _LogDialog(PageReader):
     """The Logs page's dialog for one entry."""
 
-    def __init__(self, build: FrontendBuild) -> None:
-        super().__init__(build, _DIALOG)
+    def __init__(self, page: HostedPage) -> None:
+        super().__init__(page, _DIALOG)
         self._asked: list[str] = []
-        try:
-            # A dialog that does not ask for this one's manifest names none.
-            if self.integrations([_sample()]) != ["system_log"]:
-                raise unreadable(_DIALOG)
-        except BaseException:
-            self.close()
-            raise
+        # A dialog that does not ask for this one's manifest names none.
+        if self.integrations([_sample()]) != ["system_log"]:
+            raise unreadable(_DIALOG)
 
     def _manifest_asked(self, sent: str) -> str:
         message = json_loads(sent)
@@ -76,12 +69,12 @@ class _LogDialog(HostedPage):
 
     def integrations(self, rows: list[dict[str, Any]]) -> list[str | None]:
         """The integration whose manifest the dialog asks for with each row."""
-        self.show("dialog-system-log-detail", _SHOWN, self._manifest_asked)
+        self.page.show("dialog-system-log-detail", _SHOWN, self._manifest_asked)
         named: list[str | None] = []
         for row in rows:
             self._asked.clear()
-            self.call("__showAsDialog", {"item": row})
-            self.settle()
+            self.page.call("__showAsDialog", {"item": row})
+            self.page.settle()
             named.append(self._asked[0] if self._asked else None)
         return named
 
@@ -98,8 +91,10 @@ def _package_domains(names: Iterable[str]) -> set[str]:
 
 def _attribute(build: FrontendBuild, rows: list[dict[str, Any]]) -> list[str | None]:
     """The integration the frontend's Logs page names for each row."""
-    return kept_page(build, _LogDialog).use(
-        time.monotonic() + _ATTRIBUTION_SECONDS, lambda page: page.integrations(rows)
+    return shared_page(build).use(
+        _LogDialog,
+        time.monotonic() + cd.CARD_WORK_SECONDS,
+        lambda dialog: dialog.integrations(rows),
     )
 
 
@@ -109,12 +104,12 @@ async def _frontend_domains(
     """The frontend's integration for each row, or why it cannot name them now.
 
     Logs are read when Core has just started, which is when the frontend's code
-    is still being indexed, so this does not wait for the index, and waits at
-    most ``_ATTRIBUTION_SECONDS`` for the dialog.
+    is still being indexed, so this does not wait for the index, only for the
+    dialog: for its page to load, and for a search that is using it.
     """
     try:
         build = await cd.async_frontend_build(hass, timeout=0)
-        async with asyncio.timeout(_ATTRIBUTION_SECONDS):
+        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
             return await hass.async_add_executor_job(_attribute, build, rows), None
     except TimeoutError:
         reason = "The installed frontend's Logs page is still being read"

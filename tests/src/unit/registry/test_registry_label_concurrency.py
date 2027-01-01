@@ -37,11 +37,9 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_entity_ids
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
-from ha_mcp.backup_manager import (
-    BackupRestoreError,
-    DomainHandler,
-    get_backup_manager,
-)
+from ha_mcp.backup_engine.errors import BackupRestoreError
+from ha_mcp.backup_engine.handlers import DomainHandler
+from ha_mcp.backup_manager import get_backup_manager
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,

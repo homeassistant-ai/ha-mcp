@@ -48,6 +48,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnecti
 from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import config_entry_backup
 from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 _PLAIN = "plain_hub"
 
@@ -65,7 +66,7 @@ class World:
     hass: HomeAssistant
     client: HomeAssistantClient
     manager: bm.BackupManager
-    tools: IntegrationTools
+    tools: IntegrationRemovalTools
     mutations: list[Mutation] = field(default_factory=list)
     # Entries are recorded only once the test's own setup is done.
     watching: bool = False
@@ -100,7 +101,9 @@ async def world(
     reset_global_settings()
     assert await async_setup_component(hass, "config", {})
     manager = bm.get_backup_manager(flow_step_client, get_global_settings())
-    world = World(hass, flow_step_client, manager, IntegrationTools(flow_step_client))
+    world = World(
+        hass, flow_step_client, manager, IntegrationRemovalTools(flow_step_client)
+    )
     seen: set[str] = set()
 
     @callback
@@ -210,7 +213,7 @@ async def _mutate(world: World, entry_id: str, operation: str) -> dict[str, Any]
     """Edit the entry's options, or delete it, through the generic tools."""
     world.watching = True
     if operation == "options":
-        return await world.tools.ha_set_integration(
+        return await IntegrationTools(world.client).ha_set_integration(
             entry_id=entry_id, config={"state": "{{ 99 }}"}
         )
     return await world.tools.ha_remove_helpers_integrations(
@@ -254,7 +257,7 @@ async def test_generic_mutation_of_any_flow_helper_captures_its_options(
     original = dict(entry.options)
     world.watching = True
     if operation == "options":
-        result = await world.tools.ha_set_integration(
+        result = await IntegrationTools(world.client).ha_set_integration(
             entry_id=entry.entry_id, config={"entity_ids": ["sensor.a"]}
         )
     else:
@@ -338,7 +341,7 @@ async def test_template_enable_disable_keeps_integration_backup(
     with patch.object(
         world.client, "get_config_entry", wraps=world.client.get_config_entry
     ) as get_entry:
-        result = await world.tools.ha_set_integration(
+        result = await IntegrationTools(world.client).ha_set_integration(
             entry_id=entry.entry_id, enabled=enabled
         )
 
@@ -363,7 +366,7 @@ async def test_other_integration_mutations_keep_existing_backup(
     original = dict(plain_entry.options)
     world.watching = True
     if operation == "options":
-        result = await world.tools.ha_set_integration(
+        result = await IntegrationTools(world.client).ha_set_integration(
             entry_id=plain_entry.entry_id, config={"host": "b"}
         )
     else:

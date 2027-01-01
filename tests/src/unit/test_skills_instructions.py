@@ -393,7 +393,7 @@ class TestSkillToolMandatoryPinning:
     """
 
     def test_default_pinned_tools_includes_skill_guide(self):
-        from ha_mcp.server import SKILL_TOOL_NAME
+        from ha_mcp.server_tool_text import SKILL_TOOL_NAME
         from ha_mcp.transforms import DEFAULT_PINNED_TOOLS
 
         assert SKILL_TOOL_NAME in DEFAULT_PINNED_TOOLS
@@ -403,7 +403,7 @@ class TestSkillToolMandatoryPinning:
         best-practices mode is configured on (parent AND child flags) —
         it is the sole publisher of the strict-mode acknowledgment key.
         With strict mode off, local-skills users may disable the tool."""
-        from ha_mcp.server import SKILL_TOOL_NAME
+        from ha_mcp.server_tool_text import SKILL_TOOL_NAME
         from ha_mcp.settings_ui import (
             BPS_MANDATORY_TOOLS,
             MANDATORY_TOOLS,
@@ -426,7 +426,7 @@ class TestSkillToolMandatoryPinning:
 
     def test_tool_name_fits_cloudflare_cap(self):
         """#1121: Cloudflare MCP portal rejects tool names > 40 chars."""
-        from ha_mcp.server import SKILL_TOOL_NAME
+        from ha_mcp.server_tool_text import SKILL_TOOL_NAME
 
         assert len(SKILL_TOOL_NAME) <= 40
 

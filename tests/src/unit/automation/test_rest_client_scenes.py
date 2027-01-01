@@ -16,14 +16,16 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from ha_mcp.client.exceptions import SceneIdNotAnEntityError
+from ha_mcp.client.rest.scenes import (
+    SceneResolution,
+    SceneStorageConfigNotFoundError,
+)
 from ha_mcp.client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantClient,
     HomeAssistantCommandError,
     HomeAssistantConnectionError,
-    SceneIdNotAnEntityError,
-    SceneResolution,
-    SceneStorageConfigNotFoundError,
 )
 
 from .._command_faults import dropped_on, pooled_socket, registry_lookup_failing

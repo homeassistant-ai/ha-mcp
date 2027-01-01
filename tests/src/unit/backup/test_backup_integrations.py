@@ -42,6 +42,7 @@ from pytest_homeassistant.common import (
 
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.backup_integrations import fetch_integration, restore_integration
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
@@ -199,7 +200,7 @@ async def test_restoring_a_deleted_entry_is_refused_and_changes_nothing(
     hass: HomeAssistant, core_client: HomeAssistantClient, planes: _Planes
 ) -> None:
     other = _entry(hass, ConfigEntryDisabler.USER)
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await restore_integration(
             core_client, "e1", {"domain": "otp", "disabled_by": None}
         )
@@ -228,7 +229,7 @@ async def test_a_snapshot_taken_before_options_were_kept_reports_them_not_restor
 ) -> None:
     """The enabled state is still put back; the options are reported."""
     entry = _entry(hass, current)
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await restore_integration(
             core_client, entry.entry_id, {"domain": _DOMAIN, "disabled_by": snapshot}
         )
@@ -631,7 +632,7 @@ async def test_restore_whose_options_cannot_be_verified_reports_it(
 ) -> None:
     entry = _entry(hass, options={"int": 42}, scenario=scenario)
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await _restore(component_core_client, entry, options={"int": 11})
 
     assert exc_info.value.outcome["apply_status"] == "applied"
@@ -664,7 +665,7 @@ async def test_a_form_left_unmarked_is_submitted_and_judged_by_its_readback(
     instead of refusing the whole restore."""
     entry = _entry(hass, options={"int": 42, **stored}, scenario="unmarked")
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await _restore(component_core_client, entry, options={"int": 11, **saved})
 
     assert exc_info.value.outcome["apply_status"] == "applied"
@@ -677,7 +678,7 @@ async def test_snapshot_options_are_not_restored_over_options_it_cannot_read(
 ) -> None:
     entry = _entry(hass)
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await restore_integration(
             core_client,
             entry.entry_id,
@@ -697,7 +698,7 @@ async def test_restoring_a_deleted_entry_read_through_the_component_is_refused(
 ) -> None:
     other = _entry(hass, ConfigEntryDisabler.USER)
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await restore_integration(
             component_core_client,
             "e1",
@@ -777,7 +778,7 @@ async def test_snapshot_options_that_cannot_be_put_back_are_reported_not_restore
 ) -> None:
     entry = _entry(hass, current, options={"int": 42})
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await _restore(component_core_client, entry, disabled_by, **snapshot)
 
     assert exc_info.value.outcome["verification_status"] == verification
@@ -829,7 +830,7 @@ async def test_a_failed_options_flow_says_whether_the_entry_was_enabled_first(
 ) -> None:
     entry = _entry(hass, current, options={"int": 42}, scenario=scenario)
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await _restore(component_core_client, entry, options={"int": 11})
 
     outcome, enabled = exc_info.value.outcome, current is not None
@@ -874,7 +875,7 @@ async def test_snapshot_options_that_are_not_an_object_are_refused_before_any_wr
 ) -> None:
     entry = _entry(hass, ConfigEntryDisabler.USER, options={"int": 42})
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await _restore(component_core_client, entry, options=options)
 
     assert exc_info.value.outcome["reason"] == "invalid_snapshot"
@@ -894,7 +895,7 @@ async def test_options_core_finds_equal_are_reported_as_not_matching(
     sent and says its result does not match, never that it matched."""
     entry = _entry(hass, options={"flag": 0})
 
-    with pytest.raises(bm.BackupRestoreError) as exc_info:
+    with pytest.raises(BackupRestoreError) as exc_info:
         await _restore(component_core_client, entry, options={"flag": False})
 
     assert "options_flow" in _types(received)

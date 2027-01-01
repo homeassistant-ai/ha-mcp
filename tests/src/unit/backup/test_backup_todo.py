@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.backup_todo import (
     TodoListNotLoaded,
     current_key,
@@ -326,7 +327,7 @@ async def test_restoring_to_a_list_that_is_gone_says_so(
     core_client: HomeAssistantClient,
 ) -> None:
     snapshot = {"todo_entity_id": "todo.gone", "uid": "1", "summary": "x"}
-    with pytest.raises(bm.BackupRestoreError, match="no longer exists") as refused:
+    with pytest.raises(BackupRestoreError, match="no longer exists") as refused:
         await restore_todo_item(core_client, "todo.gone::x", snapshot)
     assert refused.value.outcome["apply_status"] == "not_applied"
     assert refused.value.outcome["reason"] == "entity_not_found"
@@ -341,7 +342,7 @@ async def test_an_unavailable_list_is_refused_before_anything_is_written(
     plain_list.async_write_ha_state()
     sent = watch_services(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="unavailable") as refused:
+    with pytest.raises(BackupRestoreError, match="unavailable") as refused:
         await restore_todo_item(core_client, f"{LIST}::Pay", snapshot)
 
     assert refused.value.outcome["apply_status"] == "not_applied"
@@ -373,9 +374,9 @@ async def test_an_unloaded_list_is_refused_as_not_applied(
     assert await hass.config_entries.async_unload(tasks.entry_id)
     sent = watch_services(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="unavailable") as refused:
+    with pytest.raises(BackupRestoreError, match="unavailable") as refused:
         await restore_todo_item(core_client, f"{LIST}::Pay", snapshot)
-    with pytest.raises(bm.BackupRestoreError) as safety:
+    with pytest.raises(BackupRestoreError) as safety:
         await safety_target(core_client, f"{LIST}::Pay", snapshot)
 
     for error in (refused.value, safety.value):
@@ -393,10 +394,10 @@ async def test_a_list_with_a_state_but_no_entity_is_refused_as_not_applied(
     sent = watch_services(hass)
 
     with pytest.raises(
-        bm.BackupRestoreError, match="has not loaded the todo list"
+        BackupRestoreError, match="has not loaded the todo list"
     ) as refused:
         await restore_todo_item(core_client, "todo.legacy::Pay", snapshot)
-    with pytest.raises(bm.BackupRestoreError) as safety:
+    with pytest.raises(BackupRestoreError) as safety:
         await safety_target(core_client, "todo.legacy::Pay", snapshot)
 
     for error in (refused.value, safety.value):
@@ -478,7 +479,7 @@ async def test_an_item_named_like_the_uid_blocks_the_restore(
     await move_to_top(hass, await add_item(hass, pay))
     sent = watch_services(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="nothing was restored") as refused:
+    with pytest.raises(BackupRestoreError, match="nothing was restored") as refused:
         await restore_todo_item(core_client, f"{LIST}::Pay", snapshot)
 
     assert refused.value.outcome["apply_status"] == "not_applied"

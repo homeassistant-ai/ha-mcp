@@ -17,13 +17,16 @@ from typing import Any
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
 from .backup_diff import _TEXT_KIND
+from .backup_engine.handlers import (
+    DomainHandler,
+    LegacyStore,
+)
 from .backup_files import (
     fetch_file,
     fetch_file_as_stored,
     file_read_error_code,
     files_write_guard,
 )
-from .backup_manager import DomainHandler, LegacyStore
 from .client.rest_client import HomeAssistantError
 from .config import get_global_settings
 from .tools.config_write_helpers import add_repair_issues

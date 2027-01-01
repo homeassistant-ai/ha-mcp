@@ -11,9 +11,12 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from ._vendor.websockets.exceptions import WebSocketException
+from .backup_engine.errors import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupRestoreError,
+)
 from .backup_flow_restore import log_flow_failure
 from .backup_ha_io import check_entity_collision, entity_registry_rows, ws_send
-from .backup_manager import _CAPTURE_TRANSIENT_ERRORS, BackupRestoreError
 from .client.rest_client import HomeAssistantError
 from .utils.registry_update_lock import registry_update_lock, registry_update_locks
 

@@ -34,11 +34,11 @@ from typing import Any, NoReturn
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..backup_manager import (
+from ..backup_engine.errors import (
     _CAPTURE_TRANSIENT_ERRORS,
     MandatoryBackupError,
-    get_backup_manager,
 )
+from ..backup_manager import get_backup_manager
 from ..client.rest_client import HomeAssistantAuthError
 from ..config import get_global_settings
 from ..errors import TOOL_ERROR_LOG_LEVEL, ErrorCode, create_error_response

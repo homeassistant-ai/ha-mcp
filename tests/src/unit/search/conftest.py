@@ -8,22 +8,23 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from custom_components.ha_mcp_tools import card_runtime
-from custom_components.ha_mcp_tools.overview_insights import InsightRules
-from custom_components.ha_mcp_tools.page_host import kept_page
+from custom_components.ha_mcp_tools import card_runtime, runtime_holders
+from custom_components.ha_mcp_tools.page_host import shared_page
+from custom_components.ha_mcp_tools.search_page import SearchPage
 
 from .._card_definitions_core import cd, real_definitions
 
 
 @pytest.fixture(scope="session")
 def search_definitions() -> cd.CardDefinitions:
-    """Made before the test starts, with its search page and the overview's
-    rules, so their engines' threads outlive the test."""
+    """Made before the test starts, with its page, so that the engine's thread
+    outlives the test."""
     definitions = real_definitions()
-    definitions.search.use(time.monotonic() + 60, lambda _page: None)
-    kept_page(definitions, InsightRules).use(time.monotonic() + 60, lambda _page: None)
-    # Each test has its own Core, and the first to stop would end these engines.
+    shared_page(definitions).use(SearchPage, time.monotonic() + 60, lambda _page: None)
+    # Each test has its own Core, and the first to stop, or to unload an entry,
+    # would end these engines.
     card_runtime.live_threads.clear()
+    runtime_holders.live_holders.clear()
     return definitions
 
 

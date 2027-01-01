@@ -24,7 +24,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.server import HomeAssistantSmartMCPServer
 from ha_mcp.settings_ui import build_settings_handlers
 from ha_mcp.tools.component_api import raise_component_outdated
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from ._backup_core import manage_backup, place_snapshot
 from ._config_dir_yaml import write_config_files
@@ -93,7 +93,7 @@ async def tag_ids(client: HomeAssistantClient) -> list[str]:
 async def remove_tag(
     client: HomeAssistantClient, target: str, *, wait: bool = False
 ) -> dict[str, Any]:
-    result: dict[str, Any] = await IntegrationTools(
+    result: dict[str, Any] = await IntegrationRemovalTools(
         client
     ).ha_remove_helpers_integrations(
         target=target, helper_type="tag", confirm=True, wait=wait

@@ -22,8 +22,9 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.json import json_loads
 
 from .. import card_definitions as cd
-from ..page_host import core_answers
+from ..page_host import core_answers, shared_page
 from ..search_locations import related
+from ..search_page import SearchPage
 from .registry import _all_device_entries, _RegistryView, _state_json
 from .search_filters import page_filters
 
@@ -124,8 +125,8 @@ async def group_members(
             await _in_frontend(
                 hass,
                 deadline,
-                lambda build: build.search.use(
-                    deadline, lambda page: page.members(items, deadline)
+                lambda build: shared_page(build).use(
+                    SearchPage, deadline, lambda page: page.members(items, deadline)
                 ),
             ),
             strict=True,
@@ -200,8 +201,10 @@ async def filter_entities(
         statuses, listed = await _in_frontend(
             hass,
             deadline,
-            lambda build: build.search.use(
-                deadline, lambda page: page.filter(shown, chosen, answers, deadline)
+            lambda build: shared_page(build).use(
+                SearchPage,
+                deadline,
+                lambda page: page.filter(shown, chosen, answers, deadline),
             ),
         )
     finally:
@@ -240,7 +243,8 @@ async def find_entities(
             found = await _in_frontend(
                 hass,
                 deadline,
-                lambda build: build.search.use(
+                lambda build: shared_page(build).use(
+                    SearchPage,
                     deadline,
                     lambda page: page.find(shown, titles, answers, query, deadline),
                 ),

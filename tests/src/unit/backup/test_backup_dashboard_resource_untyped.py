@@ -12,6 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
@@ -55,7 +56,7 @@ async def test_restore_of_a_deleted_untyped_resource_is_refused_with_a_fix(
             autospec=True,
             wraps=HomeAssistantWebSocketClient.send_command,
         ) as spy,
-        pytest.raises(bm.BackupRestoreError) as excinfo,
+        pytest.raises(BackupRestoreError) as excinfo,
     ):
         await manager.restore_snapshot(path.name)
 

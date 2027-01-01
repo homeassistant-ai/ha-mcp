@@ -38,10 +38,8 @@ from pytest_homeassistant.common import (
 
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.diagnostics_helpers import fetch_integration_diagnostics
-from ha_mcp.tools.tools_integrations import (
-    IntegrationTools,
-    fetch_entry_options_with_status,
-)
+from ha_mcp.tools.integration_entry_detail import fetch_entry_options_with_status
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._mock_flow_integration import (
     mock_flow_integration,

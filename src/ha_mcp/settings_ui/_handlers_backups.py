@@ -26,7 +26,7 @@ from starlette.responses import JSONResponse
 from .. import backup_manager
 from .._vendor.fastmcp.exceptions import ToolError
 from .._version import is_running_in_addon
-from ..backup_manager import (
+from ..backup_engine.errors import (
     _CAPTURE_TRANSIENT_ERRORS,
     BackupReadError,
     BackupRestoreError,
@@ -311,16 +311,14 @@ async def _delete_backups_bulk(
     if mgr is None:
         return _bad_request("Backup manager unavailable")
     params = request.query_params
+    domain = params.get("domain") or None
+    entity_id = params.get("entity_id") or None
     older = params.get("older_than_days")
     try:
         older_int = int(older) if older is not None else None
     except ValueError:
         return _bad_request("'older_than_days' must be an integer")
-    if (
-        params.get("domain") is None
-        and params.get("entity_id") is None
-        and older_int is None
-    ):
+    if domain is None and entity_id is None and older_int is None:
         return _bad_request(
             "Bulk delete requires at least one filter "
             "(domain, entity_id, older_than_days)"
@@ -328,8 +326,8 @@ async def _delete_backups_bulk(
     try:
         bulk = await asyncio.to_thread(
             mgr.delete_bulk,
-            domain=params.get("domain") or None,
-            entity_id=params.get("entity_id") or None,
+            domain=domain,
+            entity_id=entity_id,
             older_than_days=older_int,
         )
     except ValueError as err:

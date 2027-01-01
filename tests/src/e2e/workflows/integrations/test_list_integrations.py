@@ -514,7 +514,7 @@ class TestGetIntegrationNegativeInputs:
     than errors — that is A4-style behavior. The entry_id branch goes through
     a distinct error path and was previously untested.
 
-    Methodology: source-verified against tools_integrations.py. When
+    Methodology: source-verified against integration_entry_detail.py. When
     _get_single_entry encounters a 404 from the underlying REST/WebSocket
     call, raise_tool_error is invoked with ErrorCode.RESOURCE_NOT_FOUND and
     the message "Config entry not found: ...".
@@ -525,7 +525,7 @@ class TestGetIntegrationNegativeInputs:
         Test: ha_get_integration(entry_id="<nonexistent>") returns a
         structured error with code RESOURCE_NOT_FOUND, not success=True.
 
-        Source path: tools_integrations.py — _get_single_entry catches a
+        Source path: integration_entry_detail.py — _get_single_entry catches a
         404/not-found exception and raises RESOURCE_NOT_FOUND.
         """
         data = await safe_call_tool(

@@ -22,6 +22,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.backup_todo import fetch_todo_item, restore_todo_item
 from ha_mcp.client.rest_client import (
     HomeAssistantAuthError,
@@ -153,7 +154,7 @@ async def test_a_refusal_is_reported_as_not_applied(
     await move_to_top(hass, await add_item(hass, uid))
     sent = watch_services(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="Another item") as refused:
+    with pytest.raises(BackupRestoreError, match="Another item") as refused:
         await restore_todo_item(component_core_client, f"{LIST}::Pay", snapshot)
 
     assert refused.value.outcome["apply_status"] == "not_applied"
@@ -178,7 +179,7 @@ async def test_a_re_added_item_the_component_cannot_tell_apart_is_reported_as_ad
     with pytest.raises(HomeAssistantError, match="Re-added 'Pay'") as added:
         await restore_todo_item(component_core_client, f"{LIST}::Pay", snapshot)
 
-    assert not isinstance(added.value, bm.BackupRestoreError)
+    assert not isinstance(added.value, BackupRestoreError)
     assert [service for service, _ in sent()] == ["add_item"]
 
 
@@ -196,7 +197,7 @@ async def test_a_write_without_an_answer_is_no_refusal(
         with pytest.raises(HomeAssistantError) as lost:
             await restore_todo_item(component_core_client, f"{LIST}::Pay", snapshot)
 
-    assert not isinstance(lost.value, bm.BackupRestoreError)
+    assert not isinstance(lost.value, BackupRestoreError)
 
 
 # -- a list Core has not loaded ---------------------------------------------

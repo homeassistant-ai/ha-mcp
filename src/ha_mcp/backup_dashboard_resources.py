@@ -12,8 +12,9 @@ from __future__ import annotations
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
+from .backup_engine.errors import BackupRestoreError
+from .backup_engine.handlers import DomainHandler
 from .backup_ha_io import require_list, ws_send
-from .backup_manager import BackupRestoreError, DomainHandler
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError
 from .tools.resource_patch import resource_write_lock

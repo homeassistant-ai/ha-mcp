@@ -350,6 +350,7 @@ The stable architectural map is:
 ```text
 src/ha_mcp/
 ├── server.py                    FastMCP server and lifecycle
+├── server_skills.py             Skill resources and the ha_get_skill_guide tool
 ├── server_instructions.py       Initialize instructions: skills, notices, owner text
 ├── __main__.py                  CLI and transport entrypoints
 ├── config.py                    Settings singleton, embedded connection, re-exports
@@ -359,7 +360,10 @@ src/ha_mcp/
 ├── config_overrides.py          Feature-flag and advanced override loader
 ├── config_backup.py             Auto-backup override loader
 ├── errors.py                    Structured error contract
+├── backup_manager.py            BackupManager and its per-client singleton
+├── backup_engine/               Capture, storage and restore parts of BackupManager
 ├── client/                      REST and WebSocket clients
+│   └── rest/                    Parts of HomeAssistantClient, one per API area
 ├── auth/                        OAuth provider and consent UI
 ├── tools/
 │   ├── registry.py              Lazy tool discovery

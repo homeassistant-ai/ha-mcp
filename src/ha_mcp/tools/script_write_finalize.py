@@ -2,10 +2,8 @@
 
 from typing import Any
 
-from ..utils.config_hash import compute_config_hash
-from .config_write_helpers import apply_entity_category
+from .config_write_helpers import apply_entity_category, read_back_hash
 from .entity_registration import post_write_entity
-from .helpers import read_or_warn
 from .ws_waiters import verify_entity_registered
 
 
@@ -19,19 +17,11 @@ async def finalize_script_write(
 ) -> None:
     """Hash the config Core stored (read by key: no registry read), then
     resolve, wait, and apply a category; a failed read only adds a warning."""
-    warnings: list[str] = result.pop("warnings", [])
-    readback = await read_or_warn(
-        client.get_script_config(script_id, result["script_id"]),
-        None,
-        warnings,
-        "the saved script",
-        after_write=True,
-    )
-    if readback is not None:
-        result["config_hash"] = compute_config_hash(readback["config"])
-    if warnings:
-        result["warnings"] = warnings
-    if not wait and not category:
+    read = client.get_script_config(script_id, result["script_id"])
+    config_hash = await read_back_hash(read, result, "the saved script")
+    if config_hash is not None:
+        result["config_hash"] = config_hash
+    if not wait and category is None:
         return
     storage_key = result.get("script_id") or resolved_key or script_id
     entity_id = await post_write_entity(
@@ -47,5 +37,5 @@ async def finalize_script_write(
         result["entity_id"] = entity_id
     if wait and entity_id:
         await verify_entity_registered(client, entity_id, result)
-    if category and entity_id:
+    if category is not None and entity_id:
         await apply_entity_category(client, entity_id, category, "script", result)

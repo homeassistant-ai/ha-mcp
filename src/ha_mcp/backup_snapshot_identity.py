@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from typing import Any
 
 _SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._-]")
 _DIGEST_STEM_RE = re.compile(r"[A-Za-z0-9._-]+-[0-9a-f]{8}")
@@ -109,3 +110,9 @@ def might_name_multiple_stems(identity: str) -> bool:
         len(identity) >= _MAX_ENTITY_STEM_LENGTH
         and _DIGEST_STEM_RE.fullmatch(identity) is not None
     )
+
+
+def config_id(config: Any) -> str | None:
+    """The ``id`` Core stores the automation or scene of a snapshot under."""
+    key = config.get("id") if isinstance(config, dict) else None
+    return key if isinstance(key, str) and key else None

@@ -225,6 +225,12 @@ class Settings(BaseSettings):
         bool, Setting(surface="advanced", section="operations")
     ] = Field(False, alias="HAMCP_HACS_REFRESH_AFTER_UPDATE")
 
+    # Off: a dashboard save skips the component's card check, which can take up
+    # to 256 MB for its page while it runs.
+    dashboard_card_check: Annotated[
+        bool, Setting(surface="advanced", section="operations")
+    ] = Field(True, alias="HAMCP_DASHBOARD_CARD_CHECK")
+
     # Optional process-wide outer tool-call concurrency. Zero preserves the
     # existing unlimited behavior; constrained installs can opt into queuing.
     ha_tool_concurrency: Annotated[
@@ -723,7 +729,7 @@ class Settings(BaseSettings):
 
     # Backup directory override. Empty ("") resolves at runtime to a
     # deployment-mode default: ``/data/ha_mcp_backups`` in the add-on,
-    # otherwise ``<data dir>/backups`` (see ``backup_manager.resolve_default_dir``).
+    # otherwise ``<data dir>/backups`` (see ``backup_engine.storage.resolve_default_dir``).
     auto_backup_dir: Annotated[str, Setting(surface="backup")] = Field(
         "", alias="HAMCP_BACKUP_DIR"
     )
