@@ -367,6 +367,24 @@ async def core_answers(
     return CoreAnswers(hass, user, unasked)
 
 
+async def core_command(
+    hass: HomeAssistant, context: Context, message: dict[str, Any]
+) -> Any:
+    """Core's result for one WebSocket command, sent as the user of ``context``
+    without a page; its refusal raises with the command and Core's message."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    answers = await core_answers(hass, context)
+    try:
+        sent = await hass.async_add_executor_job(answers, json_dumps(message))
+    finally:
+        answers.close()
+    reply = cast("dict[str, Any]", json_loads(sent))
+    if "error" in reply:
+        raise HomeAssistantError(f"{message['type']}: {reply['error']['message']}")
+    return reply["result"]
+
+
 class HostedPage(FrontendPage):
     """Pages of the frontend, by their source files; one is shown at a time."""
 

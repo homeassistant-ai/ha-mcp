@@ -1,7 +1,7 @@
 """ha_set_entity leaves every check to Core and the UI: Core 2026.12's refusal
 of an unknown area reaches the caller; with the component Core's own settings
-tool writes a sensor's options and the installed frontend's entity settings judge
-the others; an option nothing judges is read back from what the entity shows.
+tool writes a sensor's options and the choices Core gives the UI's entity settings
+judge the others; an option nothing judges is read back from what the entity shows.
 Everything runs on a real ``hass``.
 """
 
@@ -14,13 +14,10 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.components.weather import WeatherEntity
 from homeassistant.const import UnitOfTemperature
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar
-from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant.common import MockConfigEntry, setup_test_component_platform
+from pytest_homeassistant.common import setup_test_component_platform
 
-from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
@@ -89,13 +86,6 @@ class _Weather(WeatherEntity):
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
 
 
-@pytest.fixture(autouse=True)
-async def frontend_integration(hass: HomeAssistant) -> None:
-    """The frontend integration every installation has: the entity settings
-    editor asks it for its icons."""
-    assert await async_setup_component(hass, "frontend", {})
-
-
 @pytest.fixture
 async def targets(hass: HomeAssistant) -> None:
     """``number.target``, ``sensor.target`` and ``weather.target``, in °C."""
@@ -154,31 +144,13 @@ async def test_without_the_component_a_unit_not_used_is_named_with_the_one_shown
         ("weather", {"wind_unit": "mph"}, "have no 'wind_unit'"),
     ],
 )
-@pytest.mark.parametrize("placed", ["alone", "device", "device-area", "own-area"])
 async def test_what_the_ui_does_not_offer_is_refused_unwritten(
-    hass: HomeAssistant,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     domain: str,
     options: dict[str, Any],
     offered: str,
-    placed: str,
 ) -> None:
-    """The UI's editor also reads the entity's device and area."""
-    kitchen = ar.async_get(hass).async_create("Kitchen").id
-    if placed != "alone":
-        entry = MockConfigEntry(domain="test")
-        entry.add_to_hass(hass)
-        device = dr.async_get(hass).async_get_or_create(
-            config_entry_id=entry.entry_id, identifiers={("test", "d")}, name="Box"
-        )
-        if placed == "device-area":
-            dr.async_get(hass).async_update_device(device.id, area_id=kitchen)
-        entity_registry.async_update_entity(
-            f"{domain}.target",
-            device_id=device.id,
-            area_id=kitchen if placed == "own-area" else None,
-        )
     before = _options(entity_registry, f"{domain}.target")
 
     body = await rejected_call_body(
@@ -260,27 +232,12 @@ async def test_null_clears_a_sensor_option_and_one_cores_tool_does_not_know(
 
 @pytest.mark.usefixtures("targets")
 @pytest.mark.parametrize("core_client", ["component"], indirect=True)
-@pytest.mark.parametrize(
-    ("fault", "named"),
-    [
-        ("no-editor", "entity-registry-settings-editor.ts"),
-        ("no-units", "device_class_convertible_units"),
-    ],
-    ids=["no-editor", "no-units"],
-)
-async def test_a_check_the_ui_could_not_make_writes_nothing(
+async def test_a_check_core_gave_no_units_for_writes_nothing(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
-    monkeypatch: pytest.MonkeyPatch,
-    fault: str,
-    named: str,
 ) -> None:
-    """A frontend whose editor does not open, and Core not answering its units."""
-    if fault == "no-editor":
-        monkeypatch.setattr(FrontendBuild, "module_at", lambda _build, _source: None)
-    else:
-        remove_commands(hass, "number/device_class_convertible_units")
+    remove_commands(hass, "number/device_class_convertible_units")
     before = entity_registry.async_get("number.target")
 
     body = await rejected_call_body(
@@ -291,7 +248,7 @@ async def test_a_check_the_ui_could_not_make_writes_nothing(
         )
     )
 
-    assert named in body["error"]["message"]
+    assert "device_class_convertible_units" in body["error"]["message"]
     assert entity_registry.async_get("number.target") == before
 
 
@@ -555,6 +512,33 @@ async def test_an_option_the_state_does_not_show_is_named_as_not_checked(
 
     assert result["options_not_checked"] == {d: list(v) for d, v in options.items()}
     assert "options_not_applied" not in result
+
+
+class _OwnUnit(NumberEntity):
+    _attr_unique_id = "own_unit"
+    _attr_name = "Own unit"
+    _attr_device_class = NumberDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = "bananas"
+    _attr_native_value = 20
+
+
+@pytest.mark.parametrize("core_client", ["component"], indirect=True)
+async def test_a_number_in_a_unit_core_does_not_convert_is_offered_none(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """The UI's entity settings show no unit choice for it, so none is refused:
+    the unit is stored and read back as not applied."""
+    setup_test_component_platform(hass, "number", [_OwnUnit()])
+    assert await async_setup_component(hass, "number", {"number": {"platform": "test"}})
+    await hass.async_block_till_done()
+
+    result = await EntityTools(core_client).ha_set_entity(
+        entity_id="number.own_unit", options={"number": {"unit_of_measurement": "°F"}}
+    )
+
+    assert result["options_not_applied"] == {
+        "number": {"unit_of_measurement": "bananas"}
+    }
 
 
 async def test_a_unit_for_an_entity_not_loaded_is_not_called_unused(
