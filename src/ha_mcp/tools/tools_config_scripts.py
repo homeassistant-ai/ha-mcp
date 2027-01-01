@@ -809,7 +809,9 @@ class ConfigScriptTools:
             data["variables"] = variables
         service = "turn_on" if run == "start" else "turn_off"
         try:
-            await self._client.call_service("script", service, data)
+            answer: dict[str, Any] = await self._client.call_service(
+                "script", service, data, answer=True
+            )
         except LOOKUP_ERRORS as exc:
             exception_to_structured_error(
                 exc,
@@ -820,6 +822,7 @@ class ConfigScriptTools:
             "action": run,
             "script_id": script_id,
             "entity_id": entity_id,
+            **answer,
         }
         attach_skill_content(
             response,

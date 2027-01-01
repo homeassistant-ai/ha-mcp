@@ -1150,7 +1150,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             # The version is of the scene stored under the key, another scene.
             raise_scene_id_refusal(target.identifier, target.storage_key)
         try:
-            await self._client.run_ws_command(
+            answer: dict[str, Any] = await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": "scene",
@@ -1171,7 +1171,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                     self._client, scene_id, platform, core=core, disabled=disabled
                 )
             raise_entity_refusal("Could not delete scene", refusal, scene_id)
-        return {"scene_id": scene_id, "deleted_with": "scene.delete"}
+        return {"scene_id": scene_id, "deleted_with": "scene.delete", **answer}
 
 
 def register_config_scene_tools(mcp: Any, client: Any, **kwargs: Any) -> None:

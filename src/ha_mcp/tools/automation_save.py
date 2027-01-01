@@ -97,8 +97,8 @@ async def save_automation(
         # place when this one returns; it finds the config unchanged, or tries
         # again a reload that failed.
         try:
-            await client.call_service(
-                "automation", "reload", {"id": result["unique_id"]}
+            result["reload"] = await client.call_service(
+                "automation", "reload", {"id": result["unique_id"]}, answer=True
             )
         except HomeAssistantError as e:
             result["reload_error"] = step_error(e)

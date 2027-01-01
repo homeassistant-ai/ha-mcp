@@ -213,7 +213,7 @@ async def apply_entity_category(
         result.setdefault("warnings", []).append(extract_tool_error_message(gone))
         return
     try:
-        await client.run_ws_command(
+        updated: dict[str, Any] = await client.run_ws_command(
             {
                 "type": "config/entity_registry/update",
                 "entity_id": entity_id,
@@ -227,6 +227,7 @@ async def apply_entity_category(
         )
         return
     result["category"] = category or None
+    result |= updated
 
 
 def merge_validation_meta(

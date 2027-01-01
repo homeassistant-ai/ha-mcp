@@ -76,7 +76,7 @@ async def save_scene(
             await _read_back(client, key, result)
     if activate and not reloaded:
         try:
-            await client.call_service("scene", "reload")
+            result["reload"] = await client.call_service("scene", "reload", answer=True)
         except HomeAssistantError as e:
             result["activated"] = activate = False
             result["activation_error"] = step_error(e)
