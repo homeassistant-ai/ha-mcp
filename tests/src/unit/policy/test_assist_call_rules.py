@@ -151,6 +151,8 @@ def test_a_gate_on_the_tool_that_made_these_calls_still_holds_them() -> None:
     assert _gated(LLM_CALL, tool=former)
     assert _gated(LLM_CALL, action, tool=former)
     assert _gated(LLM_CALL, whole, tool=former)
+    # ``wait`` is ha_call_assist's own: the former tool had none to write a rule on.
+    assert _gated({**LLM_CALL, "wait": False}, whole, tool=former)
     assert not _gated(LLM_CALL, other, tool=former)
     assert not _gated(_unlock(name=LOCK), tool=former)
     assert not _allows(LLM_CALL, "allow", former)
