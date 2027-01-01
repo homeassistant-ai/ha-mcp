@@ -330,12 +330,12 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
         ),
     ),
     # NOTE: CodeQL emits the same generic message for every py/mixed-returns
-    # finding, so this entry is PATH-WIDE for server.py (a future genuinely
+    # finding, so this entry is PATH-WIDE for server_skills.py (a future genuinely
     # mixed-returns function in this file would be suppressed too). Accepted:
     # the rationale below names the exact functions - re-audit if the file grows.
     (
         "py/mixed-returns",
-        "src/ha_mcp/server.py",
+        "src/ha_mcp/server_skills.py",
         "Mixing implicit and explicit returns",
         "",
         (
@@ -347,7 +347,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
             "clean under that typing."
         ),
     ),
-    # NOTE: same PATH-WIDE caveat as the server.py entry above — re-audit if
+    # NOTE: same PATH-WIDE caveat as the server_skills.py entry above — re-audit if
     # backup_snapshot.py grows genuinely mixed-returns functions.
     (
         "py/mixed-returns",
@@ -362,7 +362,7 @@ ALLOWLIST: tuple[tuple[str, str, str, str, str], ...] = (
             "confirms this file is clean under that typing."
         ),
     ),
-    # NOTE: same PATH-WIDE caveat as the server.py entry above — re-audit if
+    # NOTE: same PATH-WIDE caveat as the server_skills.py entry above — re-audit if
     # provision.py grows genuinely mixed-returns functions.
     (
         "py/mixed-returns",

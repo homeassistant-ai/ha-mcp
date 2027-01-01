@@ -24,7 +24,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypedDict
 
-from .card_runtime import JsRuntime
+from .card_files import CardFileRuntime, CardFiles, SourceTooLarge, mtime
+from .card_runtime import SPARE_MEMORY, JsRuntime, compiled_size
 from .custom_cards import DOM_JS, MAX_SOURCE_BYTES
 from .frontend_build import ENGINE_JS
 
@@ -34,14 +35,21 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 # A page's cards and what its shown editors leave behind, which the engine
-# collects at one and a half times what is in use.
-PAGE_MEMORY = 192 * 1024 * 1024
+# collects at one and a half times what is in use: with 27 large card files loaded
+# that was 148 MB, so the engine never got to collect below 222. The dashboard
+# page's limit is ``SPARE_MEMORY`` higher: once it holds this much, it loads no
+# further resource and checks no further card.
+PAGE_MEMORY = 256 * 1024 * 1024
+# A page that holds more than this after a save has too little left for the next.
+_REUSABLE_MEMORY = PAGE_MEMORY * 85 // 100
+_NO_ROOM = "the dashboard page is full"
 # Set before the first resource file loads, so every call from then on runs
 # under it. Only the frontend's own modules load without it: they read chunks
 # from Python, which QuickJS refuses under a time limit.
 CALL_SECONDS = 5
 # A card's visual editor answers within this, so editors that never return
-# cannot use up the time a save gives all its cards.
+# cannot use up the time a save gives all its cards. One that loads files has
+# ``CALL_SECONDS``.
 EDITOR_SECONDS = 0.5
 # All of a dashboard's resource files load within this, so slow or looping
 # ones cannot hold the page (and the saves waiting for it) for longer.
@@ -95,7 +103,12 @@ function __watch(c) {
     var set = p.setConfig;
     p.setConfig = function () {
       var config = arguments[0];
-      if (config && typeof config === 'object') { __configs.set(this, config); __built.add(config); }
+      if (config && typeof config === 'object') {
+        __configs.set(this, config);
+        __built.add(config);
+        // card-mod hands every editor a copy of the card's config.
+        if (__editing && config.type === __editing.type) __built.add(__editing);
+      }
       try { return set.apply(this, arguments); } catch (e) { __thrown.push(e); throw e; }
     };
     p.setConfig.__watched = true;
@@ -255,6 +268,11 @@ function page(op, p) {
       return {};
     }
     if (op === 'require') { req(String(p)); return {}; }
+    if (op === 'track') return { value: __track() };
+    if (op === 'module') return { value: __modules[p] };
+    if (op === 'ran') return { value: Object.keys(__runs) };
+    if (op === 'wanted') return { value: __wanted.shift() };
+    if (op === 'arrived') { __arrived(p.file, new TypeError(p.error)); return {}; }
     if (op === 'call') return { value: globalThis[p.name](p.argument) };
     if (op === 'pump') {
       var fs = __timers; __timers = [];
@@ -432,11 +450,12 @@ class EditorAnswer:
 class CardCheck:
     """The page's answer for one card.
 
-    ``unchecked``: the time budget ran out before it. ``unanswered``: the
-    page's call for it failed (now or for an earlier card of its type).
+    ``unchecked``: the time budget ran out before it. ``no_room``: the page was
+    full before it. ``unanswered``: the page's call for it failed (now or for
+    an earlier card of its type).
     """
 
-    state: Literal["checked", "unchecked", "unanswered"]
+    state: Literal["checked", "unchecked", "no_room", "unanswered"]
     error: ErrorCard | None = None
     editor: EditorAnswer | None = None
     # Why the card's visual editor was not checked, when it was not.
@@ -449,6 +468,8 @@ class CardToCheck(NamedTuple):
 
     config: dict[str, Any]
     type_only: bool = False
+    # How many of the positions right behind it stand in this card.
+    inside: int = 0
 
 
 def _error_card(value: dict[str, Any] | None) -> ErrorCard | None:
@@ -471,11 +492,7 @@ class FrontendPage(JsRuntime):
         self._context_call("set_memory_limit", memory)
         self._context_call("add_callable", "__chunk", self.build._chunk_source)
         self._context_call("add_callable", "__static", self._static_file)
-        wanted = {"intl": _INTL, **sources}
-        found = {k: self.build.module_at(s) for k, s in wanted.items()}
-        modules = {k: v for k, v in found.items() if v is not None}
-        if missing := sorted(wanted[k] for k in found.keys() - modules.keys()):
-            raise ValueError(f"the frontend build has no {', '.join(missing)} module")
+        modules = self._found({"intl": _INTL, **sources})
         for step, payload in (
             ("eval", dom),
             ("boot", self.build._runtime_id),
@@ -483,6 +500,14 @@ class FrontendPage(JsRuntime):
         ):
             self._run(step, payload)
         self._settle_page()
+        return modules
+
+    def _found(self, wanted: dict[str, str]) -> dict[str, str]:
+        """The build's module of each source file in ``wanted``, by its key."""
+        found = {k: self.build.module_at(s) for k, s in wanted.items()}
+        modules = {k: v for k, v in found.items() if v is not None}
+        if missing := sorted(wanted[k] for k in found.keys() - modules.keys()):
+            raise ValueError(f"the frontend build has no {', '.join(missing)} module")
         return modules
 
     def _static_file(self, url: str) -> str | None:
@@ -506,7 +531,90 @@ class FrontendPage(JsRuntime):
         self._settle(seconds, _SETTLE_JOBS, _SETTLE_TIMER_ROUNDS)
 
 
-class CardPage(FrontendPage):
+class _MemoryWatch:
+    """Tells before each card of a save whether the page holds ``PAGE_MEMORY``.
+
+    Measuring walks the page's whole memory, so one measurement serves several
+    cards: twice as many as the last one, up to ``_MOST_CARDS``, and no more than
+    would take half of what is left if each took as much as any earlier group of
+    cards took together. What the cards of one group take beyond that is what
+    ``SPARE_MEMORY`` is for."""
+
+    _MOST_CARDS = 8
+
+    def __init__(self, allocated: Callable[[], int]) -> None:
+        self._allocated = allocated
+        self._used = allocated()
+        # From the start enough that a group of cards of 16 MB each stays within
+        # what is left; the largest popular one tried took 12.
+        self._most = SPARE_MEMORY / 2
+        self._full = self._used >= PAGE_MEMORY
+        # The first card goes by the measurement above, the second gets its own.
+        self._cards, self._ahead = 1, 2
+
+    def full(self) -> bool:
+        self._ahead -= 1
+        if self._full or self._ahead > 0:
+            return self._full
+        used = self._allocated()
+        self._most = max(self._most, used - self._used)
+        self._used, self._full = used, used >= PAGE_MEMORY
+        safe = int((PAGE_MEMORY - used) / 2 / self._most)
+        self._cards = max(1, min(2 * self._cards, self._MOST_CARDS, safe))
+        self._ahead = self._cards
+        return self._full
+
+    def measure_next(self) -> None:
+        """Measure before the next card: this one loads a file."""
+        self._ahead = 1
+
+    def before(self, cards: int) -> int | None:
+        """What the page holds before the ``cards`` that stand in a stack, for
+        ``room_again``; ``None`` when they and the stack fit at 16 MB a card."""
+        most = 2 * cards * SPARE_MEMORY
+        if not cards or self._used + self._most + most <= PAGE_MEMORY:
+            return None
+        return self._allocated()
+
+    def room_again(self, before: int | None) -> bool:
+        """Whether the page has room for what it took since ``before``: a stack
+        makes all its cards again, in one call."""
+        return before is None or 2 * self._allocated() - before <= PAGE_MEMORY
+
+
+def _stacks_last(
+    cards: Sequence[CardToCheck],
+    memory: _MemoryWatch,
+    check: Callable[[dict[str, Any], bool], CardCheck],
+) -> list[CardCheck]:
+    """The answer for each of ``cards``. Those that a card creates are checked
+    before it, which shows whether the page has room for it. A custom card goes
+    before those in it, whose elements it may define."""
+    results = [CardCheck("no_room")] * len(cards)
+
+    def check_at(index: int) -> int:
+        """Returns the index behind the card and those in it."""
+        card, type_only, inside = cards[index]
+        first, end = index + 1, index + 1 + inside
+        created = sum(not c.type_only for c in cards[first:end])
+        if not created:
+            results[index] = check(card, type_only)
+        before = memory.before(created)
+        following = first
+        while following < end:
+            following = check_at(following)
+        full = any(result.state == "no_room" for result in results[first:end])
+        if created and not full and memory.room_again(before):
+            results[index] = check(card, type_only)
+        return end
+
+    following = 0
+    while following < len(cards):
+        following = check_at(following)
+    return results
+
+
+class CardPage(CardFileRuntime, FrontendPage):
     """The frontend's card modules and a dashboard's resource files in one page."""
 
     def __init__(
@@ -520,6 +628,10 @@ class CardPage(FrontendPage):
         super().__init__(build)
         self.skipped: dict[Path, str] = {}
         self.types = types | {_PROBE_TYPE}
+        self._memory: _MemoryWatch | None = None
+        self._files = CardFiles(MAX_SOURCE_BYTES)
+        self.files = self._files.read
+        self.files.update((path, mtime(path)) for path, _ in resources)
         # Configs a card or its editor did not answer for: not run again.
         self._hung: set[str] = set()
         # For an editor, with the states it last hung on: it reads them.
@@ -534,7 +646,7 @@ class CardPage(FrontendPage):
             raise
 
     def _prepare(self, dom: str, resources: list[tuple[Path, bool]]) -> EditorHeadings:
-        modules = self._start(dom, _SOURCES, PAGE_MEMORY)
+        modules = self._start(dom, _SOURCES, PAGE_MEMORY + SPARE_MEMORY)
         host = self._run("host", {"create": modules["create"], "root": modules["root"]})
         if not all(host.values()):
             raise ValueError(f"the frontend's card creation did not load: {host}")
@@ -592,6 +704,20 @@ class CardPage(FrontendPage):
                 _LOGGER.debug("Dashboard resource %s failed: %s", path, error)
         return finished
 
+    def _has_room(self, size: int) -> bool:
+        return self.allocated + size <= PAGE_MEMORY
+
+    def _allow_loading(self) -> None:
+        if self._loading_until is None:
+            self._context_call("set_time_limit", CALL_SECONDS)
+        if self._memory is not None:
+            self._memory.measure_next()
+
+    @property
+    def reusable(self) -> bool:
+        """Whether the page has room left for another save."""
+        return self.allocated <= _REUSABLE_MEMORY
+
     def _load(self, path: Path, module: bool) -> None:
         try:
             self._limit_loading()
@@ -599,16 +725,17 @@ class CardPage(FrontendPage):
             self.skipped[path] = _OUT_OF_TIME
             return
         try:
-            with path.open("rb") as stream:
-                source = stream.read(MAX_SOURCE_BYTES + 1)
-            if len(source) > MAX_SOURCE_BYTES:
-                self.skipped[path] = "source size limit"
+            source = self._files.source(path, module, self._files_ran())
+            if not self._has_room(compiled_size(source.encode())):
+                self.skipped[path] = _NO_ROOM
                 return
             if module:
-                self._evaluated[path] = self._module(source.decode("utf-8"))
+                self._evaluated[path] = self._module(source)
             else:
-                self._run("eval", source.decode("utf-8"))
+                self._run("eval", source)
             self._settle_page()
+        except SourceTooLarge:
+            self.skipped[path] = "source size limit"
         except Exception:
             out_of_time = (
                 self._loading_until is not None
@@ -635,15 +762,17 @@ class CardPage(FrontendPage):
         (``None`` when no editor loads). A ``type_only`` card is only looked up
         (``getCardElementClass``, or for a ``custom:`` type its element).
 
-        A card is ``unchecked`` once ``seconds`` have passed by ``clock``, and
-        ``unanswered`` when the page's call for it failed: in this save, for
-        an earlier card of its type; in an earlier save, for the same config
-        on a dashboard with the same settings.
+        A card is ``unchecked`` once ``seconds`` have passed by ``clock``,
+        ``no_room`` once the page is full, and ``unanswered`` when the page's
+        call for it failed: in this save, for an earlier card of its type; in
+        an earlier save, for the same config on a dashboard with the same
+        settings.
 
         ``states``: Home Assistant's state objects, by entity id, that the
         frontend's ``hass.states`` holds for the card editors."""
         self._run("dashboard", {"config": config, "states": states or {}})
         deadline = clock() + seconds
+        memory = self._memory = _MemoryWatch(lambda: self.allocated)
         # A card or editor reads the dashboard's own settings (button-card's
         # templates), and an editor the states: one that hung is run again
         # once they change.
@@ -656,14 +785,16 @@ class CardPage(FrontendPage):
         def check_card(card: dict[str, Any], type_only: bool) -> CardCheck:
             if clock() >= deadline:
                 return CardCheck("unchecked")
+            if memory.full():
+                return CardCheck("no_room")
             return self._check_card(card, type_only, seen, unresponsive, editorless)
 
-        results = [check_card(card, type_only) for card, type_only in cards]
+        results = _stacks_last(cards, memory, check_card)
         # A module that finished during the save may have defined a card found
         # undefined before it: the frontend creates it again then. That card
         # may let another module finish, so this repeats until none does.
         while self._read_module_outcomes():
-            for index, (card, type_only) in enumerate(cards):
+            for index, (card, type_only, _) in enumerate(cards):
                 error = results[index].error
                 if error is not None and error.defined is False:
                     results[index] = check_card(card, type_only)
@@ -757,13 +888,18 @@ class CardPage(FrontendPage):
         ), None
 
     def _run_jobs(self, seconds: float) -> None:
-        """Run the page's queued promises, not its timers (cards' own)."""
-        deadline = time.monotonic() + seconds
+        """Run the page's queued promises, not its timers (cards' own), for up to
+        ``seconds``, or ``CALL_SECONDS`` when a card asks for a file."""
+        started = time.monotonic()
+        deadline = started + seconds
         jobs = 0
         while jobs < _SETTLE_JOBS and time.monotonic() < deadline:
-            if not self._context_call("execute_pending_job"):
+            if self._context_call("execute_pending_job"):
+                jobs += 1
+            elif self._load_wanted():
+                deadline = started + CALL_SECONDS
+            else:
                 return
-            jobs += 1
 
     def _limit_loading(self) -> None:
         """While resources load, each call runs within the time they have left."""

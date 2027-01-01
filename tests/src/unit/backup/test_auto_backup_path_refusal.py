@@ -26,9 +26,9 @@ from custom_components.ha_mcp_tools.const import (
     TOOLS_ENTRY_TITLE,
 )
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.errors import MandatoryBackupError
 from ha_mcp.backup_manager import (
     BackupManager,
-    MandatoryBackupError,
     get_backup_manager,
 )
 from ha_mcp.client.rest_client import HomeAssistantClient

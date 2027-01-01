@@ -21,7 +21,7 @@ from homeassistant.setup import async_setup_component
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_entities import EntityTools
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 from ha_mcp.tools.tools_zones import ZoneTools
 
 from .._gateway import Gateway
@@ -92,7 +92,7 @@ async def test_a_stored_helper_s_entity_names_the_call_that_removes_it(
     if platform == "zone":
         await ZoneTools(core_client).ha_remove_zone(zone_id=storage_id, wait=False)
     else:
-        await IntegrationTools(core_client).ha_remove_helpers_integrations(
+        await IntegrationRemovalTools(core_client).ha_remove_helpers_integrations(
             helper_type=platform, target=storage_id, confirm=True, wait=False
         )
     listed = await core_client.run_ws_command({"type": f"{platform}/list"})

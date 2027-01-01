@@ -41,7 +41,7 @@ from ha_mcp.tools.config_entry_flow import (
     restore_config_entry_options,
 )
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._tool_errors import rejected_call_body
 
@@ -615,7 +615,9 @@ async def test_a_helper_is_not_removed_as_another_helper_type(
     """A tool policy may judge the call by ``helper_type``, so a type the entity
     is not of must not reach the delete."""
     entry_id = await _template_sensor(component_tools)
-    removal = IntegrationTools(component_core_client).ha_remove_helpers_integrations
+    removal = IntegrationRemovalTools(
+        component_core_client
+    ).ha_remove_helpers_integrations
 
     body = await rejected_call_body(
         removal(target="sensor.flow_probe", helper_type="min_max", confirm=True)

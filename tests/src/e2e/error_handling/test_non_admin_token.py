@@ -13,8 +13,8 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 
+from ha_mcp.client.rest.transport import NON_ADMIN_TOKEN_WARNING
 from ha_mcp.client.rest_client import (
-    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
     HomeAssistantAuthError,
     HomeAssistantClient,

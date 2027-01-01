@@ -32,19 +32,19 @@ from functools import partial
 from typing import Any, Literal
 
 from ._vendor.fastmcp.exceptions import ToolError
+from .backup_engine.errors import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupRestoreError,
+    InvalidBackupSnapshotError,
+    MandatoryBackupError,
+)
+from .backup_engine.handlers import DomainHandler
 from .backup_entity_ids import entity_id_locks
 from .backup_ha_io import (
     check_entity_collision,
     entity_registry_rows,
     require_dict,
     ws_send,
-)
-from .backup_manager import (
-    _CAPTURE_TRANSIENT_ERRORS,
-    BackupRestoreError,
-    DomainHandler,
-    InvalidBackupSnapshotError,
-    MandatoryBackupError,
 )
 from .backup_registry_items import compare_row
 from .client.rest_client import HomeAssistantCommandError

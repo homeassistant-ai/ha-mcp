@@ -16,6 +16,12 @@ from functools import partial
 from typing import Any
 
 from ._vendor.fastmcp.exceptions import ToolError
+from .backup_engine.base import BackupManagerBase
+from .backup_engine.errors import BackupRestoreError
+from .backup_engine.handlers import (
+    DomainHandler,
+    HandlerFamily,
+)
 from .backup_entity_ids import without_unrecorded_icon
 from .backup_flow_helpers import (
     fetch_flow_helper,
@@ -25,12 +31,6 @@ from .backup_flow_helpers import (
     restore_flow_helper,
 )
 from .backup_helper_target import stored_live_target, stored_safety_target
-from .backup_manager import (
-    BackupManager,
-    BackupRestoreError,
-    DomainHandler,
-    HandlerFamily,
-)
 from .backup_storage_helpers import fetch_storage_helper, restore_storage_helper
 from .tools.component_helper_collections import (
     storage_helper_types,
@@ -99,7 +99,7 @@ def _snapshot_identity(entity_id: str, config: Any, helper_type: str) -> str:
 
 @asynccontextmanager
 async def _write_guard(
-    manager: BackupManager, client: Any, entity_id: str, domain: str
+    manager: BackupManagerBase, client: Any, entity_id: str, domain: str
 ) -> AsyncIterator[None]:
     """A flow helper's config-entry guard, which its restore holds as well."""
     # An entity_id (a removal by entity) resolves through a path of its own.

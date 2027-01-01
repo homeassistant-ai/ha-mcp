@@ -22,6 +22,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine import storage
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._backup_core import replace_in_handler
@@ -143,7 +144,7 @@ async def test_cancelled_capture_waits_for_writer_before_next_safety_capture(
     assert loop_errors == []
     if worker_fails:
         assert any(
-            r.name == bm.__name__
+            r.name == storage.__name__
             and r.levelname == "WARNING"
             and r.exc_info
             and isinstance(r.exc_info[1], OSError)

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .backup_engine.handlers import DomainHandler
 from .backup_ha_io import rest_get_or_none, ws_send
-from .backup_manager import DomainHandler
 
 
 async def fetch_group(client: Any, entity_id: str) -> Any:

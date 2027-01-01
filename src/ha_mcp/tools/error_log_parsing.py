@@ -22,7 +22,7 @@ from datetime import UTC, datetime, timezone
 from typing import Any, Literal, NamedTuple, TypedDict
 
 from ..client.error_log_journald import cursor_token, log_lines
-from ..client.rest_client import MIN_LOG_WINDOW_LINES
+from ..client.rest.logs import MIN_LOG_WINDOW_LINES
 from .log_common import (
     DEFAULT_LOG_LIMIT,
     MAX_LIMIT,

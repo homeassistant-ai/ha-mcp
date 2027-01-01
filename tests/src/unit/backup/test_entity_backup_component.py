@@ -19,6 +19,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import json_dumps
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
+from ha_mcp.backup_engine.handlers import DomainHandler
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandError,
@@ -62,7 +64,7 @@ pytestmark = pytest.mark.parametrize("entity_path", ["component"])
 async def test_the_component_restores_explicit_hiders_and_disablers(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
     saved: er.RegistryEntryHider | er.RegistryEntryDisabler,
@@ -148,7 +150,7 @@ async def test_component_backup_round_trips_every_editable_field(
 async def test_saved_device_disabler_preserves_cores_enable_answer(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     device_registry: dr.DeviceRegistry,
     desk: Desk,
@@ -185,7 +187,7 @@ async def test_saved_device_disabler_preserves_cores_enable_answer(
 async def test_a_disable_after_the_read_is_still_undone_for_a_saved_device_disabler(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     device_registry: dr.DeviceRegistry,
     desk: Desk,
@@ -219,7 +221,7 @@ async def test_a_disable_after_the_read_is_still_undone_for_a_saved_device_disab
 async def test_the_component_enables_through_cores_update(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -241,7 +243,7 @@ async def test_the_component_enables_through_cores_update(
 async def test_what_core_keeps_of_a_removed_entity_with_a_config_entry(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -249,7 +251,7 @@ async def test_what_core_keeps_of_a_removed_entity_with_a_config_entry(
     snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
     entity_registry.async_remove(desk.entity_id)
 
-    with written(hass) as seen, pytest.raises(bm.BackupRestoreError) as err:
+    with written(hass) as seen, pytest.raises(BackupRestoreError) as err:
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     assert err.value.outcome["reason"] == "entry_deleted"
@@ -263,7 +265,7 @@ async def test_what_core_keeps_of_a_removed_entity_with_a_config_entry(
 async def test_what_core_keeps_of_a_removed_entity_without_one(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -274,7 +276,7 @@ async def test_what_core_keeps_of_a_removed_entity_without_one(
     assert deleted.orphaned_timestamp is not None
     until = datetime.fromtimestamp(deleted.orphaned_timestamp, UTC) + timedelta(days=30)
 
-    with pytest.raises(bm.BackupRestoreError) as err:
+    with pytest.raises(BackupRestoreError) as err:
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     assert err.value.outcome["reason"] == "entry_deleted"
@@ -286,7 +288,7 @@ async def test_what_core_keeps_of_a_removed_entity_without_one(
 
 async def test_a_purged_entity_is_said_to_have_no_settings_kept(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -296,7 +298,7 @@ async def test_a_purged_entity_is_said_to_have_no_settings_kept(
         entity_registry.async_purge_expired_orphaned_entities()
     assert not entity_registry.deleted_entities
 
-    with pytest.raises(bm.BackupRestoreError) as err:
+    with pytest.raises(BackupRestoreError) as err:
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     assert err.value.outcome["reason"] == "entry_deleted"
@@ -308,7 +310,7 @@ async def test_a_purged_entity_is_said_to_have_no_settings_kept(
 async def test_an_entry_removed_before_the_component_write_is_reported(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -319,7 +321,7 @@ async def test_an_entry_removed_before_the_component_write_is_reported(
         before_command(
             hass, RESTORE, lambda: entity_registry.async_remove(desk.entity_id)
         ),
-        pytest.raises(bm.BackupRestoreError) as err,
+        pytest.raises(BackupRestoreError) as err,
     ):
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
@@ -332,7 +334,7 @@ async def test_an_entry_removed_before_the_component_write_is_reported(
 async def test_an_entry_renamed_before_the_component_write_is_not_written(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -345,7 +347,7 @@ async def test_an_entry_renamed_before_the_component_write_is_not_written(
 
     with (
         before_command(hass, RESTORE, rename),
-        pytest.raises(bm.BackupRestoreError) as err,
+        pytest.raises(BackupRestoreError) as err,
     ):
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
@@ -359,7 +361,7 @@ async def test_an_entry_renamed_before_the_component_write_is_not_written(
 async def test_a_core_refusal_in_the_component_writes_nothing(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -377,7 +379,7 @@ async def test_a_core_refusal_in_the_component_writes_nothing(
 
     with (
         before_command(hass, RESTORE, take_the_old_id),
-        pytest.raises(bm.BackupRestoreError) as err,
+        pytest.raises(BackupRestoreError) as err,
     ):
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 

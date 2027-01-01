@@ -20,7 +20,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._client_spies import sent_messages
 
@@ -28,7 +28,9 @@ from .._client_spies import sent_messages
 @pytest.fixture(autouse=True)
 def _immediate_registry_retries(monkeypatch: pytest.MonkeyPatch) -> None:
     """Core answers at once; the retry backoff only adds time."""
-    monkeypatch.setattr("ha_mcp.tools.tools_integrations.REGISTRY_RETRY_BASE_DELAY", 0)
+    monkeypatch.setattr(
+        "ha_mcp.tools.tools_integrations_remove.REGISTRY_RETRY_BASE_DELAY", 0
+    )
 
 
 @pytest.fixture
@@ -82,7 +84,7 @@ def _deleted(spy: Mock) -> list[str]:
 async def _remove(
     client: HomeAssistantClient, target: str, wait: bool = False
 ) -> dict[str, Any]:
-    result: dict[str, Any] = await IntegrationTools(
+    result: dict[str, Any] = await IntegrationRemovalTools(
         client
     ).ha_remove_helpers_integrations(
         target=target, helper_type="input_button", confirm=True, wait=wait
@@ -119,7 +121,7 @@ async def test_a_stored_id_removal_waits_for_its_own_entity(
     await _rename_my_button(hass, entity_registry, mine, other)
     verify = AsyncMock(return_value=True)
 
-    with patch("ha_mcp.tools.tools_integrations.verify_entity_removed", verify):
+    with patch("ha_mcp.tools.tools_integrations_remove.verify_entity_removed", verify):
         await _remove(core_client, mine, wait=True)
 
     assert verify.await_args is not None

@@ -30,13 +30,14 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
+from ha_mcp import backup_engine
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools import flow_helper_lookup, helper_flows
 from ha_mcp.tools.config_entry_backup import resolve_config_entry_backup_domain
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
@@ -118,7 +119,7 @@ async def _call_with_unknown_type(kind: str, client: HomeAssistantClient) -> Any
         return await HelperConfigTools(client).ha_config_set_helper(
             helper_type="no_such_helper", name="X"
         )
-    return await IntegrationTools(client).ha_remove_helpers_integrations(
+    return await IntegrationRemovalTools(client).ha_remove_helpers_integrations(
         target="no_such_helper.x", helper_type="no_such_helper", confirm=True
     )
 
@@ -281,7 +282,7 @@ async def test_the_skipped_capture_of_an_unknown_helper_type_is_not_a_failed_rea
     skip at INFO, not a failed fetch at WARNING."""
     with caplog.at_level(logging.INFO):
         await _update_unknown_helper_type(hass, component_core_client)
-    records = [r for r in caplog.records if r.name == bm.logger.name]
+    records = [r for r in caplog.records if r.name.startswith(backup_engine.__name__)]
     assert [r for r in records if r.levelno >= logging.WARNING] == []
     assert any(
         r.levelno == logging.INFO and "no_such_helper" in r.getMessage()
@@ -304,7 +305,7 @@ async def test_an_entry_delete_proceeds_when_the_helper_flow_read_fails(
         "async_get_config_flows",
         _failing_flow_list,
     )
-    result = await IntegrationTools(
+    result = await IntegrationRemovalTools(
         component_core_client
     ).ha_remove_helpers_integrations(target=entry.entry_id, confirm=True)
     assert hass.config_entries.async_get_entry(entry.entry_id) is None
@@ -357,7 +358,7 @@ async def test_a_custom_helper_flow_is_removed_through_the_flow_path(
     entity = entity_registry.async_get_or_create(
         "sensor", CUSTOM, "gate", config_entry=entry
     )
-    await IntegrationTools(core_client).ha_remove_helpers_integrations(
+    await IntegrationRemovalTools(core_client).ha_remove_helpers_integrations(
         target=entity.entity_id, helper_type=CUSTOM, confirm=True
     )
     assert hass.config_entries.async_get_entry(entry.entry_id) is None
@@ -369,7 +370,7 @@ async def test_a_platform_that_is_a_custom_helper_flow_is_offered_as_the_retry(
 ) -> None:
     entity = entity_registry.async_get_or_create("sensor", CUSTOM, "gate")
     with pytest.raises(ToolError) as exc_info:
-        await IntegrationTools(core_client).ha_remove_helpers_integrations(
+        await IntegrationRemovalTools(core_client).ha_remove_helpers_integrations(
             target=entity.entity_id, helper_type="template", confirm=True
         )
     assert error_of(exc_info)["suggestion"] == (

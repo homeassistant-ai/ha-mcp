@@ -16,8 +16,21 @@ from typing import Any
 
 import pytest
 
-from ha_mcp import backup_handlers, config
+from ha_mcp import backup_engine, backup_handlers, config
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.base import BackupManagerBase
+from ha_mcp.backup_engine.errors import (
+    BackupCaptureSkipped,
+    BackupRestoreError,
+    InvalidBackupSnapshotError,
+    MandatoryBackupError,
+)
+from ha_mcp.backup_engine.handlers import (
+    DomainHandler,
+    HandlerFamily,
+    LegacyStore,
+    Replacement,
+)
 from ha_mcp.client.rest_client import HomeAssistantError
 
 from .._backup_core import backup_settings as backup_settings
@@ -46,7 +59,7 @@ class Shelf:
         return {"put_back": jar}
 
     async def recreate(
-        self, _client: Any, jar: str, held: Any, replacement: bm.Replacement
+        self, _client: Any, jar: str, held: Any, replacement: Replacement
     ) -> dict[str, Any]:
         if (known := await replacement.read()) is not None:
             return {"put_back": known}
@@ -60,7 +73,7 @@ class Shelf:
 
     @asynccontextmanager
     async def write_guard(
-        self, _manager: bm.BackupManager, _client: Any, jar: str
+        self, _manager: BackupManagerBase, _client: Any, jar: str
     ) -> AsyncIterator[None]:
         self.calls.append(f"hold {jar}")
         yield
@@ -68,22 +81,20 @@ class Shelf:
 
     @asynccontextmanager
     async def restore_guard(
-        self, _manager: bm.BackupManager, _client: Any, data: dict[str, Any]
+        self, _manager: BackupManagerBase, _client: Any, data: dict[str, Any]
     ) -> AsyncIterator[None]:
         self.calls.append(f"lock {data['entity_id']}")
         yield
         self.calls.append(f"unlock {data['entity_id']}")
 
-    async def for_snapshot(
-        self, handler: bm.DomainHandler, _client: Any
-    ) -> bm.DomainHandler:
+    async def for_snapshot(self, handler: DomainHandler, _client: Any) -> DomainHandler:
         self.calls.append("for_snapshot")
         return handler
 
     @staticmethod
     def validate(data: dict[str, Any]) -> str:
         if data["config"]["holds"] == "mould":
-            raise bm.InvalidBackupSnapshotError("the jar went bad")
+            raise InvalidBackupSnapshotError("the jar went bad")
         jar: str = data["config"]["id"]
         return jar
 
@@ -105,8 +116,8 @@ class Shelf:
     @staticmethod
     def failure(
         step: str, err: BaseException, apply_status: Any
-    ) -> bm.BackupRestoreError | None:
-        return bm.BackupRestoreError(
+    ) -> BackupRestoreError | None:
+        return BackupRestoreError(
             f"{step} failed", apply_status=apply_status, reason=type(err).__name__
         )
 
@@ -126,8 +137,8 @@ class Shelf:
         holds: str = self.jars[jar]["holds"]
         return holds
 
-    def handler(self) -> bm.DomainHandler:
-        return bm.DomainHandler(
+    def handler(self) -> DomainHandler:
+        return DomainHandler(
             "jar",
             self.fetch,
             self.restore,
@@ -144,7 +155,7 @@ class Shelf:
             safety_target=self.safety_target,
             forces_safety_backup=True,
             probe_target=True,
-            safety_missing=lambda: bm.MandatoryBackupError("the jar is gone"),
+            safety_missing=lambda: MandatoryBackupError("the jar is gone"),
             recreate=self.recreate,
             restore_failure=self.failure,
             restored_outcome=lambda result, jar: {"moved": (jar, result["put_back"])},
@@ -152,7 +163,7 @@ class Shelf:
             stable_ids=True,
             live_target=self.live_target,
             compare=self.compare,
-            legacy=bm.LegacyStore(self.old_entries, self.old_entry, self.old_live),
+            legacy=LegacyStore(self.old_entries, self.old_entry, self.old_live),
         )
 
 
@@ -230,7 +241,7 @@ async def test_a_by_design_skip_tells_the_caller_why(
     """Nothing to back up is not a failed fetch, so it is no WARNING."""
 
     async def nothing(_client: Any, _jar: str) -> Any:
-        raise bm.BackupCaptureSkipped("the jar is empty", "empty")
+        raise BackupCaptureSkipped("the jar is empty", "empty")
 
     reasons: list[str] = []
     await build(fetch=nothing).maybe_snapshot(
@@ -358,9 +369,9 @@ async def test_a_snapshot_the_domain_refuses_changes_nothing(
         held={"id": "plum", "holds": "mould"},
     )
 
-    with pytest.raises(bm.BackupRestoreError, match="snapshot_validation") as refused:
+    with pytest.raises(BackupRestoreError, match="snapshot_validation") as refused:
         await manager.restore_snapshot(bad.name)
-    with pytest.raises(bm.InvalidBackupSnapshotError, match="went bad"):
+    with pytest.raises(InvalidBackupSnapshotError, match="went bad"):
         await manager.diff_snapshot(bad.name)
 
     assert refused.value.outcome["apply_status"] == "not_applied"
@@ -377,7 +388,7 @@ async def test_a_failed_step_is_reported_in_the_domains_words(
     manager = build(restore=broken)
     name = await _capture(manager)
 
-    with pytest.raises(bm.BackupRestoreError, match=r"^apply failed$") as failed:
+    with pytest.raises(BackupRestoreError, match=r"^apply failed$") as failed:
         await manager.restore_snapshot(name)
 
     assert failed.value.outcome["apply_status"] == "unknown"
@@ -396,7 +407,7 @@ async def test_a_target_missing_from_its_safety_backup_blocks_the_restore(
 
     manager.register(replace(shelf.handler(), fetch=gone, probe_target=False))
 
-    with pytest.raises(bm.BackupRestoreError) as blocked:
+    with pytest.raises(BackupRestoreError) as blocked:
         await manager.restore_snapshot(name)
 
     assert blocked.value.outcome["reason"] == "MandatoryBackupError"
@@ -451,7 +462,7 @@ async def test_a_safety_backup_that_holds_another_item_blocks_the_restore(
     name = await _capture(manager)
     manager.register(replace(shelf.handler(), fetch=swapped, **unforced))
 
-    with pytest.raises(bm.BackupRestoreError, match="would hold fig, not plum"):
+    with pytest.raises(BackupRestoreError, match="would hold fig, not plum"):
         await manager.restore_snapshot(name)
 
 
@@ -497,16 +508,16 @@ async def test_the_legacy_store_belongs_to_the_domain_that_reads_it(
 async def test_a_family_answers_for_its_pattern_and_lists_what_it_can_name(
     build: Build, shelf: Shelf
 ) -> None:
-    def crate(domain: str) -> bm.DomainHandler | None:
+    def crate(domain: str) -> DomainHandler | None:
         if not domain.startswith("crate_"):
             return None
-        return bm.DomainHandler(domain, shelf.fetch, shelf.restore)
+        return DomainHandler(domain, shelf.fetch, shelf.restore)
 
     async def named(_client: Any) -> list[str]:
         return ["crate_a"]
 
     manager = build()
-    manager.register_family(bm.HandlerFamily(crate, named, placeholder="crate_<any>"))
+    manager.register_family(HandlerFamily(crate, named, placeholder="crate_<any>"))
 
     built = manager.handler_for("crate_b")
     assert built is not None and built.domain == "crate_b"
@@ -518,10 +529,20 @@ async def test_a_family_answers_for_its_pattern_and_lists_what_it_can_name(
 def test_the_engine_knows_no_domain() -> None:
     """A rule written into the engine for one domain, or an import of a domain
     or a tool, brings back what the seam took out (#3371)."""
-    tree = ast.parse(Path(bm.__file__).read_text(encoding="utf-8"))
-    engine_modules = {"backup_diff", "backup_handlers", "backup_snapshot_identity"}
+    files = [Path(bm.__file__), *Path(backup_engine.__path__[0]).glob("*.py")]
+    nodes = [
+        node
+        for path in files
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    engine_modules = {
+        "backup_diff",
+        "backup_engine",
+        "backup_handlers",
+        "backup_snapshot_identity",
+    }
     imported: set[str] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.ImportFrom):
             imported.add(node.module or "")
             imported.update(alias.name for alias in node.names)
@@ -531,7 +552,7 @@ def test_the_engine_knows_no_domain() -> None:
     backup_handlers.register_default_handlers(engine)
     strings = {
         node.value
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
     }
 

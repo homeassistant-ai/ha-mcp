@@ -30,7 +30,7 @@ from ha_mcp.tools.helpers import get_connected_ws_client
 from ._tls_core import tls_core
 
 WS_LOGGER = "ha_mcp.client.websocket_client"
-REST_LOGGER = "ha_mcp.client.rest_client"
+REST_LOGGER = "ha_mcp.client.rest.transport"
 
 
 @pytest.fixture(autouse=True)

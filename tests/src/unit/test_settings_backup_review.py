@@ -25,6 +25,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.storage import SCHEMA_VERSION
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
@@ -76,7 +77,7 @@ async def _call(
 
 
 def _place(directory: Path, name: str, data: dict[str, Any]) -> None:
-    payload = {"schema_version": bm.SCHEMA_VERSION, **data}
+    payload = {"schema_version": SCHEMA_VERSION, **data}
     (directory / name).write_text(yaml.safe_dump(payload), encoding="utf-8")
 
 

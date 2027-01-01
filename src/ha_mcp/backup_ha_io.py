@@ -10,7 +10,10 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from .backup_manager import BackupReadError, BackupRestoreError
+from .backup_engine.errors import (
+    BackupReadError,
+    BackupRestoreError,
+)
 from .client.rest_client import (
     HomeAssistantAuthError,
     HomeAssistantConnectionError,

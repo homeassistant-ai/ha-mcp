@@ -7,7 +7,7 @@ from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 from .backup_diff import _TEXT_KIND
-from .backup_manager import DomainHandler
+from .backup_engine.handlers import DomainHandler
 from .client.rest_client import HomeAssistantError
 from .tools.auto_backup import PathNotAllowedError
 from .tools.tools_filesystem import call_mcp_tools_service

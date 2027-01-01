@@ -21,6 +21,7 @@ from homeassistant.core import HomeAssistant
 
 from ha_mcp import backup_flow_helpers
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError, SnapshotInUseError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._core_client import refused_url
@@ -117,7 +118,7 @@ async def test_rotation_dispatched_before_restore_must_honor_later_pin(
         # restore pins ``source`` only now.
         restore = asyncio.create_task(manager.restore_snapshot(source.name))
         await asyncio.sleep(0)
-        with pytest.raises(bm.SnapshotInUseError):
+        with pytest.raises(SnapshotInUseError):
             manager.delete_snapshot(source.name)
         release.set()
         _ = await capture
@@ -157,7 +158,7 @@ async def test_failure_before_options_flow_keeps_not_applied_knowledge(
 
     with (
         patch.object(manager, "maybe_snapshot", offline_after_safety),
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await manager.restore_snapshot(source.name)
 

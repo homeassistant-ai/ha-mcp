@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Reject recorder queries that exceed conservative entity and time-range budgets. Disabled by default.",
     "advanced.hacs_refresh_after_update.label": "Refresh the component in the Marketplace after an update",
     "advanced.hacs_refresh_after_update.help": "At startup after a server update, ask the Marketplace to re-check the HA-MCP repository, so its matching update shows right away instead of waiting for the next background check. Off by default; installs that already did this keep it on.",
+    "advanced.dashboard_card_check.label": "Check dashboard cards after a save",
+    "advanced.dashboard_card_check.help": "After an AI assistant saves a dashboard, create its cards the way Home Assistant's frontend does and report the ones that show an error. This can take up to 256 MB of memory for about a minute. Turn it off on a machine with little memory; saves then say that the cards were not checked. On by default. Applies immediately.",
     "advanced.ha_tool_concurrency.label": "Home Assistant tool concurrency",
     "advanced.ha_tool_concurrency.help": "Optional limit on outer Home Assistant tool calls across all sessions. Internal REST, WebSocket, and per-tool fan-out concurrency is unchanged. 0 keeps unlimited behavior. A call waiting for capacity fails after 60 seconds.",
     "advanced.dashboard_screenshot_engine_url.label": "Dashboard screenshot engine URL",

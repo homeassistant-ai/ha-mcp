@@ -12,11 +12,11 @@ from typing import TYPE_CHECKING, Any
 from .rest_client import HomeAssistantAPIError, HomeAssistantCommandError
 
 if TYPE_CHECKING:
-    from .rest_client import HomeAssistantClient
+    from .rest.config_entries import ConfigEntriesMixin
 
 
 async def read_config_entry(
-    client: HomeAssistantClient, entry_id: str
+    client: ConfigEntriesMixin, entry_id: str
 ) -> dict[str, Any]:
     found: dict[str, Any] | None = None
     try:

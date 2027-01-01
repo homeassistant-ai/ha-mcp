@@ -31,7 +31,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandN
 from ha_mcp.tools import component_helper_collections as client_mod
 from ha_mcp.tools.component_api import invalidate_caps
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._component_core import ws_call, ws_result
 from .._component_frames import pooled
@@ -123,7 +123,7 @@ async def test_storage_helper_lifecycle_uses_the_component_collections(
     assert read["stored"]["id"] == item_id
     listed = await tools.ha_config_list_helpers("all")
     assert any(row.get("id") == item_id for row in listed["helpers"])
-    await IntegrationTools(component_core_client).ha_remove_helpers_integrations(
+    await IntegrationRemovalTools(component_core_client).ha_remove_helpers_integrations(
         target=created["entity_id"], confirm=True
     )
     assert not (await tools.ha_config_list_helpers("counter"))["helpers"]

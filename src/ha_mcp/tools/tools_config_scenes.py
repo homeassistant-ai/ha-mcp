@@ -15,12 +15,11 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.tools import tool
 
+from ..client.exceptions import SceneIdNotAnEntityError
+from ..client.rest.scenes import SceneResolution, SceneStorageConfigNotFoundError
 from ..client.rest_client import (
     HomeAssistantCommandError,
     HomeAssistantError,
-    SceneIdNotAnEntityError,
-    SceneResolution,
-    SceneStorageConfigNotFoundError,
 )
 from ..errors import ErrorCode, create_error_response
 from ..strict_bps import BestPracticeKeyParam
@@ -48,7 +47,9 @@ from .config_write_helpers import (
     config_reload_waiter,
     fetch_entity_category,
     merge_validation_meta,
+    read_back_hash,
     refuse_write_by_bare_id_of_another_key,
+    requested_category,
 )
 from .core_refusals import raise_entity_refusal
 from .entity_registration import (
@@ -278,7 +279,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         return response
 
     async def _get_scene_config_internal(
-        self, scene_id: str, *, _resolved: bool = False
+        self, scene_id: str
     ) -> tuple[dict[str, Any], str, str | None]:
         """Fetch scene config without logging or category injection.
 
@@ -292,12 +293,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         than defaulting to the (unresolved) caller slug, which for a renamed
         scene would target the wrong storage key. This is a structural
         invariant, not a live path: ``get_scene_config`` always sets the key.
-
-        ``_resolved=True`` forwards to ``get_scene_config`` that ``scene_id`` is
-        already a resolved storage key, so the redundant registry lookup is
-        skipped (e.g. the python_transform re-fetch, which already resolved).
         """
-        envelope = await self._client.get_scene_config(scene_id, _resolved=_resolved)
+        envelope = await self._client.get_scene_config(scene_id)
         actual_config = envelope.get("config", envelope)
         resolved_id = envelope.get("scene_id")
         config_hash_value = compute_config_hash(actual_config)
@@ -381,11 +378,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
 
         config_dict = cast(dict[str, Any], parsed_config)
 
-        # Extract category before sending to HA REST API (rejects unknown keys).
-        # Parameter takes precedence over config dict value.
-        config_category = config_dict.pop("category", None)
-        effective_category = category if category is not None else config_category
-        return config_dict, effective_category
+        return config_dict, requested_category(category, config_dict)
 
     @tool(
         name="ha_config_set_scene",
@@ -496,6 +489,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 description=(
                     "Category ID to assign to this scene. Use ha_config_get_category(scope='scene') "
                     "to list available categories, or ha_config_set_category() to create one."
+                    " '' or ' ' clears it."
                 ),
                 default=None,
             ),
@@ -770,7 +764,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             return
         if wait:
             await verify_entity_registered(self._client, entity_id, result)
-        if category:
+        if category is not None:
             await apply_entity_category(
                 self._client, entity_id, category, "scene", result
             )
@@ -831,6 +825,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 )
             )
 
+        category = requested_category(category, transformed_config)
         raise_problems(
             await scene_input_problems(
                 self._client,
@@ -852,9 +847,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
 
         # Re-fetch to get authoritative hash (HA may normalise after save).
         # ``resolved_id`` is already the storage key, so skip the re-resolve.
-        _, new_config_hash, _ = await self._get_scene_config_internal(
-            resolved_id, _resolved=True
-        )
+        read = self._client.get_scene_config(resolved_id, _resolved=True)
+        new_config_hash = await read_back_hash(read, result, "the saved scene")
 
         await self._finish_scene_write(result, resolved_id, wait, category, activate)
 

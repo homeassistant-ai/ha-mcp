@@ -23,6 +23,12 @@ from homeassistant.core import HomeAssistant
 
 from ha_mcp import backup_ha_io, config
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine import storage
+from ha_mcp.backup_engine.errors import (
+    BackupRestoreError,
+    MandatoryBackupError,
+    restore_error_code,
+)
 from ha_mcp.backup_handlers import register_default_handlers
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.errors import ErrorCode
@@ -101,7 +107,7 @@ async def test_snapshot_does_not_reuse_an_existing_predictable_temp(
         def now(cls, tz: Any = None) -> _FixedClock:
             return cls(2026, 9, 10, tzinfo=UTC)
 
-    monkeypatch.setattr(bm, "datetime", _FixedClock)
+    monkeypatch.setattr(storage, "datetime", _FixedClock)
     first = await real_snapshot(manager, template_entry)
     first.unlink()
     leftover = first.with_suffix(".yaml.tmp")
@@ -185,7 +191,7 @@ async def test_failed_snapshot_removes_only_its_temporary_file(
     else:
         _fail_stream(monkeypatch, directory, failure)
 
-    with pytest.raises(bm.MandatoryBackupError):
+    with pytest.raises(MandatoryBackupError):
         await manager.maybe_snapshot(
             "helper_template", template_entry.entry_id, force=True, mandatory=True
         )
@@ -375,7 +381,7 @@ async def test_template_safety_failure_keeps_reason_and_safe_diagnostic(
 
     with (
         caplog.at_level(logging.WARNING),
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await restoring.restore_snapshot(source.name)
 
@@ -403,10 +409,10 @@ async def _restore_without_answer(
     await set_template_state(hass, template_entry, "current")
     with (
         caplog.at_level(logging.WARNING),
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await manager.restore_snapshot(source.name)
-    assert bm.restore_error_code(caught.value) == ErrorCode.SERVICE_CALL_FAILED
+    assert restore_error_code(caught.value) == ErrorCode.SERVICE_CALL_FAILED
     assert caught.value.outcome["apply_status"] == "not_applied"
     assert _PRIVATE not in str(caught.value)
     assert _PRIVATE not in caplog.text

@@ -15,6 +15,7 @@ the component's ``ha_mcp_tools/*`` commands.
 from __future__ import annotations
 
 import copy
+from collections.abc import Awaitable, Callable
 from typing import Any
 from unittest.mock import patch
 
@@ -47,6 +48,7 @@ from .._tools_config_automations_core import (
     store_unloaded,
     with_related_and_repairs,
 )
+from ._automation_enabled_core import registration_polls
 
 CONFIG_ID = "abc123unique"
 ENTITY_ID = "automation.morning_routine"
@@ -106,6 +108,19 @@ async def _set(
     """A full-config write that returns without waiting for the entity."""
     result: dict[str, Any] = await tools.ha_config_set_automation(
         config=config, wait=False, **kwargs
+    )
+    return result
+
+
+async def _replace(
+    tools: AutomationConfigTools, entity_id: str = CONFIG_ID, **kwargs: Any
+) -> dict[str, Any]:
+    """A full-config write of a stored automation."""
+    result: dict[str, Any] = await tools.ha_config_set_automation(
+        entity_id=entity_id,
+        config=_config(),
+        config_hash=kwargs.pop("config_hash", STORED_HASH),
+        **kwargs,
     )
     return result
 
@@ -746,6 +761,66 @@ class TestSetAutomationCategoryValidation:
         entry = er.async_get(hass).async_get(result["automation_id"])
         assert entry is not None
         assert entry.categories == {"automation": lighting}
+
+    async def test_a_category_is_applied_when_the_config_id_names_the_automation(
+        self, hass: HomeAssistant, tools: AutomationConfigTools, lighting: str
+    ) -> None:
+        """Without a wait the entity was not looked up, and the category was
+        dropped from a write that reported success."""
+        result = await _replace(tools, category=lighting, wait=False)
+
+        entry = er.async_get(hass).async_get(ENTITY_ID)
+        assert entry is not None
+        assert entry.categories == {"automation": lighting}
+        assert result["category"] == lighting
+
+    @pytest.mark.parametrize("write", [_replace, _transform])
+    async def test_a_category_without_an_entity_to_carry_it_is_reported(
+        self,
+        hass: HomeAssistant,
+        tools: AutomationConfigTools,
+        lighting: str,
+        write: Callable[..., Awaitable[dict[str, Any]]],
+    ) -> None:
+        """One lookup answers for the category and for ``enabled``: a second one
+        only made the caller wait again."""
+        await store_unloaded(hass, [ORPHAN])
+        await stop_loading_automations(hass)
+        orphan_hash = compute_config_hash(ORPHAN)
+
+        with registration_polls() as polls:
+            result = await write(
+                tools,
+                entity_id=ORPHAN_ID,
+                config_hash=orphan_hash,
+                category=lighting,
+                enabled=False,
+                wait=False,
+            )
+
+        assert result["success"] is True
+        polls.assert_awaited_once()
+        assert result["entity_not_verified"] is True
+        assert "category" not in result
+
+    @pytest.mark.parametrize("write", [_replace, _transform])
+    async def test_a_blank_category_clears_the_stored_one(
+        self,
+        hass: HomeAssistant,
+        tools: AutomationConfigTools,
+        lighting: str,
+        write: Callable[..., Awaitable[dict[str, Any]]],
+    ) -> None:
+        """The blank was read as "no change" and the category stayed."""
+        registry = er.async_get(hass)
+        registry.async_update_entity(ENTITY_ID, categories={"automation": lighting})
+
+        result = await write(tools, category=" ", wait=False)
+
+        entry = registry.async_get(ENTITY_ID)
+        assert entry is not None
+        assert entry.categories == {}
+        assert result["category"] is None
 
 
 class TestBestPracticeSectionsReachTheResponse:

@@ -34,8 +34,7 @@ from .custom_cards import (
 )
 from .frontend_build import FrontendBuild
 from .frontend_text import frontend_strings
-from .page_host import HostedPage, kept_page, nothing_asked
-from .search_page import FrontendSearch
+from .page_host import HostedPage, PageReader, nothing_asked, shared_page
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
@@ -48,9 +47,6 @@ _LOGGER = logging.getLogger(__name__)
 _CREATE = "src/panels/lovelace/create-element/create-card-element.ts"
 _PICKER = "src/panels/lovelace/editor/lovelace-cards.ts"
 _EDITOR = "src/panels/lovelace/editor/card-editor/hui-card-element-editor.ts"
-# Every card's class and editor fit in it with what shown editors leave behind:
-# the engine collects that at one and a half times what is in use.
-_EDITORS_MEMORY = 256 * 1024 * 1024
 _EDITORS_JS = r"""
 // __asked counts the questions: an answer that comes after the next question
 // was asked (the page is kept when one runs out of time) is dropped.
@@ -206,22 +202,17 @@ def _named(states: dict[str, Any], config: Any) -> dict[str, Any]:
     )
 
 
-class _CardEditors(HostedPage):
+class _CardEditors(PageReader):
     """The frontend's card picker lists and its card editor."""
 
-    def __init__(self, build: FrontendBuild) -> None:
-        super().__init__(build, _CREATE, _PICKER, _EDITOR, memory=_EDITORS_MEMORY)
-        try:
-            self.load(_EDITORS_JS)
-            self.picked: list[str] = self.call(
-                "__loadCards",
-                {"create": self.module(_CREATE), "picker": self.module(_PICKER)},
-            )
-            # The build's static files sit beside its modules.
-            self._strings = frontend_strings(build.root, "en", "lovelace")
-        except BaseException:
-            self.close()
-            raise
+    def __init__(self, page: HostedPage) -> None:
+        super().__init__(page, _CREATE, _PICKER, _EDITOR, script=_EDITORS_JS)
+        self.picked: list[str] = page.call(
+            "__loadCards",
+            {"create": page.module(_CREATE), "picker": page.module(_PICKER)},
+        )
+        # The build's static files sit beside its modules.
+        self._strings = frontend_strings(page.build.root, "en", "lovelace")
 
     def new_card(
         self, card_type: str, states: dict[str, Any], areas: dict[str, Any]
@@ -236,25 +227,25 @@ class _CardEditors(HostedPage):
             "config": {"components": []},
             "language": "en",
         }
-        # The picker's hass has the page's texts; a card asks Core nothing here.
-        self._answer = nothing_asked
-        self.localize("en", self._strings)
+        page = self.page
+        # The picker's hass has the page's texts.
+        page.localize("en", self._strings)
         asked = {"type": card_type, "hass": hass, "language": "en"}
-        self.call("__stubOf", asked)
-        self.settle()
-        stub = self.call("__stubbed")
+        page.call("__stubOf", asked)
+        page.settle()
+        stub = page.call("__stubbed")
         if stub is None:  # still loading: the page is kept for the next call
             raise TimeoutError(f"the {card_type} card did not answer in time")
         if "unknown" in stub:
             return None
         config: dict[str, Any] = stub["config"]
-        self.call("__takenOf", {**asked, "config": config})
-        self.settle()
-        checked = self.call("__takenRead")
+        page.call("__takenOf", {**asked, "config": config})
+        page.settle()
+        checked = page.call("__takenRead")
         if checked is None:
             raise TimeoutError(f"the {card_type} card's editor did not answer in time")
         taken = checked["keys"]
-        self.show(
+        page.show(
             "hui-card-element-editor",
             {**hass, "states": _named(states, config)},
             nothing_asked,
@@ -262,12 +253,12 @@ class _CardEditors(HostedPage):
             value=config,
             lovelace={"views": []},
         )
-        fields: list[dict[str, Any]] = self.call("__shownFields")
-        for tab in self.call("__tabs")[1:]:
-            self.call("__openTab", tab)
-            self.settle()
-            fields += self.call("__shownFields")
-        alerts: list[str] = self.call("__shownAlerts")
+        fields: list[dict[str, Any]] = page.call("__shownFields")
+        for tab in page.call("__tabs")[1:]:
+            page.call("__openTab", tab)
+            page.settle()
+            fields += page.call("__shownFields")
+        alerts: list[str] = page.call("__shownAlerts")
         # The editor shows in an alert what its check of the config threw.
         said = dict.fromkeys(
             filter(None, [stub["failed"], checked.get("failed"), *alerts])
@@ -280,14 +271,13 @@ class CardDefinitions(FrontendBuild):
 
     def __init__(self, root: Path) -> None:
         super().__init__(root)
-        self.search = FrontendSearch(self)
         self._strings = _load_strings(root)
         if not {f"{_I18N}entities.name", f"{_I18N}tile.name"} <= self._strings.keys():
             raise ValueError("The frontend names no cards")
 
     def editors[T](self, run: Callable[[_CardEditors], T]) -> T:
-        return kept_page(self, _CardEditors).use(
-            time.monotonic() + CARD_WORK_SECONDS, run
+        return shared_page(self).use(
+            _CardEditors, time.monotonic() + CARD_WORK_SECONDS, run
         )
 
     def card_types(self) -> list[dict[str, Any]]:
@@ -340,6 +330,7 @@ class CardDefinitions(FrontendBuild):
         clock: Callable[[], float] = time.monotonic,
         deadline: float | None = None,
         states: dict[str, Any] | None = None,
+        hold_seconds: float | None = None,
     ) -> list[str]:
         """What the frontend shows for each card: its error card and its visual
         editor's warnings and errors; then inconclusive notices; then the cards
@@ -347,12 +338,18 @@ class CardDefinitions(FrontendBuild):
         on a resource that did not load, not answering, or past the time budget
         (by ``clock``). A save that waited past ``deadline`` for the page
         checks no card. ``states``: the state objects the frontend's
-        ``hass.states`` holds for the card editors (``config_states``)."""
+        ``hass.states`` holds for the card editors (``config_states``).
+        ``hold_seconds``: how long ``custom`` keeps its runtimes afterwards."""
         partial_paths: set[str] = set()
-        positions = [
-            (path, CardToCheck(card, path in partial_paths))
+        found = [
+            (path, card)
             for path, card in _cards(config, partial_paths)
             if path not in partial_paths or _type_written(card)
+        ]
+        paths = [path for path, _ in found]
+        positions = [
+            (path, CardToCheck(card, path in partial_paths, _inside(paths, index)))
+            for index, (path, card) in enumerate(found)
         ]
         warnings: list[str] = []
         not_checked: list[str] = []
@@ -362,7 +359,7 @@ class CardDefinitions(FrontendBuild):
             not_checked.append(unavailable or _unavailable(None))
         else:
             report = _page_report(
-                self, custom, config, positions, clock, deadline, states
+                self, custom, config, positions, clock, deadline, states, hold_seconds
             )
             if report is None:
                 not_checked.append(
@@ -388,6 +385,14 @@ def _type_written(card: dict[str, Any]) -> bool:
     return (
         isinstance(card_type, str) and "${" not in card_type and "[[[" not in card_type
     )
+
+
+def _inside(paths: list[str], index: int) -> int:
+    """How many of the ``paths`` behind the one at ``index`` stand in it."""
+    end = index + 1
+    while end < len(paths) and paths[end].startswith(f"{paths[index]}."):
+        end += 1
+    return end - index - 1
 
 
 def _unavailable(reason: str | None) -> str:
@@ -421,6 +426,7 @@ def _page_report(
     clock: Callable[[], float],
     deadline: float | None,
     states: dict[str, Any] | None,
+    hold_seconds: float | None,
 ) -> _PageReport | None:
     """The page's answer for each card, or ``None`` when the page could not
     check them (``deadline``: ``CustomCards.check_cards``)."""
@@ -433,14 +439,19 @@ def _page_report(
             clock,
             deadline,
             states,
+            hold_seconds,
         )
     except Exception:
         _LOGGER.debug("The dashboard page could not check cards", exc_info=True)
         return None
     report = _PageReport(page)
-    for (path, (card, _)), result in zip(positions, page.cards, strict=True):
+    for (path, (card, *_)), result in zip(positions, page.cards, strict=True):
         report.add(path, card, result)
     return report
+
+
+# Why the check ended before it reached a card, by the card's state.
+_NOT_REACHED = {"unchecked": "time budget", "no_room": "memory budget"}
 
 
 class _PageReport:
@@ -451,7 +462,7 @@ class _PageReport:
     def __init__(self, page: PageCheck) -> None:
         self._page = page
         self.found: list[str] = []
-        self.unchecked = 0
+        self._not_reached = _Group()
         self._inconclusive = _Group()
         self._editorless = _Group()
         self._unloaded = _Group()
@@ -459,8 +470,8 @@ class _PageReport:
 
     def add(self, path: str, card: dict[str, Any], result: CardCheck) -> None:
         card_type = str(card.get("type"))
-        if result.state == "unchecked":
-            self.unchecked += 1
+        if result.state in _NOT_REACHED:
+            self._not_reached.add(_NOT_REACHED[result.state], path)
             return
         if result.state == "unanswered":
             self._unanswered.add(None, path)
@@ -532,9 +543,10 @@ class _PageReport:
                 f"{count} {noun} not checked: {pronoun} did not answer in the "
                 f"dashboard page (first at {self._unanswered.first[None]})"
             )
-        if self.unchecked:
-            noun = "card" if self.unchecked == 1 else "cards"
-            lines.append(f"{self.unchecked} {noun} not checked (time budget)")
+        for why, first in self._not_reached.first.items():
+            count = self._not_reached.count[why]
+            noun = "card" if count == 1 else "cards"
+            lines.append(f"{count} {noun} not checked ({why}), first at {first}")
         return lines
 
 
@@ -754,10 +766,20 @@ def config_states(hass: HomeAssistant, config: Any) -> dict[str, Any]:
     return states
 
 
-async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> list[str]:
-    """Advisory warnings for a saved dashboard; never fails the write."""
+async def async_card_warnings(
+    hass: HomeAssistant,
+    config: dict[str, Any],
+    hold_minutes: int | None = None,
+    *,
+    turned_off: bool = False,
+) -> list[str]:
+    """Advisory warnings for a saved dashboard; never fails the write.
+    ``hold_minutes``: how long the dashboard page and the card sandboxes are
+    kept for the next save. ``turned_off``: say so instead of checking."""
     if not _cards(config):
         return []
+    if turned_off:
+        return [f"{_NOT_CHECKED}the card check is turned off in the HA-MCP settings"]
     custom: CustomCards | None = None
     deadline = time.monotonic() + CARD_WORK_SECONDS
     try:
@@ -770,7 +792,9 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
                 return [
                     _unavailable("the frontend's card definitions could not be read")
                 ]
-            custom = await async_get_custom_cards(hass, timeout=CUSTOM_WAIT_SECONDS)
+            custom = await async_get_custom_cards(
+                hass, timeout=CUSTOM_WAIT_SECONDS, inspect=False
+            )
             unavailable = None
             if custom is None:
                 status = custom_load_status(None)
@@ -787,6 +811,7 @@ async def async_card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> li
                     unavailable=unavailable,
                     deadline=deadline,
                     states=config_states(hass, config),
+                    hold_seconds=hold_minutes and hold_minutes * 60,
                 )
             )
             return warnings

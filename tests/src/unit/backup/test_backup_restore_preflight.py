@@ -18,6 +18,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.storage import SCHEMA_VERSION
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
 
@@ -48,7 +49,7 @@ def _write_snapshot(manager: bm.BackupManager, helper_id: str = "example") -> st
     """A valid snapshot of the toggle helper ``helper_id``, in the shape the
     manager writes."""
     snapshot = {
-        "schema_version": bm.SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "domain": _DOMAIN,
         "entity_id": helper_id,
         "captured": "2026-09-09T00:00:00+00:00",
@@ -88,7 +89,7 @@ async def test_restore_input_failure_reports_no_write(
     code: str,
 ) -> None:
     snapshot: dict[str, Any] = {
-        "schema_version": bm.SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "domain": _DOMAIN,
         "entity_id": "example",
         "config": dict(_SAVED, name="secret-marker"),

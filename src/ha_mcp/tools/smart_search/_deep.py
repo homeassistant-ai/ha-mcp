@@ -7,8 +7,8 @@ from typing import Any
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
+from ...client.rest.transport import NON_ADMIN_TOKEN_WARNING
 from ...client.rest_client import (
-    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAPIError,
     HomeAssistantCommandError,
 )

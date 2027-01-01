@@ -7,7 +7,7 @@ from typing import Any
 
 from ..helper_flows import core_helper_domains, helper_flow_types
 from ..ignored_entries import normalize_ignored_entry
-from ..tools_integrations import fetch_entry_options_with_status
+from ..integration_entry_detail import fetch_entry_options_with_status
 from ._scoring import ScoringMixin
 
 logger = logging.getLogger(__name__)

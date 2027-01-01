@@ -8,7 +8,7 @@ from typing import Any
 from ..client.error_log_journald import JournaldPage, journald_page, log_lines
 from ..client.exceptions import HomeAssistantAPIError, HomeAssistantCommandNotSent
 from ..client.models import ErrorLogPage
-from ..client.rest_client import MIN_LOG_WINDOW_LINES
+from ..client.rest.logs import MIN_LOG_WINDOW_LINES
 from ..errors import ErrorCode, create_error_response
 from .component_advice import component_unusable_warning, raise_component_unusable
 from .component_api import ask_component, get_component_caps

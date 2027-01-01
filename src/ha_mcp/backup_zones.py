@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .backup_engine.handlers import DomainHandler
 from .backup_entity_ids import (
     restore_registry_icon,
     with_registry_icon,
@@ -33,7 +34,6 @@ from .backup_helper_target import (
     stored_target,
     update_payload,
 )
-from .backup_manager import DomainHandler
 from .backup_registry_items import _without
 from .client.rest_client import HomeAssistantCommandError
 from .tools.zone_home import (

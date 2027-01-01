@@ -19,6 +19,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 import ha_mcp.backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
+from ha_mcp.backup_engine.handlers import DomainHandler
 from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantCommandError,
@@ -125,7 +127,7 @@ def rewrite_snapshot(path: Path, change: Callable[[dict[str, Any]], None]) -> No
     path.write_text(HEADER + yaml.safe_dump(payload, sort_keys=False))
 
 
-def _handler(manager: bm.BackupManager) -> bm.DomainHandler:
+def _handler(manager: bm.BackupManager) -> DomainHandler:
     handler = manager.handler_for("dashboard")
     assert handler is not None
     return handler
@@ -383,7 +385,7 @@ async def test_restore_reports_settings_left_unrestored_after_the_config_write(
     held["config"] = BODY
     held["dashboard"]["created_at"] = "2026-11-01"
 
-    with pytest.raises(bm.BackupRestoreError) as excinfo:
+    with pytest.raises(BackupRestoreError) as excinfo:
         await handler.restore(core_client, "kitchen-dash", held)
 
     assert excinfo.value.outcome["apply_status"] == "unknown"
@@ -446,7 +448,7 @@ async def test_restoring_an_old_body_only_snapshot_of_a_deleted_dashboard_explai
     name = await _old_body_only_snapshot(dashboard_manager)
     await _delete(core_client, "kitchen-dash")
 
-    with pytest.raises(bm.BackupRestoreError) as excinfo:
+    with pytest.raises(BackupRestoreError) as excinfo:
         await dashboard_manager.restore_snapshot(name, take_safety_backup=False)
 
     assert excinfo.value.outcome["reason"] == "entry_deleted"
@@ -517,7 +519,7 @@ async def test_a_settings_snapshot_holding_a_bare_body_is_refused(
 
     rewrite_snapshot(path, bare_body)
 
-    with pytest.raises(bm.BackupRestoreError) as excinfo:
+    with pytest.raises(BackupRestoreError) as excinfo:
         await dashboard_manager.restore_snapshot(path.name, take_safety_backup=False)
 
     assert excinfo.value.outcome["reason"] == "invalid_snapshot"

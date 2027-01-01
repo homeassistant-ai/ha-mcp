@@ -235,7 +235,9 @@ the installed build (`hass_frontend`) instead of rewriting them in Python, on
 the component's page host (`page_host.py`): a page with the frontend's own
 module runtime and polyfills, which loads a frontend page, dialog or module by
 the path of its source file in the frontend repository (from the build's
-source maps).
+source maps). A tool that is called often reads it as a `PageReader` on the one
+page all of them share (`shared_page`), which stays loaded for a minute; one
+that is rarely called makes a `HostedPage` of its own and closes it.
 
 Show the page or dialog a user would open, with Core's data. It asks Core
 through Core's own WebSocket commands, as the calling user, whatever the page

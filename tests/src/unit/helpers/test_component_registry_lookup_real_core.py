@@ -26,7 +26,7 @@ from ha_mcp.client.websocket_client import (
     get_websocket_client,
 )
 from ha_mcp.tools.component_registry_lookup import WS_REGISTRY_LOOKUP
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._client_spies import sent_commands
 
@@ -34,12 +34,12 @@ from .._client_spies import sent_commands
 @pytest.fixture
 async def tools(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
-) -> IntegrationTools:
+) -> IntegrationRemovalTools:
     """The tool on a ``hass`` answering Core's registry commands and storing
     input_button helpers."""
     for domain in ("config", "input_button"):
         assert await async_setup_component(hass, domain, {})
-    return IntegrationTools(component_core_client)
+    return IntegrationRemovalTools(component_core_client)
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ async def _stored_button(
 
 async def test_a_flow_helper_delete_names_every_entity_of_its_entry(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     socket: HomeAssistantWebSocketClient,
     entity_registry: er.EntityRegistry,
 ) -> None:
@@ -124,7 +124,7 @@ async def test_a_flow_helper_delete_names_every_entity_of_its_entry(
 
 async def test_a_storage_helper_delete_resolves_its_storage_id_in_one_read(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     component_core_client: HomeAssistantClient,
     socket: HomeAssistantWebSocketClient,
     entity_registry: er.EntityRegistry,
@@ -155,7 +155,7 @@ async def test_a_storage_helper_delete_resolves_its_storage_id_in_one_read(
 
 async def test_an_unregistered_entity_never_deletes_the_helper_its_object_id_names(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     component_core_client: HomeAssistantClient,
     socket: HomeAssistantWebSocketClient,
     entity_registry: er.EntityRegistry,

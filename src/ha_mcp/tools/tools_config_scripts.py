@@ -55,6 +55,7 @@ from .config_write_helpers import (
     merge_validation_meta,
     refuse_write_by_bare_id_of_another_key,
     reject_malformed_config,
+    requested_category,
     transform_config,
 )
 from .entity_registration import (
@@ -436,10 +437,7 @@ class ConfigScriptTools:
         config_dict = cast(dict[str, Any], parsed_config)
         reject_malformed_config(config_dict, ("sequence",), {"script_id": script_id})
 
-        # Extract category before sending to HA REST API (which rejects unknown keys).
-        # Parameter takes precedence over config dict value.
-        config_category = config_dict.pop("category", None)
-        effective_category = category if category is not None else config_category
+        effective_category = requested_category(category, config_dict)
 
         if "use_blueprint" in config_dict:
             # Strip empty sequence array that would override blueprint
@@ -515,7 +513,7 @@ class ConfigScriptTools:
         category: Annotated[
             str | None,
             Field(
-                description="Category ID to assign to this script. Use ha_config_get_category(scope='script') to list available categories, or ha_config_set_category() to create one.",
+                description="Category ID to assign to this script. Use ha_config_get_category(scope='script') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
                 default=None,
             ),
         ] = None,
@@ -675,10 +673,7 @@ class ConfigScriptTools:
                 # the category param and a transform-set "category" key (the
                 # REST API rejects unknown keys), validate before the write,
                 # and apply post-upsert.
-                transform_category = transformed_config.pop("category", None)
-                effective_category = (
-                    category if category is not None else transform_category
-                )
+                effective_category = requested_category(category, transformed_config)
                 await validate_registry_ids(
                     self._client,
                     None,

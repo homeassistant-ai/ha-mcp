@@ -23,6 +23,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
 from .._backup_core import (
@@ -114,7 +115,7 @@ async def test_a_failed_restore_tells_the_user_what_was_changed(
 ) -> None:
     """Whether the restore changed anything, and the safety snapshot to revert
     with, are what the user needs after it fails."""
-    error = bm.BackupRestoreError(
+    error = BackupRestoreError(
         "Restore could not be completed.",
         apply_status=applied,
         verification_status=verified,
@@ -514,7 +515,7 @@ async def test_a_recreation_that_stopped_half_way_names_the_new_helper(
     restore_fails_with(
         snapshot_manager,
         "helper_template",
-        bm.BackupRestoreError(
+        BackupRestoreError(
             "Recovery is incomplete; inspect the new entry before retrying",
             apply_status="applied",
             verification_status="unavailable",

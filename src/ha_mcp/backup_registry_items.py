@@ -25,8 +25,9 @@ from collections import Counter
 from functools import partial
 from typing import Any
 
+from .backup_engine.errors import BackupRestoreError
+from .backup_engine.handlers import DomainHandler
 from .backup_ha_io import require_list, ws_send
-from .backup_manager import BackupRestoreError, DomainHandler
 from .client.rest_client import (
     HomeAssistantCommandError,
 )

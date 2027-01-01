@@ -522,7 +522,7 @@
         },
         "category": {
           "type": "str | None",
-          "description": "Category ID to assign to this automation. Use ha_config_get_category(scope='automation') to list available categories, or ha_config_set_category() to create one.",
+          "description": "Category ID to assign to this automation. Use ha_config_get_category(scope='automation') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
           "default": null
         },
         "wait": {
@@ -1116,7 +1116,7 @@
   {
     "name": "ha_config_set_dashboard",
     "title": "Create or Update Dashboard",
-    "description": "Create or update a Home Assistant dashboard.\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n`dashboard-guide.md` ships under `skill_content` by default. A card's\nfields: ha_config_get_dashboard(card_type=..., describe=True).\n\nMODES (pick one):\n- patch: edit known paths with literal values using JSON Patch\n  add/remove/replace/test and config_hash, e.g.\n  patch=[{\"op\": \"replace\", \"path\": \"/views/0/title\", \"value\": \"Home\"}].\n  move/copy are unsupported. Full guide:\n  https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dashboard-edits.md\n- python_transform: loops or pattern-based changes across cards and views,\n  e.g. 'config[\"views\"][0][\"cards\"].append({\"type\": \"button\", \"entity\": \"light.bedroom\"})'.\n  After delete/add operations indices shift, so chain multiple ops in ONE\n  expression where possible; a later call needs a fresh config_hash from\n  ha_config_get_dashboard().\n- config: new dashboards only, or a full restructure. Replaces everything.\n  Omit it to create a dashboard without initial config.\n\nUse ha_config_get_dashboard(entity_id=...) to get the path of any card,\nand ha_search / ha_get_overview to find entity IDs — never guess them.\nFor visual re-checks after the write, use ha_get_dashboard_screenshot\n(when available) instead of re-sending config.\n\ntitle/icon/require_admin/show_in_sidebar/set_default can be sent in a\nmetadata-only call or alongside a full config replacement, never with\npython_transform or patch. Built-in dashboards have no config. Their\nsettings, overview_preferences and the default dashboard are not in the\nedit backups; `previous` in the reply holds what the call replaced.\n\nEXAMPLE:\nha_config_set_dashboard(url_path=\"home-dashboard\", title=\"Home Overview\",\n    config={\"views\": [{\"title\": \"Home\", \"type\": \"sections\", \"sections\": [{\"title\": \"Climate\", \"cards\": [{\"type\": \"tile\", \"entity\": \"climate.living_room\"}]}]}]})\n\nThis tool manages storage-mode dashboards only. YAML-mode dashboards (a\n.yaml file registered under ``lovelace: dashboards:`` in\nconfiguration.yaml) are edited in their .yaml file;\n``ha_config_set_yaml`` can update the ``lovelace:`` registration but\nnot the dashboard body.",
+    "description": "Create or update a Home Assistant dashboard.\n\nMUST call ha_get_skill_guide OR refer to your locally installed skills first.\n`dashboard-guide.md` ships under `skill_content` by default. A card's\nfields: ha_config_get_dashboard(card_type=..., describe=True).\n\nMODES (pick one):\n- patch: edit known paths with literal values using JSON Patch\n  add/remove/replace/test and config_hash, e.g.\n  patch=[{\"op\": \"replace\", \"path\": \"/views/0/title\", \"value\": \"Home\"}].\n  move/copy are unsupported. Full guide:\n  https://github.com/homeassistant-ai/ha-mcp/blob/master/docs/dashboard-edits.md\n- python_transform: loops or pattern-based changes across cards and views,\n  e.g. 'config[\"views\"][0][\"cards\"].append({\"type\": \"button\", \"entity\": \"light.bedroom\"})'.\n  After delete/add operations indices shift, so chain multiple ops in ONE\n  expression where possible; a later call needs a fresh config_hash from\n  ha_config_get_dashboard().\n- config: new dashboards only, or a full restructure. Replaces everything.\n\nUse ha_config_get_dashboard(entity_id=...) to get the path of any card,\nand ha_search / ha_get_overview to find entity IDs — never guess them.\nFor visual re-checks after the write, use ha_get_dashboard_screenshot\n(when available) instead of re-sending config.\n\ntitle/icon/require_admin/show_in_sidebar/set_default can be sent in a\nmetadata-only call or alongside a full config replacement, never with\npython_transform or patch. Built-in dashboards have no config. Their\nsettings, overview_preferences and the default dashboard are not in the\nedit backups; `previous` in the reply holds what the call replaced.\n\nEXAMPLE:\nha_config_set_dashboard(url_path=\"home-dashboard\", title=\"Home Overview\",\n    config={\"views\": [{\"title\": \"Home\", \"type\": \"sections\", \"sections\": [{\"title\": \"Climate\", \"cards\": [{\"type\": \"tile\", \"entity\": \"climate.living_room\"}]}]}]})\n\nThis tool manages storage-mode dashboards only. YAML-mode dashboards (a\n.yaml file registered under ``lovelace: dashboards:`` in\nconfiguration.yaml) are edited in their .yaml file;\n``ha_config_set_yaml`` can update the ``lovelace:`` registration but\nnot the dashboard body.",
     "inputSchema": {
       "properties": {
         "url_path": {
@@ -1173,8 +1173,7 @@
           "default": false
         },
         "take_control": {
-          "type": "bool",
-          "description": "An edit that drops a strategy dashboard's strategy: True once the user accepted the notice Home Assistant returned.",
+          "type": "TakeControlParam",
           "default": false
         },
         "overview_preferences": {
@@ -1197,12 +1196,16 @@
         },
         "view_path": {
           "type": "str | None",
-          "description": "With return_screenshot: stable Lovelace views[].path to render.",
+          "description": "With return_screenshot: the stable views[].path to render.",
           "default": null
         },
         "patch": {
           "type": "list[dict[str, Any]] | None",
           "description": "Structured dashboard edits: up to 100 JSON Patch add, remove, replace or test operations using RFC 6901 paths. Use /- to append to an array; escape ~ as ~0 and / as ~1 in keys. Mutually exclusive with config and python_transform. Strings in value are preserved literally.",
+          "default": null
+        },
+        "card_check_hold_minutes": {
+          "type": "CardCheckHoldParam",
           "default": null
         }
       },
@@ -2411,7 +2414,7 @@
       "Helper Entities",
       "Integrations"
     ],
-    "source_file": "tools_integrations.py"
+    "source_file": "tools_integrations_remove.py"
   },
   {
     "name": "ha_get_automation_traces",
@@ -3492,7 +3495,7 @@
         },
         "category": {
           "type": "str | None",
-          "description": "Category ID to assign to this scene. Use ha_config_get_category(scope='scene') to list available categories, or ha_config_set_category() to create one.",
+          "description": "Category ID to assign to this scene. Use ha_config_get_category(scope='scene') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
           "default": null
         },
         "wait": {
@@ -3622,7 +3625,7 @@
         },
         "category": {
           "type": "str | None",
-          "description": "Category ID to assign to this script. Use ha_config_get_category(scope='script') to list available categories, or ha_config_set_category() to create one.",
+          "description": "Category ID to assign to this script. Use ha_config_get_category(scope='script') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
           "default": null
         },
         "wait": {

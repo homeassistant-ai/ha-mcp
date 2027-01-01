@@ -35,7 +35,7 @@ from ha_mcp.tools import ws_waiters, zone_home
 from ha_mcp.tools.component_advice import (
     COMPONENT_INSTALL_HINT,
 )
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 from ha_mcp.tools.tools_zones import ZoneTools
 from ha_mcp.tools.zone_home import send_zone_write
 
@@ -802,9 +802,9 @@ async def test_the_helper_removal_names_the_zone_tool(
     await _create(component_core_client)
 
     with pytest.raises(ToolError) as exc_info:
-        await IntegrationTools(component_core_client).ha_remove_helpers_integrations(
-            target="zone.office", confirm=True
-        )
+        await IntegrationRemovalTools(
+            component_core_client
+        ).ha_remove_helpers_integrations(target="zone.office", confirm=True)
 
     assert "office" in _stored(hass)
     error = json.dumps(error_of(exc_info))

@@ -22,6 +22,7 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 _OWN_ENTRY_ID = "own-server-entry"
 
@@ -163,7 +164,7 @@ async def test_remove_cannot_delete_ha_mcps_own_entry(
 ) -> None:
     """An agent cannot delete the server's own config entry by its entry_id."""
     with _writes(core_client) as spies, pytest.raises(ToolError) as exc_info:
-        await IntegrationTools(core_client).ha_remove_helpers_integrations(
+        await IntegrationRemovalTools(core_client).ha_remove_helpers_integrations(
             target=_OWN_ENTRY_ID, confirm=True
         )
 
@@ -174,9 +175,9 @@ async def test_remove_cannot_delete_ha_mcps_own_entry(
     "call",
     [
         pytest.param(
-            lambda client: IntegrationTools(client).ha_remove_helpers_integrations(
-                target="ghost-entry", confirm=True
-            ),
+            lambda client: IntegrationRemovalTools(
+                client
+            ).ha_remove_helpers_integrations(target="ghost-entry", confirm=True),
             id="delete",
         ),
         pytest.param(

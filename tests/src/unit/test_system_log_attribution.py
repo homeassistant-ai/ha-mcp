@@ -8,6 +8,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.ha_mcp_tools import card_definitions as cd
+from custom_components.ha_mcp_tools.page_host import PageReader, shared_page
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_logs import LogTools
 
@@ -110,7 +111,7 @@ async def test_log_reads_do_not_add_up_in_the_dialogs_memory(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
 ) -> None:
-    """The dialog page is kept for the process and shown again for every row."""
+    """The dialog is shown again for every row, on a page that is kept."""
     await set_up_core_logs(hass)
     await hass.services.async_call(
         "system_log",
@@ -121,14 +122,15 @@ async def test_log_reads_do_not_add_up_in_the_dialogs_memory(
     definitions = await cd.async_get_definitions(hass)
     assert definitions is not None
     tools = LogTools(component_core_client)
+
+    def memory() -> int:
+        return shared_page(definitions).use(
+            PageReader, time.monotonic() + 30, lambda reader: reader.page.memory
+        )
+
     used = []
     for _ in range(15):
         await tools.get_logs(**call_kwargs(source="system"))
-        [dialog] = definitions.kept_pages.values()
-        used.append(
-            await hass.async_add_executor_job(
-                dialog.use, time.monotonic() + 30, lambda page: page.memory
-            )
-        )
+        used.append(await hass.async_add_executor_job(memory))
 
     assert min(used[-4:]) - min(used[1:5]) < 8 * 1024 * 1024

@@ -6,7 +6,7 @@ from typing import Any
 from ..errors import ErrorCode, create_error_response, create_validation_error
 from ..redaction import sentinel_option_keys
 from .coercion import parse_json_param, parse_string_list_param
-from .helpers import raise_tool_error
+from .helpers import clearable_value, raise_tool_error
 
 
 def _unique_entity_ids(entity_ids: list[str]) -> list[str]:
@@ -73,7 +73,7 @@ def _parse_aliases_param(
 def _parse_categories_param(
     categories: dict[str, str | None] | None,
 ) -> dict[str, str | None] | None:
-    """Parse and validate the categories parameter."""
+    """Parse and validate the categories parameter; a blank id clears its scope."""
     if categories is not None:
         try:
             parsed_cats = parse_json_param(categories, "categories")
@@ -92,7 +92,12 @@ def _parse_categories_param(
                     'e.g. {"automation": "my_category_id"}',
                 )
             )
-        return parsed_cats
+        return {
+            scope: clearable_value(value, f"categories[{scope!r}]")
+            if isinstance(value, str)
+            else value
+            for scope, value in parsed_cats.items()
+        }
     return None
 
 

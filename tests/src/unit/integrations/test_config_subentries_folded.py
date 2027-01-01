@@ -37,6 +37,7 @@ from ha_mcp.client.rest_client import (
 )
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._mock_flow_integration import open_flow_ids
 from .._tool_errors import rejected_call_body
@@ -206,7 +207,7 @@ async def _set_subentry(
 async def _remove_subentry(
     client: HomeAssistantClient, entry: MockConfigEntry, **kwargs: Any
 ) -> dict[str, Any]:
-    result: dict[str, Any] = await IntegrationTools(
+    result: dict[str, Any] = await IntegrationRemovalTools(
         client
     ).ha_remove_helpers_integrations(
         target=entry.entry_id, helper_type="config_subentry", **kwargs
@@ -481,7 +482,7 @@ async def test_a_subentry_id_without_the_helper_type_never_removes_the_whole_ent
 ) -> None:
     """A caller who names a subentry means that subentry: leaving out
     helper_type must not delete the parent integration."""
-    result = await IntegrationTools(client).ha_remove_helpers_integrations(
+    result = await IntegrationRemovalTools(client).ha_remove_helpers_integrations(
         target=parent.entry_id, subentry_id=_EXISTING, confirm=True
     )
 
