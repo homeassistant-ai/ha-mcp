@@ -13,7 +13,8 @@ vocabulary that the scan also matches are in
 - A grandfathered finding in a file the pull request changes fails: whoever
   edits the file converts every copy listed in it, so a rework cannot leave one
   behind. A file the pull request does not change keeps its entries, and a
-  listed ``discarded-reply`` stays until it is converted (``KEPT_ON_CHANGE``).
+  listed ``discarded-reply`` stays while its own call is not edited or moved
+  (``KEPT_ON_CHANGE``).
 - Copies in a route for installations without the component (a
   ``no_component_only`` function, or a function or class the exceptions file
   lists under ``frozen_routes``) are listed with ``frozen``. Those routes are
@@ -68,8 +69,8 @@ RESCAN_FILES = frozenset(
     }
 )
 BASELINE_FIELDS = ("rule", "symbol", "expr")
-# A listed finding of these rules stays when its file changes: the list is
-# worked off on its own, not by whichever pull request edits the file.
+# A listed finding of these rules stays when other code in its file changes: the
+# list is worked off on its own. Editing or moving the call itself still fails.
 KEPT_ON_CHANGE = frozenset({scan.DISCARDED_REPLY})
 
 # Every fix goes through the component first, as #2632 asks; the
@@ -104,8 +105,9 @@ FIX: dict[str, str] = {
     ),
     scan.DISCARDED_REPLY: (
         "keep what Home Assistant answered and return it, with the tool's own "
-        "fields and hints beside it; a call Home Assistant answers with nothing "
-        "is an exception, shown on a live Home Assistant"
+        "fields and hints beside it; a call it answers with nothing, or one "
+        "sent only to see whether it refuses, has no answer to return and may "
+        "be an exception"
     ),
 }
 if set(FIX) != set(scan.RULES):
@@ -469,7 +471,8 @@ def main(argv: list[str] | None = None, repo: Path = REPO_ROOT) -> int:
             "Home Assistant serves. One that Home Assistant serves nothing for, "
             "and that guards a case no real client or installation reaches, is "
             "deleted with its test. Only a match that is HA-MCP's own policy or "
-            "vocabulary, or passes on what Core sent, goes in "
+            "vocabulary, passes on what Core sent, or is a call with no answer "
+            "to return, goes in "
             f"{EXCEPTIONS_NAME} with a one-line reason, once a maintainer "
             "approves it.",
             file=sys.stderr,

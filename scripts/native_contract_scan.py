@@ -38,8 +38,8 @@ them fail.
   cut from it (``FRONTEND_SOURCE_READS``), or JavaScript of ours that uses a
   private ``._member``. Either breaks with the next frontend release. It is
   keyed by the call, or by the private member.
-- ``discarded-reply``: an awaited call on the client as a statement of its own,
-  so Home Assistant's answer is thrown away (``scripts/discarded_reply.py``).
+- ``discarded-reply``: an awaited command, or call on an object named
+  ``*client*``, that keeps no answer (``scripts/discarded_reply.py``).
 
 Code inside a function marked ``no_component_only`` is scanned too, and its
 findings are marked ``frozen``: the routes for installations without the

@@ -1,12 +1,4 @@
 {
-  "custom_components/ha_mcp_tools/app_details.py": [
-    {
-      "expr": "await client.store.addon_availability(slug)",
-      "line": 31,
-      "rule": "discarded-reply",
-      "symbol": "_part"
-    }
-  ],
   "src/ha_mcp/backup_entities.py": [
     {
       "expr": "('hidden_by', 'disabled_by')",
@@ -15,6 +7,28 @@
       "rule": "core-value",
       "symbol": "_write_back",
       "why": "every value is a RegistryEntry value"
+    }
+  ],
+  "src/ha_mcp/client/rest/config_entries.py": [
+    {
+      "expr": "await self.run_ws_command({'type': 'config_entries/subentries/delete', 'entry_id': entry_id, 'subentry_id': subentry_id})",
+      "line": 224,
+      "rule": "discarded-reply",
+      "symbol": "ConfigEntriesMixin.delete_config_subentry"
+    }
+  ],
+  "src/ha_mcp/client/websocket_client.py": [
+    {
+      "expr": "await self.send_command('unsubscribe_events', subscription=subscription_id)",
+      "line": 623,
+      "rule": "discarded-reply",
+      "symbol": "HomeAssistantWebSocketClient.unsubscribe_events"
+    },
+    {
+      "expr": "await self.send_command('unsubscribe_events', subscription=message_id)",
+      "line": 748,
+      "rule": "discarded-reply",
+      "symbol": "HomeAssistantWebSocketClient._release_abandoned_subscription"
     }
   ],
   "src/ha_mcp/tools/area_reorder.py": [
@@ -143,13 +157,6 @@
       "rule": "core-value",
       "symbol": "RestFlowRoute.answer",
       "why": "FlowResultType value compared with 'type'"
-    },
-    {
-      "expr": "await self._client._request('DELETE', self._url(flow_id))",
-      "frozen": true,
-      "line": 260,
-      "rule": "discarded-reply",
-      "symbol": "RestFlowRoute.abort"
     }
   ],
   "src/ha_mcp/tools/ignored_entries.py": [
@@ -183,14 +190,6 @@
       "line": 49,
       "rule": "discarded-reply",
       "symbol": "set_log_level"
-    }
-  ],
-  "src/ha_mcp/tools/log_sources_supervisor.py": [
-    {
-      "expr": "await self._client._is_supervised_install()",
-      "line": 560,
-      "rule": "discarded-reply",
-      "symbol": "SupervisorLogSourcesMixin._handle_system_service_api_error"
     }
   ],
   "src/ha_mcp/tools/scene_checks.py": [
