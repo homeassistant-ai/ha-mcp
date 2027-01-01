@@ -48,15 +48,12 @@ from .._card_definitions_core import (
     page_scripts,
 )
 from .._card_definitions_core import card_index as card_index
-from .._card_definitions_core import custom_cards as custom_cards
 from .._card_definitions_core import definitions as definitions
 from .._card_definitions_core import fresh_card_state as fresh_card_state
 from .._card_definitions_core import installed_custom_card as installed_custom_card
 from .._card_definitions_core import page_cards as page_cards
 from .._card_definitions_core import stalled_card_refresh as stalled_card_refresh
 from .._component_core import ws_result
-
-_PER_CARD = 16 * 1024 * 1024  # one sandbox's heap allowance in these tests
 
 
 def _views(*cards: dict[str, Any]) -> dict[str, Any]:
@@ -118,21 +115,6 @@ def installed_packages(
 
 
 # --- custom cards ----------------------------------------------------------
-
-
-def test_a_resource_skipped_for_memory_is_named_in_the_coverage(
-    tmp_path: Path, custom_cards: cc.CustomCards, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(cc, "BUNDLE_MEMORY", _PER_CARD)
-    monkeypatch.setattr(cc, "TOTAL_MEMORY", _PER_CARD)  # room for one card
-    files = [card_file(tmp_path / f"card-{i}.js", f"card-{i}") for i in range(2)]
-
-    custom_cards.refresh(files)
-
-    assert custom_cards.status() == {
-        "state": "partial",
-        "resources": [{"resource": str(files[1]), "reason": "memory limit"}],
-    }
 
 
 async def test_a_bundle_without_its_page_scripts_does_not_turn_a_custom_card_into_an_unknown_one(

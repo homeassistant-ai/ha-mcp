@@ -75,5 +75,6 @@ def test_unchecked_card_count_survives_warning_cap(
 
     warnings = definitions.validate(config, broken_card, clock=_CardClock())
 
-    assert warnings[-1] == "3 cards not checked (time budget)"
+    where = "views[0].cards[21]"
+    assert warnings[-1] == f"3 cards not checked (time budget), first at {where}"
     assert warnings[-2] == "...and 1 more card diagnostic"

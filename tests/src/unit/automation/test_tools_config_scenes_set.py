@@ -11,6 +11,7 @@ import logging
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
 from homeassistant.components import scene as core_scene
 from homeassistant.core import HomeAssistant
@@ -117,6 +118,73 @@ class TestPostWriteEntity:
             entry = entity_registry.async_get("scene.friendly_name")
             assert entry is not None
             assert entry.categories == {"scene": category_id}
+
+    @pytest.mark.parametrize("transform", [False, True])
+    async def test_a_blank_category_clears_the_stored_one(
+        self,
+        hass: HomeAssistant,
+        tools: ConfigSceneTools,
+        entity_registry: er.EntityRegistry,
+        transform: bool,
+    ) -> None:
+        """The blank was read as "no change" and the category stayed."""
+        entity_registry.async_update_entity(
+            "scene.test_scene", categories={"scene": category(hass, "Lighting")}
+        )
+
+        if transform:
+            result = await _transform(tools, "config['icon'] = 'mdi:tv'", category="")
+        else:
+            result = await tools.ha_config_set_scene(
+                scene_id="test_scene",
+                config={"name": "Test Scene", "entities": TV_OFF},
+                force_replace=True,
+                wait=False,
+                category="",
+            )
+
+        entry = entity_registry.async_get("scene.test_scene")
+        assert entry is not None
+        assert entry.categories == {}
+        assert result["category"] is None
+
+    async def test_a_failed_read_back_does_not_report_the_saved_transform_as_failed(
+        self,
+        hass: HomeAssistant,
+        core_client: HomeAssistantClient,
+        tools: ConfigSceneTools,
+        entity_registry: er.EntityRegistry,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The scene is saved; failing the call would invite a retry with a stale
+        hash, and the steps after the read were skipped."""
+        lighting = category(hass, "Lighting")
+        hash_value = await config_hash(tools, "test_scene")
+
+        async def lose_reads_once_saved(response: httpx.Response) -> None:
+            if response.request.method == "POST":
+                monkeypatch.setattr(
+                    core_client,
+                    "get_scene_config",
+                    AsyncMock(side_effect=HomeAssistantConnectionError("down")),
+                )
+
+        core_client.httpx_client.event_hooks["response"].append(lose_reads_once_saved)
+        result = await tools.ha_config_set_scene(
+            scene_id="test_scene",
+            python_transform="config['icon'] = 'mdi:tv'",
+            config_hash=hash_value,
+            category=lighting,
+            wait=False,
+        )
+
+        assert result["success"] is True
+        assert result["config_hash"] is None
+        assert any("the saved scene" in w for w in result["warnings"])
+        assert (await stored_scene(hass, "test_scene"))["icon"] == "mdi:tv"
+        entry = entity_registry.async_get("scene.test_scene")
+        assert entry is not None
+        assert entry.categories == {"scene": lighting}
 
     @pytest.mark.parametrize("transform", [False, True])
     async def test_no_registry_lookup_without_wait_or_category(

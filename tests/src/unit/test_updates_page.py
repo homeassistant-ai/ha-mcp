@@ -4,7 +4,6 @@ installed frontend (``ha_mcp_tools/update_entities`` with ``page``, and
 
 from __future__ import annotations
 
-import time
 from typing import Any
 
 import pytest
@@ -21,7 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools import card_definitions, page_host, updates_page
+from custom_components.ha_mcp_tools import page_host, updates_page
 
 from ._card_definitions_core import fresh_card_state as fresh_card_state
 from ._command_faults import before_handling, unanswered
@@ -110,30 +109,6 @@ class TestPage:
         assert all(g["show_update_button"] for g in groups.values())
         assert page["not_installable"] == ["update.router_modem"]
 
-    async def test_the_page_is_kept_between_reads(
-        self, hass: HomeAssistant, component_ws: MockHAClientWebSocket
-    ) -> None:
-        """Made again for every read, it cost each one the time a page takes
-        to load."""
-        await set_up_platforms(
-            hass, {"lamps": [SoftwareUpdate("update.lamp", features=INSTALL)]}
-        )
-        await page_of(component_ws)
-        build = await card_definitions.async_frontend_build(hass)
-
-        def pages() -> list[Any]:
-            return [
-                kept.use(time.monotonic() + 30, lambda page: page)
-                for kept in build.kept_pages.values()
-            ]
-
-        before = await hass.async_add_executor_job(pages)
-        again = await page_of(component_ws)
-        after = await hass.async_add_executor_job(pages)
-
-        assert before and all(a is b for a, b in zip(after, before, strict=True))
-        assert [g["key"] for g in again["groups"]] == ["lamps"]
-
     async def test_a_skipped_update_is_in_the_skipped_list_only(
         self, hass: HomeAssistant, component_ws: MockHAClientWebSocket
     ) -> None:
@@ -191,6 +166,32 @@ class TestPage:
             page_text("group_apps"),
             titles["component.template.title"],
         )
+
+
+async def test_release_notes_that_do_not_load_block_no_install(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    """One update's notes, often read from its vendor's site, must not stop the
+    installs of all updates asked for with it."""
+    with_notes = INSTALL | UpdateEntityFeature.RELEASE_NOTES
+    await set_up_updates(
+        hass,
+        SoftwareUpdate("update.notes_fail", features=with_notes),
+        SoftwareUpdate("update.other", features=INSTALL),
+    )
+
+    def refuse(msg: dict[str, Any]) -> None:
+        raise HomeAssistantError("the vendor's site did not answer")
+
+    with before_handling(hass, "update/release_notes", refuse):
+        result = await ws_result(
+            component_ws,
+            "ha_mcp_tools/update_installs",
+            entity_ids=["update.notes_fail", "update.other"],
+        )
+
+    disabled = {eid: i["button_disabled"] for eid, i in result["installs"].items()}
+    assert disabled == {"update.notes_fail": False, "update.other": False}
 
 
 class TestUnreadableCode:

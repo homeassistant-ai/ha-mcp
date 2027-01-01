@@ -272,6 +272,23 @@ class TestRegistryReferences:
         assert sent_types(sent) == [_UPDATE]
         assert stored_entry(entity_registry, "light.test").area_id == area.id
 
+    async def test_a_blank_category_clears_its_scope(
+        self,
+        tools: EntityTools,
+        entity_registry: er.EntityRegistry,
+        category_registry: cr.CategoryRegistry,
+    ) -> None:
+        """Core stored the blank as a category id no category has."""
+        lighting = category_registry.async_create(scope="automation", name="Lighting")
+        registry_entity(entity_registry, "light.test")
+        entity_registry.async_update_entity(
+            "light.test", categories={"automation": lighting.category_id}
+        )
+
+        await tools.ha_set_entity(entity_id="light.test", categories={"automation": ""})
+
+        assert stored_entry(entity_registry, "light.test").categories == {}
+
     async def test_an_unknown_category_is_refused_in_its_own_scope(
         self,
         tools: EntityTools,

@@ -142,18 +142,24 @@ async def test_bulk_delete_by_age_keeps_recent_snapshots(
     assert bulk["failed"] == []
 
 
+@pytest.mark.parametrize(
+    "blank",
+    [{}, {"domain": "", "entity_id": "", "backup_name": ""}],
+    ids=["omitted", "blank"],
+)
 async def test_a_bulk_delete_with_no_filter_is_refused_and_deletes_nothing(
     snapshot_manager: bm.BackupManager,
     label_registry: lr.LabelRegistry,
     core_client: HomeAssistantClient,
+    blank: dict[str, str],
 ) -> None:
     """The manager deletes whatever its filters select, which is everything
     with none, so the tool refuses a call that names no snapshot and no
-    filter."""
+    filter. A model fills parameters it does not use with ""."""
     path = await snapshot_of(snapshot_manager, add_label(label_registry, "Kitchen"))
 
     with pytest.raises(ToolError, match="at least one filter"):
-        await manage_backup(core_client, scope="edits", action="delete")
+        await manage_backup(core_client, scope="edits", action="delete", **blank)
 
     assert path.exists()
     deleted = await manage_backup(

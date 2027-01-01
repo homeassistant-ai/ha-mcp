@@ -86,16 +86,17 @@ behavior and its exceptions.
 To describe and check dashboard cards, the `ha_mcp_tools` component runs the
 JavaScript files the user registered as dashboard resources (`/hacsfiles/...`,
 `/local/...`) or as the frontend's `extra_module_url` in QuickJS sandboxes
-inside Home Assistant: each file alone to describe a `custom:` card, and all of
-them on one page with the installed frontend's own card modules to check a
-saved dashboard, as a browser loads them. ha-mcp installs no card; it only runs
+inside Home Assistant: each file on its own, joined with the files it imports
+from its own folder, to describe a `custom:` card, and all of them on one page
+with the installed frontend's own card modules to check a saved dashboard, as a
+browser loads them. ha-mcp installs no card; it only runs
 cards the user chose to install, the same files their browsers already run
 with a logged-in Home Assistant session. Deciding which cards are safe to
 install is the user's responsibility. The page holds the saved dashboard and
 the state objects of the entities it names, which the same files read in the
-browser. The sandboxes expose no network,
-filesystem or process APIs, with one exception on the page: its `fetch` serves
-files under the installed frontend's `static/` directory to the frontend's own
+browser. The sandboxes expose no network, filesystem or process APIs, with two
+exceptions. A card's `import()` loads a file from the card's own folder that its
+files name, and no other. On the page, `fetch` serves files under the installed frontend's `static/` directory to the frontend's own
 modules, which load before any card file runs; from the first card file on,
 every call into the page runs under a time limit, under which QuickJS refuses
 that callable. The sandboxes cap memory, file size and each card's run time to

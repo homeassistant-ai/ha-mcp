@@ -321,7 +321,7 @@ async def test_a_frontend_without_the_rules_says_so(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A build that lacks the modules answers that it lacks them."""
-    monkeypatch.setattr(search_definitions, "kept_pages", {})
+    monkeypatch.setattr(search_definitions, "shared_page", None)
     monkeypatch.setattr(FrontendBuild, "module_at", lambda self, source: None)
 
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
@@ -337,7 +337,7 @@ async def test_a_rule_its_file_does_not_export_is_not_guessed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No export of the file answers as the rule does, so none is run."""
-    monkeypatch.setattr(search_definitions, "kept_pages", {})
+    monkeypatch.setattr(search_definitions, "shared_page", None)
     monkeypatch.setitem(overview_insights.SOURCES, "can_toggle", "src/data/group.ts")
 
     result = await _overview(component_core_client, ["ai_insights", "warnings"])
@@ -358,7 +358,7 @@ async def test_a_filter_warning_stays_when_the_rules_are_missing(
         tmp_path, VisibilityConfig(enabled=True, exclude_categories=["bogus"])
     )
     monkeypatch.setattr(resolver, "get_data_dir", lambda: tmp_path)
-    monkeypatch.setattr(search_definitions, "kept_pages", {})
+    monkeypatch.setattr(search_definitions, "shared_page", None)
     monkeypatch.setattr(FrontendBuild, "module_at", lambda self, source: None)
 
     # home_summaries alone skips the entity listing, which says the same.

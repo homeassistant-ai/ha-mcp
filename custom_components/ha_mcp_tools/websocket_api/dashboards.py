@@ -379,6 +379,10 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Optional("config"): dict,
             vol.Optional("patch"): list,
             vol.Optional("take_control"): bool,
+            vol.Optional("card_check_hold_minutes"): vol.All(
+                int, vol.Range(min=0, max=60)
+            ),
+            vol.Optional("check_cards"): bool,
         },
         handler=_dashboard_edit,
     ),

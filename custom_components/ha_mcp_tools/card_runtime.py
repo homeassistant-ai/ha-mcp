@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.util
-import json
 import logging
 import sys
 import time
@@ -12,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 from importlib import metadata
 from pathlib import Path
 from typing import Any
+
+from .runtime_holders import async_schedule_idle_release
 
 _LOGGER = logging.getLogger(__name__)
 # Function's private executor/context contract is tested against this wrapper.
@@ -22,6 +23,17 @@ QUICKJS_REQUIREMENT = f"quickjs-ng=={QUICKJS_VERSION}"
 _STOP_LISTENER = "ha_mcp_tools_quickjs_stop"
 # Each live runtime's own thread; all of them end with Core.
 live_threads: weakref.WeakSet[ThreadPoolExecutor] = weakref.WeakSet()
+# QuickJS crashes the process when memory runs out just as it starts to compile
+# a function (#3568; 0.18 too). A runtime therefore compiles a card file only
+# with room for it, and its limit is this much above what its cards may use, as a
+# card can compile code itself.
+SPARE_MEMORY = 16 * 1024 * 1024
+
+
+def compiled_size(source: bytes) -> int:
+    """More than a card file takes once compiled: large ones took up to 5.5
+    times their size, small ones up to half a megabyte."""
+    return 6 * len(source) + 1024 * 1024
 
 
 def _provider_state() -> str:
@@ -108,6 +120,7 @@ async def async_ensure_runtime(hass: Any) -> None:
             _LOGGER.warning("QuickJS is missing and pip installation is disabled")
         raise RequirementsNotFound("ha_mcp_tools", [QUICKJS_REQUIREMENT])
     _stop_threads_with_core(hass)
+    async_schedule_idle_release(hass)
 
 
 def _stop_threads_with_core(hass: Any) -> None:
@@ -172,47 +185,46 @@ class JsRuntime:
         """The bytes this runtime uses."""
         return int(self._context_call("memory").get("memory_used_size", 0))
 
+    @property
+    def allocated(self) -> int:
+        """The bytes its memory limit counts, what is not collected yet
+        included. QuickJS walks the whole heap for it."""
+        return int(self._context_call("memory")["malloc_size"])
+
     def _module(self, source: str) -> int:
         """Evaluate an ES module; the number ``_module_outcome`` reads its
         outcome by. Its evaluation promise stays a JS value on the runtime's
         thread, and each module keeps its own record, so a late rejection is
         its own."""
-        number: int = self.engine._threadpool.submit(
-            self._start_module, source
-        ).result()
-        return number
+        self.engine._threadpool.submit(self._start_module, source).result()
+        # The source's own ``track`` and ``module`` ops: an ``eval`` here would
+        # compile code after the file took its memory.
+        return int(self._js("track", None)["value"])
 
-    def _start_module(self, source: str) -> int:
+    def _start_module(self, source: str) -> None:
         context = self.engine._context
         context.set("__module", context.module(source))
-        return int(
-            context.eval(
-                "(function () { var r = { state: 'pending', error: null };"
-                " (globalThis.__modules = globalThis.__modules || []).push(r);"
-                " __module.then(function () { r.state = 'fulfilled'; },"
-                " function (e) { r.state = 'rejected'; r.error = String(e); });"
-                " __module = undefined; return __modules.length - 1; })()"
-            )
-        )
 
     def _module_outcome(self, number: int) -> tuple[str, str | None]:
         """Whether module ``number`` is ``pending``, ``fulfilled`` or
         ``rejected`` (with its error) once its jobs ran."""
-        record = json.loads(
-            self.engine._threadpool.submit(
-                self.engine._context.eval, f"JSON.stringify(__modules[{number}])"
-            ).result()
-        )
+        record = self._js("module", number)["value"]
         return str(record["state"]), record["error"]
 
     def _settle_step(self) -> None:
         """Called before each step of ``_settle``; a subclass may bound it."""
 
+    def _load_wanted(self) -> bool:
+        """Load what the page asked for once its promises ran; whether it asked
+        for anything."""
+        return False
+
     def _settle(
         self, seconds: float, jobs: int, timer_rounds: int | None = None
     ) -> None:
-        """Run the queued promises, then the timers (the source's ``pump`` op),
-        until none are left, ``seconds`` pass, ``jobs`` promises ran or the
+        """Run the queued promises, load the files they asked for
+        (``_load_wanted``), then run the timers (the source's ``pump`` op), until
+        none are left, ``seconds`` pass, ``jobs`` promises ran or the
         timers were run ``timer_rounds`` times."""
         deadline = time.monotonic() + seconds
         ran = rounds = 0
@@ -220,6 +232,8 @@ class JsRuntime:
             self._settle_step()
             if self._context_call("execute_pending_job"):
                 ran += 1
+                continue
+            if self._load_wanted():
                 continue
             if timer_rounds is not None and rounds >= timer_rounds:
                 return

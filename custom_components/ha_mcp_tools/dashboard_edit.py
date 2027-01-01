@@ -257,7 +257,7 @@ async def async_edit_dashboard(
                     "Dashboard save completed, but its current config could not be verified. "
                     "Read the dashboard before editing it again."
                 ),
-                *await async_card_warnings(hass, fallback),
+                *(await _card_warnings(hass, fallback, msg)).get("warnings", []),
             ],
         }
     return {
@@ -267,11 +267,19 @@ async def async_edit_dashboard(
         "previous_config_size": previous_config_size,
         "write_committed": True,
         "post_write_verified": True,
-        **await _card_warnings(hass, config),
+        **await _card_warnings(hass, config, msg),
     }
 
 
-async def _card_warnings(hass: HomeAssistant, config: dict[str, Any]) -> dict[str, Any]:
-    """The saved cards' problems as the frontend would flag them, if any."""
-    warnings = await async_card_warnings(hass, config)
+async def _card_warnings(
+    hass: HomeAssistant, config: dict[str, Any], msg: dict[str, Any]
+) -> dict[str, Any]:
+    """The saved cards' problems as the frontend would flag them, if any,
+    checked as the save ``msg`` asks for."""
+    warnings = await async_card_warnings(
+        hass,
+        config,
+        msg.get("card_check_hold_minutes"),
+        turned_off=msg.get("check_cards") is False,
+    )
     return {"warnings": warnings} if warnings else {}

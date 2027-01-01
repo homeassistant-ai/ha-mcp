@@ -201,3 +201,20 @@ async def test_mcp_bulk_delete_omits_empty_warnings(
     )
     assert response["data"]["deleted"] == [removable.name]
     assert "warnings" not in response
+
+
+async def test_settings_bulk_delete_with_blank_filters_deletes_nothing(
+    hass: HomeAssistant,
+    manager: BackupManager,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A blank filter selects every snapshot, so the route refuses it."""
+    snapshot = await _capture(hass, manager, "kept")
+
+    response = await settings_handlers(monkeypatch, core_client)["delete_backups_bulk"](
+        Request({"type": "http", "query_string": b"domain=&entity_id="})
+    )
+
+    assert response.status_code == 400
+    assert snapshot.exists()

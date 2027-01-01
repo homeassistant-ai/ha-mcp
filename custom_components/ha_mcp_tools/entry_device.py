@@ -10,6 +10,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.loader import async_get_integration
 
 from .const import COMPONENT_VERSION, DOMAIN, TOOLS_ENTRY_TITLE
+from .runtime_holders import async_release_runtimes
 from .store_records import async_schedule_store_records_check
 
 if TYPE_CHECKING:
@@ -70,5 +71,7 @@ async def async_set_up_tools_device(hass: HomeAssistant, entry: ConfigEntry) -> 
 
 
 async def async_unload_tools_device(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload the File & YAML Tools device's entities."""
+    """Unload the File & YAML Tools device's entities, and close the QuickJS
+    runtimes no call is using; both entries share them."""
+    await async_release_runtimes(hass)
     return await hass.config_entries.async_unload_platforms(entry, _TOOLS_PLATFORMS)

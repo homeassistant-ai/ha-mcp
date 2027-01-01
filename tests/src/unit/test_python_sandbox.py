@@ -242,6 +242,19 @@ for view in config['views']:
         result = safe_execute(expr, config)
         assert [i["n"] for i in result["items"]] == [1, 2, 3]
 
+    @pytest.mark.parametrize(
+        "expr",
+        [
+            "wanted = 'b'\nconfig['hit'] = any(i == wanted for i in config['ids'])",
+            "config['hit'] = min(config['ids'], key=lambda i: config['order'][i]) == 'b'",
+        ],
+        ids=["generator-reads-a-variable", "lambda-reads-config"],
+    )
+    def test_a_nested_scope_sees_config_and_earlier_variables(self, expr: str) -> None:
+        """The transform is refused with a NameError for a name it just set."""
+        result = safe_execute(expr, {"ids": ["a", "b"], "order": {"a": 2, "b": 1}})
+        assert result["hit"] is True
+
     def test_fstring_executes(self) -> None:
         """f-strings (`ast.JoinedStr` / `ast.FormattedValue`) — common in
         transform expressions like setting `name = f"{prefix}_thing"`."""
@@ -815,11 +828,9 @@ class TestBuiltinsIsolation:
         original_builtins = dict(SAFE_BUILTINS)
         mutated_builtins = None
 
-        def mutate_execution_builtins(
-            _expr: str, safe_globals: dict[str, Any], safe_locals: dict[str, Any]
-        ) -> None:
+        def mutate_execution_builtins(_expr: str, namespace: dict[str, Any]) -> None:
             nonlocal mutated_builtins
-            mutated_builtins = safe_globals["__builtins__"]
+            mutated_builtins = namespace["__builtins__"]
             mutated_builtins["len"] = lambda value: 999
 
         try:

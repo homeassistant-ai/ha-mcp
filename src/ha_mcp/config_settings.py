@@ -225,6 +225,12 @@ class Settings(BaseSettings):
         bool, Setting(surface="advanced", section="operations")
     ] = Field(False, alias="HAMCP_HACS_REFRESH_AFTER_UPDATE")
 
+    # Off: a dashboard save skips the component's card check, which can take up
+    # to 256 MB for its page while it runs.
+    dashboard_card_check: Annotated[
+        bool, Setting(surface="advanced", section="operations")
+    ] = Field(True, alias="HAMCP_DASHBOARD_CARD_CHECK")
+
     # Optional process-wide outer tool-call concurrency. Zero preserves the
     # existing unlimited behavior; constrained installs can opt into queuing.
     ha_tool_concurrency: Annotated[

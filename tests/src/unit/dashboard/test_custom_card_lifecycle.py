@@ -17,7 +17,7 @@ from custom_components.ha_mcp_tools import custom_cards as cc
 
 # Room for exactly one runtime (``BUNDLE_MEMORY``), so a replacement can only
 # start once the runtime it replaces is gone.
-_ONE_BUNDLE = 32 * 1024 * 1024
+_ONE_BUNDLE = cc.BUNDLE_MEMORY
 
 
 def test_replacement_disposes_runtime_after_its_last_reader(
@@ -44,6 +44,7 @@ def test_replacement_disposes_runtime_after_its_last_reader(
             tags=["test-card"],
             cards=[],
             form=form,
+            allocated=0,
             close=lambda: events.append("runtime disposed"),
         )
 
@@ -80,8 +81,8 @@ def test_refresh_stops_starting_bundles_when_total_budget_expires(
     clock = [0.0]
     attempts = []
 
-    def load(dom, source, **kwargs):
-        attempts.append(source)
+    def load(dom, path, card_files, **kwargs):
+        attempts.append(path)
         clock[0] += 4
         raise ValueError("broken card")
 
@@ -102,7 +103,7 @@ async def test_timed_out_callers_share_one_background_refresh(
     release = asyncio.Event()
     result = object()
 
-    async def refresh(hass: HomeAssistant) -> object:
+    async def refresh(hass: HomeAssistant, inspect: bool) -> object:
         await release.wait()
         return result
 
@@ -131,13 +132,13 @@ def test_partial_budget_failure_gets_a_full_budget_before_being_cached(
     started = [0.0]
     attempts = []
 
-    def load(dom: str, source: str, **kwargs: Any) -> MagicMock:
-        attempts.append(source)
+    def load(dom: str, path: Path, card_files: Any, **kwargs: Any) -> MagicMock:
+        attempts.append(path)
         # Each bundle takes 60% of a refresh's whole budget.
         clock[0] += (kwargs["deadline"] - started[0]) * 0.6
         if clock[0] >= kwargs["deadline"]:
             raise TimeoutError("partial budget")
-        return MagicMock(cards=[{"type": f"card-{source}"}])
+        return MagicMock(cards=[{"type": path.stem}])
 
     monkeypatch.setattr(cc.time, "monotonic", lambda: clock[0])
     monkeypatch.setattr(cc, "CardBundle", load)
@@ -145,7 +146,7 @@ def test_partial_budget_failure_gets_a_full_budget_before_being_cached(
     for _ in range(2):
         started[0] = clock[0]
         custom.refresh(files)
-    assert attempts == ["0", "1", "1"]
+    assert attempts == [files[0], files[1], files[1]]
     # Both bundles are loaded and cached, none skipped.
     assert [card["type"] for card in custom.card_types()] == [
         "custom:card-0",

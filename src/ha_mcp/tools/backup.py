@@ -941,7 +941,7 @@ async def _edits_delete(
             )
         return {"success": True, "data": {"deleted": [backup_name]}}
     # Bulk
-    if domain is None and entity_id is None and older_than_days is None:
+    if not domain and not entity_id and older_than_days is None:
         raise_tool_error(
             create_error_response(
                 ErrorCode.VALIDATION_INVALID_PARAMETER,
