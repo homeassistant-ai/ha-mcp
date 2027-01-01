@@ -130,6 +130,14 @@ class TestSanitizeLogText:
             # Authorization schemes other than Bearer (Codex #2588)
             ("Authorization: Basic dXNlcjpzZWNyZXQ=", "dXNlcjpzZWNyZXQ="),
             ('{"authorization": "Digest abc123"}', "abc123"),
+            # An escaped quote inside the value does not end it
+            (r'{"password": "hun\"ter2 pw", "host": "x"}', "ter2"),
+            (r"{'token': 'hun\'ter2 pw', 'host': 'x'}", "ter2"),
+            # ... but a value that merely ends in a backslash still closes
+            ('password: "correct horse\\"', "horse"),
+            # ... and the credential after it is still redacted
+            (r'password="first\", token="second"', "second"),
+            (r"password='first\', token='second'", "second"),
         ]
         for text, secret in cases:
             result = sanitize_log_text(text)
@@ -140,11 +148,34 @@ class TestSanitizeLogText:
         cases = [
             ("https://admin:supersecret@homeassistant.local/api", "supersecret"),
             ("mqtt://user:pass@broker.local:1883", "user:pass"),
+            # Empty username, the usual shape of a Redis URL
+            ("redis://:hunter2@core-redis:6379/0", "hunter2"),
+            # Unescaped "@" in the password: the last one starts the host
+            ("mqtt://user:hun@ter2@broker:1883", "ter2"),
+            ("mqtt://user:@hunter2@broker:1883", "hunter2"),
+            ("mqtt://user:hun@@ter2@broker:1883", "ter2"),
+            # A quote in the password, without a username
+            ("redis://:hun'ter2@core-redis:6379/0", "ter2"),
+            ('redis://:hun"ter2@core-redis:6379/0', "ter2"),
+            # A backslash-ending value before one in the other quote style
+            ("""password="a\\", token='hun"ter2'""", "ter2"),
+            ("""password='a\\', token="hun'ter2\"""", "ter2"),
         ]
         for text, secret in cases:
             result = sanitize_log_text(text)
             assert secret not in result, f"{secret!r} leaked in {result!r}"
             assert "[REDACTED]" in result
+
+    def test_userinfo_redaction_stops_at_the_host(self) -> None:
+        # A later "@" in the same unspaced text is not part of the password.
+        text = '{"url":"mqtt://user:hunter2@broker:1883","mail":"me@example.com"}'
+        assert sanitize_log_text(text) == text.replace("hunter2", "[REDACTED]")
+        # Nor does a port without a host count as a password.
+        for text in (
+            '{"url":"http://:5000","mail":"me@example.com"}',
+            "{'url':'http://:5000','mail':'me@example.com'}",
+        ):
+            assert sanitize_log_text(text) == text
 
     @pytest.mark.timeout(10)
     def test_a_long_unbroken_word_is_scrubbed_in_linear_time(self) -> None:
