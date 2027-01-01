@@ -573,6 +573,22 @@ async def test_ws_cancelled_wait_releases_every_subscription(
     assert len(seen["unsubscribe_events"]) == 2
 
 
+async def test_a_cancel_during_the_wait_cleanup_still_ends_the_call(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """A call cancelled while its wait released the subscriptions carried on
+    as if nobody had cancelled it."""
+    hass.states.async_set(ENTITY, "on")
+    with (
+        received(hass, "unsubscribe_events") as seen,
+        anyio.CancelScope() as scope,
+        before_handling(hass, "unsubscribe_events", lambda _: scope.cancel()),
+    ):
+        await wait_for_entity_registered(core_client, ENTITY, timeout=NEVER_S)
+    assert scope.cancelled_caught
+    assert len(seen["unsubscribe_events"]) == 2
+
+
 # --- Automation entity discovery by unique_id -------------------------------
 
 

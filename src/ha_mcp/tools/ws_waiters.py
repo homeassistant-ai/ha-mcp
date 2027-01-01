@@ -16,6 +16,8 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import anyio.lowlevel
+
 from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
     HomeAssistantAPIError,
@@ -80,6 +82,8 @@ async def _ws_cleanup(
         ws_client.remove_event_handler(et, handler)
     for sub_id in sub_ids:
         await ws_client.release_subscription(sub_id)
+    # The release holds back a cancellation that arrives during it.
+    await anyio.lowlevel.checkpoint()
 
 
 async def _ws_wait_for_condition(
