@@ -7,54 +7,24 @@ and no Core command lists the assistants. ``ha_mcp_tools/sensor_options`` has
 Core's own ``config__update_entity_settings`` tool check and write a sensor's options:
 ``config/entity_registry/update`` stores any option unchecked.
 ``ha_mcp_tools/ui_option_check`` checks those of the other domains, which that
-tool does not take: the installed frontend's entity settings editor is shown on
-a page host (``page_host``), and its selects say what the UI offers.
+tool does not take, against the choices Core gives the UI's entity settings:
+``weather/convertible_units`` and ``number/device_class_convertible_units``.
 """
 
 from __future__ import annotations
 
-import asyncio
-import json
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 
-from . import card_definitions as cd
 from .component_command import ComponentCommand
 from .core_tool import _raised, call_core_tool
 from .error_wording import unknown_entity
-from .page_host import CoreAnswers, HostedPage, core_answers
+from .page_host import core_command
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
-
-    from .frontend_build import FrontendBuild
-
-_EDITOR = "src/panels/config/entities/entity-registry-settings-editor.ts"
-_SAVE = "config/entity_registry/update"
-_EDITOR_JS = r"""
-var __selects = [], __failed = null;
-// Each select the editor shows is set to a mark, as picking an option does; the
-// save the editor then sends says which option holds each mark.
-function __save() {
-  __acting();
-  __selects = __all(__page.shadowRoot, 'ha-select').filter(function (select) {
-    return Array.isArray(select.options); });
-  __selects.forEach(function (select, i) {
-    select.dispatchEvent(new CustomEvent('selected', { detail: { value: 'ha-mcp-' + i } })); });
-  __page.updateEntry().catch(function (error) { __failed = String(error && error.message || error); });
-}
-function __offered(save) {
-  var saved = __unsent.filter(function (message) { return message.type === save; })[0];
-  if (!saved) return { failed: __failed || 'the editor saved nothing' };
-  var offered = {}, options = saved.options || {};
-  Object.keys(options).forEach(function (key) {
-    __selects.forEach(function (select, i) {
-      if (options[key] === 'ha-mcp-' + i) offered[key] = select.options.map(function (o) {
-        return o && typeof o === 'object' ? o.value : o; }); }); });
-  return { domain: saved.options_domain || null, offered: offered };
-}
-"""
+    from homeassistant.core import HomeAssistant, State
+    from homeassistant.helpers.entity_registry import RegistryEntry
 
 
 def _do_exposure_settings(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
@@ -152,29 +122,33 @@ async def _sensor_options(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     return reply
 
 
-def offered_by_ui(
-    build: FrontendBuild,
-    shown: dict[str, Any],
-    entry: dict[str, Any],
-    answers: CoreAnswers,
-) -> dict[str, Any]:
-    """``{domain, offered: {option: [values]}}``: the selects the entity settings
-    editor of ``build`` shows for ``entry``. ``shown`` is the ``hass`` it is given
-    (of what the browser holds, the entity's state, device and area); ``answers``
-    is asked what it asks Core."""
-    page = HostedPage(build, _EDITOR)
-    try:
-        page.load(_EDITOR_JS)
-        page.show("entity-registry-settings-editor", shown, answers, entry=entry)
-        page.call("__save")
-        page.settle()
-        offered: dict[str, Any] = page.call("__offered", _SAVE)
-        refused = page.call("__refusals")
-    finally:
-        page.close()
-    if refused or "failed" in offered:
-        raise ValueError("; ".join(refused) or f"{_EDITOR}: {offered['failed']}")
-    return offered
+async def _offered(
+    hass: HomeAssistant, msg: dict[str, Any], entry: RegistryEntry, state: State
+) -> dict[str, list[Any]]:
+    """``{option: [values]}``: the choices Core gives the UI's entity settings
+    for the options of ``domain``. A weather entity's are its units. A number's
+    is the unit, of those of its device class, when the unit it shows is one of
+    them: the settings show no choice otherwise. No other domain has any."""
+    from homeassistant.const import CONF_UNIT_OF_MEASUREMENT
+
+    context = msg["ha_mcp_context"]
+    if msg["domain"] == "weather":
+        units = await core_command(hass, context, {"type": "weather/convertible_units"})
+        return dict(units["units"])
+    device_class = entry.device_class or entry.original_device_class
+    shown = state.attributes.get(CONF_UNIT_OF_MEASUREMENT)
+    if msg["domain"] != "number" or not device_class or not shown:
+        return {}
+    units = await core_command(
+        hass,
+        context,
+        {
+            "type": "number/device_class_convertible_units",
+            "device_class": device_class,
+        },
+    )
+    offered: list[Any] = units["units"]
+    return {CONF_UNIT_OF_MEASUREMENT: offered} if shown in offered else {}
 
 
 def _lock_says(
@@ -200,18 +174,15 @@ def _lock_says(
 
 async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """``{refusal, checked: [keys], save, warning}`` for the options of ``domain``. Where
-    the editor has selects for them, a value it does not offer is refused, and an
-    option it lacks, unless the entry already stores one by that name. It has no
-    opinion on a domain it shows none for, nor on an entity without a state or a
-    registry entry. ``save`` is what to store: Core's update replaces the options of a
-    domain, so it holds the stored ones too, as the UI sends them back; null
-    drops one and no options at all clear them. ``warning`` is what a lock says
-    against a default code, which the UI flags beside the field but still stores."""
-    from homeassistant.exceptions import HomeAssistantError
-    from homeassistant.helpers import area_registry as ar
-    from homeassistant.helpers import device_registry as dr
+    the UI's entity settings have choices for them (``_offered``), a value they do
+    not offer is refused, and an option they lack, unless the entry already stores
+    one by that name. There is no opinion on a domain with none, nor on an entity
+    without a state or a registry entry. ``save`` is what to store: Core's update
+    replaces the options of a domain, so it holds the stored ones too, as the UI
+    sends them back; null drops one and no options at all clear them. ``warning``
+    is what a lock says against a default code, which the UI flags beside the
+    field but still stores."""
     from homeassistant.helpers import entity_registry as er
-    from homeassistant.helpers.json import json_bytes
 
     domain = msg["domain"]
     given = {key: value for key, value in msg["options"].items() if value is not None}
@@ -223,37 +194,7 @@ async def _ui_option_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str
     if not given or entry is None or state is None or entry.domain != domain:
         return {"refusal": None, "checked": [], "save": save, "warning": None}
 
-    device = dr.async_get(hass).async_get(entry.device_id) if entry.device_id else None
-    areas = {
-        area.id: {"area_id": area.id, "name": area.name}
-        for area_id in (entry.area_id, device and device.area_id)
-        if area_id and (area := ar.async_get(hass).async_get_area(area_id))
-    }
-    shown = {
-        "states": {entry.entity_id: json.loads(state.as_dict_json)},
-        "devices": {device.id: json.loads(json_bytes(device.dict_repr))}
-        if device
-        else {},
-        "areas": areas,
-        "config": json.loads(json_bytes(hass.config.as_dict())),
-        "language": hass.config.language,
-    }
-    answers = await core_answers(hass, msg["ha_mcp_context"])
-    try:
-        async with asyncio.timeout(cd.CARD_WORK_SECONDS):
-            build = await cd.async_frontend_build(hass)
-            ui = await hass.async_add_executor_job(
-                offered_by_ui,
-                build,
-                shown,
-                json.loads(json_bytes(entry.extended_dict)),
-                answers,
-            )
-    except ValueError as err:
-        raise HomeAssistantError(str(err)) from err
-    finally:
-        answers.close()
-    offered = ui["offered"] if ui["domain"] == domain else {}
+    offered = await _offered(hass, msg, entry, state)
     checked = [key for key in given if key in offered]
     read, warning = _lock_says(hass, msg)
     refused = [

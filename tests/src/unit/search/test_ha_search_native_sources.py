@@ -1,9 +1,9 @@
-"""``ha_search`` answers from Home Assistant's own searches, through the tool on
-a real ``hass`` with the component.
+"""``ha_search`` finds entities as Home Assistant's own searches do, through the
+tool on a real ``hass`` with the component.
 
-The frontend's entity search gives typo matches, Core's ``search__search`` the
-names, aliases and disabled entities, and Core's related search the entities of
-a matched area.
+A copy of the frontend's quick bar search gives typo matches, Core's
+``search__search`` the names, aliases and disabled entities, and Core's related
+search the entities of a matched area.
 """
 
 from __future__ import annotations
@@ -19,18 +19,23 @@ import pytest
 from homeassistant.auth.models import User
 from homeassistant.components.homeassistant.exposed_entities import async_expose_entity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, State
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity import entity_sources
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
-from custom_components.ha_mcp_tools import search_page
-from custom_components.ha_mcp_tools.page_host import CoreAnswers, shared_page
+from custom_components.ha_mcp_tools import quick_bar_search, search_page
+from custom_components.ha_mcp_tools.page_host import (
+    CoreAnswers,
+    HostedPage,
+    shared_page,
+)
 from custom_components.ha_mcp_tools.search_page import SearchPage
 from custom_components.ha_mcp_tools.websocket_api import search_sources
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -521,25 +526,15 @@ async def test_an_exact_entity_id_needs_no_close_spellings(
     assert _ids(result) == ["sensor.kitchen_temperature_1"]
 
 
-async def test_a_frontend_that_cannot_run_the_search_is_the_searchs_error(
-    hass: HomeAssistant,
-    search: Search,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
+async def test_a_text_search_needs_no_frontend(
+    hass: HomeAssistant, search: Search, card_index: CardIndex
 ) -> None:
-    """A frontend update can move or rename what the search looks for."""
+    """Close spellings came from the frontend's code, which an entity search
+    then waited for after a start and failed without."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
-    build = real_definitions()
-    module_at = build.module_at
-    monkeypatch.setattr(
-        build, "module_at", lambda s: None if "quick-bar" in s else module_at(s)
-    )
-    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=build))
+    card_index.frontend.unreadable()
 
-    with pytest.raises(ToolError, match=r"has no .*quick-bar/ha-quick-bar\.ts"):
-        await search(query="lamp")
-    # The search may have been answered before its page failed.
-    assert "A frontend page did not load" in caplog.text
+    assert _ids(await search(query="lampp")) == ["light.lamp"]
 
 
 async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
@@ -569,8 +564,8 @@ async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
     filters: dict[str, str],
     listed: list[str],
 ) -> None:
-    """One deadline for all: two in a row outlast the server's wait and lose
-    Core's hits. An entity no filter saw is not listed."""
+    """A stopped group read leaves the entities found; an entity no filter saw
+    is not listed."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     deadlines: list[float] = []
 
@@ -591,8 +586,7 @@ async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
     assert _ids(result) == listed
     assert result["partial"] is True
     assert "Raise search_timeout and reply_timeout" in result["partial_reason"]
-    assert len(set(deadlines)) == 1
-    assert len(deadlines) == len(listed) + 1
+    assert len(deadlines) == 1
     assert deadlines[0] - before == pytest.approx(100, abs=5)
 
 
@@ -614,42 +608,159 @@ async def answers(
     core.close()
 
 
-async def test_a_search_is_stopped_at_its_deadline_and_the_page_stays_usable(
-    hass: HomeAssistant, search_definitions: cd.CardDefinitions, answers: CoreAnswers
+_QUICK_BAR = "src/dialogs/quick-bar/ha-quick-bar.ts"
+_QUICK_BAR_JS = r"""
+function __openQuickBar() { __page.showDialog({ mode: 'entity' }); }
+function __quickBarOpened() {
+  __within(__page.shadowRoot, 'ha-adaptive-dialog').dispatchEvent(new Event('wa-after-show'));
+}
+function __find(query) {
+  return __within(__page.shadowRoot, 'ha-picker-combo-box').getItems(query, 'entity')
+    .filter(function (item) { return item.stateObj; })
+    .map(function (item) { return item.stateObj.entity_id; });
+}
+"""
+
+
+def _quick_bar_finds(
+    definitions: cd.CardDefinitions,
+    home: dict[str, Any],
+    titles: dict[str, str],
+    answers: CoreAnswers,
+    queries: list[str],
+) -> dict[str, list[str]]:
+    """What the installed frontend's own quick bar finds in ``home``."""
+    page = HostedPage(definitions, _QUICK_BAR)
+    try:
+        page.load(_QUICK_BAR_JS)
+        page.show("ha-quick-bar", home, answers, titles)
+        page.call("__openQuickBar")
+        page.settle()
+        page.call("__quickBarOpened")
+        page.settle()
+        return {query: page.call("__find", query) for query in queries}
+    finally:
+        page.close()
+
+
+async def test_a_text_finds_what_the_frontends_quick_bar_finds(
+    hass: HomeAssistant,
+    search: Search,
+    search_definitions: cd.CardDefinitions,
+    answers: CoreAnswers,
+    area_registry: ar.AreaRegistry,
+    device_registry: dr.DeviceRegistry,
+    entity_registry: er.EntityRegistry,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for number in range(5000):
-        name = f"Lamp {number}"
-        hass.states.async_set(f"light.lamp_{number}", "on", {"friendly_name": name})
-
-    def find(states: list[State], seconds: float) -> list[str]:
-        home = {
-            "states": {s.entity_id: json_loads(s.as_dict_json) for s in states},
-            "entities": {},
-            "devices": {},
-            "areas": {},
-            "floors": {},
-            "language": "en",
-            "config": {"components": []},
-        }
-        deadline = time.monotonic() + seconds
-        return _use(
-            search_definitions,
-            deadline,
-            lambda page: page.find(home, {}, answers, "lamp", deadline),
+    """The search is a copy of the quick bar's: a frontend release that changes
+    its search fails here, and the copy follows."""
+    config_entry = add_test_entry(hass)
+    for room in ("Kitchen", "Küche", "Conservatory", "Garage"):
+        area = area_registry.async_create(room)
+        device = device_registry.async_get_or_create(
+            config_entry_id=config_entry.entry_id,
+            identifiers={("test", room)},
+            name=f"{room} Gateway",
         )
+        device_registry.async_update_device(device.id, area_id=area.id)
+        for domain, name in (
+            ("sensor", "Temperature"),
+            ("sensor", "Signal strength"),
+            ("light", "Ceiling lamp"),
+            ("switch", "Pump"),
+        ):
+            entry = entity_registry.async_get_or_create(
+                domain,
+                "test",
+                f"{room} {name}",
+                original_name=name,
+                has_entity_name=True,
+                device_id=device.id,
+                config_entry=config_entry,
+            )
+            hass.states.async_set(
+                entry.entity_id, "on", {"friendly_name": f"{room} Gateway {name}"}
+            )
+    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    hass.states.async_set("sensor.east", "on", {"friendly_name": "Øst"})
+    # A vowel sign that Fuse.js drops and Unicode does not call combining.
+    hass.states.async_set("sensor.sitting_room", "on", {"friendly_name": "बैठक"})
+    # A no-break space parts two words, as a space does.
+    hass.states.async_set("sensor.a_door", "on", {"friendly_name": "Front Door"})
+    hass.states.async_set("sensor.b_door", "on", {"friendly_name": "Back\u00a0Door"})
+    # The word is their name, friendly name and area: too good a match to rank.
+    zed = area_registry.async_create("Zed")
+    for object_id in ("alpha_thing", "zed"):
+        entry = entity_registry.async_get_or_create(
+            "sensor", "test", object_id, suggested_object_id=object_id
+        )
+        entity_registry.async_update_entity(entry.entity_id, name="Zed", area_id=zed.id)
+        hass.states.async_set(entry.entity_id, "on", {"friendly_name": "Zed"})
+    states = hass.states.async_all()  # Core's order: equal matches stay in it
+    home = {
+        "states": {s.entity_id: json_loads(s.as_dict_json) for s in states},
+        "entities": {
+            e.entity_id: json_loads(e.partial_json_repr)
+            for e in entity_registry.entities.values()
+            if e.partial_json_repr is not None
+        },
+        "devices": {
+            d.id: json_loads(d.json_repr)
+            for d in device_registry.devices
+            if d.json_repr is not None
+        },
+        "areas": {
+            a.id: {"area_id": a.id, "name": a.name, "floor_id": a.floor_id}
+            for a in area_registry.async_list_areas()
+        },
+        "floors": {},
+        "config": hass.config.as_dict(),
+        "language": hass.config.language,
+    }
+    titles = await async_get_translations(
+        hass, hass.config.language, "title", {state.domain for state in states}
+    )
+    queries = [
+        "lamp",
+        "lmap",
+        "kitchn tempratur",
+        "kuche pump",
+        "conservatory gatway signal",
+        "garage",
+        "swich",
+        "te",
+        "ost",
+        "sensor.conservatory_conservatory_gateway_reading_of_the_floor",
+        "बठक",
+        "door",
+        "zed",
+        "nothing like it",
+    ]
 
-    def current() -> SearchPage:
-        return _use(search_definitions, time.monotonic() + 30, lambda page: page)
+    shown = await hass.async_add_executor_job(
+        _quick_bar_finds, search_definitions, home, titles, answers, queries
+    )
 
-    every, one = hass.states.async_all(), hass.states.async_all()[:1]
-    before = current()
-    await hass.async_add_executor_job(find, one, 30)  # loads the translations
-    # A fast runner needs about half a second for all of them.
-    with pytest.raises(TimeoutError):
-        await hass.async_add_executor_job(find, every, 0.1)
+    assert [query for query, found in shown.items() if not found] == [
+        "lmap",
+        "nothing like it",
+    ]
+    copied: list[list[str]] = []
+    find = quick_bar_search.find
 
-    assert await hass.async_add_executor_job(find, one, 30) == ["light.lamp_0"]
-    assert current() is before
+    def recorded(query: str, items: Any) -> list[str]:
+        matches = find(query, items)
+        copied.append(list(matches))
+        return matches
+
+    monkeypatch.setattr(quick_bar_search, "find", recorded)
+    for query, found in shown.items():
+        ours = _ids(await search(query=query, limit=100))
+        copy_found = copied.pop()
+        assert copy_found == found, query
+        # What Core's own search finds follows the copy's matches.
+        assert ours[: len(found)] == found, query
 
 
 async def test_searches_do_not_add_up_in_the_pages_memory(
@@ -705,7 +816,9 @@ async def test_a_search_does_not_outwait_its_timeout_for_the_frontend(
     card_index.frontend.hold()
 
     # The wait for the index ends with search_timeout, not after its own 15 s.
-    result = await search(query="lamp", search_timeout=1, reply_timeout=5)
+    result = await search(
+        query="lamp", status_filter="available", search_timeout=1, reply_timeout=5
+    )
 
     assert result["partial"] is True
     assert "search_timeout" in str(result["warnings"])

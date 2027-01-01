@@ -1,8 +1,8 @@
-"""The frontend pages ``ha_search`` runs Home Assistant's own searches on.
+"""The frontend page ``ha_search`` filters entities on, and its group rule.
 
-The installed frontend's quick bar and its Settings > Entities page are shown on
-the page host (``page_host``) and used as a user does: the quick bar's list is
-asked for a text, and the Entities page's filters are set and its table is read.
+The installed frontend's Settings > Entities page is shown on the page host
+(``page_host``) and used as a user does: its filters are set and its table is
+read.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from typing import Any
 from .frontend_build import unreadable
 from .page_host import HostedPage, PageReader, remaining
 
-_QUICK_BAR = "src/dialogs/quick-bar/ha-quick-bar.ts"
 _ENTITIES = "src/panels/config/entities/ha-config-entities.ts"
 GROUP_SOURCE = "src/data/group.ts"
 _SEARCH_JS = r"""
@@ -32,18 +31,6 @@ function __members(items) {
     return ids === undefined ? null : ids;
   });
 }
-function __openQuickBar() { __page.showDialog({ mode: 'entity' }); }
-function __quickBarOpened() {
-  var dialog = __within(__page.shadowRoot, 'ha-adaptive-dialog');
-  if (!dialog) throw new Error('the quick bar shows no ha-adaptive-dialog');
-  dialog.dispatchEvent(new Event('wa-after-show'));
-}
-function __find(query) {
-  var picker = __within(__page.shadowRoot, 'ha-picker-combo-box');
-  if (!picker) throw new Error('the quick bar shows no ha-picker-combo-box');
-  return picker.getItems(query, 'entity').filter(function (item) { return item.stateObj; })
-    .map(function (item) { return item.stateObj.entity_id; });
-}
 function __filter(filters) {
   Object.keys(filters).forEach(function (tag) {
     var box = __within(__page.shadowRoot, tag);
@@ -56,33 +43,13 @@ function __filter(filters) {
 
 
 class SearchPage(PageReader):
-    """The quick bar's entity search, the Entities page's filters and the
-    frontend's rule for a group's members."""
+    """The Entities page's filters and the frontend's rule for a group's
+    members."""
 
     def __init__(self, page: HostedPage) -> None:
-        super().__init__(page, _QUICK_BAR, _ENTITIES, GROUP_SOURCE, script=_SEARCH_JS)
+        super().__init__(page, _ENTITIES, GROUP_SOURCE, script=_SEARCH_JS)
         self._group = GROUP_SOURCE
         self._members_rule = False
-
-    def find(
-        self,
-        hass: dict[str, Any],
-        titles: dict[str, str],
-        answer: Callable[[str], str],
-        query: str,
-        deadline: float,
-    ) -> list[str]:
-        """The entities the quick bar finds in ``hass``, best first; ``titles``
-        are Core's ``title`` translations."""
-        page = self.page
-        remaining(deadline)
-        page.show("ha-quick-bar", hass, answer, titles)
-        page.call("__openQuickBar")
-        page.settle(remaining(deadline))
-        page.call("__quickBarOpened")
-        page.settle(remaining(deadline))
-        found: list[str] = page.call_until(deadline, "__find", query)
-        return found
 
     def filter(
         self,

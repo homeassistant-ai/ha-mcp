@@ -223,16 +223,6 @@ def _source_file(entry: dict[str, Any]) -> str:
     return str(source[0]) if isinstance(source, (list, tuple)) and source else ""
 
 
-def _attribution_warning(reply: dict[str, Any]) -> str | None:
-    """Why the component could not apply the frontend's own attribution, if so."""
-    if not (reason := reply.get("unattributed_reason")):
-        return None
-    return (
-        "Integrations were read from logger names only, so an entry logged from an "
-        f"integration's file under another logger is not listed under it: {reason}."
-    )
-
-
 def _integration_counts(entries: list[Any]) -> dict[str, dict[str, int]]:
     counts: dict[str, dict[str, int]] = {}
     for entry in entries:
@@ -263,7 +253,7 @@ class CoreLogSourcesMixin:
                 raise_tool_error(
                     create_error_response(ErrorCode.RESOURCE_NOT_FOUND, reply["error"])
                 )
-            return reply["entries"], _attribution_warning(reply), True
+            return reply["entries"], None, True
         caps = await get_component_caps(self._client)
         without = "system log integration attribution is unavailable"
         if integration:

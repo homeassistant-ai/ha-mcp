@@ -281,6 +281,15 @@ A build that lacks the module (an older frontend) answers that it lacks it,
 and a page that changed so much that the read finds nothing answers that an
 HA-MCP update is needed; neither answers with a guess.
 
+A frontend rule is kept as a Python copy only when all of these hold. It only
+reads: nothing is written, refused or judged valid by it, so a copy that falls
+behind the frontend returns another answer and breaks nothing. Running the
+frontend's own code for it costs a caller seconds, measured on a live
+instance. A unit test compares the copy with the installed frontend's own
+result on the same data, so a frontend release that changes the rule fails a
+test. A maintainer approves each copy. The quick bar's entity search
+(`quick_bar_search.py`, #3590) is the one such copy.
+
 ## Frontend and custom-card semantics
 
 Dashboard configuration has no Core schema. Its meaning lives in the

@@ -28,8 +28,8 @@ from .helpers import (
 async def check_options(
     client: Any, entity_id: str, options: dict[str, dict[str, Any]] | None
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[str]]:
-    """Refuse an option or value the UI's entity settings do not offer, which the
-    component reads from the installed frontend. Returns the options it did not
+    """Refuse an option or value the UI's entity settings do not offer, by the
+    choices the component reads from Core. Returns the options it did not
     judge, what to save per domain (those given, with the component beside the
     ones stored) and what the entity says against one the UI stores. A sensor's
     are left to :func:`write_sensor_options`."""

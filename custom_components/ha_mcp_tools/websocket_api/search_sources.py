@@ -1,8 +1,9 @@
-"""The entities Home Assistant's own searches find for a text, and a group's members.
+"""The entities a text finds, the Entities page's filters and a group's members.
 
-The installed frontend's quick bar search decides typos and order. Core's name
-search adds what the frontend does not know: aliases, disabled entities, and
-the devices, areas, floors and labels whose entities belong to the answer.
+A copy of the frontend's quick bar search (``quick_bar_search``) decides typos
+and order. Core's name search adds what the quick bar does not know: aliases,
+disabled entities, and the devices, areas, floors and labels whose entities
+belong to the answer.
 """
 
 from __future__ import annotations
@@ -16,16 +17,16 @@ from homeassistant.components.search import ItemType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import floor_registry as fr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.helpers.translation import async_get_translations
-from homeassistant.util.json import json_loads
 
 from .. import card_definitions as cd
+from .. import quick_bar_search
 from ..page_host import core_answers, shared_page
 from ..search_locations import related
 from ..search_page import SearchPage
-from .registry import _all_device_entries, _RegistryView, _state_json
+from .registry import _device_entry, _RegistryView, _state_json
 from .search_filters import page_filters
 
 if TYPE_CHECKING:
@@ -43,38 +44,41 @@ def stopped(missing: str) -> str:
     )
 
 
-async def _inputs(
+def _device_name(device: Any) -> str | None:
+    return (device.name_by_user or device.name) if device else None
+
+
+async def _search_items(
     hass: HomeAssistant, view: _RegistryView, entity_ids: Collection[str]
-) -> tuple[dict[str, Any], dict[str, str]]:
-    """What Core sends the quick bar, for these entities, and its domain titles."""
-    states = [state for i in entity_ids if (state := hass.states.get(i))]
-    entries = [entry for s in states if (entry := view.entity.async_get(s.entity_id))]
-    language = hass.config.language
+) -> list[tuple[str, tuple[str | None, ...]]]:
+    """Each of these entities that has a state, with the texts the quick bar
+    searches of it, in the order of ``quick_bar_search.WEIGHTS``. The entities
+    come in Core's own order, which the quick bar leaves equal matches in."""
+    wanted = set(entity_ids)
+    states = [state for state in hass.states.async_all() if state.entity_id in wanted]
     titles = await async_get_translations(
-        hass, language, "title", {state.domain for state in states}
+        hass, hass.config.language, "title", {state.domain for state in states}
     )
-    return {
-        "states": _state_json(states),
-        "entities": {
-            entry.entity_id: json_loads(entry.partial_json_repr)
-            for entry in entries
-            if entry.partial_json_repr is not None
-        },
-        "devices": {
-            device.id: json_loads(device.json_repr)
-            for device in _all_device_entries(view)
-            if device.json_repr is not None
-        },
-        "areas": {
-            area.id: {"area_id": area.id, "name": area.name, "floor_id": area.floor_id}
-            for area in ar.async_get(hass).async_list_areas()
-        },
-        "floors": {
-            floor.floor_id: {"floor_id": floor.floor_id, "name": floor.name}
-            for floor in fr.async_get(hass).async_list_floors()
-        },
-        **_page_config(hass),
-    }, titles
+    items: list[tuple[str, tuple[str | None, ...]]] = []
+    for state in states:
+        entry = view.entity.async_get(state.entity_id)
+        device = _device_entry(view, entry.device_id) if entry else None
+        above = isinstance(device, dr.ChildDeviceEntry) and _device_entry(
+            view, device.parent_device_id
+        )
+        area_id = er.async_get_effective_area_id(hass, entry) if entry else None
+        area = view.area.async_get_area(area_id) if area_id else None
+        texts = (
+            (entry.name or entry.original_name) if entry else state.name,
+            state.name,
+            _device_name(device),
+            _device_name(above),
+            area.name if area else None,
+            titles.get(f"component.{state.domain}.title") or state.domain,
+            state.entity_id,
+        )
+        items.append((state.entity_id, texts))
+    return items
 
 
 def _page_config(hass: HomeAssistant) -> dict[str, Any]:
@@ -223,41 +227,19 @@ async def find_entities(
     query: str,
     entity_ids: Collection[str],
     include_disabled: bool,
-    context: Context,
-    deadline: float,
-) -> tuple[list[str], list[str]]:
+) -> list[str]:
     """Those of ``entity_ids`` the query finds, best first (all, in their order,
-    without a query), and why close spellings are missing, if they are.
+    without a query).
 
-    An exact entity ID skips the frontend's search: it takes longest for one, and
-    adds only entities with a similar ID.
+    An exact entity ID skips the quick bar's search, which would only add the
+    entities with a similar ID.
     """
     if not query:
-        return list(entity_ids), []
+        return list(entity_ids)
     found: list[str] = []
-    reasons: list[str] = []
     if entity_ids and query not in entity_ids:
-        shown, titles = await _inputs(hass, view, entity_ids)
-        answers = await core_answers(hass, context)
-        try:
-            found = await _in_frontend(
-                hass,
-                deadline,
-                lambda build: shared_page(build).use(
-                    SearchPage,
-                    deadline,
-                    lambda page: page.find(shown, titles, answers, query, deadline),
-                ),
-            )
-        except TimeoutError:
-            reasons.append(
-                stopped(
-                    "close spellings and words spread over name, device and area "
-                    "were not matched"
-                )
-            )
-        finally:
-            answers.close()
+        items = await _search_items(hass, view, entity_ids)
+        found = await hass.async_add_executor_job(quick_bar_search.find, query, items)
     from homeassistant.components.search.llm import _ITEMS
 
     matched = {t: core_matches(hass, query, t, include_disabled) for t in _ITEMS}
@@ -265,4 +247,4 @@ async def find_entities(
     found += [item_id for ids in matched.values() for item_id in ids]
     found += sorted(await matched_entities(hass, matched))
     allowed = set(entity_ids)
-    return [i for i in dict.fromkeys(found) if i in allowed], reasons
+    return [i for i in dict.fromkeys(found) if i in allowed]
