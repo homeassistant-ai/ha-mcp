@@ -145,6 +145,23 @@ async def test_a_refused_rename_names_the_mapping_saved_before_it(
 
 
 @since_2027_1
+async def test_an_option_core_refuses_names_the_mapping_saved_before_it(
+    tools: EntityTools, vacuum: str, kitchen: str
+) -> None:
+    """Core had stored the mapping when it refused the other option, and the
+    error read as if nothing was written."""
+    with pytest.raises(ToolError) as exc:
+        await tools.ha_set_entity(
+            vacuum,
+            vacuum_areas=[{"area_id": kitchen, "segment_ids": ["1"]}],
+            options={"sensor": {"display_precision": 2}},
+        )
+
+    saved = error_body(exc)["options_succeeded"]["vacuum"]
+    assert saved["area_mapping"] == {kitchen: ["1"]}
+
+
+@since_2027_1
 async def test_options_for_the_same_domain_are_named_as_left_out(
     tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
 ) -> None:
