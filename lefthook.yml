@@ -50,8 +50,8 @@ pre-commit:
 
     # Fails on a new or edited handwritten copy of a Home Assistant rule
     # (#2632), and on a staged change to a file whose grandfathered copies
-    # are still there: convert them in the same commit. Same --staged --check
-    # mode as the jobs above.
+    # are still there: convert them in the same commit (a listed
+    # discarded-reply may stay). Same --staged --check mode as the jobs above.
     - name: native-contract-baseline
       glob:
         - "src/ha_mcp/*.py"

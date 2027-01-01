@@ -3,10 +3,10 @@
 #2632 moves the tools onto what Home Assistant serves. ``native_contract_scan``
 finds the copies a tool keeps by hand (a Core value compared or listed, a
 string-list constant, a refusal the server raises itself, prose written into a
-result); ``native_contract_ratchet`` grandfathers the ones already there and
-fails a new or edited one. Each test builds a small repository and runs the
-script's entry point against it, with Core's vocabularies read from the
-installed Core.
+result) and the Home Assistant answers it throws away;
+``native_contract_ratchet`` grandfathers the ones already there and fails a new
+or edited one. Each test builds a small repository and runs the script's entry
+point against it, with Core's vocabularies read from the installed Core.
 """
 
 from __future__ import annotations
@@ -40,6 +40,9 @@ VISIBILITY = "src/ha_mcp/visibility/under_test.py"
 RETRY = ConfigEntryState.SETUP_RETRY.value
 LOADED = ConfigEntryState.LOADED.value
 CATEGORIES = (EntityCategory.CONFIG.value, EntityCategory.DIAGNOSTIC.value)
+DISCARDED = "async def f(client):\n    await client.run_ws_command({'type': 'x'})\n"
+# A change to a module that holds one of the scan's rules changes what it matches.
+RULE_MODULES = {"scripts/discarded_reply.py"}
 
 
 def _exceptions(
@@ -176,6 +179,14 @@ _JUDGED_BY_CORE = (
             "def f(x):\n    return {'warnings': [f'{i} is off' for i in x]}\n",
         ),
         ("result-prose", "def f(x):\n    return {'error': f\"{x or 'not loaded'}\"}\n"),
+        (
+            "discarded-reply",
+            "async def f(ws):\n    await ws.send_command('x')\n",
+        ),
+        (
+            "discarded-reply",
+            "async def f(self):\n    await self._client.get_entity_state('light.a')\n",
+        ),
     ],
     ids=[
         "is-none",
@@ -221,6 +232,8 @@ _JUDGED_BY_CORE = (
         "joined-list",
         "comprehension",
         "text-in-a-formatted-value",
+        "command-on-any-object",
+        "method-of-a-client",
     ],
 )
 def test_each_kind_of_copy_is_reported_under_its_rule(
@@ -323,6 +336,11 @@ def test_single_core_value_literal_is_found(
             "def f(parts, a, b):\n"
             "    return {'error': '; '.join(parts), 'message': f'{a}: {b}'}\n"
         ),
+        "async def f(client):\n    return await client.run_ws_command({'type': 'x'})\n",
+        "async def f(client):\n    await client.close()\n",
+        "async def f(client):\n    await client._raise_not_found('x')\n",
+        "async def f(client):\n    await client.lock.acquire()\n",
+        "async def f(client):\n    await manager_for(client).snapshot()\n",
     ],
     ids=[
         "own-literal",
@@ -333,13 +351,19 @@ def test_single_core_value_literal_is_found(
         "another-objects-method",
         "handed-neither",
         "joined-without-a-word",
+        "answer-returned",
+        "client-closed",
+        "clients-private-step",
+        "object-on-the-client",
+        "a-helpers-method",
     ],
 )
 def test_own_words_and_python_lists_are_not_findings(
     repo: Path, capsys: pytest.CaptureFixture[str], source: str
 ) -> None:
-    """A parameter of HA-MCP's own values, a module's __all__ and a refusal on
-    the verdict Core gave hold no rule."""
+    """A parameter of HA-MCP's own values, a module's __all__, a refusal on the
+    verdict Core gave, a returned answer and a call that asks Home Assistant
+    nothing are left alone."""
     base = _base(repo, {TOOL: "X = 1\n"})
     _write(repo, {TOOL: source})
 
@@ -355,7 +379,7 @@ def test_core_values_are_scanned_outside_the_tools_but_results_are_not(
         repo,
         {
             VISIBILITY: f"KNOWN = frozenset({set(CATEGORIES)!r})\n",
-            OUTSIDE: "def f():\n    return {'error': 'Bad password'}\n",
+            OUTSIDE: "def f():\n    return {'error': 'Bad password'}\n\n\n" + DISCARDED,
         },
     )
 
@@ -427,6 +451,17 @@ def test_unchanged_file_keeps_its_listed_copies(
     assert _check(repo, base, capsys) == ""
 
 
+def test_changed_file_keeps_a_listed_answer_thrown_away(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every pull request that touched one of those files would otherwise have
+    to rework its calls before it could merge."""
+    base = _base(repo, {TOOL: DISCARDED})
+    _write(repo, {TOOL: DISCARDED + "\n\nY = 2\n"})
+
+    assert _check(repo, base, capsys) == ""
+
+
 def test_removed_copy_cannot_come_back_before_the_sync(
     repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -481,8 +516,9 @@ def test_hand_removed_entry_for_a_remaining_copy_fails(
     assert "still there" in _check(repo, base, capsys)
 
 
+@pytest.mark.parametrize("rescan", sorted(ratchet.RESCAN_FILES | RULE_MODULES))
 def test_newly_matched_code_on_master_is_listed_with_rebaseline(
-    repo: Path, capsys: pytest.CaptureFixture[str]
+    repo: Path, capsys: pytest.CaptureFixture[str], rescan: str
 ) -> None:
     """When the scan or Core starts matching code already on master, the pull
     request that changes them lists it instead of converting unrelated code."""
@@ -492,7 +528,7 @@ def test_newly_matched_code_on_master_is_listed_with_rebaseline(
     _write(repo, {OUTSIDE: "X = 2\n"})
     assert "newly matched" in _check(repo, base, capsys)
 
-    _write(repo, {"uv.lock": "homeassistant 2\n"})
+    _write(repo, {rescan: "changed = 2\n"})
     assert ratchet.main(["--rebaseline"], repo=repo) == 0
     subprocess.run(["git", "add", ratchet.BASELINE_NAME], cwd=repo, check=True)
     capsys.readouterr()

@@ -406,7 +406,7 @@ This project follows [context engineering](https://www.anthropic.com/engineering
    - Tool descriptions should be concise, NOT embed full documentation
    - Hint at documentation tools for complex schemas
    - Error responses guide next steps where Home Assistant's own message does not (a `suggestions` array; [when and how](../docs/agents/native-core-contracts.md#decide-on-the-code-not-the-wording))
-   - Return essential data only - let users request details via follow-up tools
+   - Return essential data only - let users request details via follow-up tools; what is left out of Home Assistant's answer is disclosed, never dropped silently
 
 4. **When tool-side logic IS valuable:**
    - Parsing JSON strings from MCP clients that stringify arrays
@@ -472,8 +472,9 @@ Flag:
 - An installed component that is outdated, or that itself fails or does not answer a command, answered from a no-component route instead of an error; [compatibility](../docs/agents/custom-component.md#compatibility) says what advice each case gets and which cases are not findings.
 - Code or a test that keeps a mismatched server and component working (a request key or argument only the other version sends, a second code path, an automatic fallback): a version mismatch is not a supported installation. The version check and its update error are not this; the routes the opt-in `legacy_component_fallback` turns on are frozen like any no-component route.
 - A call that hides Core's error, reports a skipped command as failed, treats startup as absence, or reports a saved write as failed. A malformed reply is an internal error to report.
+- A result that drops or replaces what Home Assistant answered: an answer thrown away, or a field filled from the tool's own input where Home Assistant returned what it stored. HA-MCP's fields, hints and suggestions go beside Home Assistant's answer ([native contracts](../docs/agents/native-core-contracts.md#return-what-home-assistant-answered)).
 - A dependency on Home Assistant's own MCP server being set up. Where Core ships its own tool for the job, the component calls it in process through Core's LLM API and returns its answer whole, with additions beside Core's keys.
 - A Home Assistant flow walked from one packed payload. A flow is answered step by step with its `flow_id`: one step per call, or several from an ordered list of answers, each sent unchanged to the step the flow is then at.
 - An error routed on its wording; route on its code, HTTP status or exception type. A wording test outside `error_wording.py` is a finding (`scripts/error_wording.py`).
 - A change that adds its own tool's contract to the contracts document.
-- A new entry in `tests/src/unit/native_contract_exceptions.yml`. `scripts/native_contract_ratchet.py` fails a new or edited handwritten copy, and an entry needs a maintainer's approval ([development reference](../docs/agents/development.md#code-quality)). Flag one whose expression is not HA-MCP's own vocabulary or policy and does not pass on or disclose what Core sent, one that keeps a scope Core itself lists, and a frozen route whose call path does not show it serves only installations without the component.
+- A new entry in `tests/src/unit/native_contract_exceptions.yml`. `scripts/native_contract_ratchet.py` fails a new or edited handwritten copy, and an entry needs a maintainer's approval ([development reference](../docs/agents/development.md#code-quality)). Flag one whose expression is not HA-MCP's own vocabulary or policy, does not pass on or disclose what Core sent and is not a call with no answer to return, one that keeps a scope Core itself lists, and a frozen route whose call path does not show it serves only installations without the component.

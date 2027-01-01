@@ -9,6 +9,138 @@
       "why": "every value is a RegistryEntry value"
     }
   ],
+  "src/ha_mcp/client/rest/config_entries.py": [
+    {
+      "expr": "await self.run_ws_command({'type': 'config_entries/subentries/delete', 'entry_id': entry_id, 'subentry_id': subentry_id})",
+      "line": 224,
+      "rule": "discarded-reply",
+      "symbol": "ConfigEntriesMixin.delete_config_subentry"
+    }
+  ],
+  "src/ha_mcp/client/websocket_client.py": [
+    {
+      "expr": "await self.send_command('unsubscribe_events', subscription=subscription_id)",
+      "line": 623,
+      "rule": "discarded-reply",
+      "symbol": "HomeAssistantWebSocketClient.unsubscribe_events"
+    },
+    {
+      "expr": "await self.send_command('unsubscribe_events', subscription=message_id)",
+      "line": 748,
+      "rule": "discarded-reply",
+      "symbol": "HomeAssistantWebSocketClient._release_abandoned_subscription"
+    }
+  ],
+  "src/ha_mcp/tools/area_reorder.py": [
+    {
+      "expr": "await client.run_ws_command({'type': f'config/{kind}_registry/reorder', f'{kind}_ids': ids})",
+      "line": 88,
+      "rule": "discarded-reply",
+      "symbol": "reorder_area_or_floor"
+    }
+  ],
+  "src/ha_mcp/tools/automation_runtime.py": [
+    {
+      "expr": "await client.call_service('automation', 'trigger', {'entity_id': entity_id})",
+      "line": 232,
+      "rule": "discarded-reply",
+      "symbol": "_run_automation_actions"
+    }
+  ],
+  "src/ha_mcp/tools/backup_snapshot.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'supervisor/api', 'endpoint': endpoint, 'method': 'get'}, expected_error_codes=frozenset({UNKNOWN_COMMAND_CODE}))",
+      "line": 117,
+      "rule": "discarded-reply",
+      "symbol": "supervisor_refusal"
+    }
+  ],
+  "src/ha_mcp/tools/backup_snapshot_restore.py": [
+    {
+      "expr": "await ws_client.send_command('backup/restore', _wait_timeout=BACKUP_MAX_WAIT_S, **params)",
+      "line": 137,
+      "rule": "discarded-reply",
+      "symbol": "_send_restore"
+    }
+  ],
+  "src/ha_mcp/tools/config_entry_flow.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'ha_mcp_tools/config_entry_lookup', 'entry_id': named})",
+      "line": 694,
+      "rule": "discarded-reply",
+      "symbol": "require_entry_domain"
+    }
+  ],
+  "src/ha_mcp/tools/config_flows_in_progress.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'config_entries/ignore_flow', 'flow_id': flow_id, 'title': title})",
+      "line": 166,
+      "rule": "discarded-reply",
+      "symbol": "ignore_flow"
+    }
+  ],
+  "src/ha_mcp/tools/config_helpers/create.py": [
+    {
+      "expr": "await client.run_ws_command(update_message)",
+      "line": 65,
+      "rule": "discarded-reply",
+      "symbol": "_apply_create_entity_registry"
+    }
+  ],
+  "src/ha_mcp/tools/config_helpers/update.py": [
+    {
+      "expr": "await client.run_ws_command(registry_update)",
+      "line": 167,
+      "rule": "discarded-reply",
+      "symbol": "_apply_update_icon_area_labels"
+    }
+  ],
+  "src/ha_mcp/tools/config_subentry_restore.py": [
+    {
+      "expr": "await client.abort_config_subentry_flow(flow_id)",
+      "line": 157,
+      "rule": "discarded-reply",
+      "symbol": "_aborted_unfinished"
+    }
+  ],
+  "src/ha_mcp/tools/config_write_helpers.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'config/entity_registry/update', 'entity_id': entity_id, 'categories': {scope: category or None}})",
+      "line": 231,
+      "rule": "discarded-reply",
+      "symbol": "apply_entity_category"
+    }
+  ],
+  "src/ha_mcp/tools/dashboard_legacy_save.py": [
+    {
+      "expr": "await client.run_ws_command(config_save_data)",
+      "line": 103,
+      "rule": "discarded-reply",
+      "symbol": "save_dashboard_config"
+    }
+  ],
+  "src/ha_mcp/tools/entity_removal.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'config/entity_registry/remove', 'entity_id': entity_id})",
+      "line": 70,
+      "rule": "discarded-reply",
+      "symbol": "remove_registry_entry"
+    },
+    {
+      "expr": "await client.run_ws_command({'type': 'config/entity_registry/remove', 'entity_id': eid}, expected_error_codes=frozenset({'not_found'}))",
+      "line": 87,
+      "rule": "discarded-reply",
+      "symbol": "remove_registry_entries"
+    }
+  ],
+  "src/ha_mcp/tools/flow_helper_lookup.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'ha_mcp_tools/config_entry_lookup', 'entry_id': named})",
+      "line": 209,
+      "rule": "discarded-reply",
+      "symbol": "_require_entry"
+    }
+  ],
   "src/ha_mcp/tools/flow_steps_rest.py": [
     {
       "expr": "step.get('type') == 'create_entry'",
@@ -52,7 +184,27 @@
       "symbol": "refuse_ignored_entry"
     }
   ],
+  "src/ha_mcp/tools/integration_entry_state.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'logger/integration_log_level', 'integration': domain, 'level': 'NOTSET' if log_level == 'DEFAULT' else log_level, 'persistence': persistence})",
+      "line": 49,
+      "rule": "discarded-reply",
+      "symbol": "set_log_level"
+    }
+  ],
   "src/ha_mcp/tools/scene_checks.py": [
+    {
+      "expr": "await client.get_entity_state(entity_id)",
+      "line": 264,
+      "rule": "discarded-reply",
+      "symbol": "turn_on_scene"
+    },
+    {
+      "expr": "await client.call_service('scene', 'turn_on', {'entity_id': entity_id})",
+      "line": 280,
+      "rule": "discarded-reply",
+      "symbol": "turn_on_scene"
+    },
     {
       "expr": "create_error_response(ErrorCode.ENTITY_NOT_FOUND, f'Scene {entity_id} not found in the state machine: it is missing, disabled or not loaded yet; Home Assistant skips such a scene, so nothing would be activated', context={'entity_id': entity_id}, suggestions=[f\"If it is disabled, enable it with ha_set_entity(entity_id='{entity_id}', enabled=True)\", \"Otherwise find the scene's entity_id with ha_search\"])",
       "frozen": true,
@@ -233,6 +385,190 @@
       "symbol": "_read_zha_devices_directly"
     }
   ],
+  "src/ha_mcp/tools/system_restart.py": [
+    {
+      "expr": "await client.call_service('homeassistant', 'restart', data, connection_may_close=True)",
+      "line": 37,
+      "rule": "discarded-reply",
+      "symbol": "_send_restart"
+    }
+  ],
+  "src/ha_mcp/tools/tools_addons.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'hassio', 'service': 'app_stdin', 'service_data': {**(options or {}), 'app': slug}})",
+      "line": 1448,
+      "rule": "discarded-reply",
+      "symbol": "AddOnTools._write_stdin"
+    }
+  ],
+  "src/ha_mcp/tools/tools_areas.py": [
+    {
+      "expr": "await self._client.run_ws_command(message)",
+      "line": 881,
+      "rule": "discarded-reply",
+      "symbol": "AreaTools.ha_remove_area_or_floor"
+    }
+  ],
+  "src/ha_mcp/tools/tools_blueprints.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'blueprint/substitute', 'domain': domain, 'path': '', 'input': {}}, expected_error_codes=frozenset({'invalid_format', 'unknown_error'}))",
+      "line": 132,
+      "rule": "discarded-reply",
+      "symbol": "check_blueprint_domain"
+    },
+    {
+      "expr": "await self._client.run_ws_command({'type': 'blueprint/substitute', 'domain': domain, 'path': path, 'input': {}}, expected_error_codes=frozenset({'unknown_error'}))",
+      "line": 503,
+      "rule": "discarded-reply",
+      "symbol": "BlueprintTools._refused_by_core"
+    },
+    {
+      "expr": "await self._client.run_ws_command({'type': 'blueprint/delete', 'domain': domain, 'path': path})",
+      "line": 611,
+      "rule": "discarded-reply",
+      "symbol": "BlueprintTools._delete_blueprint"
+    }
+  ],
+  "src/ha_mcp/tools/tools_calendar.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': f'calendar/event/{action}', **target, **_set_fields(**fields)})",
+      "line": 348,
+      "rule": "discarded-reply",
+      "symbol": "CalendarTools._send_event_command"
+    }
+  ],
+  "src/ha_mcp/tools/tools_categories.py": [
+    {
+      "expr": "await self._client.run_ws_command(message)",
+      "line": 381,
+      "rule": "discarded-reply",
+      "symbol": "CategoryTools.ha_config_remove_category"
+    }
+  ],
+  "src/ha_mcp/tools/tools_config_automations.py": [
+    {
+      "expr": "await self._client.call_service('automation', 'reload', {'id': result['unique_id']})",
+      "line": 804,
+      "rule": "discarded-reply",
+      "symbol": "AutomationConfigTools._write_and_reload"
+    }
+  ],
+  "src/ha_mcp/tools/tools_config_dashboards.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'lovelace/config'}, expected_error_codes=frozenset({CONFIG_NOT_FOUND_CODE}))",
+      "line": 3467,
+      "rule": "discarded-reply",
+      "symbol": "DashboardConfigTools.ha_config_delete_dashboard"
+    },
+    {
+      "expr": "await self._client.run_ws_command(request)",
+      "line": 3477,
+      "rule": "discarded-reply",
+      "symbol": "DashboardConfigTools.ha_config_delete_dashboard"
+    }
+  ],
+  "src/ha_mcp/tools/tools_config_scenes.py": [
+    {
+      "expr": "await self._client.call_service('scene', 'reload')",
+      "line": 735,
+      "rule": "discarded-reply",
+      "symbol": "ConfigSceneTools._reloaded_for"
+    },
+    {
+      "expr": "await self._client.get_scene_config(scene_id, resolution=resolution)",
+      "line": 963,
+      "rule": "discarded-reply",
+      "symbol": "ConfigSceneTools._run_scene_config_replace"
+    },
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'scene', 'service': 'delete', 'target': {'entity_id': scene_id}}, expected_error_codes=frozenset({'service_validation_error'}))",
+      "line": 1198,
+      "rule": "discarded-reply",
+      "symbol": "ConfigSceneTools._delete_scene"
+    }
+  ],
+  "src/ha_mcp/tools/tools_config_scripts.py": [
+    {
+      "expr": "await self._client.get_entity_state(entity_id)",
+      "line": 840,
+      "rule": "discarded-reply",
+      "symbol": "ConfigScriptTools._run_script_control"
+    },
+    {
+      "expr": "await self._client.call_service('script', service, data)",
+      "line": 850,
+      "rule": "discarded-reply",
+      "symbol": "ConfigScriptTools._run_script_control"
+    }
+  ],
+  "src/ha_mcp/tools/tools_dev.py": [
+    {
+      "expr": "await client.call_service('homeassistant', 'reload_config_entry', {'entry_id': entry_id}, connection_may_close=True)",
+      "line": 255,
+      "rule": "discarded-reply",
+      "symbol": "schedule_deferred_entry_reload._reload"
+    }
+  ],
+  "src/ha_mcp/tools/tools_entities.py": [
+    {
+      "expr": "await self._client.run_ws_command(device_msg)",
+      "line": 409,
+      "rule": "discarded-reply",
+      "symbol": "EntityTools._apply_device_rename"
+    }
+  ],
+  "src/ha_mcp/tools/tools_groups.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'group', 'service': service, 'service_data': service_data})",
+      "line": 74,
+      "rule": "discarded-reply",
+      "symbol": "GroupTools._call_group_service"
+    }
+  ],
+  "src/ha_mcp/tools/tools_integrations_remove.py": [
+    {
+      "expr": "await self._client.delete_config_subentry(entry_id, subentry_id)",
+      "line": 498,
+      "rule": "discarded-reply",
+      "symbol": "IntegrationRemovalTools._delete_config_subentry"
+    },
+    {
+      "expr": "await self._client.run_ws_command({'type': 'config/entity_registry/get', 'entity_id': entity_id})",
+      "line": 790,
+      "rule": "discarded-reply",
+      "symbol": "IntegrationRemovalTools._registry_still_has_entry"
+    },
+    {
+      "expr": "await client.run_ws_command(delete_message)",
+      "line": 816,
+      "rule": "discarded-reply",
+      "symbol": "IntegrationRemovalTools._delete_simple_via_unique_id"
+    }
+  ],
+  "src/ha_mcp/tools/tools_labels.py": [
+    {
+      "expr": "await self._client.run_ws_command(message)",
+      "line": 794,
+      "rule": "discarded-reply",
+      "symbol": "LabelTools.ha_config_remove_label"
+    }
+  ],
+  "src/ha_mcp/tools/tools_registry.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'config/device_registry/remove', 'device_id': device_id})",
+      "line": 957,
+      "rule": "discarded-reply",
+      "symbol": "RegistryTools.ha_remove_device"
+    }
+  ],
+  "src/ha_mcp/tools/tools_resources.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'lovelace/resources/delete', 'resource_id': resource_id})",
+      "line": 901,
+      "rule": "discarded-reply",
+      "symbol": "ResourceTools.ha_config_delete_dashboard_resource"
+    }
+  ],
   "src/ha_mcp/tools/tools_service.py": [
     {
       "expr": "response.setdefault('warnings', []).append('Service executed but state change could not be verified within timeout.')",
@@ -249,6 +585,44 @@
       "symbol": "ServiceTools._verify_state_change"
     }
   ],
+  "src/ha_mcp/tools/tools_system.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': domain, 'service': service, '_wait_timeout': wait})",
+      "line": 329,
+      "rule": "discarded-reply",
+      "symbol": "SystemTools._call_reload"
+    }
+  ],
+  "src/ha_mcp/tools/tools_themes.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'frontend', 'service': 'set_theme', 'service_data': service_data}, expected_error_codes=frozenset({'invalid_format'}))",
+      "line": 245,
+      "rule": "discarded-reply",
+      "symbol": "ThemesTools._set_theme"
+    }
+  ],
+  "src/ha_mcp/tools/tools_todo.py": [
+    {
+      "expr": "await self._client.run_ws_command(message)",
+      "line": 141,
+      "rule": "discarded-reply",
+      "symbol": "TodoTools._write"
+    }
+  ],
+  "src/ha_mcp/tools/tools_updates.py": [
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'update', 'service': action, 'target': target, 'service_data': data, '_wait_timeout': self._client.timeout}, expected_error_codes=_CORE_REFUSALS)",
+      "line": 433,
+      "rule": "discarded-reply",
+      "symbol": "UpdateTools._send_update_call"
+    },
+    {
+      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'homeassistant', 'service': 'update_entity', 'target': {'entity_id': entity_ids}, '_wait_timeout': self._client.timeout}, expected_error_codes=_CORE_REFUSALS)",
+      "line": 635,
+      "rule": "discarded-reply",
+      "symbol": "UpdateTools._refresh_updates"
+    }
+  ],
   "src/ha_mcp/tools/update_categories.py": [
     {
       "expr": "platform == 'hassio'",
@@ -257,6 +631,20 @@
       "rule": "core-value",
       "symbol": "categorize_update",
       "why": "integration domain value compared with 'platform'"
+    }
+  ],
+  "src/ha_mcp/tools/update_repairs.py": [
+    {
+      "expr": "await client.run_ws_command({'type': 'repairs/ignore_issue', **context, 'ignore': ignore}, expected_error_codes=frozenset({_UNKNOWN_ISSUE}))",
+      "line": 72,
+      "rule": "discarded-reply",
+      "symbol": "set_repairs_ignored"
+    },
+    {
+      "expr": "await client.run_ws_command({'type': 'repairs/get_issue_data', 'domain': target.domain, 'issue_id': target.issue_id}, expected_error_codes=frozenset({_UNKNOWN_ISSUE}))",
+      "line": 138,
+      "rule": "discarded-reply",
+      "symbol": "_issue_gone"
     }
   ],
   "src/ha_mcp/utils/fuzzy_search.py": [
