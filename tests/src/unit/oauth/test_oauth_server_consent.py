@@ -217,3 +217,32 @@ async def test_a_callback_with_its_own_iss_gets_exactly_this_issuers(
     assert params["keep"] == ["1"]
     assert params["state"] == ["st-1"]
     assert params["code"]
+
+
+async def test_a_client_that_sends_no_state_can_sign_in(
+    oauth_client: httpx.AsyncClient,
+) -> None:
+    """``state`` is optional; without it the consent page answered HTTP 500."""
+    client = await connector(oauth_client)
+    txn_id = await client.open_consent(state=None)
+
+    page = await oauth_client.get("/consent", params={"txn_id": txn_id})
+    submitted = await client.submit(txn_id, ha_token="llat")
+
+    assert page.status_code == 200
+    assert submitted.status_code == 303
+    answer = query(submitted.headers["location"])
+    assert "code" in answer
+    assert "state" not in answer
+
+
+async def test_an_app_with_its_own_callback_scheme_can_sign_in(
+    oauth_client: httpx.AsyncClient,
+) -> None:
+    """Submitting the form answered HTTP 500 for a callback that is not http(s)."""
+    callback = "cursor://anysphere.cursor-mcp/oauth/callback"
+    client = await connector(oauth_client, redirect_uris=[callback])
+
+    tokens = await client.sign_in("llat")
+
+    assert tokens["access_token"]

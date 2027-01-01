@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
-from pydantic import AnyHttpUrl, Field, ValidationError
+from pydantic import AnyHttpUrl, AnyUrl, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
@@ -710,7 +710,7 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         consent_html = create_consent_html(
             client_id=pending["client_id"],
             redirect_uri=redirect_uri,
-            state=pending.get("state", ""),
+            state=pending.get("state") or "",
             txn_id=txn_id,
             error_message=error_message,
         )
@@ -782,7 +782,7 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         auth_code = HomeAssistantAuthorizationCode(
             code=auth_code_value,
             client_id=client_id,
-            redirect_uri=AnyHttpUrl(pending["redirect_uri"]),
+            redirect_uri=AnyUrl(pending["redirect_uri"]),
             redirect_uri_provided_explicitly=pending.get(
                 "redirect_uri_provided_explicitly", True
             ),
