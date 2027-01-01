@@ -717,7 +717,7 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
         "swich",
         "te",
         "ost",
-        "sensor.conservatory_gateway_temperature_reading_of_the_floor",
+        "sensor.conservatory_conservatory_gateway_reading_of_the_floor",
         "nothing like it",
     ]
 
@@ -725,7 +725,10 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
         _quick_bar_finds, search_definitions, home, titles, answers, queries
     )
 
-    assert any(shown.values())
+    assert [query for query, found in shown.items() if not found] == [
+        "lmap",
+        "nothing like it",
+    ]
     for query, found in shown.items():
         ours = _ids(await search(query=query, limit=100))
         assert ours[: len(found)] == found, query

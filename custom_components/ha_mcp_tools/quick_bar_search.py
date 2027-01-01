@@ -5,8 +5,8 @@ A copy of the frontend's entity search, not a read of it: the search of
 (``src/data/entity/entity_picker.ts``), with Fuse.js's match and score. Running
 the frontend's own code for it took seconds in a large home (#3590). A search
 only reads, so a copy that falls behind the frontend finds other entities than
-the quick bar does and breaks nothing; ``test_quick_bar_search.py`` compares
-the two on the installed frontend.
+the quick bar does and breaks nothing; a unit test compares the two on the
+installed frontend.
 """
 
 from __future__ import annotations
@@ -25,12 +25,19 @@ _SHARES = tuple(weight / sum(WEIGHTS) for weight in WEIGHTS)
 # A word matches a text when at most this share of it has to change.
 _THRESHOLD = 0.3
 _WORD = re.compile(r"[^ ]+")
+# Fuse.js matches a longer word in pieces of this many characters.
+_PIECE = 32
+# The letters Unicode does not take a mark off, as Fuse.js reads them.
+_PLAIN = str.maketrans(
+    {"ł": "l", "đ": "d", "ø": "o", "ħ": "h", "ŧ": "t", "ı": "i", "ß": "ss"}
+)
 
 
 def _fold(text: str) -> str:
     """Lower case, without the marks on letters."""
     decomposed = unicodedata.normalize("NFD", text.lower())
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    plain = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return plain.translate(_PLAIN)
 
 
 def _edits(masks: dict[str, int], length: int, text: str) -> int:
@@ -57,26 +64,51 @@ def _edits(masks: dict[str, int], length: int, text: str) -> int:
     return fewest
 
 
-class _Word:
-    """One word of the search, and how well each text matches it."""
+class _Piece:
+    """A word of the search, or one piece of a long one."""
 
     def __init__(self, word: str) -> None:
         self._word = word
         self._masks: dict[str, int] = {}
         for place, ch in enumerate(word):
             self._masks[ch] = self._masks.get(ch, 0) | (1 << place)
-        # With that many edits allowed, one of this many pieces of the word is
+        # With that many edits allowed, one of this many parts of the word is
         # in a matching text unchanged.
         allowed = int(len(word) * _THRESHOLD)
         size, extra = divmod(len(word), allowed + 1)
         cuts = [i * size + min(i, extra) for i in range(allowed + 2)]
-        self._pieces = [word[a:b] for a, b in itertools.pairwise(cuts)]
+        self._parts = [word[a:b] for a, b in itertools.pairwise(cuts)]
         self._close = allowed > 0
+
+    def score(self, text: str) -> float | None:
+        """Up to the threshold for a close spelling somewhere in ``text``, None
+        for no match."""
+        if self._word in text:
+            return 0.001
+        if not self._close or not any(part in text for part in self._parts):
+            return None
+        share = _edits(self._masks, len(self._word), text) / len(self._word)
+        return share if share <= _THRESHOLD else None
+
+
+class _Word:
+    """One word of the search, and how well each text matches it."""
+
+    def __init__(self, word: str) -> None:
+        self._word = word
+        starts = [0]
+        if len(word) > _PIECE:
+            rest = len(word) % _PIECE
+            starts = list(range(0, len(word) - rest, _PIECE))
+            if rest:
+                starts.append(len(word) - _PIECE)
+        self._pieces = [_Piece(word[start : start + _PIECE]) for start in starts]
         self._scores: dict[str, float | None] = {}
 
     def score(self, text: str) -> float | None:
-        """0 for the word itself, up to the threshold for a close spelling
-        somewhere in ``text``, None for no match."""
+        """0 for the word itself, more for a close spelling somewhere in
+        ``text``, None for no match. A long word matches when one piece does,
+        and a piece that does not counts as 1."""
         if text not in self._scores:
             self._scores[text] = self._match(text)
         return self._scores[text]
@@ -84,12 +116,10 @@ class _Word:
     def _match(self, text: str) -> float | None:
         if text == self._word:
             return 0.0
-        if self._word in text:
-            return 0.001
-        if not self._close or not any(piece in text for piece in self._pieces):
+        scores = [piece.score(text) for piece in self._pieces]
+        if all(score is None for score in scores):
             return None
-        share = _edits(self._masks, len(self._word), text) / len(self._word)
-        return share if share <= _THRESHOLD else None
+        return sum(1.0 if score is None else score for score in scores) / len(scores)
 
 
 type _Read = list[tuple[str, float]]
