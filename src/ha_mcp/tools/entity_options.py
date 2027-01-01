@@ -18,7 +18,11 @@ from .component_api import (
     write_through_component,
 )
 from .core_refusals import failure_warning, raise_entity_refusal
-from .helpers import exception_to_structured_error, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    raise_tool_error,
+    tool_error_from_response,
+)
 
 
 async def check_options(
@@ -77,7 +81,7 @@ async def write_sensor_options(
         if not written:
             raise
         saved = {"partial": True, "options_succeeded": written}
-        raise_tool_error(json.loads(str(refused)) | saved)
+        raise tool_error_from_response(json.loads(str(refused)) | saved) from refused
 
 
 async def _write_sensor_options(
