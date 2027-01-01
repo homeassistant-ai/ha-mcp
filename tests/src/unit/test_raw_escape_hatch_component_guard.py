@@ -83,6 +83,25 @@ async def test_sandbox_ws_send_cannot_have_core_run_a_component_service(
     sent.assert_not_awaited()
 
 
+async def test_sandbox_ws_send_runs_a_step_whose_data_names_a_component_service(
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Data a script step only passes on is not an action it runs."""
+    message = {
+        "type": "execute_script",
+        "sequence": [
+            {"event": "audit", "event_data": {"action": "ha_mcp_tools.write_file"}}
+        ],
+    }
+
+    result = await run_custom_tool(
+        component_core_client, monkeypatch, f"await ws_send({message!r})"
+    )
+
+    assert result["success"] is True
+
+
 async def test_sandbox_ws_send_still_reads_from_the_component(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,
