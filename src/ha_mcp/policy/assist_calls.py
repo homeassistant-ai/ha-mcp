@@ -38,8 +38,8 @@ def is_llm_call(name: str, args: dict[str, Any]) -> bool:
 
 
 def as_former_call(args: dict[str, Any]) -> dict[str, Any]:
-    """An LLM API call as ``FORMER_LLM_TOOL`` took it."""
-    rest = {key: value for key, value in args.items() if key != "tool"}
+    """An LLM API call as ``FORMER_LLM_TOOL`` took it, which had no ``wait``."""
+    rest = {k: v for k, v in args.items() if k != "tool" and k != "wait"}
     return {**rest, "command": args["tool"]} if "tool" in args else rest
 
 
