@@ -427,9 +427,9 @@ GRANDFATHERED = [
     "FIELDS = ('alpha', 'beta')\n",
     "def f():\n    raise create_validation_error('unit is not convertible')\n",
     "def f():\n    return {'error': 'No enabled Z-Wave JS config entry found'}\n",
-    "async def f(client):\n    await client.run_ws_command({'type': 'x'})\n",
 ]
-KINDS = ["core-value", "string-list", "refusal", "result-prose", "discarded-reply"]
+KINDS = ["core-value", "string-list", "refusal", "result-prose"]
+DISCARDED = "async def f(client):\n    await client.run_ws_command({'type': 'x'})\n"
 
 
 @pytest.mark.parametrize("source", GRANDFATHERED, ids=KINDS)
@@ -452,6 +452,19 @@ def test_unchanged_file_keeps_its_listed_copies(
     _write(repo, {OUTSIDE: "X = 2\n"})
 
     assert _check(repo, base, capsys) == ""
+
+
+def test_changed_file_keeps_a_listed_answer_thrown_away(
+    repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every pull request that touched one of those files would otherwise have
+    to rework its calls before it could merge."""
+    base = _base(repo, {TOOL: DISCARDED})
+    _write(repo, {TOOL: DISCARDED + "\n\nY = 2\n"})
+    report = _check(repo, base, capsys)
+    _write(repo, {TOOL: DISCARDED + DISCARDED.replace("def f", "def g")})
+
+    assert (report, "new discarded-reply " in _check(repo, base, capsys)) == ("", True)
 
 
 def test_removed_copy_cannot_come_back_before_the_sync(

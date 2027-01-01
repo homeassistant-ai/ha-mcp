@@ -357,7 +357,7 @@ edited handwritten Core value, string list, server-side refusal, refusal judged
 against something read, result prose or answer thrown away fails unless it is HA-MCP's own vocabulary or policy, or passes on or
 discloses what Core sent, with a reviewed reason; a pull request that changes
 a file converts every copy grandfathered in it, except in the frozen
-no-component routes. What the check finds is replaced with what Home Assistant
+no-component routes and except a listed thrown-away answer. What the check finds is replaced with what Home Assistant
 serves. Where Home Assistant serves nothing to replace it with, and it guards a
 case no real client or installation reaches, it is deleted with its test, not
 kept as an exception. The

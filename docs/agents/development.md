@@ -264,7 +264,9 @@ with what Core serves through the component. Each entry is keyed by its file,
 the definition around it and its exact expression, so a listed copy can be
 removed but not edited or moved to another definition or file, and a pull
 request that changes a file fails until it has converted every entry listed for
-that file; files it does not change keep theirs. Copies in a
+that file; files it does not change keep theirs. A listed `discarded-reply` is
+the exception: it stays when its file changes, until the call is converted.
+Copies in a
 `no_component_only` function, or in a function or class the exceptions file
 lists under `frozen_routes` (with the call path that shows it serves only
 installations without the component), are marked `frozen`: those routes keep

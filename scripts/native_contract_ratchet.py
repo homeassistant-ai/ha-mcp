@@ -12,7 +12,8 @@ vocabulary that the scan also matches are in
   edited or moved to another definition or file: it can only be removed.
 - A grandfathered finding in a file the pull request changes fails: whoever
   edits the file converts every copy listed in it, so a rework cannot leave one
-  behind. A file the pull request does not change keeps its entries.
+  behind. A file the pull request does not change keeps its entries, and a
+  listed ``discarded-reply`` stays until it is converted (``KEPT_ON_CHANGE``).
 - Copies in a route for installations without the component (a
   ``no_component_only`` function, or a function or class the exceptions file
   lists under ``frozen_routes``) are listed with ``frozen``. Those routes are
@@ -67,6 +68,9 @@ RESCAN_FILES = frozenset(
     }
 )
 BASELINE_FIELDS = ("rule", "symbol", "expr")
+# A listed finding of these rules stays when its file changes: the list is
+# worked off on its own, not by whichever pull request edits the file.
+KEPT_ON_CHANGE = frozenset({scan.DISCARDED_REPLY})
 
 # Every fix goes through the component first, as #2632 asks; the
 # no-component routes are frozen and never the target.
@@ -268,7 +272,11 @@ def violations(
             )
             continue
         remaining[finding.key] -= 1
-        if finding.path in changed and not reviewed.frozen(finding):
+        if (
+            finding.path in changed
+            and finding.rule not in KEPT_ON_CHANGE
+            and not reviewed.frozen(finding)
+        ):
             problems.append(
                 f"{where}: this pull request changes {finding.path}, so its "
                 f"grandfathered {finding.rule} `{finding.expr}`{detail} must go: "
