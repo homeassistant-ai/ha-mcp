@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 from freezegun import freeze_time
 
 from ha_mcp.auth.consent_form import create_consent_html, create_error_html
@@ -246,3 +247,19 @@ async def test_an_app_with_its_own_callback_scheme_can_sign_in(
     tokens = await client.sign_in("llat")
 
     assert tokens["access_token"]
+
+
+@pytest.mark.parametrize(
+    "callback",
+    ["com.example.app:///oauth/callback", "https://client.example/cb?keep="],
+)
+async def test_the_client_is_sent_to_the_callback_it_registered(
+    oauth_client: httpx.AsyncClient, callback: str
+) -> None:
+    """An app's callback lost its ``//`` and an empty parameter was dropped, so
+    the client was sent to an address it had not registered."""
+    client = await connector(oauth_client, redirect_uris=[callback])
+
+    resp = await client.submit(await client.open_consent(), ha_token="llat")
+
+    assert resp.headers["location"].startswith(callback)
