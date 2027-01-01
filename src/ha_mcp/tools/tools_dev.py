@@ -618,18 +618,18 @@ class DevTools:
                     "action='set'.",
                 )
             )
-        had_override = row["origin"] == "file"
-        if had_override:
+        if had_override := row["origin"] == "file":
             failure = await write_settings_overrides({}, remove=setting)
             if failure is not None:
                 return settings_page_answer(failure)
             reset_global_settings()
+        restart = row.get("restart_required", setting not in LIVE_FEATURE_FIELDS)
         return {
             "success": True,
             "data": {
                 "setting": setting,
                 "removed_override": had_override,
-                "restart_required": had_override and setting not in LIVE_FEATURE_FIELDS,
+                "restart_required": had_override and restart,
             },
         }
 

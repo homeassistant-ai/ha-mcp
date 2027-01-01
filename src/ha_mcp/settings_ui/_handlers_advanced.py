@@ -548,10 +548,11 @@ async def apply_advanced_settings(
     Addon-synced fields (``ADDON_SYNCED_ADVANCED_FIELDS``) in add-on mode
     route through Supervisor; everything else
     atomically merges into the shared ``feature_flags.json`` override file.
-    Either sink responds with ``restart_required=True`` (most advanced fields
-    gate one-time startup paths).
+    The app sink responds with ``restart_required=True``; the file sink says
+    whether a saved field gates a one-time startup path.
     """
     from ..config import ADVANCED_SETTINGS_FIELDS
+    from ..config_registry import ADVANCED_RESTART_REQUIRED
 
     registry = {f: (e, t, s, ed) for f, e, t, s, ed in ADVANCED_SETTINGS_FIELDS}
     addon_mode = is_running_in_addon()
@@ -579,7 +580,7 @@ async def apply_advanced_settings(
             "success": True,
             "applied": new_overrides,
             "mode": "file",
-            "restart_required": True,
+            "restart_required": not ADVANCED_RESTART_REQUIRED.isdisjoint(new_overrides),
         }
     )
 
