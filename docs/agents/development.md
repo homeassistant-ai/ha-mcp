@@ -256,8 +256,9 @@ seven kinds:
   name contains `client`, except its close and release calls
   (`scripts/discarded_reply.py`). It also matches a call Home Assistant answers
   with nothing and one sent only to see whether it is refused; those have no
-  answer to return and may be exceptions. An answer that is kept and then left
-  out of the result is not found.
+  answer to return and may be exceptions. Only `src/ha_mcp/tools/`,
+  `src/ha_mcp/client/` and the component are read, and an answer that is kept
+  and then left out of the result is not found.
 
 Copies in the frozen no-component routes are listed by file in
 `tests/src/unit/native_contract_baseline.json`, marked `frozen`. An entry
