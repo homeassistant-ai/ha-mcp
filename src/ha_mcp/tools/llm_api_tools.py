@@ -41,6 +41,7 @@ from .integration_ws_commands import raise_unanswered
 from .script_sequence_run import _PAYLOAD_KEYS
 from .util_helpers import (
     WsRefusal,
+    component_service_refusal,
     credential_refusal,
     refuse_redacted_values,
 )
@@ -170,9 +171,10 @@ def with_backup_limits(frame: dict[str, Any]) -> dict[str, Any]:
 
 
 def held_action_refusal(frame: dict[str, Any]) -> str | None:
-    """The backup controls' refusal, as text, of an action a raw frame has Core
-    run, through a tool or as a script step: ``call_llm_tool`` and run_sequence
-    hold the same actions for their tools."""
+    """The refusal, as text, of an action a raw frame has Core run, through a
+    tool or as a script step: one of the component's own services, or one the
+    backup controls hold. ``call_llm_tool`` and run_sequence refuse the same
+    actions for their tools."""
     kind = frame.get("type")
     if kind == _CALL:
         run = frame.get("args")
@@ -180,9 +182,10 @@ def held_action_refusal(frame: dict[str, Any]) -> str | None:
         run = frame.get("calls")
     else:
         run = frame.get("sequence") if kind == "execute_script" else None
-    for action in _run_actions(run):
+    for action in (*_own_actions(run), *_run_actions(run)):
         domain, _, service = action.partition(".")
-        if refusal := snapshot_route_refusal(domain=domain, service=service):
+        refusal = component_service_refusal(f"services/{domain}/{service}")
+        if refusal := refusal or snapshot_route_refusal(domain=domain, service=service):
             return refusal
     return None
 
