@@ -6,16 +6,21 @@ job still runs; a test reads which module's function went to the executor.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from unittest.mock import MagicMock, patch
 
 from homeassistant.core import HomeAssistant
 
 
-@contextmanager
-def executor_jobs(hass: HomeAssistant) -> Iterator[MagicMock]:
-    """Spy on every ``hass.async_add_executor_job`` call while the block runs."""
+@asynccontextmanager
+async def executor_jobs(hass: HomeAssistant) -> AsyncIterator[MagicMock]:
+    """Spy on every ``hass.async_add_executor_job`` call while the block runs.
+
+    What started before the block finishes first: the component reads the
+    secrets once Core has started, and that read is not the command's.
+    """
+    await hass.async_block_till_done()
     real = hass.async_add_executor_job
     with patch.object(hass, "async_add_executor_job", wraps=real) as spy:
         yield spy

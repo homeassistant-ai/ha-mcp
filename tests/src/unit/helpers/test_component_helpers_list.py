@@ -81,7 +81,7 @@ async def test_flow_helper_options_holding_a_secret_are_redacted(
     write_secrets(hass, f"api_password: {_SECRET}\n")
     _template_helper(hass, {"token": _SECRET, "keep": "kept"})
 
-    with executor_jobs(hass) as spy:
+    async with executor_jobs(hass) as spy:
         result = await _helpers(component_ws)
 
     assert _flow(result)["options"] == {"token": "**redacted**", "keep": "kept"}

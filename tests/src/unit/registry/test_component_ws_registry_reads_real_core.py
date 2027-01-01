@@ -304,7 +304,7 @@ async def test_config_entries_read_secrets_yaml_off_the_event_loop(
     write_secrets(hass, "api_password: sekret\n")
     _mosquitto(hass, options={"token": "sekret"})
 
-    with executor_jobs(hass) as spy:
+    async with executor_jobs(hass) as spy:
         (row,) = await _entries(component_ws)
 
     assert jobs_from(spy, "secrets") == 1
