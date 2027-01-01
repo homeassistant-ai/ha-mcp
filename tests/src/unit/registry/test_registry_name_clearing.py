@@ -314,3 +314,20 @@ class TestSetEntityDeviceNameEcho:
         assert stored is not None
         assert stored.name_by_user == "Lamp"
         assert any(u.startswith("device_name") for u in result["updates"])
+
+    async def test_a_device_rename_returns_the_device_as_core_stored_it(
+        self,
+        core_client: HomeAssistantClient,
+        lamp: str,
+        device: dr.DeviceEntry,
+        device_registry: dr.DeviceRegistry,
+    ) -> None:
+        """Core answers the rename with the device's row, which is passed on."""
+        result = await EntityTools(core_client).ha_set_entity(
+            entity_id=lamp, new_device_name="Lamp"
+        )
+
+        stored = device_registry.async_get(device.id)
+        assert stored is not None
+        entry = result["device_rename"]["device_entry"]
+        assert (entry["id"], entry["name_by_user"]) == (stored.id, stored.name_by_user)

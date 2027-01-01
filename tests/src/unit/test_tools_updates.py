@@ -24,12 +24,13 @@ from homeassistant.components.hassio.entity import (
     HassioSupervisorEntity,
 )
 from homeassistant.components.update import UpdateDeviceClass, UpdateEntityFeature
+from homeassistant.const import EVENT_CALL_SERVICE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import async_fire_time_changed
+from pytest_homeassistant.common import async_capture_events, async_fire_time_changed
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 
 from ha_mcp import update_check
@@ -431,6 +432,23 @@ async def test_get_names_an_update_entity_core_does_not_have(
     assert error["message"] == "Update entity not found: update.missing"
 
 
+async def test_a_skip_carries_the_context_core_ran_it_under(
+    hass: HomeAssistant, either_client: HomeAssistantClient
+) -> None:
+    """Core answers each call with its context, which is passed on with the
+    item: it finds the change in the logbook."""
+    await set_up_updates(hass, SoftwareUpdate("update.thing"))
+
+    result = await manage_updates(
+        either_client, action="skip", entity_ids=["update.thing"]
+    )
+
+    state = hass.states.get("update.thing")
+    assert state is not None
+    [item] = result["results"]
+    assert item["context"]["id"] == state.context.id
+
+
 @pytest.mark.parametrize("server", ["embedded", "standalone"])
 async def test_a_skip_core_applied_succeeds_when_the_read_back_fails(
     hass: HomeAssistant,
@@ -633,6 +651,18 @@ class TestRefresh:
         result = await refreshed(hass, either_client)
 
         assert result["refreshed"] == 1
+
+    async def test_a_refresh_carries_the_context_core_ran_the_check_under(
+        self, hass: HomeAssistant, either_client: HomeAssistantClient
+    ) -> None:
+        assert await async_setup_component(hass, "homeassistant", {})
+        await set_up_updates(hass, SoftwareUpdate("update.loaded"))
+        calls = async_capture_events(hass, EVENT_CALL_SERVICE)
+
+        result = await refreshed(hass, either_client)
+
+        [check] = [call for call in calls if call.data["service"] == "update_entity"]
+        assert result["context"]["id"] == check.context.id
 
     async def test_with_the_component_the_list_waits_as_the_page_check_does(
         self, hass: HomeAssistant, component_core_client: HomeAssistantClient
