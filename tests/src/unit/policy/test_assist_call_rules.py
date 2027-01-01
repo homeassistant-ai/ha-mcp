@@ -154,6 +154,10 @@ def test_a_gate_on_the_tool_that_made_these_calls_still_holds_them() -> None:
     assert not _gated(LLM_CALL, other, tool=former)
     assert not _gated(_unlock(name=LOCK), tool=former)
     assert not _allows(LLM_CALL, "allow", former)
+    # A call that names no tool had no ``command`` there either.
+    lists = {"llm_api": LLM_CALL["llm_api"]}
+    assert _gated(lists, Predicate(path="args", op="eq", value=lists), tool=former)
+    assert not _gated(lists, Predicate(path="args.command", op="exists"), tool=former)
 
 
 async def test_a_gate_on_the_former_tools_llm_api_holds_only_those_calls() -> None:
