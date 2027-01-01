@@ -59,6 +59,27 @@ def manages_credentials(tool: llm.Tool) -> bool:
     return _CREDENTIAL_TOOL.search(tool.name) is not None
 
 
+def held_back(tools: list[llm.Tool], msg: dict[str, Any]) -> str | None:
+    """Why the server's own controls leave ``tools`` uncalled. The command
+    names the integrations none of whose tools may run (``no_tools_of``) and
+    those whose tools may only read (``read_only_tools_of``)."""
+    integrations = {tool.integration for tool in tools}
+    if integrations.intersection(msg["no_tools_of"]):
+        return "integration"
+    if integrations.intersection(msg["read_only_tools_of"]) and not all(
+        tool.annotations.read_only for tool in tools
+    ):
+        return "integration_read_only"
+    return None
+
+
+# The keys of ``held_back``, for the commands that call a tool the caller names.
+HELD_BACK_SCHEMA: dict[Any, Any] = {
+    vol.Optional("no_tools_of", default=list): [str],
+    vol.Optional("read_only_tools_of", default=list): [str],
+}
+
+
 def _raised(err: Exception) -> dict[str, Any]:
     """The shape Core's chat log gives a tool call that raises."""
     text = str(err)
@@ -124,6 +145,8 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
             return {"refused": "credentials"}
         if msg["read_only"] and not all(tool.annotations.read_only for tool in named):
             return {"refused": "read_only"}
+        if reason := held_back(named, msg):
+            return {"refused": reason}
         result = await instance.async_call_tool(
             llm.ToolInput(tool_name=msg["tool"], tool_args=msg["args"])
         )
@@ -164,6 +187,7 @@ COMMANDS: tuple[ComponentCommand, ...] = (
             vol.Required("tool"): str,
             vol.Required("args"): dict,
             vol.Optional("read_only", default=False): bool,
+            **HELD_BACK_SCHEMA,
         },
         handler=_call_llm_tool,
     ),

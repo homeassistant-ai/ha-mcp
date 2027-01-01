@@ -19,7 +19,11 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..read_only import ASSIST_ALLOWED, is_read_only, read_only_error_response
-from .backup_access import guard_snapshot_route
+from .backup_access import (
+    core_tool_limits,
+    guard_snapshot_route,
+    refuse_held_core_tool,
+)
 from .component_advice import raise_component_unusable
 from .component_api import (
     component_failed,
@@ -187,6 +191,8 @@ async def call_llm_tool(
         "tool": tool,
         "args": data,
         "read_only": is_read_only(),
+        # Core's own backup tools name no action for the loop above to hold.
+        **core_tool_limits(),
     }
     if timeout is not None:
         message["_wait_timeout"] = timeout
@@ -253,4 +259,6 @@ def _answer(
             )
         case {"refused": "own_api"}:
             _not_listed(_own(api), context)
+        case {"refused": "integration" | "integration_read_only" as reason}:
+            refuse_held_core_tool(reason)
     raise_malformed_reply(_CALL, "answered without a result", context=context)
