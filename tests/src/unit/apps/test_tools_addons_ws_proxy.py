@@ -885,23 +885,23 @@ class TestFailedConnections:
         self, routed_client: Route
     ) -> None:
         """An app's JSON command channel gets JSON, not Python's repr."""
+        body = ["ping", {"n": 1, "line": "\x1b[31mERROR\x1b[0m"}]
         route = routed_client
         route.supervisor.running()
         route.target.stay_open = True
 
-        await manage(
+        result = await manage(
             route.client,
             slug=SLUG,
             path="/ws",
             websocket=True,
-            body=["ping", {"n": 1}],
+            body=body,
+            debug=True,
             wait_for_close=False,
             port=None if route.in_app else route.target.port,
         )
-
-        assert [json.loads(frame) for frame in route.target.received] == [
-            ["ping", {"n": 1}]
-        ]
+        assert [json.loads(frame) for frame in route.target.received] == [body]
+        assert result["_debug"]["initial_message"] == body
 
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True
