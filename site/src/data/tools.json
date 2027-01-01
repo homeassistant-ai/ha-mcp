@@ -522,7 +522,7 @@
         },
         "category": {
           "type": "str | None",
-          "description": "Category ID to assign to this automation. Use ha_config_get_category(scope='automation') to list available categories, or ha_config_set_category() to create one.",
+          "description": "Category ID to assign to this automation. Use ha_config_get_category(scope='automation') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
           "default": null
         },
         "wait": {
@@ -3495,7 +3495,7 @@
         },
         "category": {
           "type": "str | None",
-          "description": "Category ID to assign to this scene. Use ha_config_get_category(scope='scene') to list available categories, or ha_config_set_category() to create one.",
+          "description": "Category ID to assign to this scene. Use ha_config_get_category(scope='scene') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
           "default": null
         },
         "wait": {
@@ -3625,7 +3625,7 @@
         },
         "category": {
           "type": "str | None",
-          "description": "Category ID to assign to this script. Use ha_config_get_category(scope='script') to list available categories, or ha_config_set_category() to create one.",
+          "description": "Category ID to assign to this script. Use ha_config_get_category(scope='script') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
           "default": null
         },
         "wait": {
