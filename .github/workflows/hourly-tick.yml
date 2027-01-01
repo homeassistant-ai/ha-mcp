@@ -186,9 +186,9 @@ jobs:
         run: |
           # Failed ticks before this one, back to the last that succeeded. A
           # cancelled run is a restart the chain replaced.
-          earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hourly-tick.yml/runs?status=completed&per_page=100" \
-            --jq '[.workflow_runs[] | select(.conclusion != "cancelled") | .conclusion == "failure"] | index(false) // length')
-          in_a_row=$((earlier + 1))
+          earlier=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/hourly-tick.yml/runs?status=completed&per_page=100" \
+            --jq '.workflow_runs[].conclusion | select(. != "cancelled")')
+          in_a_row=$(awk '$0 != "failure" { exit } { n++ } END { print n + 1 }' <<< "$earlier")
           echo "Failed ticks in a row: $in_a_row"
           if [ $((in_a_row % 24)) -ne 3 ]; then exit 0; fi
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \

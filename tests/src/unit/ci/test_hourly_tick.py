@@ -284,8 +284,8 @@ def test_the_failure_emails_mention_the_same_people_and_no_team() -> None:
         # A restart the chain replaced is neither a success nor a failure.
         (["failure", "cancelled", "failure", "success"], True),
         (["failure"] * 3 + ["success"], False),
-        # A day later, still broken.
-        (["failure"] * 26, True),
+        # Days later, still broken: more than one page of runs.
+        (["failure"] * 122, True),
     ],
 )
 def test_ticks_that_keep_failing_email_the_maintainers(
@@ -295,11 +295,17 @@ def test_ticks_that_keep_failing_email_the_maintainers(
     schedule, and an email for each would be 24 a day."""
     runs = {"workflow_runs": [{"conclusion": conclusion} for conclusion in earlier]}
     (tmp_path / "runs.json").write_text(json.dumps(runs), encoding="utf-8")
+    # GitHub answers with 100 runs at a time.
     stub = """gh() {
       case "$*" in
-        *body=*) touch emailed ;;
-        *) jq -r "${@: -1}" runs.json ;;
+        *body=*) touch emailed; return ;;
       esac
+      local page=0 pages=1
+      if [[ "$*" = *--paginate* ]]; then pages=2; fi
+      for ((; page < pages; page++)); do
+        jq --argjson from $((page * 100)) '.workflow_runs |= .[$from:$from + 100]' \\
+          runs.json | jq -r "${@: -1}"
+      done
     }
     """
     step = workflow_step("hourly-tick.yml", "email", "email")
