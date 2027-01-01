@@ -23,6 +23,7 @@ from .backup_access import (
     core_tool_limits,
     guard_snapshot_route,
     refuse_held_core_tool,
+    snapshot_route_refusal,
 )
 from .component_advice import raise_component_unusable
 from .component_api import (
@@ -164,6 +165,19 @@ def with_backup_limits(frame: dict[str, Any]) -> dict[str, Any]:
     if frame.get("type") in {_CALL, _CORE_TOOLS}:
         return {**frame, **core_tool_limits()}
     return frame
+
+
+def held_action_refusal(frame: dict[str, Any]) -> str | None:
+    """The backup controls' refusal, as text, of an action a raw frame has a
+    tool run: ``call_llm_tool`` holds the same actions for ``ha_call_assist``."""
+    kind = frame.get("type")
+    calls = [frame] if kind == _CALL else frame.get("calls") if kind == _CORE_TOOLS else []
+    for call in calls if isinstance(calls, list) else []:
+        for action in _run_actions(call.get("args") if isinstance(call, dict) else None):
+            domain, _, service = action.partition(".")
+            if refusal := snapshot_route_refusal(domain=domain, service=service):
+                return refusal
+    return None
 
 
 async def call_llm_tool(

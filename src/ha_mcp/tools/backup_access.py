@@ -340,6 +340,8 @@ def refuse_held_core_tool(reason: str) -> None:
 
 def snapshot_route_refusal(
     *,
+    domain: str | None = None,
+    service: str | None = None,
     ws_command: str | None = None,
     ws_params: dict[str, Any] | None = None,
     rest_path: str | None = None,
@@ -347,7 +349,11 @@ def snapshot_route_refusal(
     """Return the snapshot-control refusal as text for the Code Mode bridges."""
     try:
         guard_snapshot_route(
-            ws_command=ws_command, ws_params=ws_params, rest_path=rest_path
+            domain=domain,
+            service=service,
+            ws_command=ws_command,
+            ws_params=ws_params,
+            rest_path=rest_path,
         )
     except ToolError as exc:
         error = json.loads(str(exc))["error"]

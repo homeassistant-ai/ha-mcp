@@ -8,7 +8,7 @@ from ..client.exceptions import (
     TemplateRenderError,
     TemplateRenderTimeout,
 )
-from .llm_api_tools import with_backup_limits
+from .llm_api_tools import held_action_refusal, with_backup_limits
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,8 @@ async def sandbox_ws_reply(client: Any, message: dict[str, Any]) -> dict[str, An
     message that cannot be encoded is a failure too (``client_error`` for a
     render); a command that gets no answer still raises.
     """
+    if refusal := held_action_refusal(message):
+        return {"error": refusal}
     render = message.get("type") == "render_template"
     kept = {"template": message.get("template")} if render else {}
     try:
