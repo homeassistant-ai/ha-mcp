@@ -13,7 +13,7 @@
     {
       "expr": "step.get('type') == 'create_entry'",
       "frozen": true,
-      "line": 136,
+      "line": 134,
       "rule": "core-value",
       "symbol": "_outcome",
       "why": "FlowResultType value compared with 'type'"
@@ -21,7 +21,7 @@
     {
       "expr": "outcome.step.get('type') == 'create_entry'",
       "frozen": true,
-      "line": 253,
+      "line": 251,
       "rule": "core-value",
       "symbol": "RestFlowRoute.answer",
       "why": "FlowResultType value compared with 'type'"
