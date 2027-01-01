@@ -148,14 +148,18 @@ class TestFrames:
 
     async def test_terminal_escapes_are_stripped(self, core_route: Route) -> None:
         """Colours, a window title, cursor modes and charset switches, as a
-        terminal's output carries them."""
+        terminal's output carries them, also inside JSON (as ``\\u001b``)."""
         result = await _collect(
             core_route,
             "\x1b]0;root@host\x07\x1b]2;title\x1b\\\x1b[?25l\x1b(B\x1b=\x1b[32mSUCCESS\x1b[0m"
             " Build complete\x1b[?2004h\x1b>",
+            json.dumps({"lines": ["\x1b[31mERROR\x1b[0m", 1]}),
         )
 
-        assert result["messages"] == ["SUCCESS Build complete"]
+        assert result["messages"] == [
+            "SUCCESS Build complete",
+            {"lines": ["ERROR", 1]},
+        ]
 
     @pytest.mark.parametrize(
         "routed_client", ["core_route", "bridge_route"], indirect=True

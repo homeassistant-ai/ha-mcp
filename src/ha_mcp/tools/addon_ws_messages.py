@@ -319,6 +319,18 @@ def summarize_ws_messages(
     }
 
 
+def _without_escapes(value: Any) -> Any:
+    """Parsed JSON with terminal escape sequences stripped from its strings:
+    JSON text carries the escape character as ``\\u001b``."""
+    if isinstance(value, str):
+        return ANSI_ESCAPE_RE.sub("", value)
+    if isinstance(value, list):
+        return [_without_escapes(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _without_escapes(item) for key, item in value.items()}
+    return value
+
+
 def _message(frame: Frame) -> Any:
     """A text frame as parsed JSON or text; a binary one as its UTF-8 text or,
     failing that, base64. Terminal escape sequences are stripped from text."""
@@ -329,7 +341,7 @@ def _message(frame: Frame) -> Any:
             return {"binary_base64": base64.b64encode(frame).decode()}
     text = ANSI_ESCAPE_RE.sub("", frame)
     try:
-        return json.loads(text)
+        return _without_escapes(json.loads(text))
     except ValueError:
         return text
 
