@@ -1176,7 +1176,10 @@ class AutomationConfigTools:
         )
 
     async def _get_automation_config_internal(
-        self, entity_id: str, config_hash: str | None = None
+        self,
+        entity_id: str,
+        config_hash: str | None = None,
+        action: str = "python_transform",
     ) -> tuple[dict[str, Any], str, _Target]:
         """Resolve and read an existing automation: (stored body, its hash, target).
 
@@ -1189,9 +1192,7 @@ class AutomationConfigTools:
         if stored is None:
             await self._raise_automation_not_found(entity_id, target)
         if config_hash is not None:
-            self._verify_hash(
-                stored.version, config_hash, entity_id, "python_transform"
-            )
+            self._verify_hash(stored.version, config_hash, entity_id, action)
         return stored.config, stored.version, target
 
     @staticmethod
@@ -1313,7 +1314,9 @@ class AutomationConfigTools:
                     self._client, "automation", target.config_id, config_hash
                 )
                 if deleted is None and config_hash is not None:
-                    await self._get_automation_config_internal(entity_id, config_hash)
+                    await self._get_automation_config_internal(
+                        entity_id, config_hash, "delete"
+                    )
                 result: dict[str, Any] = (
                     {"unique_id": target.config_id, "deleted_config": deleted}
                     if deleted is not None

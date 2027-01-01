@@ -212,7 +212,10 @@ async def test_a_delete_with_a_hash_deletes_only_that_version(
         assert (await call)["success"] is True
         assert await item.stored_name() is None
     else:
-        assert (await _refused(call))["error"]["code"] == "SERVICE_CALL_FAILED"
+        body = await _refused(call)
+        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        # HA-MCP's own refusal (Core 2026.12) names what was asked for.
+        assert body.get("action", "delete") == "delete"
         assert await item.stored_name() == "Theirs"
 
 
