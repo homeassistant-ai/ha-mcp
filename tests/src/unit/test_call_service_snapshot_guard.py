@@ -433,6 +433,46 @@ class TestCodeModeBridges:
         assert result["result"] == {"answers": [{"refused": "integration_read_only"}]}
 
     @pytest.mark.parametrize(
+        "frame",
+        [
+            {
+                "type": "ha_mcp_tools/llm_tool_call",
+                "api": "homeassistant",
+                "tool": "homeassistant__call_action",
+                "args": {"action": "backup.create"},
+            },
+            {
+                "type": "ha_mcp_tools/core_tools",
+                "calls": [
+                    {
+                        "tool": "homeassistant__call_action",
+                        "args": {"action": "backup.create"},
+                    }
+                ],
+            },
+        ],
+        ids=["llm_tool_call", "core_tools"],
+    )
+    async def test_ws_send_holds_an_action_cores_tool_would_run_to_the_controls(
+        self,
+        settings: Settings,
+        core_client: HomeAssistantClient,
+        sent: Spies,
+        monkeypatch: pytest.MonkeyPatch,
+        frame: dict[str, Any],
+    ) -> None:
+        """Core's tool that calls an action is no way around the controls: a raw
+        frame that has it run a backup action is not sent."""
+        monkeypatch.setattr(settings, "backup_read_only", True)
+
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await ws_send({frame!r})"
+        )
+
+        assert "backup_read_only=true" in result["error"]
+        sent.assert_no_command()
+
+    @pytest.mark.parametrize(
         "endpoint",
         [
             "/api/services/hassio/backup_full",
