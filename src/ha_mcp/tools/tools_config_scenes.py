@@ -1146,6 +1146,9 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
                 if config_hash is not None or not scene_id.startswith("scene."):
                     raise
                 platform, disabled = e.platform, e.disabled
+        elif config_hash is not None:
+            # The version is of the scene stored under the key, another scene.
+            raise_scene_id_refusal(target.identifier, target.storage_key)
         try:
             await self._client.run_ws_command(
                 {
