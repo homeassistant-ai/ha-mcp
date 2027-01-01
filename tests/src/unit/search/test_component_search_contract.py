@@ -520,6 +520,8 @@ async def _members_of(
         # What a template's set() gives.
         ({"light.one"}, ["light.one"]),
         ("light.reference", None),
+        # What a template's number gives.
+        (5, None),
     ],
 )
 async def test_a_state_names_its_members_under_entity_id(
