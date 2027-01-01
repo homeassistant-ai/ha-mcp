@@ -65,7 +65,7 @@ def _own_actions(value: Any) -> Iterator[str]:
     elif isinstance(value, dict):
         for item in value.values():
             yield from _own_actions(item)
-    elif isinstance(value, list):
+    elif isinstance(value, (list, tuple)):
         for item in value:
             yield from _own_actions(item)
 
@@ -73,7 +73,8 @@ def _own_actions(value: Any) -> Iterator[str]:
 def _run_actions(node: Any) -> Iterator[str]:
     """The actions a tool's arguments ask it to run, as run_sequence reads
     them: one an action only passes on as data is not run."""
-    if isinstance(node, list):
+    # Sandbox code can send a tuple, which reaches Core as a list.
+    if isinstance(node, (list, tuple)):
         for item in node:
             yield from _run_actions(item)
     elif isinstance(node, dict):
