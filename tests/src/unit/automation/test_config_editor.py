@@ -34,6 +34,7 @@ from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 
 from .._config_dir_yaml import setup_from_configuration, write_config_files
 from .._receipt_faults import on_receipt
+from .._switched_states import set_up_call_action
 from .._tool_errors import error_body
 from ._refused_reload import allow_refused_reload
 
@@ -357,6 +358,7 @@ async def test_a_write_that_acts_on_its_entity_acts_on_what_it_wrote(
     it queues one, so either way the new actions run, or the new states are set,
     not those the write replaced."""
     hass = item.hass
+    await set_up_call_action(hass)
     helper = {"input_boolean": {"tv": {}}}
     assert await async_setup_component(hass, "input_boolean", helper)
     ran = async_capture_events(hass, "evening_ran")
