@@ -34,7 +34,7 @@ from .component_api import (
     is_unknown_command,
     raise_malformed_reply,
 )
-from .config_entry_flow import is_component_domain
+from .config_entry_flow import COMPONENT_DOMAIN, is_component_domain
 from .core_contract import available, llm_tools
 from .helpers import raise_tool_error
 from .integration_ws_commands import raise_unanswered
@@ -184,8 +184,9 @@ def held_action_refusal(frame: dict[str, Any]) -> str | None:
         run = frame.get("sequence") if kind == "execute_script" else None
     for action in (*_own_actions(run), *_run_actions(run)):
         domain, _, service = action.partition(".")
-        refusal = component_service_refusal(f"services/{domain}/{service}")
-        if refusal := refusal or snapshot_route_refusal(domain=domain, service=service):
+        if is_component_domain(domain):
+            return component_service_refusal(f"services/{COMPONENT_DOMAIN}")
+        if refusal := snapshot_route_refusal(domain=domain, service=service):
             return refusal
     return None
 
