@@ -185,6 +185,36 @@ async def test_restoring_a_device_puts_its_user_fields_back(
     assert restored.labels == {label.label_id}
 
 
+async def test_restoring_a_device_home_assistant_disabled_puts_the_rest_back(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    snapshot_manager: bm.BackupManager,
+    device_registry: dr.DeviceRegistry,
+) -> None:
+    """Core takes no ``disabled_by`` but the user's, and refused the whole restore
+    for it on every try, also once the device was enabled again."""
+    device = device_registry.async_get_or_create(
+        config_entry_id=add_test_entry(hass).entry_id,
+        identifiers={("test", "hub")},
+        disabled_by=dr.DeviceEntryDisabler.INTEGRATION,
+    )
+    device_registry.async_update_device(device.id, name_by_user="My hub")
+    handler = _handler(snapshot_manager, "device")
+    held = await handler.fetch(core_client, device.id)
+    device_registry.async_update_device(
+        device.id, name_by_user="Renamed", disabled_by=None
+    )
+
+    result = await handler.restore(core_client, device.id, held)
+
+    restored = device_registry.async_get(device.id)
+    assert restored is not None
+    assert (restored.name_by_user, restored.disabled_by) == ("My hub", None)
+    (warning,) = result["warnings"]
+    assert "disabled_by" in warning
+    assert "integration" in warning
+
+
 async def _dashboard(
     client: HomeAssistantClient, *, saved: dict[str, Any] | None
 ) -> None:
