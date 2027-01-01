@@ -149,6 +149,24 @@ async def test_a_mode_the_automation_sets_itself_is_kept(
     assert (await _stored(component_core_client))["mode"] == "single"
 
 
+async def test_actions_the_automation_sets_under_the_old_key_replace_the_blueprints(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Core reads an automation's own ``action`` as ``actions`` before it renders
+    the blueprint under it. Rendered as stored, the config held both keys and
+    Core refused to save it."""
+    own = [{"action": "light.turn_off", "target": {"entity_id": "light.kitchen"}}]
+    await _automations(hass, {**_BLUEPRINT_AUTOMATION, "action": own})
+
+    await AutomationConfigTools(component_core_client).ha_config_set_automation(
+        entity_id=_ID, take_control_of_blueprint=True, wait=False
+    )
+
+    stored = await _stored(component_core_client)
+    assert stored["actions"] == own
+    assert "action" not in stored
+
+
 async def test_without_the_component_nothing_is_written(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
