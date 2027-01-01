@@ -40,7 +40,7 @@ def is_llm_call(name: str, args: dict[str, Any]) -> bool:
 def as_former_call(args: dict[str, Any]) -> dict[str, Any]:
     """An LLM API call as ``FORMER_LLM_TOOL`` took it."""
     rest = {key: value for key, value in args.items() if key != "tool"}
-    return {**rest, "command": args.get("tool")}
+    return {**rest, "command": args["tool"]} if "tool" in args else rest
 
 
 def covers_llm_calls(rule: Rule) -> bool:
