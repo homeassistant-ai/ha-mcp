@@ -702,7 +702,8 @@ jobs:
     container:
       # renovate: datasource=docker depName=ghcr.io/astral-sh/uv
       image: ghcr.io/astral-sh/uv:0.13.13-python3.14-trixie-slim
-    timeout-minutes: 15
+    # Room for the beta Core install and the app suite on a slow runner.
+    timeout-minutes: 20
 
     steps:
     - name: Restore apt download cache
