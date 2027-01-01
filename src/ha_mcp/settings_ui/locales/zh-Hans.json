@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "拒绝超过保守的实体和时间范围预算的 recorder 查询。默认禁用。",
     "advanced.hacs_refresh_after_update.label": "更新后在应用商店中刷新组件",
     "advanced.hacs_refresh_after_update.help": "在服务器更新后的启动时，请求应用商店重新检查 HA-MCP 仓库，以便立即显示相应的更新，而无需等待下一次后台检查。默认关闭；已启用此功能的安装将保持开启状态。",
+    "advanced.dashboard_card_check.label": "保存后检查仪表盘卡片",
+    "advanced.dashboard_card_check.help": "在 AI 助手保存仪表盘后，像 Home Assistant 的前端一样创建其卡片，并报告显示错误的卡片。这大约需要一分钟并占用最多 256 MB 的内存。在内存较小的机器上请关闭此功能；保存时将显示未检查卡片。默认开启。立即生效。",
     "advanced.ha_tool_concurrency.label": "Home Assistant 工具并发数",
     "advanced.ha_tool_concurrency.help": "跨所有会话的外部 Home Assistant 工具调用的可选限制。内部 REST、WebSocket 和每个工具的分发并发性保持不变。0 表示保持无限制行为。等待容量的调用将在 60 秒后失败。",
     "advanced.dashboard_screenshot_engine_url.label": "仪表盘截图引擎 URL",

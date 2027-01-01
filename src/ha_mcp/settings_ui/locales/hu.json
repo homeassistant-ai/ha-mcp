@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Elutasítja azokat az adatrögzítő (recorder) lekérdezéseket, amelyek túllépik a konzervatív entitás- és időtartam-kereteket. Alapértelmezés szerint ki van kapcsolva.",
     "advanced.hacs_refresh_after_update.label": "A komponens frissítése a Piactéren egy frissítés után",
     "advanced.hacs_refresh_after_update.help": "Indításkor egy szerverfrissítés után kérje meg a Piacteret, hogy ellenőrizze újra a HA-MCP tárolót, így a hozzá tartozó frissítés azonnal megjelenik a következő háttérellenőrzésre való várakozás helyett. Alapértelmezés szerint ki van kapcsolva; a korábban ezt használó telepítések bekapcsolva hagyják.",
+    "advanced.dashboard_card_check.label": "Vezérlőpultkártyák ellenőrzése mentés után",
+    "advanced.dashboard_card_check.help": "Miután egy AI asszisztens elment egy vezérlőpultot, hozza létre annak kártyáait úgy, ahogyan a Home Assistant felülete teszi, és jelentse a hibát mutatókat. Ez legfeljebb 256 MB memóriát igényelhet körülbelül egy percig. Kapcsolja ki kevés memóriával rendelkező gépen; a mentések ekkor azt jelzik, hogy a kártyák nem lettek ellenőrizve. Alapértelmezés szerint bekapcsolva. Azonnal érvénybe lép.",
     "advanced.ha_tool_concurrency.label": "Home Assistant eszközök egyidejűsége",
     "advanced.ha_tool_concurrency.help": "Opcionális korlátozás a külső Home Assistant eszközhívásokra az összes munkamenetben. A belső REST, WebSocket és eszközönkénti elosztott egyidejűség változatlan marad. A 0 korlátlan viselkedést biztosít. A kapacitásra várakozó hívás 60 másodperc után meghiúsul.",
     "advanced.dashboard_screenshot_engine_url.label": "Vezérlőpult képernyőkép-készítő motornak URL-je",

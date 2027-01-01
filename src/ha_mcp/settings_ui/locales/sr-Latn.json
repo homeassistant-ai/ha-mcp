@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Odbij upite u bazu beleženja koji premašuju konzervativne budžete entiteta i vremenskog opsega. Isključeno podrazumevano.",
     "advanced.hacs_refresh_after_update.label": "Osveži komponentu na Marketplace-u nakon ažuriranja",
     "advanced.hacs_refresh_after_update.help": "Pri pokretanju nakon ažuriranja servera, zatražite od Marketplace-a da ponovo proveri HA-MCP skladište, tako da se odgovarajuće ažuriranje odmah prikaže umesto da se čeka sledeća pozadinska provera. Podrazumevano je isključeno; instalacije koje su ovo već radile zadržavaju uključeno.",
+    "advanced.dashboard_card_check.label": "Proveri kartice kontrolne table nakon čuvanja",
+    "advanced.dashboard_card_check.help": "Nakon što AI asistent sačuva kontrolnu tablu, kreiraj njene kartice onako kako to radi Home Assistant interfejs i prikaži one koje pokazuju grešku. Ovo može da potroši do 256 MB memorije na oko minut. Isključite na mašini sa malo memorije; čuvanja tada poručuju da kartice nisu proverene. Uključeno po podrazumevanim podešavanjima. Primenjuje se odmah.",
     "advanced.ha_tool_concurrency.label": "Istovremenost Home Assistant alata",
     "advanced.ha_tool_concurrency.help": "Opciono ograničenje spoljnih poziva Home Assistant alata kroz sve sesije. Interni REST, WebSocket i istovremenost razgranavanja po alatima ostaju nepromenjeni. 0 zadržava neograničeno ponašanje. Poziv koji čeka na kapacitet ne uspeva nakon 60 sekundi.",
     "advanced.dashboard_screenshot_engine_url.label": "URL mehanizma za snimke ekrana kontrolne table",

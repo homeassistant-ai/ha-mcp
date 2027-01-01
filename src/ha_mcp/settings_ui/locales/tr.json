@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Muhafazakar varlık ve zaman aralığı bütçelerini aşan kayıtçı (recorder) sorgularını reddeder. Varsayılan olarak devre dışıdır.",
     "advanced.hacs_refresh_after_update.label": "Güncellemeden sonra Market'teki bileşeni yenile",
     "advanced.hacs_refresh_after_update.help": "Sunucu güncellemesinden sonra başlangıçta, Market'ten HA-MCP depolarını yeniden kontrol etmesini isteyin, böylece sonraki arka plan kontrolünü beklemek yerine eşleşen güncelleme hemen görünür. Varsayılan olarak kapalıdır; bunu zaten yapmış olan kurulumlar açık tutar.",
+    "advanced.dashboard_card_check.label": "Kaydetmeden sonra kontrol paneli kartlarını denetle",
+    "advanced.dashboard_card_check.help": "Bir yapay zeka asistanı bir kontrol paneli kaydettikten sonra, kartlarını Home Assistant arayüzünün yaptığı gibi oluşturun ve hata gösterenleri bildirin. Bu, yaklaşık bir dakika boyunca 256 MB'a kadar bellek kullanabilir. Belleği az olan bir makinede kapatın; bu durumda kaydetme işlemi kartların denetlenmediğini belirtir. Varsayılan olarak açıktır. Hemen geçerli olur.",
     "advanced.ha_tool_concurrency.label": "Home Assistant araç eşzamanlılığı",
     "advanced.ha_tool_concurrency.help": "Tüm oturumlardaki dış Home Assistant araç çağrılarında isteğe bağlı sınır. Dahili REST, WebSocket ve araç bazlı fan-out eşzamanlılığı değişmeden kalır. 0, sınırsız davranışı korur. Kapasite için bekleyen bir çağrı 60 saniye sonra başarısız olur.",
     "advanced.dashboard_screenshot_engine_url.label": "Gösterge paneli ekran görüntüsü motoru URL'si",

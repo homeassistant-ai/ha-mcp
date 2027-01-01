@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "דוחה שאילתות recorder שחורגות ממגבלות שמרניות על מספר הישויות או טווח הזמן. מושבת כברירת מחדל.",
     "advanced.hacs_refresh_after_update.label": "רענון הרכיב ב־Marketplace לאחר עדכון",
     "advanced.hacs_refresh_after_update.help": "באתחול שאחרי עדכון שרת, מבקש מ־Marketplace לבדוק שוב את המאגר של HA-MCP, כדי שהעדכון התואם יוצג מיד בלי להמתין לבדיקת הרקע הבאה. מושבת כברירת מחדל. בהתקנות שהאפשרות כבר פעלה בהן היא נשארת מופעלת.",
+    "advanced.dashboard_card_check.label": "בדיקת כרטיסי לוח בקרה לאחר שמירה",
+    "advanced.dashboard_card_check.help": "לאחר שעוזר בינה מלאכותית שומר לוח בקרה, צור את הכרטיסים שלו באותו אופן שבו ממשק ה-Frontend של Home Assistant עושה זאת ודווח על אלה מציגים שגיאה. פעולה זו עשויה לצרוך עד 256 מגה-בייט של זיכרון במשך כדקה. כבה אפשרות זו במכשיר עם זיכרון מועט; במקרה כזה שמירות יציינו שהכרטיסים לא נבדקו. מופעל כברירת מחדל. חל מיידית.",
     "advanced.ha_tool_concurrency.label": "מספר קריאות מקבילות לכלי Home Assistant",
     "advanced.ha_tool_concurrency.help": "מגבלה אופציונלית על קריאות חיצוניות לכלי Home Assistant בכל ההפעלות. אינה משנה את המקבילות של קריאות REST או WebSocket פנימיות, או של שליפות מקבילות בתוך כלי. הערך 0 משאיר את הכמות בלתי מוגבלת. קריאה שממתינה למקום פנוי נכשלת אחרי 60 שניות.",
     "advanced.dashboard_screenshot_engine_url.label": "כתובת URL של מנוע צילומי מסך ללוחות בקרה",

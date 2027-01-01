@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Recorder-Abfragen ablehnen, die konservative Entitäts- und Zeitbereichsbudgets überschreiten. Standardmäßig deaktiviert.",
     "advanced.hacs_refresh_after_update.label": "Die Komponente im Marketplace nach einem Update aktualisieren",
     "advanced.hacs_refresh_after_update.help": "Beim Start nach einem Server-Update den Marketplace bitten, das HA-MCP-Repository erneut zu überprüfen, damit das passende Update sofort angezeigt wird, anstatt auf die nächste Hintergrundprüfung zu warten. Standardmäßig aus; Installationen, die dies bereits getan haben, behalten es bei.",
+    "advanced.dashboard_card_check.label": "Dashboard-Karten nach dem Speichern überprüfen",
+    "advanced.dashboard_card_check.help": "Nachdem ein KI-Assistent ein Dashboard gespeichert hat, werden dessen Karten wie vom Home Assistant-Frontend erstellt und diejenigen gemeldet, die einen Fehler aufweisen. Dies kann bis zu 256 MB Arbeitsspeicher für etwa eine Minute beanspruchen. Auf Geräten mit wenig Arbeitsspeicher ausschalten; beim Speichern wird dann angezeigt, dass die Karten nicht überprüft wurden. Standardmäßig aktiviert. Gilt sofort.",
     "advanced.ha_tool_concurrency.label": "Home-Assistant-Tool-Gleichzeitigkeit",
     "advanced.ha_tool_concurrency.help": "Optionale Begrenzung für äußere Home Assistant-Tool-Aufrufe über alle Sitzungen hinweg. Interne REST-, WebSocket- und tool-spezifische Fan-Out-Gleichzeitigkeit bleibt unverändert. 0 belässt das Verhalten unbegrenzt. Ein Aufruf, der auf Kapazität wartet, schlägt nach 60 Sekunden fehl.",
     "advanced.dashboard_screenshot_engine_url.label": "Dashboard-Screenshot-Engine-URL",

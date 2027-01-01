@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Avvisa recorder-frågor som överskrider konservativa budgetar för entiteter och tidsintervall. Inaktiverat som standard.",
     "advanced.hacs_refresh_after_update.label": "Uppdatera komponenten i Marketplace efter en uppdatering",
     "advanced.hacs_refresh_after_update.help": "Vid start efter en serveruppdatering, be Marketplace att kontrollera HA-MCP-repot igen så att dess matchande uppdatering visas direkt istället för att vänta på nästa bakgrundskontroll. Av som standard; installationer som redan har gjort detta behåller den på.",
+    "advanced.dashboard_card_check.label": "Kontrollera panelkort efter en sparning",
+    "advanced.dashboard_card_check.help": "När en AI-assistent sparar en panel, skapa dess kort på det sätt som Home Assistants gränssnitt gör och rapportera de som visar ett fel. Detta kan ta upp till 256 MB minne i ungefär en minut. Stäng av på en maskin med lite minne; sparanden säger då att korten inte har kontrollerats. På som standard. Gäller omedelbart.",
     "advanced.ha_tool_concurrency.label": "Samtidighet för Home Assistant-verktyg",
     "advanced.ha_tool_concurrency.help": "Valfri gräns för yttre Home Assistant-verktygsanrop över alla sessioner. Intern REST-, WebSocket- och per-verktyg-samtidighet förblir oförändrad. 0 behåller obegränsat beteende. Ett anrop som väntar på kapacitet misslyckas efter 60 sekunder.",
     "advanced.dashboard_screenshot_engine_url.label": "URL för skärmbildsmotor för instrumentpanel",

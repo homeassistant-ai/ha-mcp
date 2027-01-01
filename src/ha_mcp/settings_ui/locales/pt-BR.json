@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Rejeitar consultas do gravador que excedem orçamentos conservadores de entidade e intervalo de tempo. Desativado por padrão.",
     "advanced.hacs_refresh_after_update.label": "Atualizar o componente no Marketplace após uma atualização",
     "advanced.hacs_refresh_after_update.help": "Na inicialização após uma atualização do servidor, pede ao Marketplace para verificar novamente o repositório do HA-MCP, para que a atualização correspondente apareça imediatamente em vez de aguardar a próxima verificação em segundo plano. Desativado por padrão; instalações que já faziam isso mantêm ativado.",
+    "advanced.dashboard_card_check.label": "Verificar os cartões do painel após um salvamento",
+    "advanced.dashboard_card_check.help": "Depois que um assistente de IA salvar um painel, crie seus cartões da mesma forma que o frontend do Home Assistant faz e relate aqueles que apresentarem um erro. Isso pode consumir até 256 MB de memória por cerca de um minuto. Desative esta opção em uma máquina com pouca memória; os salvamentos informarão então que os cartões não foram verificados. Ativado por padrão. Aplica-se imediatamente.",
     "advanced.ha_tool_concurrency.label": "Concorrência de ferramenta do Home Assistant",
     "advanced.ha_tool_concurrency.help": "Limite opcional para chamadas de ferramenta externas do Home Assistant em todas as sessões. A concorrência interna de REST, WebSocket e fan-out por ferramenta permanece inalterada. 0 mantém o comportamento ilimitado. Uma chamada esperando por capacidade falha após 60 segundos.",
     "advanced.dashboard_screenshot_engine_url.label": "URL do motor de captura de tela do painel",
