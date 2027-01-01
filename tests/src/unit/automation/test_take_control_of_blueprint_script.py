@@ -143,6 +143,18 @@ async def test_a_mode_the_script_sets_itself_is_kept(
     assert (await _stored(component_core_client))["mode"] == "single"
 
 
+async def test_a_script_named_by_its_entity_id_is_converted(
+    tools: ConfigScriptTools, component_core_client: HomeAssistantClient
+) -> None:
+    """Core's check takes the script's storage key, which the entity ID the
+    caller may pass is not; Core refused it as an invalid slug."""
+    await tools.ha_config_set_script(
+        script_id=f"script.{_SID}", take_control_of_blueprint=True, wait=False
+    )
+
+    assert "use_blueprint" not in await _stored(component_core_client)
+
+
 async def test_response_names_the_blueprint(tools: ConfigScriptTools) -> None:
     result = await tools.ha_config_set_script(
         script_id=_SID, take_control_of_blueprint=True, wait=False
