@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -197,6 +198,62 @@ async def test_an_edit_made_after_the_tools_read_is_not_overwritten(
     assert body["success"] is False
     assert "Read it again" in body["error"]["message"]
     assert await item.stored_name() == "Theirs"
+
+
+@contextmanager
+def _another_save_waiting(item: _Item) -> Iterator[None]:
+    """Another save of the item, as the Home Assistant editor sends one, is
+    waiting for Core's editor lock when the next write to the file ends."""
+    from homeassistant.helpers import config_editor as core_editor
+
+    editor = _MODULES[item.domain].async_get_config_editor(item.hass)
+    validate, write = editor.async_validate, core_editor.write_utf8_file_atomic
+    theirs = item.body("Theirs")
+    waiting = threading.Event()
+    queued = False
+
+    async def validate_then_wait(
+        hass: HomeAssistant, key: str, value: dict[str, Any]
+    ) -> None:
+        await validate(hass, key, value)
+        if value is theirs:
+            # The lock is the next thing that save awaits.
+            waiting.set()
+
+    def write_with_one_waiting(path: str, content: str) -> None:
+        nonlocal queued
+        if not queued:
+            queued = True
+            item.hass.loop.call_soon_threadsafe(
+                item.hass.async_create_task, editor.async_save(_KEY, theirs)
+            )
+            assert waiting.wait(5)
+        write(path, content)
+
+    with (
+        patch.object(editor, "async_validate", validate_then_wait),
+        patch.object(core_editor, "write_utf8_file_atomic", write_with_one_waiting),
+    ):
+        yield
+
+
+@since_2027_1
+async def test_a_save_replaced_by_one_that_was_waiting_returns_no_hash(
+    item: _Item,
+) -> None:
+    """Another save wrote as soon as this one released Core's lock: the answer
+    has no hash, so its caller cannot overwrite that version unread."""
+    current = await item.get(_KEY)
+
+    with _another_save_waiting(item):
+        saved = await item.set(
+            config=item.body("Mine"),
+            config_hash=current["config_hash"],
+            **_named(item),
+        )
+
+    assert await item.stored_name() == "Theirs"
+    assert saved["config_hash"] is None
 
 
 @pytest.mark.parametrize("fresh", [True, False])
