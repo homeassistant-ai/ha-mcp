@@ -149,7 +149,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 description=(
                     "Exact substring matching. Set False for fuzzy matching when the query "
                     "may have typos. No effect when the ha_mcp_tools component serves "
-                    "the search: Home Assistant's own searches then match, typos included."
+                    "the search: it then matches as Home Assistant's quick bar does, typos included."
                 ),
             ),
         ] = True,

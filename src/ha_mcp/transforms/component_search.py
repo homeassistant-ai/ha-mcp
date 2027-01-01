@@ -30,7 +30,7 @@ _DESCRIPTION = (
     "ha_config_get_script, and ha_config_list_helpers handle their own types.\n\n"
     "Use ha_search for broader discovery and deep searches across entities, "
     "automations, scripts, scenes, and helpers. Entities are found and ordered "
-    "by Home Assistant's own searches, close spellings included. Search for a complete entity ID "
+    "as Home Assistant's quick bar and name search do, close spellings included. Search for a complete entity ID "
     "to find integrations whose stored settings reference it. Each match identifies "
     "the entry by domain, entry ID and title. An automation or script made from a "
     "blueprint is searched by its inputs and by what the blueprint runs.\n\n"

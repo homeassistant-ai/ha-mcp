@@ -158,16 +158,9 @@ async def do_search(  # noqa: PLR0915
         # Not before the filters: this can wait for Home Assistant, and ``hidden``
         # would then be older than the states they read.
         filter_warnings = await unknown_value_warnings(hass, view, params)
-        order, reasons = await find_entities(
-            hass,
-            view,
-            query_lower,
-            sorted(candidates),
-            _include_disabled(params),
-            params["ha_mcp_context"],
-            deadline,
+        order = await find_entities(
+            hass, view, query_lower, sorted(candidates), _include_disabled(params)
         )
-        partial_reasons.extend(reasons)
         entity_total = len(order)
         entities = [
             _entity_record(candidates[entity_id], view, registry_fields)
