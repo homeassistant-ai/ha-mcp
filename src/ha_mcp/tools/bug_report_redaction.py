@@ -146,7 +146,9 @@ _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECAS
 # URL userinfo, anchored on "://" rather than on the scheme: a match that began
 # at the scheme made every character of a long unbroken word a candidate start,
 # quadratic in its length (about a minute for a 200 kB base64 blob).
-_URL_USERINFO_RE = re.compile(r"(://)([^:/?#\s@]+):([^@/\s]+)@")
+# The username may be empty (``redis://:password@host``), and a password may
+# hold an unescaped "@": the last one before the host ends it.
+_URL_USERINFO_RE = re.compile(r"(://)([^:/?#\s@]*):([^@/\s]+(?:@[^@/?#\s'\",]+)*)@")
 
 
 def sanitize_log_text(text: str) -> str:
@@ -192,10 +194,12 @@ def sanitize_log_text(text: str) -> str:
     # (underscore is a word-char, so \b doesn't fire there).
     # "authorization" has its own rule above.
     # A quoted key and value, as in JSON or a Python dict repr, are covered
-    # too: {"token": "a b"} and {'password': 'x'}.
+    # too: {"token": "a b"} and {'password': 'x'}. An escaped quote does not end
+    # the value; the plain quoted forms still catch one ending in a backslash.
     text = re.sub(
         r"(?<![A-Za-z])(api[_-]?key|access[_-]?key|secret[_-]?key|token|secret|password|passwd)\b"
-        r"(['\"]?\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,}]+)",
+        r"(['\"]?\s*[:=]\s*)"
+        r"(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|\"[^\"]*\"|'[^']*'|[^\s,}]+)",
         r"\1\2[REDACTED]",
         text,
         flags=re.IGNORECASE,
