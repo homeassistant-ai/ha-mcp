@@ -10,6 +10,7 @@ import json
 import pytest
 
 from ...utilities.assertions import MCPAssertions
+from ...utilities.core_tools import core_tools_expected
 from ...utilities.topology import component_surface_available
 from ...utilities.wait_helpers import wait_for_tool_result
 
@@ -48,7 +49,9 @@ async def test_a_cover_is_moved_by_a_tool_home_assistant_listed(mcp_client):
 
 @pytest.mark.core
 @pytest.mark.component_topology
-async def test_a_tool_of_cores_llm_api_is_called_through_the_component(mcp_client):
+async def test_a_tool_of_cores_llm_api_is_called_through_the_component(
+    mcp_client, ha_client
+):
     """Core serves no command that calls a tool of an LLM API, so the tool
     reaches one through the component: listed, described and called with no
     conversation agent and no MCP server entry set up. Without the component
@@ -80,6 +83,7 @@ async def test_a_tool_of_cores_llm_api_is_called_through_the_component(mcp_clien
             "ha_list_services", {"catalog": "llm_tools", "query": "config__list_users"}
         )
         # Core has the tool since 2027.1.
+        assert catalog["services"] or not await core_tools_expected(ha_client)
         for row in catalog["services"].values():
             refused = await mcp.call_tool_failure(
                 "ha_call_assist",

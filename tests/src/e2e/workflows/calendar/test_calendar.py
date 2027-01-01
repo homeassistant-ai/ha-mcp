@@ -24,6 +24,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.core_tools import core_tools_expected
 from ...utilities.wait_helpers import wait_for_tool_result
 
 logger = logging.getLogger(__name__)
@@ -50,7 +51,7 @@ class TestCalendarEvents:
         # Return the first calendar found
         return results[0].get("entity_id")
 
-    async def test_get_calendar_events_default_range(self, mcp_client):
+    async def test_get_calendar_events_default_range(self, mcp_client, ha_client):
         """
         Test: Get calendar events with default time range
 
@@ -73,7 +74,7 @@ class TestCalendarEvents:
         assert "count" in data, "Response should contain 'count' key"
         assert "time_range" in data, "Response should contain 'time_range' key"
         assert isinstance(data["events"], list), "Events should be a list"
-        if "can_update_events" in data:
+        if await core_tools_expected(ha_client):
             assert isinstance(data["can_update_events"], bool)
             assert isinstance(data["can_delete_events"], bool)
         else:  # Core has the flags from 2027.1, through the component.

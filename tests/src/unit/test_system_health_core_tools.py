@@ -102,7 +102,7 @@ async def test_an_offset_with_no_section_to_page_is_not_ignored_silently(
 ) -> None:
     result = await health.ha_get_system_health(discovery_offset=50)
 
-    assert "discovery_offset ignored" in result["warnings"][0]
+    assert any("discovery_offset ignored" in said for said in result["warnings"])
 
 
 @before_2027_1

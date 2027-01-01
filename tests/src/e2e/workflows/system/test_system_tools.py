@@ -26,9 +26,22 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
+from ...utilities.core_tools import core_tools_expected
 from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
+
+# A key of what Core's own tool answers for each section it serves.
+_CORE_TOOL_SECTIONS = {
+    "dhcp_devices": "devices",
+    "ssdp_devices": "devices",
+    "zeroconf_services": "services",
+    "serial_ports": "serial_ports",
+    "network_adapters": "adapters",
+    "http_config": "server",
+    "ip_bans": "bans",
+    "webhooks": "webhooks",
+}
 
 
 @pytest.mark.system
@@ -375,6 +388,8 @@ class TestSystemTools:
             lights = data["home_summaries"]["light"]
             assert lights["count"] >= len(lights["entity_ids"]) > 0
             assert all(e.startswith("light.") for e in lights["entity_ids"])
+            # What the Repairs page reads for each issue, the demo's among them
+            assert data["repairs"] and all("data" in r for r in data["repairs"])
         else:
             assert not {"ai_insights", "home_summaries"} & set(data)
             assert any("ai_insights" in warning for warning in data["warnings"])
@@ -563,6 +578,7 @@ class TestSystemTools:
     async def test_get_system_health_dialog_sections(
         self,
         mcp_client,
+        ha_client,
     ):
         """
         Test: the baseline labels and the System information, Integration
@@ -579,19 +595,20 @@ class TestSystemTools:
                         "integration_startup",
                         "supervisor",
                         "database_usage",
-                        "network_adapters",
-                        "webhooks",
+                        *_CORE_TOOL_SECTIONS,
                     ],
                     "refresh_database_usage": True,
                 },
             )
 
         # Core's own tools serve these from 2027.1, through the component.
-        for section, key in (("network_adapters", "adapters"), ("webhooks",) * 2):
-            unread = data[section].get("error", "")
-            assert (
-                key in data[section] or "2027.1" in unread or "ha_mcp_tools" in unread
-            ), data[section]
+        expected = await core_tools_expected(ha_client)
+        for section, key in _CORE_TOOL_SECTIONS.items():
+            if expected:
+                assert key in data[section], (section, data[section])
+            else:
+                unread = data[section]["error"]
+                assert "2027.1" in unread or "ha_mcp_tools" in unread, unread
 
         usage = data["database_usage"]
         assert usage["total_bytes"] > 0
