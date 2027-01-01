@@ -62,9 +62,10 @@ def _backup_protected(entry: dict[str, Any]) -> bool:
 
 async def _restore_agent(client: HomeAssistantClient, target: dict[str, Any]) -> str:
     """The agent to restore ``target`` from, among those that hold it: the
-    one the frontend's restore dialog reads it from, as the component runs the
-    installed frontend's own pick. A single agent leaves nothing to pick, so
-    that restore also works in safe mode, where no component is loaded."""
+    first one Home Assistant restores from without downloading the backup, as
+    the component reads from Core's backup manager. A single agent leaves
+    nothing to pick, so that restore also works in safe mode, where no
+    component is loaded."""
     agent_ids: list[str] = list(target.get("agents") or {})
     if len(agent_ids) == 1:
         return agent_ids[0]
