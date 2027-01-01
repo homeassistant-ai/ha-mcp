@@ -772,6 +772,8 @@ class TestSetAutomationCategoryValidation:
         assert entry is not None
         assert entry.categories == {"automation": lighting}
         assert result["category"] == lighting
+        # The registry entry Core answered the category write with is passed on.
+        assert result["entity_entry"]["categories"] == {"automation": lighting}
 
     @pytest.mark.parametrize("write", [_replace, _transform])
     async def test_a_category_without_an_entity_to_carry_it_is_reported(

@@ -386,6 +386,8 @@ class TestNotAStorageScene:
         assert result["success"] is True
         assert result["scene_id"] == "scene.rv_dyn"
         assert result["deleted_with"] == "scene.delete"
+        # Core's own answer to the call is passed on.
+        assert result["context"]["id"]
         assert hass.states.get("scene.rv_dyn") is None
         assert await stored_scenes(hass) == [scene("test_scene", "Test Scene")]
 

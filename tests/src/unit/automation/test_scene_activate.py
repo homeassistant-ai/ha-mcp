@@ -860,6 +860,8 @@ async def test_a_write_whose_reload_cannot_be_watched_reloads_before_activating(
         "turn_on",
     ]
     assert result["activated"] is True
+    # Core's own answer to that reload is passed on.
+    assert result["reload"]["context"]["id"]
     await hass.async_block_till_done()
     assert _tv(hass) == "on"
 
