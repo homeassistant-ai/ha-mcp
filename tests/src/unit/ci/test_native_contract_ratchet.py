@@ -401,8 +401,9 @@ GRANDFATHERED = [
     "FIELDS = ('alpha', 'beta')\n",
     "def f():\n    raise create_validation_error('unit is not convertible')\n",
     "def f():\n    return {'error': 'No enabled Z-Wave JS config entry found'}\n",
+    "async def f(client):\n    await client.run_ws_command({'type': 'x'})\n",
 ]
-KINDS = ["core-value", "string-list", "refusal", "result-prose"]
+KINDS = ["core-value", "string-list", "refusal", "result-prose", "discarded-reply"]
 
 
 @pytest.mark.parametrize("source", GRANDFATHERED, ids=KINDS)

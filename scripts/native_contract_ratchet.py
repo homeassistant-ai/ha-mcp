@@ -62,6 +62,7 @@ RESCAN_FILES = frozenset(
     {
         "scripts/native_contract_scan.py",
         "scripts/native_contract_ratchet.py",
+        "scripts/discarded_reply.py",
         "uv.lock",
     }
 )
@@ -96,6 +97,11 @@ FIX: dict[str, str] = {
         "properties, events and contexts, or a named export; or read the value "
         "from Core. A private member or the minified source changes with any "
         "frontend release"
+    ),
+    scan.DISCARDED_REPLY: (
+        "keep what Home Assistant answered and return it, with the tool's own "
+        "fields and hints beside it; a call Home Assistant answers with nothing "
+        "is an exception, shown on a live Home Assistant"
     ),
 }
 if set(FIX) != set(scan.RULES):

@@ -150,7 +150,7 @@ The minimal setup is `uv sync --group dev`; run the server and settings UI with 
 
 Lazy-discover tools from `tools_*.py`; put shared logic in service modules, verify writes and wait for completion. Before structural changes, read the [architecture map](docs/agents/development.md#architecture) and [style guide](.gemini/styleguide.md).
 
-For read/write tools, follow [native contracts](docs/agents/native-core-contracts.md); preserve safety gates and label unavailable validation.
+For read/write tools, follow [native contracts](docs/agents/native-core-contracts.md): return what Home Assistant answered, with HA-MCP's hints beside it, never in its place; preserve safety gates and label unavailable validation.
 
 ## Code Conventions
 
@@ -192,4 +192,4 @@ Use `gh search code` and `gh api` against Home Assistant Core rather than clonin
 
 ## Release Process
 
-Semantic-release prefixes, channels, urgent releases, workflow ownership, and manual dispatch guidance are in the [GitHub workflow reference](docs/agents/github-workflow.md#releases). Component and Home Assistant app changes also follow their linked subsystem release rules.
+Semantic-release prefixes, channels, urgent releases, workflow ownership, and manual dispatch guidance are in the [GitHub workflow reference](docs/agents/github-workflow.md#releases).

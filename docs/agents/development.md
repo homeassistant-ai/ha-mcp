@@ -219,7 +219,7 @@ a group has a new copy, so it cannot accept one.
 `scripts/native_contract_ratchet.py` (in the commit hook and Fast Checks)
 fails a new or edited handwritten copy of a Home Assistant rule in
 `src/ha_mcp` or the component (#2632). `scripts/native_contract_scan.py` finds
-six kinds:
+seven kinds:
 
 - `core-value`: a value from one of Core's vocabularies, read from the
   installed Core, compared with the key it is kept under; a Core key such as
@@ -250,6 +250,12 @@ six kinds:
   of one of the `FrontendBuild` methods #2632 removed, which read the minified
   source or ran a piece of it (`module_body`, `export_where`,
   `export_definitions`, `run_expression`).
+- `discarded-reply`: an awaited call on the client (`client.x()`,
+  `self._client.x()`) that stands as a statement of its own, so Home
+  Assistant's answer is thrown away and the tool reports its own account of the
+  call. The client's own close and release calls are left out
+  (`scripts/discarded_reply.py`). An answer that is kept and then left out of
+  the result is not found.
 
 Copies in the frozen no-component routes are listed by file in
 `tests/src/unit/native_contract_baseline.json`, marked `frozen`. An entry
