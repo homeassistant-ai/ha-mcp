@@ -1213,7 +1213,9 @@ gives assistants, not only device control. A rule on one entity holds every such
 call and approves none. An allow rule on `ha_call_assist` approves these calls
 only when it has a condition on `args.llm_api`, or gives the whole of `args` to
 equal. `ha_manage_pipeline` made them before, and a require-approval rule on it
-still holds them, with `args.command` as the tool's name.
+still holds them, with `args.command` as the tool's name. A disabled
+`ha_manage_pipeline` no longer turns them off: hold them with a rule on
+`ha_call_assist` that has a condition on `args.llm_api`, or disable that tool.
 
 ### Getting notified when a tool call is waiting for approval
 
