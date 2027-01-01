@@ -46,6 +46,48 @@ combination before editing the dashboard.
 Update metadata in a separate `ha_config_set_dashboard` call without `patch`,
 `config`, or `python_transform`.
 
+## Editing one view
+
+`config_hash` covers the whole dashboard, so a change to any view makes it
+stale. An edit of one view is checked against that view alone. It needs the
+`ha_mcp_tools` component and Home Assistant 2027.1 or newer, whose own dashboard
+tools read and save the view.
+
+Read the view with `ha_config_get_dashboard(url_path=..., view_index=1)`. The
+reply lists every view with its `index` and `config_version`, and `view_config`
+holds the full config of the view asked for. Then call `ha_config_set_dashboard`:
+
+| Edit | Parameters |
+|---|---|
+| Replace | `view_index`, `config_version`, `config` (the view's full config) |
+| Transform | `view_index`, `config_version`, `python_transform` (`config` is the view) |
+| Delete | `view_action="delete"`, `view_index`, `config_version` |
+| Add after the last view | `view_action="save"`, `config` |
+
+```json
+{
+  "url_path": "my-dashboard",
+  "view_index": 1,
+  "config_version": "<version of view 1 from the latest read>",
+  "python_transform": "config['title'] = 'Living room'"
+}
+```
+
+The reply's `views` has the new version of every view, for the next edit. The
+version belongs to a position: after a view before it was added or deleted, Home
+Assistant refuses the edit as "changed or moved". Adding a view checks no
+version. `patch`, `config_hash` and the dashboard's own settings do not go with
+an edit of one view.
+
+Home Assistant edits single views only of storage dashboards that have an entry
+in its dashboard list. For a YAML dashboard, one generated from a strategy, or
+the built-in dashboard without such an entry, its refusal is returned.
+
+Home Assistant compares the version and replaces the dashboard it holds without
+a pause between the two, so another save cannot slip in there. It takes no lock:
+a save of the whole dashboard sent from an older copy, such as an open
+dashboard editor, still overwrites the view.
+
 ## Native Home Assistant support
 
 With HA MCP Tools installed, storage dashboard

@@ -1,0 +1,281 @@
+"""One dashboard view read and edited on its own version, through Core's tools.
+
+Core has these tools since 2027.1. The tests marked ``CORE_HAS_VIEW_TOOLS`` run
+on such a Core only; on an older one the edit names the version it needs.
+"""
+
+from __future__ import annotations
+
+from importlib.util import find_spec
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
+from homeassistant.util.file import WriteError
+
+from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
+from ha_mcp.utils.config_hash import compute_config_hash
+
+from .._tool_errors import rejected_call_body
+from ._dashboard_edit_routing_core import (
+    SAVE,
+    URL,
+    advice,
+    live_dashboard,
+    lovelace,
+    refused,
+    set_dashboard,
+    stored,
+    use_backend,
+)
+
+HOME: dict[str, Any] = {"title": "Home", "cards": []}
+OFFICE: dict[str, Any] = {"title": "Office", "cards": []}
+LAB: dict[str, Any] = {"title": "Lab", "cards": []}
+TWO_VIEWS: dict[str, Any] = {"title": "Mine", "views": [HOME, OFFICE]}
+
+_SERVED = find_spec("homeassistant.components.lovelace.llm") is not None
+CORE_HAS_VIEW_TOOLS = pytest.mark.skipif(
+    not _SERVED, reason="this Core has no tools for one dashboard view"
+)
+
+
+@pytest.fixture
+async def client(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> HomeAssistantClient:
+    """The component on a ``hass`` whose ``test-dashboard`` has two views."""
+    use_backend(hass, monkeypatch, "native")
+    assert await async_setup_component(hass, "llm", {})
+    await lovelace(hass, core_client, TWO_VIEWS)
+    return core_client
+
+
+async def read_view(
+    client: HomeAssistantClient, index: int, url_path: str = URL
+) -> dict[str, Any]:
+    result: dict[str, Any] = await DashboardConfigTools(client).ha_config_get_dashboard(
+        url_path=url_path, view_index=index
+    )
+    return result
+
+
+async def version_of(client: HomeAssistantClient, index: int) -> str:
+    version: str = (await read_view(client, index))["views"][index]["config_version"]
+    return version
+
+
+async def save_by_another(
+    client: HomeAssistantClient, *views: dict[str, Any], **config: Any
+) -> None:
+    await client.run_ws_command(
+        {"type": SAVE, "url_path": URL, "config": {**config, "views": list(views)}}
+    )
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_read_has_every_version_and_one_config(
+    client: HomeAssistantClient,
+) -> None:
+    result = await read_view(client, 1)
+
+    assert (result["success"], result["action"]) == (True, "get")
+    assert result["view_config"] == OFFICE
+    assert [view["title"] for view in result["views"]] == ["Home", "Office"]
+    versions = [view["config_version"] for view in result["views"]]
+    assert len(set(versions)) == 2
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_is_read_by_the_dashboards_internal_id(
+    client: HomeAssistantClient,
+) -> None:
+    result = await read_view(client, 1, URL.replace("-", "_"))
+
+    assert result["view_config"] == OFFICE
+
+
+@pytest.mark.parametrize("mode", [{"list_only": True}, {"query": "Office"}])
+async def test_a_list_or_search_says_it_reads_no_view(
+    client: HomeAssistantClient, mode: dict[str, Any]
+) -> None:
+    result = await DashboardConfigTools(client).ha_config_get_dashboard(
+        view_index=1, **mode
+    )
+
+    assert "view_index ignored" in " ".join(result["warnings"])
+
+
+@CORE_HAS_VIEW_TOOLS
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"config": LAB},
+        {"python_transform": "config['title'] = 'Lab'"},
+        {"config": LAB, "view_action": "save"},
+    ],
+)
+async def test_a_change_to_another_view_does_not_block_an_edit(
+    client: HomeAssistantClient, edit: dict[str, Any]
+) -> None:
+    version = await version_of(client, 1)
+    changed = {**HOME, "title": "Changed meanwhile"}
+    await save_by_another(client, changed, OFFICE, title="Mine")
+
+    result = await set_dashboard(client, view_index=1, config_version=version, **edit)
+
+    saved = {"title": "Mine", "views": [changed, LAB]}
+    assert await stored(client) == saved
+    assert (result["action"], result["saved_view"]) == ("save_view", 1)
+    assert result["write_committed"] is result["post_write_verified"] is True
+    assert result["config_hash"] == compute_config_hash(saved)
+    assert len(result["render_paths"]) == 2
+    assert result["views"][1]["config_version"] == await version_of(client, 1)
+
+
+@CORE_HAS_VIEW_TOOLS
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"config": LAB},
+        {"python_transform": "del config['no_such_key']"},
+        {"view_action": "delete"},
+    ],
+)
+async def test_an_edit_of_a_view_changed_since_the_read_is_refused(
+    client: HomeAssistantClient, edit: dict[str, Any]
+) -> None:
+    version = await version_of(client, 1)
+    current = {"views": [HOME, {**OFFICE, "title": "Changed meanwhile"}]}
+    await save_by_another(client, *current["views"])
+
+    body = await refused(client, view_index=1, config_version=version, **edit)
+
+    assert "View 1" in body["error"]["message"]
+    assert body["write_committed"] is False
+    assert "view_index" in advice(body)
+    assert await stored(client) == current
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_is_added_then_deleted_with_the_version_the_reply_gave(
+    client: HomeAssistantClient,
+) -> None:
+    added = await set_dashboard(client, view_action="save", config=LAB)
+    assert added["saved_view"] == 2
+    assert (await stored(client))["views"] == [HOME, OFFICE, LAB]
+
+    deleted = await set_dashboard(
+        client,
+        view_action="delete",
+        view_index=0,
+        config_version=added["views"][0]["config_version"],
+    )
+
+    assert deleted["action"] == "delete_view"
+    assert [view["title"] for view in deleted["views"]] == ["Office", "Lab"]
+    assert (await stored(client))["views"] == [OFFICE, LAB]
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_cores_refusal_of_a_dashboard_without_editable_views_is_passed_on(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    generated = {"strategy": {"type": "original-states"}}
+    await client.run_ws_command({"type": SAVE, "url_path": URL, "config": generated})
+
+    strategy = await refused(client, view_action="save", config=LAB)
+    built_in = await refused(client, "default", view_action="save", config=LAB)
+
+    assert "strategy" in strategy["error"]["message"]
+    assert "'lovelace'" in built_in["error"]["message"]
+    for body in (strategy, built_in):
+        assert (body["reason"], body["write_committed"]) == ("core_refused", False)
+        assert "config_hash" in advice(body)
+    assert await stored(client) == generated
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_shown_but_not_written_to_disk_is_not_reported_as_refused(
+    hass: HomeAssistant, client: HomeAssistantClient
+) -> None:
+    """Core replaces the loaded config first, then raises when the disk fails."""
+    dashboard = live_dashboard(hass)
+    real = dashboard.async_save
+
+    async def disk_full(config: dict[str, Any]) -> None:
+        await real(config)
+        raise WriteError("disk full")
+
+    with patch.object(dashboard, "async_save", side_effect=disk_full):
+        body = await refused(client, view_action="save", config=LAB)
+
+    assert body["reason"] == "write_outcome_unknown"
+    assert body["write_committed"] is None
+    assert "disk full" in body["error"]["message"]
+
+
+@pytest.mark.skipif(_SERVED, reason="this Core has the tools")
+async def test_an_older_core_says_which_version_a_view_edit_needs(
+    client: HomeAssistantClient,
+) -> None:
+    """Delete once 2027.1 is released."""
+    saved = await refused(client, view_action="save", config=LAB)
+    read = await rejected_call_body(read_view(client, 0))
+
+    assert saved["reason"] == "view_tools_missing"
+    assert saved["write_committed"] is False
+    for body in (saved, read):
+        assert "2027.1" in advice(body)
+    assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+@pytest.mark.parametrize(
+    ("edit", "named"),
+    [
+        ({"view_index": 0, "config": LAB}, "config_version"),
+        ({"view_index": 0, "python_transform": "config['a'] = 1"}, "config_version"),
+        ({"view_action": "save", "python_transform": "config['a'] = 1"}, "view_config"),
+    ],
+)
+async def test_what_a_view_edit_lacks_is_refused_by_core_and_writes_nothing(
+    client: HomeAssistantClient, edit: dict[str, Any], named: str
+) -> None:
+    body = await refused(client, **edit)
+
+    assert body["reason"] == "core_refused"
+    assert named in body["error"]["message"]
+    assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_edit_names_the_parameters_it_did_not_use(
+    client: HomeAssistantClient,
+) -> None:
+    version = await version_of(client, 1)
+
+    result = await set_dashboard(
+        client, view_index=1, config_version=version, config=LAB, title="New"
+    )
+
+    assert "title ignored" in " ".join(result["warnings"])
+    assert (await stored(client))["views"] == [HOME, LAB]
+
+
+async def test_without_the_component_a_view_edit_says_it_needs_it(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    await lovelace(hass, core_client, TWO_VIEWS)
+
+    saved = await refused(core_client, view_action="save", config=LAB)
+    read = await rejected_call_body(read_view(core_client, 0))
+
+    for body in (saved, read):
+        assert body["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    assert await stored(core_client) == TWO_VIEWS

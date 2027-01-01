@@ -234,15 +234,7 @@ async def async_edit_dashboard(
         return _failure("load_failed", "Unable to prepare the dashboard edit")
 
     try:
-        # A concurrent writer may have updated or replaced the dashboard while
-        # persistence yielded. Return the current authoritative config, not an
-        # assumed echo of our candidate, and never read a replacement YAML body.
-        dashboard = _resolve_dashboard(hass, url_path)
-        _require_storage(dashboard)
-        config = _normalize(await dashboard.async_load(False))
-        if _resolve_dashboard(hass, url_path) is not dashboard:
-            raise _EditError("conflict", "Dashboard changed during verification")
-        config_hash = _config_hash(config)
+        config, config_hash = await async_read_back(hass, url_path)
     except Exception, asyncio.CancelledError:
         _LOGGER.warning("Unable to verify the saved dashboard config", exc_info=True)
         return {
@@ -269,6 +261,23 @@ async def async_edit_dashboard(
         "post_write_verified": True,
         **await _card_warnings(hass, config, msg),
     }
+
+
+async def async_read_back(
+    hass: HomeAssistant, url_path: str | None
+) -> tuple[dict[str, Any], str]:
+    """The saved dashboard's current config and its hash.
+
+    A concurrent writer may have updated or replaced the dashboard while
+    persistence yielded. Return the current authoritative config, not an
+    assumed echo of what was saved, and never read a replacement YAML body.
+    """
+    dashboard = _resolve_dashboard(hass, url_path)
+    _require_storage(dashboard)
+    config = _normalize(await dashboard.async_load(False))
+    if _resolve_dashboard(hass, url_path) is not dashboard:
+        raise _EditError("conflict", "Dashboard changed during verification")
+    return config, _config_hash(config)
 
 
 async def _card_warnings(
