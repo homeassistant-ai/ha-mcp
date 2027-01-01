@@ -293,8 +293,13 @@ async def test_a_key_core_refuses_is_named_as_what_failed(item: _Item) -> None:
 
 
 @pytest.mark.parametrize("item", ["automation", "script"], indirect=True)
-async def test_deleting_a_missing_item_is_not_found(item: _Item) -> None:
-    body = await _refused(item.remove("gone"))
+@pytest.mark.parametrize("config_hash", [None, "0123456789ab"])
+async def test_deleting_a_missing_item_is_not_found(
+    item: _Item, config_hash: str | None
+) -> None:
+    """With a hash too: "it changed, read it again" has the caller read in
+    circles for an item that is not stored."""
+    body = await _refused(item.remove("gone", config_hash=config_hash))
 
     assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
 
