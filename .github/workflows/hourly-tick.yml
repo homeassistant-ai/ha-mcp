@@ -103,8 +103,9 @@ jobs:
               # After that job the tag may exist, and a new run would end green
               # without publishing it: only "Re-run failed jobs" finishes it.
               if [[ "$1 $conclusion" =~ ^semver-release\ (failure|timed_out|startup_failure)$ ]]; then
-                if ! release_job=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100" \
-                  --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion] | first // "skipped"'); then
+                # Every attempt: a full rerun skips the job in the latest one.
+                if ! release_job=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?filter=all&per_page=100" \
+                  --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion | select(. != "skipped")] | first // "skipped"'); then
                   echo "::error::Could not read the jobs of release run $id."
                   failed=1
                 elif [ "$release_job" = skipped ]; then
@@ -164,3 +165,31 @@ jobs:
           semver-release                    10  01,15  *
           SCHEDULE
           exit "$failed"
+
+  # One failed tick is caught up by the next. On the third in a row, and then
+  # once a day, this emails the maintainers as scheduled-failure-email.yml does
+  # for the other workflows. That one never sees a run started with the workflow
+  # token.
+  email:
+    needs: tick
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read    # earlier ticks
+      contents: write  # comment on the commit
+    steps:
+      - name: Mention the maintainers when ticks keep failing
+        id: email
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Failed ticks before this one, back to the last that succeeded. A
+          # cancelled run is a restart the chain replaced.
+          earlier=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hourly-tick.yml/runs?status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | select(.conclusion != "cancelled") | .conclusion == "failure"] | index(false) // length')
+          in_a_row=$((earlier + 1))
+          echo "Failed ticks in a row: $in_a_row"
+          if [ $((in_a_row % 24)) -ne 3 ]; then exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
+            -f body="@julienld @kingpanther13 @Patch76 @sergeykad The **hourly tick** failed $in_a_row times in a row, so scheduled workflows may not start: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

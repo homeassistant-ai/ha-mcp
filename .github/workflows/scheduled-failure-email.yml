@@ -1,0 +1,55 @@
+name: Scheduled failure email
+
+# GitHub emails a failed run only to the person who started it, and a bot starts
+# the scheduled runs (hourly-tick.yml) and the workflows that follow a release.
+# A commit comment that mentions the maintainers emails each of them instead.
+# They are named one by one: GitHub emails nobody when a bot mentions the team.
+on:
+  workflow_run:
+    workflows:
+      - Build HAOS Test Image (Prime Shared Cache)
+      - Close inactive issues
+      - Close issues still missing a report
+      - "🤖 Close needs-info Issues"
+      - Deploy to GitHub Pages
+      - E2E Tests (beta)
+      - Embedded component compatibility
+      - Fork CI gate
+      - HAOS E2E Tests (beta)
+      - Locale Sync
+      - Mirror Python Base Image
+      - Native command coverage
+      - Performance Tests
+      - Release Publish
+      - Renovate
+      - SemVer Release
+      - "🤖 Stale PR Reminders"
+      - Sync Integration Mirror
+      - Validate
+    types: [completed]
+    branches: [master]
+
+permissions: {}
+
+jobs:
+  email:
+    # Bots also push to master; those runs are not scheduled ones.
+    if: >-
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) &&
+      contains(fromJSON('["repository_dispatch", "workflow_run"]'), github.event.workflow_run.event) &&
+      github.event.workflow_run.triggering_actor.type == 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # comment on the commit
+    steps:
+      - name: Mention the maintainers on the commit
+        id: email
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          NAME: ${{ github.event.workflow_run.name }}
+          URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/comments" \
+            -f body="@julienld @kingpanther13 @Patch76 @sergeykad A scheduled run of **$NAME** failed: $URL"

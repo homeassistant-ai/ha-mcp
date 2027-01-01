@@ -44,7 +44,9 @@ gh() {
   done
   case "$path" in
     "repos/owner/repo/environments/$ENVIRONMENT") jq -r "$query" environment.json; return ;;
-    */actions/runs/*/jobs*) jq -r "$query" jobs.json; return ;;
+    */actions/runs/*/jobs\?filter=all*) jq -r "$query" jobs.json; return ;;
+    # GitHub answers with the latest attempt unless it is asked for all.
+    */actions/runs/*/jobs*) jq '.jobs |= .[:1]' jobs.json | jq -r "$query"; return ;;
     */actions/workflows/*) ;;
     *) return 1 ;;
   esac
@@ -183,16 +185,23 @@ def test_only_a_run_that_did_the_scheduled_work_stands_in_for_it(
 
 
 @pytest.mark.parametrize(
-    ("release_job", "again"), [("skipped", True), ("success", False)]
+    ("attempts", "again"),
+    [
+        (["skipped"], True),
+        (["success"], False),
+        # "Re-run all jobs" skips the release job in the latest attempt.
+        (["skipped", "failure"], False),
+    ],
 )
 def test_a_failed_release_is_started_again_only_before_its_release_job(
-    tmp_path: Path, release_job: str, again: bool
+    tmp_path: Path, attempts: list[str], again: bool
 ) -> None:
     """After that job the version may be tagged. A new run would find nothing to
     release and end green, and the version would never reach PyPI or Docker."""
     name = load_workflow("semver-release.yml")["jobs"]["semantic-release"]["name"]
-    jobs = {"jobs": [{"name": name, "conclusion": release_job}]}
-    (tmp_path / "jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+    # Latest attempt first.
+    jobs = [{"name": name, "conclusion": conclusion} for conclusion in attempts]
+    (tmp_path / "jobs.json").write_text(json.dumps({"jobs": jobs}), encoding="utf-8")
     run = _past_run("2027-02-01T10:20:00Z", conclusion="failure")
 
     _, started = _due(tmp_path, "2027-02-01T12", {"semver-release": run})
@@ -230,6 +239,77 @@ def test_every_scheduled_workflow_listens_for_its_own_event(
 
     assert listening == {workflow: [workflow] for workflow in scheduled}
     assert on_cron == ["hourly-tick"]
+
+
+def test_every_scheduled_workflow_emails_the_maintainers_when_it_fails(
+    scheduled: list[str],
+) -> None:
+    """A bot starts these runs, so GitHub itself emails nobody. The workflows
+    that follow a release are started by the same bot."""
+    release = load_workflow("semver-release.yml")["name"]
+    names = {load_workflow(f"{workflow}.yml")["name"] for workflow in scheduled}
+    followers = set()
+    for path in WORKFLOW_DIR.glob("*.yml"):
+        workflow = load_workflow(path.name)
+        triggers = workflow[True]
+        if (
+            "workflow_run" in triggers
+            and release in triggers["workflow_run"]["workflows"]
+        ):
+            followers.add(workflow["name"])
+    email = load_workflow("scheduled-failure-email.yml")
+    followers.remove(email["name"])
+
+    assert followers
+    assert set(email[True]["workflow_run"]["workflows"]) == names | followers
+
+
+def test_the_failure_emails_mention_the_same_people_and_no_team() -> None:
+    """GitHub emails nobody when a bot mentions a team."""
+    scheduled, tick = (
+        set(re.findall(r"@[\w/-]+", workflow_step(name, "email", "email")["run"]))
+        for name in ("scheduled-failure-email.yml", "hourly-tick.yml")
+    )
+
+    assert scheduled == tick
+    assert scheduled
+    assert not any("/" in mention for mention in scheduled)
+
+
+@pytest.mark.parametrize(
+    ("earlier", "emails"),
+    [
+        (["failure", "success", "failure"], False),
+        (["failure", "failure", "success"], True),
+        # A restart the chain replaced is neither a success nor a failure.
+        (["failure", "cancelled", "failure", "success"], True),
+        (["failure"] * 3 + ["success"], False),
+        # A day later, still broken.
+        (["failure"] * 26, True),
+    ],
+)
+def test_ticks_that_keep_failing_email_the_maintainers(
+    tmp_path: Path, earlier: list[str], emails: bool
+) -> None:
+    """One failed tick is caught up by the next; a broken one stops every
+    schedule, and an email for each would be 24 a day."""
+    runs = {"workflow_runs": [{"conclusion": conclusion} for conclusion in earlier]}
+    (tmp_path / "runs.json").write_text(json.dumps(runs), encoding="utf-8")
+    stub = """gh() {
+      case "$*" in
+        *body=*) touch emailed ;;
+        *) jq -r "${@: -1}" runs.json ;;
+      esac
+    }
+    """
+    step = workflow_step("hourly-tick.yml", "email", "email")
+    job = load_workflow("hourly-tick.yml")["jobs"]["email"]
+
+    subprocess.run(["bash", "-e", "-c", stub + step["run"]], cwd=tmp_path, check=True)
+
+    assert (tmp_path / "emailed").exists() is emails
+    assert job["needs"] == "tick"
+    assert job["if"] == "failure()"
 
 
 def test_every_schedule_is_written_in_the_form_the_step_compares() -> None:

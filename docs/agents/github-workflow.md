@@ -262,6 +262,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 |---|---|---|
 | `pr.yml` | Pull request or manual | Fast checks and validation orchestration, including the beta Core unit lanes and the external Docker E2E lane during an active beta. |
 | `hourly-tick.yml` | Itself, every hour; its own cron as a restart; push to `master` touching the workflow; or manual; this repository only | Start every scheduled workflow in the first tick after its scheduled hour ([how it works](#hourly-tick)). |
+| `scheduled-failure-email.yml` | `workflow_run` after every scheduled workflow and the ones that follow a release | Email the maintainers when a run a bot started fails, by mentioning them on the commit. |
 | `renovate.yml` | Hourly, human dashboard/PR checkbox edit, or manual | Refresh dependency discovery and process eligible updates. |
 | `renovate-validation.yml` | Relevant pull request or manual | Validate configuration with the scanner’s pinned Renovate engine, without credentials. |
 | `renovate-auto-merge.yml` | Renovate enables auto-merge or updates its PR | Approve the verified current head with the separate maintainer account; GitHub enforces merge requirements. |
@@ -327,7 +328,12 @@ waiting run holds no runner.
   its `Semantic Release` job. One that failed later may have pushed its tag:
   finish it with "Re-run failed jobs".
 - A workflow disabled in the Actions tab is skipped without an error.
-- The runs belong to a bot, so GitHub notifies nobody when one fails.
+- The runs belong to a bot, so GitHub emails nobody when one fails. Instead,
+  `scheduled-failure-email.yml` comments on the commit and mentions each
+  maintainer, which emails them, for every failed run. Add a new scheduled
+  workflow's `name` to its list. The tick does the same when it fails three
+  times in a row, then once a day. When the maintainers change, update the
+  mentions in both files.
 - The interval is the environment's wait timer, 60 minutes, in the repository
   settings. The next run is not started when the timer is missing or under 30
   minutes.
