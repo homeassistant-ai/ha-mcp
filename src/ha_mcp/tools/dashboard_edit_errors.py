@@ -74,6 +74,10 @@ _EDIT_SUGGESTIONS = {
     "core_refused": [
         "Read the current views with ha_config_get_dashboard(view_index=...)",
         (
+            "Home Assistant's 'view' is view_index and its 'view_config' is config "
+            "or python_transform; an edit of one view takes no patch"
+        ),
+        (
             "If Home Assistant takes no view edits for this dashboard, edit the "
             "whole dashboard with its config_hash instead"
         ),

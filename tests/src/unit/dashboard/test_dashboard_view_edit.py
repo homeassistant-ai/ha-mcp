@@ -57,10 +57,10 @@ async def client(
 
 
 async def read_view(
-    client: HomeAssistantClient, index: int, url_path: str = URL
+    client: HomeAssistantClient, index: int, url_path: str = URL, **kwargs: Any
 ) -> dict[str, Any]:
     result: dict[str, Any] = await DashboardConfigTools(client).ha_config_get_dashboard(
-        url_path=url_path, view_index=index
+        url_path=url_path, view_index=index, **kwargs
     )
     return result
 
@@ -95,9 +95,22 @@ async def test_a_view_read_has_every_version_and_one_config(
 async def test_a_view_is_read_by_the_dashboards_internal_id(
     client: HomeAssistantClient,
 ) -> None:
-    result = await read_view(client, 1, URL.replace("-", "_"))
+    internal_id = URL.replace("-", "_")
+
+    result = await read_view(client, 1, internal_id)
 
     assert result["view_config"] == OFFICE
+    assert (result["url_path"], result["resolved_from"]) == (URL, internal_id)
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_read_says_it_does_not_reload_the_dashboard(
+    client: HomeAssistantClient,
+) -> None:
+    result = await read_view(client, 1, force_reload=True)
+
+    assert "force_reload ignored" in " ".join(result["warnings"])
+    assert "warnings" not in await read_view(client, 1)
 
 
 @pytest.mark.parametrize("mode", [{"list_only": True}, {"query": "Office"}])
@@ -242,15 +255,37 @@ async def test_an_older_core_says_which_version_a_view_edit_needs(
         ({"view_index": 0, "config": LAB}, "config_version"),
         ({"view_index": 0, "python_transform": "config['a'] = 1"}, "config_version"),
         ({"view_action": "save", "python_transform": "config['a'] = 1"}, "view_config"),
+        ({"view_action": "save", "patch": [{"op": "remove", "path": "/a"}]}, "patch"),
     ],
 )
 async def test_what_a_view_edit_lacks_is_refused_by_core_and_writes_nothing(
     client: HomeAssistantClient, edit: dict[str, Any], named: str
 ) -> None:
+    """Core names its own arguments; the advice names the tool's for them."""
     body = await refused(client, **edit)
 
     assert body["reason"] == "core_refused"
-    assert named in body["error"]["message"]
+    assert named in body["error"]["message"] + advice(body)
+    assert "'view_config' is config or python_transform" in advice(body)
+    assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_card_searchs_path_in_a_view_transform_says_what_to_leave_out(
+    client: HomeAssistantClient,
+) -> None:
+    """A card search's python_path starts at the dashboard, a view edit's
+    ``config`` at the view."""
+    version = await version_of(client, 1)
+
+    body = await refused(
+        client,
+        view_index=1,
+        config_version=version,
+        python_transform="config['views'][1]['title'] = 'Lab'",
+    )
+
+    assert "leave ['views'][1] out" in advice(body)
     assert await stored(client) == TWO_VIEWS
 
 

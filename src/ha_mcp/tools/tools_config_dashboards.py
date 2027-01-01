@@ -115,6 +115,8 @@ from .dashboard_view_edit import (
     edit_dashboard_view,
     note_view_index_ignored,
     read_dashboard_view,
+    view_path_hints,
+    view_read_result,
 )
 from .helpers import (
     exception_to_structured_error,
@@ -1535,12 +1537,14 @@ class DashboardConfigTools:
                 return note_view_index_ignored(found, view_index)
 
             if view_index is not None:
+                resolved_from = None
                 if url_path is not None:
-                    url_path, _, _ = await self._resolve_set_dashboard_url_path(
+                    resolved = await self._resolve_set_dashboard_url_path(
                         url_path, action="get"
                     )
+                    url_path, resolved_from = resolved[:2]
                 view = await read_dashboard_view(self._client, url_path, view_index)
-                view_result = {"success": True, "action": "get", **view}
+                view_result = view_read_result(view, resolved_from, force_reload)
                 note_screenshot_ignored(
                     view_result,
                     include_screenshot=include_screenshot,
@@ -2646,9 +2650,13 @@ class DashboardConfigTools:
 
     @staticmethod
     def _apply_dashboard_python_transform(
-        url_path: str, python_transform: str, current_config: dict[str, Any]
+        url_path: str,
+        python_transform: str,
+        current_config: dict[str, Any],
+        path_hints: tuple[str, ...] = (),
     ) -> dict[str, Any]:
-        """Run ``python_transform`` against ``current_config`` in the sandbox."""
+        """Run ``python_transform`` against ``current_config`` in the sandbox;
+        ``path_hints`` follow the advice for a path that is not there."""
         try:
             transformed_config = safe_execute(python_transform, current_config)
         except PythonSandboxError as e:
@@ -2664,6 +2672,7 @@ class DashboardConfigTools:
                     "entity_id=..., or heading=... to get the verified "
                     "python_path for the target card, then build "
                     "python_transform from that path",
+                    *path_hints,
                     *suggestions,
                 ]
             raise_tool_error(
@@ -2911,7 +2920,10 @@ class DashboardConfigTools:
             None
             if python_transform is None
             else partial(
-                self._apply_dashboard_python_transform, url_path, python_transform
+                self._apply_dashboard_python_transform,
+                url_path,
+                python_transform,
+                path_hints=view_path_hints(edit.index),
             ),
             options,
         )

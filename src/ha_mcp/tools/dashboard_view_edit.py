@@ -86,6 +86,17 @@ def note_view_index_ignored(
     return result
 
 
+def view_path_hints(view_index: int | None) -> tuple[str, ...]:
+    """What a card search's python_path needs where ``config`` is one view."""
+    if view_index is None:
+        return ()
+    hint = (
+        f"In an edit of one view, config is that view: leave ['views'][{view_index}] "
+        "out of a python_path from a card search"
+    )
+    return (hint,)
+
+
 async def read_dashboard_view(
     client: Any, url_path: str | None, view_index: int
 ) -> dict[str, Any]:
@@ -123,6 +134,19 @@ def _refuse_another_version(
             False,
             "save_view",
         )
+
+
+def view_read_result(
+    view: dict[str, Any], resolved_from: str | None, force_reload: bool
+) -> dict[str, Any]:
+    """The get reply for Core's answer ``view``: the internal id the dashboard
+    was named by, and the parameter a view read does not use."""
+    result: dict[str, Any] = {"success": True, "action": "get", **view}
+    if resolved_from is not None:
+        result["resolved_from"] = resolved_from
+    if force_reload:
+        warn_ignored(result, ["force_reload"], "not used in view_index mode")
+    return result
 
 
 async def edit_dashboard_view(
