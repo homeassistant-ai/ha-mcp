@@ -42,6 +42,7 @@ from pytest_homeassistant.typing import MockHAClientWebSocket
 
 from ha_mcp import backup_ha_io
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError, MandatoryBackupError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import auto_backup
 from ha_mcp.tools.config_entry_backup import (
@@ -49,7 +50,7 @@ from ha_mcp.tools.config_entry_backup import (
     removal_backup_domain,
     removal_backup_id,
 )
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._backup_core import (
     forget_stored_version,
@@ -313,7 +314,7 @@ async def test_a_subentry_capture_saves_its_data(
 
 
 async def _refusal(manager: Any) -> str:
-    with pytest.raises(bm.MandatoryBackupError) as refused:
+    with pytest.raises(MandatoryBackupError) as refused:
         await manager.maybe_snapshot(DOMAIN_KEY, "e1/s1", force=True, mandatory=True)
     cause: str = refused.value.safe_cause
     return cause
@@ -403,7 +404,7 @@ async def test_a_reconfigure_core_ends_without_saving_names_its_reason(
     edited = {**PLANE, "modules_power": 900}
     _edit_s1(hass, "Renamed", edited)
 
-    with pytest.raises(bm.BackupRestoreError) as failed:
+    with pytest.raises(BackupRestoreError) as failed:
         await manager.restore_snapshot(name)
 
     assert failed.value.outcome["verification_status"] == "mismatched"
@@ -506,7 +507,7 @@ async def test_a_subentry_the_tool_removed_comes_back_from_its_backup(
     monkeypatch.setattr(auto_backup, "get_global_settings", lambda: _settings(tmp_path))
     manager = _manager(component_core_client, tmp_path)
 
-    removed = await IntegrationTools(
+    removed = await IntegrationRemovalTools(
         component_core_client
     ).ha_remove_helpers_integrations(
         target="e1", subentry_id="s1", confirm=True, **named
@@ -562,7 +563,7 @@ async def test_a_sibling_with_the_same_data_but_another_name_is_not_a_recreation
     _remove_s1(hass)
 
     await manager.restore_snapshot(name)
-    with pytest.raises(bm.BackupRestoreError) as again:
+    with pytest.raises(BackupRestoreError) as again:
         await manager.restore_snapshot(name)
 
     titles = {sid: title for sid, (title, _) in _planes(hass).items()}
@@ -585,7 +586,7 @@ async def test_restoring_a_deleted_subentry_twice_creates_no_second_copy(
 
     with _spy(component_core_client, "start_config_subentry_flow") as start:
         await manager.restore_snapshot(name)
-        with pytest.raises(bm.BackupRestoreError, match="already created") as again:
+        with pytest.raises(BackupRestoreError, match="already created") as again:
             await manager.restore_snapshot(name)
 
     assert again.value.outcome["reason"] == "already_recreated"
@@ -622,11 +623,11 @@ async def test_a_mismatched_recreation_is_reported_and_not_repeated(
     name = await _older_capture(manager)
     _remove_s1(hass)
 
-    with pytest.raises(bm.BackupRestoreError, match="data or title") as first:
+    with pytest.raises(BackupRestoreError, match="data or title") as first:
         await manager.restore_snapshot(name)
     restarted = _manager(component_core_client, tmp_path)
     assert restarted is not manager
-    with pytest.raises(bm.BackupRestoreError) as again:
+    with pytest.raises(BackupRestoreError) as again:
         await restarted.restore_snapshot(name)
 
     assert first.value.outcome["apply_status"] == "applied"
@@ -651,9 +652,9 @@ async def test_a_create_whose_answer_is_lost_is_not_repeated(
     name = await _older_capture(manager)
     _remove_s1(hass)
 
-    with pytest.raises(bm.BackupRestoreError) as lost:
+    with pytest.raises(BackupRestoreError) as lost:
         await manager.restore_snapshot(name)
-    with pytest.raises(bm.BackupRestoreError) as again:
+    with pytest.raises(BackupRestoreError) as again:
         await manager.restore_snapshot(name)
 
     ((kept, _),) = _planes(hass).items()
@@ -680,10 +681,10 @@ async def test_a_lost_create_is_not_repeated_when_its_data_cannot_be_read(
 
     with (
         patch.object(backup_ha_io, "get_connected_ws_client", lost_once_added),
-        pytest.raises(bm.BackupRestoreError) as lost,
+        pytest.raises(BackupRestoreError) as lost,
     ):
         await manager.restore_snapshot(name)
-    with pytest.raises(bm.BackupRestoreError) as again:
+    with pytest.raises(BackupRestoreError) as again:
         await manager.restore_snapshot(name)
 
     ((kept, _),) = _planes(hass).items()
@@ -718,9 +719,9 @@ async def test_a_failed_create_does_not_claim_another_restores_subentry(
     assert [data for _, data in _planes(hass).values()] == [PLANE]
     assert not isinstance(created, BaseException)
     assert created["restore_mode"] == "recreated"
-    assert isinstance(failed, bm.BackupRestoreError)
+    assert isinstance(failed, BackupRestoreError)
     assert failed.outcome["entity_id"] == "e1/s2"
-    with pytest.raises(bm.BackupRestoreError) as again:
+    with pytest.raises(BackupRestoreError) as again:
         await manager.restore_snapshot(names[1])
     assert again.value.outcome.get("reason") != "already_recreated"
 
@@ -735,9 +736,9 @@ async def test_a_failed_create_does_not_claim_a_subentry_the_user_added(
     name = await _older_capture(manager)
     _remove_s1(hass)
 
-    with pytest.raises(bm.BackupRestoreError) as failed:
+    with pytest.raises(BackupRestoreError) as failed:
         await manager.restore_snapshot(name)
-    with pytest.raises(bm.BackupRestoreError) as again:
+    with pytest.raises(BackupRestoreError) as again:
         await manager.restore_snapshot(name)
 
     assert failed.value.outcome["entity_id"] == "e1/s1"
@@ -778,7 +779,7 @@ async def test_an_unreadable_record_stops_the_restore_before_it_creates(
     _remove_s1(hass)
     (manager.backup_dir / ".recreated").write_text("not a directory")
 
-    with pytest.raises(bm.BackupRestoreError) as refused:
+    with pytest.raises(BackupRestoreError) as refused:
         await manager.restore_snapshot(name)
 
     assert refused.value.outcome["reason"] == "replacement_unreadable"
@@ -824,7 +825,7 @@ async def test_two_restores_of_a_deleted_subentry_at_once_create_it_once(
 
     assert list(_planes(hass).values()) == [("Kitchen", PLANE)]
     (refused,) = [r for r in results if isinstance(r, BaseException)]
-    assert isinstance(refused, bm.BackupRestoreError)
+    assert isinstance(refused, BackupRestoreError)
     assert refused.outcome["reason"] == "already_recreated"
 
 
@@ -840,7 +841,7 @@ async def test_a_missing_parent_entry_is_named_not_treated_as_a_deleted_subentry
     # The restore's safety capture is the first to find the parent gone.
     with (
         _spy(component_core_client, "start_config_subentry_flow") as start,
-        pytest.raises(bm.MandatoryBackupError, match="e1 no longer exists"),
+        pytest.raises(MandatoryBackupError, match="e1 no longer exists"),
     ):
         await manager.restore_snapshot(name)
 
@@ -861,7 +862,7 @@ async def test_a_field_no_form_offers_must_still_hold_its_stored_value(
 
     with (
         _spy(component_core_client, "abort_config_subentry_flow") as abort,
-        pytest.raises(bm.BackupRestoreError) as refused,
+        pytest.raises(BackupRestoreError) as refused,
     ):
         await manager.restore_snapshot(name)
 
@@ -898,7 +899,7 @@ async def test_a_create_flow_that_aborts_is_reported_as_aborted(
 
     with (
         _spy(component_core_client, "submit_config_subentry_flow_step") as submit,
-        pytest.raises(bm.BackupRestoreError) as refused,
+        pytest.raises(BackupRestoreError) as refused,
     ):
         await manager.restore_snapshot(name)
 
@@ -954,7 +955,7 @@ async def test_a_subentry_that_reappears_after_an_empty_capture_is_not_edited(
 
     with (
         _spy(component_core_client, "start_config_subentry_flow") as start,
-        pytest.raises(bm.BackupRestoreError) as refused,
+        pytest.raises(BackupRestoreError) as refused,
     ):
         await manager.restore_snapshot(name)
 

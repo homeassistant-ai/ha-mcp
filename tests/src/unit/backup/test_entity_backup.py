@@ -33,6 +33,8 @@ from pytest_homeassistant.common import MockConfigEntry
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.errors import BackupRestoreError, InvalidBackupSnapshotError
+from ha_mcp.backup_engine.handlers import DomainHandler
 from ha_mcp.backup_entities import current_entity_id
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.tools.tools_entities import EntityTools
@@ -141,7 +143,7 @@ def _entry(registry: er.EntityRegistry, desk: Desk) -> er.RegistryEntry:
 @pytest.mark.parametrize("edit", EDITS.values(), ids=EDITS.keys())
 async def test_restore_gives_back_the_snapshot(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
     edit: Edit,
@@ -159,7 +161,7 @@ async def test_restore_gives_back_the_snapshot(
 
 async def test_both_paths_write_and_restore_the_legacy_snapshot_format(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -200,7 +202,7 @@ async def test_both_paths_write_and_restore_the_legacy_snapshot_format(
 async def test_an_entity_without_a_registry_entry_has_no_snapshot(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
 ) -> None:
     hass.states.async_set("light.yaml_only", "on")
 
@@ -208,7 +210,7 @@ async def test_an_entity_without_a_registry_entry_has_no_snapshot(
 
 
 async def test_a_registry_read_error_fails_the_snapshot(
-    entity_client: HomeAssistantClient, entity_handler: bm.DomainHandler
+    entity_client: HomeAssistantClient, entity_handler: DomainHandler
 ) -> None:
     """Only a missing entry means "nothing to back up"; any other refusal must
     reach the capture, which blocks a restore without its safety backup."""
@@ -224,7 +226,7 @@ async def test_a_registry_read_error_fails_the_snapshot(
 )
 async def test_only_re_enabling_asks_for_a_restart(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
     edit: str,
@@ -243,7 +245,7 @@ async def test_only_re_enabling_asks_for_a_restart(
 @pytest.mark.parametrize("entity_path", ["websocket"])
 async def test_a_hider_only_core_sets_is_left_with_cores_refusal(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -269,7 +271,7 @@ async def test_a_hider_only_core_sets_is_left_with_cores_refusal(
 async def test_an_entity_core_keeps_disabled_stays_disabled_and_the_restore_says_so(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     device_registry: dr.DeviceRegistry,
     desk: Desk,
@@ -313,7 +315,7 @@ async def test_an_entity_core_keeps_disabled_stays_disabled_and_the_restore_says
 
 async def test_an_entity_its_integration_hid_since_is_shown_again(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -330,7 +332,7 @@ async def test_an_entity_its_integration_hid_since_is_shown_again(
 async def test_an_exposure_the_backup_holds_is_told_to_the_assistant(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -351,7 +353,7 @@ async def test_an_exposure_the_backup_holds_is_told_to_the_assistant(
 async def test_an_assistant_the_backup_holds_nothing_for_is_reset(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -375,7 +377,7 @@ async def test_an_unreadable_area_registry_refuses_the_restore(
     monkeypatch: pytest.MonkeyPatch,
     entity_path: str,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     area_registry: ar.AreaRegistry,
     desk: Desk,
 ) -> None:
@@ -398,7 +400,7 @@ async def test_an_unreadable_area_registry_refuses_the_restore(
 async def test_an_unexpected_core_error_on_a_hider_fails_the_restore(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -421,7 +423,7 @@ async def test_an_unexpected_core_error_on_a_hider_fails_the_restore(
 async def test_a_deleted_area_label_or_category_refuses_the_restore(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     area_registry: ar.AreaRegistry,
     label_registry: lr.LabelRegistry,
@@ -441,7 +443,7 @@ async def test_a_deleted_area_label_or_category_refuses_the_restore(
     else:
         category_registry.async_delete(scope="automation", category_id=deleted)
 
-    with written(hass) as seen, pytest.raises(bm.BackupRestoreError) as err:
+    with written(hass) as seen, pytest.raises(BackupRestoreError) as err:
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     assert err.value.outcome["reason"] == "missing_reference"
@@ -455,7 +457,7 @@ async def test_a_deleted_area_label_or_category_refuses_the_restore(
 async def test_a_removed_entity_points_to_restarting_home_assistant(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -463,7 +465,7 @@ async def test_a_removed_entity_points_to_restarting_home_assistant(
     snapshot = await entity_handler.fetch(entity_client, desk.entity_id)
     entity_registry.async_remove(desk.entity_id)
 
-    with written(hass) as seen, pytest.raises(bm.BackupRestoreError) as err:
+    with written(hass) as seen, pytest.raises(BackupRestoreError) as err:
         await entity_handler.restore(entity_client, desk.entity_id, snapshot)
 
     assert err.value.outcome["reason"] == "entry_deleted"
@@ -475,7 +477,7 @@ async def test_a_removed_entity_points_to_restarting_home_assistant(
 async def test_a_state_snapshot_from_an_earlier_version_is_refused(
     hass: HomeAssistant,
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     desk: Desk,
     as_dict: bool,
 ) -> None:
@@ -483,7 +485,7 @@ async def test_a_state_snapshot_from_an_earlier_version_is_refused(
     overwrite what Home Assistant shows for the entity."""
     snapshot = _earlier_state_snapshot(hass, desk.entity_id)
     legacy: Any = snapshot if as_dict else snapshot["state"]
-    with written(hass) as seen, pytest.raises(bm.InvalidBackupSnapshotError):
+    with written(hass) as seen, pytest.raises(InvalidBackupSnapshotError):
         await entity_handler.restore(entity_client, desk.entity_id, legacy)
 
     assert write_count(seen) == 0
@@ -491,7 +493,7 @@ async def test_a_state_snapshot_from_an_earlier_version_is_refused(
 
 async def test_the_current_entity_id_follows_the_entry(
     entity_client: HomeAssistantClient,
-    entity_handler: bm.DomainHandler,
+    entity_handler: DomainHandler,
     entity_registry: er.EntityRegistry,
     desk: Desk,
 ) -> None:
@@ -505,7 +507,7 @@ async def test_the_current_entity_id_follows_the_entry(
         await current_entity_id(entity_client, "light.desk", {**saved, "id": "x"})
         is None
     )
-    with pytest.raises(bm.InvalidBackupSnapshotError):
+    with pytest.raises(InvalidBackupSnapshotError):
         await current_entity_id(entity_client, "light.desk", {"state": "on"})
 
 
@@ -538,7 +540,7 @@ class TestStateSnapshotFile:
     ) -> None:
         files = await asyncio.to_thread(backup_files, backup_dir(backup_settings))
 
-        with pytest.raises(bm.InvalidBackupSnapshotError):
+        with pytest.raises(InvalidBackupSnapshotError):
             await entity_manager.restore_snapshot(legacy)
 
         assert (
@@ -548,7 +550,7 @@ class TestStateSnapshotFile:
     async def test_diff_is_refused(
         self, entity_manager: bm.BackupManager, legacy: str
     ) -> None:
-        with pytest.raises(bm.InvalidBackupSnapshotError):
+        with pytest.raises(InvalidBackupSnapshotError):
             await entity_manager.snapshot_comparison(legacy)
 
 

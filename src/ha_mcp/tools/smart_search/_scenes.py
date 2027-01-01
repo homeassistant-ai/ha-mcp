@@ -4,11 +4,11 @@ import asyncio
 import logging
 from typing import Any
 
-from ...client.rest_client import (
-    HomeAssistantAPIError,
+from ...client.rest.scenes import (
     SceneResolution,
     SceneStorageConfigNotFoundError,
 )
+from ...client.rest_client import HomeAssistantAPIError
 from ._config import (
     ENTITY_REGISTRY_TIMEOUT,
     INDIVIDUAL_CONFIG_TIMEOUT,

@@ -20,22 +20,22 @@ from ha_mcp.client.rest_client import (
     HomeAssistantClient,
     HomeAssistantConnectionError,
 )
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 
 class TestRemovalCheckAfterSuccessfulDelete:
     @pytest.fixture(autouse=True)
     def _immediate_registry_retries(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            "ha_mcp.tools.tools_integrations.REGISTRY_RETRY_BASE_DELAY", 0
+            "ha_mcp.tools.tools_integrations_remove.REGISTRY_RETRY_BASE_DELAY", 0
         )
 
     @pytest.fixture
     async def tools(
         self, hass: HomeAssistant, core_client: HomeAssistantClient
-    ) -> IntegrationTools:
+    ) -> IntegrationRemovalTools:
         assert await async_setup_component(hass, "config", {})
-        return IntegrationTools(core_client)
+        return IntegrationRemovalTools(core_client)
 
     @pytest.fixture
     async def my_button(
@@ -56,7 +56,7 @@ class TestRemovalCheckAfterSuccessfulDelete:
     async def test_flow_path_wait_true_reports_a_failed_check_as_a_warning(
         self,
         hass: HomeAssistant,
-        tools: IntegrationTools,
+        tools: IntegrationRemovalTools,
         entity_registry: er.EntityRegistry,
         failure: Exception,
     ) -> None:
@@ -102,7 +102,7 @@ class TestRemovalCheckAfterSuccessfulDelete:
     )
     async def test_simple_path_wait_true_reports_a_failed_check_as_a_warning(
         self,
-        tools: IntegrationTools,
+        tools: IntegrationRemovalTools,
         my_button: str,
         failure: Exception,
     ) -> None:
@@ -128,7 +128,7 @@ class TestRemovalCheckAfterSuccessfulDelete:
         ]
 
     async def test_simple_path_wait_true_lets_cancellation_propagate(
-        self, tools: IntegrationTools, my_button: str
+        self, tools: IntegrationRemovalTools, my_button: str
     ) -> None:
         """Cancelling the removal check cancels the call; it is not turned
         into a warning."""

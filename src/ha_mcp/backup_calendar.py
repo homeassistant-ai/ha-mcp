@@ -10,8 +10,8 @@ import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .backup_engine.handlers import DomainHandler
 from .backup_ha_io import require_list, ws_send
-from .backup_manager import DomainHandler
 from .client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from .config import get_global_settings
 

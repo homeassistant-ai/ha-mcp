@@ -221,6 +221,10 @@ class TestModuleSplitExpansion:
         ("enabled", "expected"),
         [
             ("tools_utility", ["tools_utility", "tools_logs"]),
+            (
+                "tools_integrations",
+                ["tools_integrations", "tools_integrations_remove"],
+            ),
             ("tools_search", ["tools_search"]),
         ],
     )
@@ -233,7 +237,13 @@ class TestModuleSplitExpansion:
         core_client: HomeAssistantClient,
     ):
         registered: list[str] = []
-        names = ["tools_utility", "tools_logs", "tools_search"]
+        names = [
+            "tools_integrations",
+            "tools_integrations_remove",
+            "tools_utility",
+            "tools_logs",
+            "tools_search",
+        ]
         for name in names:
             fake_import[name] = _fake_module(name, registered)
         registry = _make_registry(names, monkeypatch, core_client)

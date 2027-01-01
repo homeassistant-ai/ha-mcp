@@ -14,6 +14,16 @@ from functools import partial
 from typing import Any, NamedTuple
 
 from .backup_diff import json_equal
+from .backup_engine.errors import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    BackupReadError,
+    BackupRestoreError,
+    safe_failure_detail,
+)
+from .backup_engine.handlers import (
+    DomainHandler,
+    Replacement,
+)
 from .backup_flow_restore import (
     apply_and_verify,
     flow_failure_reason,
@@ -21,14 +31,6 @@ from .backup_flow_restore import (
     verify_readback,
 )
 from .backup_ha_io import require_dict, require_list, ws_send
-from .backup_manager import (
-    _CAPTURE_TRANSIENT_ERRORS,
-    BackupReadError,
-    BackupRestoreError,
-    DomainHandler,
-    Replacement,
-    safe_failure_detail,
-)
 from .backup_stored_config import Verdict, put_back, stored_version, without_stored
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys

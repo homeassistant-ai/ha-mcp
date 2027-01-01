@@ -20,6 +20,10 @@ from homeassistant.helpers import label_registry as lr
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine import capture as capture_module
+from ha_mcp.backup_engine.errors import MandatoryBackupError
+from ha_mcp.backup_engine.handlers import DomainHandler
+from ha_mcp.backup_engine.storage import SCHEMA_VERSION
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._backup_core import (
@@ -93,7 +97,7 @@ async def test_a_programming_error_in_a_fetch_is_not_swallowed(
     async def restore(client: Any, entity_id: str, held: Any) -> Any:
         return None
 
-    snapshot_manager.register(bm.DomainHandler("label", fetch, restore))
+    snapshot_manager.register(DomainHandler("label", fetch, restore))
 
     with pytest.raises(AttributeError):
         await snapshot_manager.maybe_snapshot("label", "x", tool_name="t")
@@ -107,7 +111,7 @@ async def test_successful_capture_writes_the_label_as_core_holds_it(
     path = await snapshot_of(snapshot_manager, kitchen, tool_name="ha_config_set_label")
 
     data = yaml.safe_load(path.read_text())
-    assert data["schema_version"] == bm.SCHEMA_VERSION
+    assert data["schema_version"] == SCHEMA_VERSION
     assert data["domain"] == "label"
     assert data["entity_id"] == kitchen
     assert data["tool"] == "ha_config_set_label"
@@ -198,8 +202,8 @@ async def test_throttle_forgets_the_oldest_entities_past_the_cap(
 ) -> None:
     """A long-running server editing many entities does not grow its throttle
     bookkeeping without bound: the entities captured longest ago drop out."""
-    monkeypatch.setattr(bm, "TRACKER_SOFT_CAP", 5)
-    monkeypatch.setattr(bm, "TRACKER_PRUNE_BATCH", 2)
+    monkeypatch.setattr(capture_module, "TRACKER_SOFT_CAP", 5)
+    monkeypatch.setattr(capture_module, "TRACKER_PRUNE_BATCH", 2)
     monkeypatch.setattr(backup_settings, "auto_backup_throttle_minutes", 10)
     labels = [add_label(label_registry, f"Label {i}") for i in range(7)]
     for label_id in labels:
@@ -428,7 +432,7 @@ async def test_a_forced_mandatory_capture_fails_when_the_directory_cannot_be_mad
     await snapshot_manager.list_edits_and_legacy(domain="label")
     assert snapshot_manager.init_dir_error is not None
 
-    with pytest.raises(bm.MandatoryBackupError):
+    with pytest.raises(MandatoryBackupError):
         await snapshot_manager.maybe_snapshot(
             "label", kitchen, mandatory=True, force=True
         )
@@ -448,7 +452,7 @@ async def test_capture_retries_a_repaired_directory(
     kitchen = add_label(label_registry, "Kitchen")
     blocker = break_backup_dir(backup_settings, monkeypatch, tmp_path)
 
-    with pytest.raises(bm.MandatoryBackupError, match="NotADirectoryError"):
+    with pytest.raises(MandatoryBackupError, match="NotADirectoryError"):
         await snapshot_manager.maybe_snapshot("label", kitchen, mandatory=True)
     assert snapshot_manager.init_dir_error is not None
     blocker.unlink()
@@ -468,7 +472,7 @@ async def test_mandatory_capture_raises_when_the_read_fails(
 ) -> None:
     manager = bm.get_backup_manager(unreachable_client, backup_settings)
 
-    with pytest.raises(bm.MandatoryBackupError):
+    with pytest.raises(MandatoryBackupError):
         await manager.maybe_snapshot("label", "x", mandatory=True, force=True)
 
 
@@ -489,7 +493,7 @@ async def test_mandatory_capture_raises_when_the_disk_is_full(
 
     monkeypatch.setattr(os, operation, publish)
 
-    with pytest.raises(bm.MandatoryBackupError) as exc:
+    with pytest.raises(MandatoryBackupError) as exc:
         await snapshot_manager.maybe_snapshot(
             "label", kitchen, mandatory=True, force=True
         )

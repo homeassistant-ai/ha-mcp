@@ -26,16 +26,20 @@ from pydantic import Field
 from ha_mcp._vendor.fastmcp import Context
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 
-from ..backup_manager import (
-    LEGACY_PREFIX,
-    PREVIOUS_PREFIX,
-    BackupManager,
+from ..backup_engine.errors import (
     BackupRestoreError,
     MandatoryBackupError,
     SnapshotInUseError,
-    get_backup_manager,
-    previous_default_dir,
     restore_error_code,
+)
+from ..backup_engine.storage import (
+    LEGACY_PREFIX,
+    PREVIOUS_PREFIX,
+    previous_default_dir,
+)
+from ..backup_manager import (
+    BackupManager,
+    get_backup_manager,
 )
 from ..backup_todo import TodoListNotLoaded
 from ..client.rest_client import HomeAssistantClient

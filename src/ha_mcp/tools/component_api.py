@@ -16,8 +16,8 @@ from typing import Any, NoReturn
 
 from .._version import get_version
 from ..client.exceptions import NO_ANSWER_ERRORS
+from ..client.rest.transport import NON_ADMIN_TOKEN_WARNING
 from ..client.rest_client import (
-    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,

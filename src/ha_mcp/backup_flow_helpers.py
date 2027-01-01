@@ -20,6 +20,18 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
+from .backup_engine.base import BackupManagerBase
+from .backup_engine.errors import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    ApplyStatus,
+    BackupCaptureSkipped,
+    BackupReadError,
+    BackupRestoreError,
+    InvalidBackupSnapshotError,
+    MandatoryBackupError,
+    safe_failure_detail,
+)
+from .backup_engine.handlers import DomainHandler
 from .backup_entity_ids import _restore_entity_ids, without_unrecorded_icon
 from .backup_flow_restore import (
     apply_and_verify,
@@ -33,18 +45,6 @@ from .backup_ha_io import (
     require_dict,
     require_list,
     ws_send,
-)
-from .backup_manager import (
-    _CAPTURE_TRANSIENT_ERRORS,
-    ApplyStatus,
-    BackupCaptureSkipped,
-    BackupManager,
-    BackupReadError,
-    BackupRestoreError,
-    DomainHandler,
-    InvalidBackupSnapshotError,
-    MandatoryBackupError,
-    safe_failure_detail,
 )
 from .backup_stored_config import put_back, recreate_stored_entry, stored_version
 from .client.rest_client import HomeAssistantError
@@ -489,7 +489,7 @@ async def _recreate_flow_helper(
 
 @asynccontextmanager
 async def _restore_guard(
-    manager: BackupManager, _client: Any, data: dict[str, Any]
+    manager: BackupManagerBase, _client: Any, data: dict[str, Any]
 ) -> AsyncIterator[None]:
     """Hold back every config-entry write until the restore has verified: a
     recreated entry is visible before the create's reply names it."""

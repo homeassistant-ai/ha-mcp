@@ -11,7 +11,8 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
-from ha_mcp.client.rest_client import NON_ADMIN_TOKEN_WARNING, HomeAssistantClient
+from ha_mcp.client.rest.transport import NON_ADMIN_TOKEN_WARNING
+from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.smart_search import (
     AUTOMATION_CONFIG_TIME_BUDGET,
     INDIVIDUAL_FETCH_BATCH_SIZE,

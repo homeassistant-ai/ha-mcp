@@ -12,8 +12,11 @@ from __future__ import annotations
 
 from typing import Any
 
+from .backup_engine.errors import (
+    _CAPTURE_TRANSIENT_ERRORS,
+    MandatoryBackupError,
+)
 from .backup_ha_io import entity_registry_rows, require_list, ws_send
-from .backup_manager import _CAPTURE_TRANSIENT_ERRORS, MandatoryBackupError
 from .backup_registry_items import _without
 from .tools.component_helper_collections import stored_collection_types
 

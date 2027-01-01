@@ -12,9 +12,10 @@ from homeassistant.helpers import entity_registry as er
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp import FastMCP
+from ha_mcp.backup_engine.errors import BackupRestoreError, MandatoryBackupError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import auto_backup, backup
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._held_command import held_command
 from .._template_helper_core import (
@@ -47,7 +48,7 @@ async def test_degraded_scrub_never_writes_snapshot(
 ) -> None:
     degrade_secret_scrub(hass)
     if mandatory:
-        with pytest.raises(bm.MandatoryBackupError, match="secret scrub"):
+        with pytest.raises(MandatoryBackupError, match="secret scrub"):
             await manager.maybe_snapshot(
                 "helper_template", template_entry.entry_id, mandatory=True
             )
@@ -68,7 +69,7 @@ async def test_degraded_safety_capture_blocks_restore(
     await set_template_state(hass, template_entry, "changed")
     degrade_secret_scrub(hass)
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(source.name)
 
     assert caught.value.outcome["apply_status"] == "not_applied"
@@ -267,7 +268,7 @@ async def test_alias_removal_uses_core_identity_and_waits_for_restore(
     monkeypatch.setattr(auto_backup, "get_backup_manager", lambda *_: manager)
     async with manager.config_entry_write_guard(template_entry.entry_id):
         task = asyncio.create_task(
-            IntegrationTools(core_client).ha_remove_helpers_integrations(
+            IntegrationRemovalTools(core_client).ha_remove_helpers_integrations(
                 target="sensor.secondary",
                 helper_type="template",
                 confirm=True,

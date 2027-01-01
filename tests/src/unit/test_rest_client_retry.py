@@ -38,13 +38,13 @@ def _backoffs(caplog: pytest.LogCaptureFixture) -> int:
     return sum(
         "retrying in" in record.getMessage()
         for record in caplog.records
-        if record.name == "ha_mcp.client.rest_client"
+        if record.name == "ha_mcp.client.rest.transport"
     )
 
 
 @pytest.fixture(autouse=True)
 def _client_warnings(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.WARNING, logger="ha_mcp.client.rest_client")
+    caplog.set_level(logging.WARNING, logger="ha_mcp.client.rest.transport")
 
 
 @pytest.mark.asyncio

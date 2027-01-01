@@ -13,7 +13,8 @@ from __future__ import annotations
 import logging
 from typing import Any, NoReturn
 
-from ..backup_manager import _CAPTURE_TRANSIENT_ERRORS, get_backup_manager
+from ..backup_engine.errors import _CAPTURE_TRANSIENT_ERRORS
+from ..backup_manager import get_backup_manager
 from ..client.exceptions import HomeAssistantCommandError
 from ..config import get_global_settings
 from ..errors import ErrorCode, create_error_response

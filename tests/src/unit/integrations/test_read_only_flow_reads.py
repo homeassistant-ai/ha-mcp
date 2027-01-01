@@ -31,11 +31,9 @@ from pytest_homeassistant.common import (
 
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.read_only import read_only_request
+from ha_mcp.tools.integration_entry_detail import fetch_entry_options_with_status
 from ha_mcp.tools.smart_search import SmartSearchTools
-from ha_mcp.tools.tools_integrations import (
-    IntegrationTools,
-    fetch_entry_options_with_status,
-)
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 _DOMAIN = "readonly_flow_reads"
 

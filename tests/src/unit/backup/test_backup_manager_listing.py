@@ -19,6 +19,7 @@ from homeassistant.helpers import label_registry as lr
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.utils.data_paths import get_data_dir
 
@@ -202,7 +203,7 @@ async def test_restore_of_an_unknown_domain_writes_nothing(
         text=False,
     )
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await snapshot_manager.restore_snapshot(bogus.name)
 
     assert caught.value.outcome["reason"] == "unsupported_domain"

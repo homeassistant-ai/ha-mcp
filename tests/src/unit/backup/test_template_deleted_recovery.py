@@ -25,6 +25,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
 from .._backup_core import add_label, forget_stored_version
@@ -77,8 +78,8 @@ def _forget_version(deleted: DeletedTemplate) -> None:
     forget_stored_version(deleted.manager.backup_dir / deleted.name)
 
 
-async def _refused(deleted: DeletedTemplate) -> bm.BackupRestoreError:
-    with pytest.raises(bm.BackupRestoreError) as caught:
+async def _refused(deleted: DeletedTemplate) -> BackupRestoreError:
+    with pytest.raises(BackupRestoreError) as caught:
         await deleted.manager.restore_snapshot(deleted.name)
     return caught.value
 

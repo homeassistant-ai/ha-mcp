@@ -34,8 +34,8 @@ from pytest_homeassistant.typing import ClientSessionGenerator
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.admin_routes import is_admin_only_route
+from ha_mcp.client.rest.transport import NON_ADMIN_TOKEN_WARNING
 from ha_mcp.client.rest_client import (
-    NON_ADMIN_TOKEN_WARNING,
     HomeAssistantAdminRequiredError,
     HomeAssistantAPIError,
     HomeAssistantAuthError,
@@ -462,7 +462,7 @@ async def test_a_tool_refused_for_a_non_admin_token_asks_for_an_administrator(
 async def test_the_first_non_admin_answer_logs_the_unsupported_warning_once(
     read_only_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
 ) -> None:
-    with caplog.at_level(logging.WARNING, logger="ha_mcp.client.rest_client"):
+    with caplog.at_level(logging.WARNING, logger="ha_mcp.client.rest.transport"):
         assert await read_only_client.token_is_admin() is False
         assert await read_only_client.token_is_admin() is False
 

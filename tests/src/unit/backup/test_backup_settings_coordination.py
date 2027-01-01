@@ -11,7 +11,9 @@ from homeassistant.helpers import label_registry as lr
 from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
-from ha_mcp.backup_manager import DomainHandler, get_backup_manager
+from ha_mcp.backup_engine import base
+from ha_mcp.backup_engine.handlers import DomainHandler
+from ha_mcp.backup_manager import get_backup_manager
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.config import Settings
 
@@ -161,7 +163,7 @@ async def test_disabled_guard_does_not_resolve_default_storage(
     def unexpected_resolution() -> Path:
         pytest.fail("Disabled coordination must not probe default storage")
 
-    monkeypatch.setattr(bm, "resolve_default_dir", unexpected_resolution)
+    monkeypatch.setattr(base, "resolve_default_dir", unexpected_resolution)
     settings = _settings(ENABLE_AUTO_BACKUP=False)
     manager = get_backup_manager(core_client, settings)
     async with manager.config_entry_write_guard("entry"):

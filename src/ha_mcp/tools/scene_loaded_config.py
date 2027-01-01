@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..client.rest_client import SceneStorageConfigNotFoundError
+from ..client.rest.scenes import SceneStorageConfigNotFoundError
 from ..redaction import redaction_enabled
 from .component_api import ask_component
 from .loaded_config import SECRETS_UNREAD, WITHHELD_WHY

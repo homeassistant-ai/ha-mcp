@@ -16,6 +16,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine import storage
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.utils import data_paths
 
@@ -53,7 +54,7 @@ async def test_backup_fixture_overrides_the_default_directory(
     backend: str,
 ) -> None:
     legacy = _legacy_history(monkeypatch, tmp_path)
-    monkeypatch.setattr(bm, "get_data_dir", lambda: tmp_path / "data")
+    monkeypatch.setattr(storage, "get_data_dir", lambda: tmp_path / "data")
     monkeypatch.setattr(data_paths, "get_data_dir", lambda: tmp_path / "data")
     monkeypatch.delenv("SUPERVISOR_TOKEN", raising=False)
     monkeypatch.setenv("HAMCP_BACKUP_DIR", "")

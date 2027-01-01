@@ -29,7 +29,7 @@ The silent-skip contract is deliberate. Callers (write tools) attach the
 returned dict to a ``skill_content`` response field. A missing reference
 should never fail the surrounding write operation — the agent still gets
 any warnings plus whatever files did resolve. The explicit
-``ha_get_skill_guide`` lookup lives in ``server.py`` and raises ``ToolError``
+``ha_get_skill_guide`` lookup lives in ``server_skills.py`` and raises ``ToolError``
 instead.
 """
 

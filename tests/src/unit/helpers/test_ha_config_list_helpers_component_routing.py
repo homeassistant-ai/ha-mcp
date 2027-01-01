@@ -34,7 +34,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.tools.component_advice import COMPONENT_INSTALL_HINT
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._assist_pipeline_core import core_result
 from .._card_definitions_core import fresh_card_state as fresh_card_state
@@ -436,10 +436,10 @@ async def test_set_and_remove_answer_a_yaml_helper_as_the_list_shows_it(
             helper_id="sensor.yaml_sensor",
             config={"state": "{{ 4 }}"},
         ),
-        IntegrationTools(client).ha_remove_helpers_integrations(
+        IntegrationRemovalTools(client).ha_remove_helpers_integrations(
             target="input_boolean.yaml_flag", helper_type="input_boolean", confirm=True
         ),
-        IntegrationTools(client).ha_remove_helpers_integrations(
+        IntegrationRemovalTools(client).ha_remove_helpers_integrations(
             target="sensor.yaml_sensor", helper_type="template", confirm=True
         ),
     ]

@@ -13,7 +13,6 @@ and the manager reads it back over the client.
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
@@ -29,6 +28,9 @@ from homeassistant.setup import async_setup_component
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
 from ha_mcp._vendor.fastmcp import FastMCP
+from ha_mcp.backup_engine import storage, store
+from ha_mcp.backup_engine.handlers import DomainHandler
+from ha_mcp.backup_engine.storage import SCHEMA_VERSION
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import backup
 
@@ -110,14 +112,12 @@ def snapshot_clock(monkeypatch: pytest.MonkeyPatch) -> SnapshotClock:
     def epoch() -> float:
         return clock.moment.timestamp()
 
-    monkeypatch.setattr(bm, "datetime", _Moment)
-    monkeypatch.setattr(
-        bm, "time", SimpleNamespace(time=epoch, monotonic=time.monotonic)
-    )
+    monkeypatch.setattr(storage, "datetime", _Moment)
+    monkeypatch.setattr(store, "time", SimpleNamespace(time=epoch))
     return clock
 
 
-def handler_for(manager: bm.BackupManager, domain: str) -> bm.DomainHandler:
+def handler_for(manager: bm.BackupManager, domain: str) -> DomainHandler:
     """The manager's handler for ``domain``, which must be registered."""
     handler = manager.handler_for(domain)
     assert handler is not None
@@ -130,8 +130,8 @@ def replace_in_handler(manager: bm.BackupManager, domain: str, **parts: Any) -> 
     real = handler_for(manager, domain)
 
     async def for_snapshot(
-        handler: bm.DomainHandler, client: HomeAssistantClient
-    ) -> bm.DomainHandler:
+        handler: DomainHandler, client: HomeAssistantClient
+    ) -> DomainHandler:
         if real.for_snapshot is not None:
             handler = await real.for_snapshot(handler, client)
         return replace(handler, **parts)
@@ -184,7 +184,7 @@ def place_snapshot(
     another process) left it, and return it. ``text`` marks file content, as
     the file domains' snapshots are."""
     payload = {
-        "schema_version": bm.SCHEMA_VERSION,
+        "schema_version": SCHEMA_VERSION,
         "domain": domain,
         "entity_id": entity_id,
         "captured": "2026-09-03T00:00:00+00:00",

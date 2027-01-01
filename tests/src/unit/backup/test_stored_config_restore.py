@@ -42,6 +42,7 @@ from pytest_homeassistant.common import (
 
 from custom_components.ha_mcp_tools import flow_step
 from ha_mcp import backup_manager as bm
+from ha_mcp.backup_engine.errors import BackupRestoreError
 from ha_mcp.client.rest_client import HomeAssistantClient
 
 from .._backup_core import backup_settings as backup_settings
@@ -265,7 +266,7 @@ async def test_options_core_cannot_migrate_leave_nothing_changed(
             "homeassistant.components.utility_meter.async_migrate_entry",
             AsyncMock(return_value=False),
         ),
-        pytest.raises(bm.BackupRestoreError) as refused,
+        pytest.raises(BackupRestoreError) as refused,
     ):
         await manager.restore_snapshot(path.name)
 
@@ -304,7 +305,7 @@ async def test_a_restored_helper_that_does_not_run_is_named(
     set_stored_version(path, 2 if older else entry.minor_version, source="0" * 32)
     if deleted:
         await hass.config_entries.async_remove(entry.entry_id)
-        with pytest.raises(bm.BackupRestoreError, match="in state setup_error"):
+        with pytest.raises(BackupRestoreError, match="in state setup_error"):
             await manager.restore_snapshot(path.name)
         return
 
@@ -547,7 +548,7 @@ async def test_a_subentry_whose_entities_cannot_move_back_is_not_restored(
     )
     hass.config_entries.async_update_entry(attic, data={"refuses_when": refuses_when})
 
-    with pytest.raises(bm.BackupRestoreError) as refused:
+    with pytest.raises(BackupRestoreError) as refused:
         await manager.restore_snapshot(path.name)
 
     assert refused.value.outcome["flow_end"]["reason"] == ended
@@ -573,7 +574,7 @@ async def test_a_deleted_subentry_added_again_by_hand_is_refused_with_the_reason
     hass.config_entries.async_remove_subentry(attic, key)
     hass.config_entries.async_add_subentry(attic, by_hand)
 
-    with pytest.raises(bm.BackupRestoreError, match="already_configured") as refused:
+    with pytest.raises(BackupRestoreError, match="already_configured") as refused:
         await manager.restore_snapshot(path.name)
 
     assert refused.value.outcome["apply_status"] == "not_applied"
@@ -602,7 +603,7 @@ async def test_a_restore_without_an_answer_is_unknown_and_not_tried_again(
     await hass.async_block_till_done()
 
     async with unanswered(hass, f"ha_mcp_tools/{command}", monkeypatch):
-        with pytest.raises(bm.BackupRestoreError) as unknown:
+        with pytest.raises(BackupRestoreError) as unknown:
             await manager.restore_snapshot(path.name)
     await hass.async_block_till_done()
 

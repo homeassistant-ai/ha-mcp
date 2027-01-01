@@ -23,9 +23,11 @@ from functools import partial
 from typing import Any, Literal
 
 from .backup_diff import json_equal
+from .backup_engine.base import BackupManagerBase
+from .backup_engine.errors import BackupRestoreError
+from .backup_engine.handlers import DomainHandler
 from .backup_flow_restore import apply_and_verify, verify_readback
 from .backup_ha_io import require_list, ws_send
-from .backup_manager import BackupManager, BackupRestoreError, DomainHandler
 from .backup_stored_config import put_back, stored_version, without_stored
 from .client.rest_client import HomeAssistantError
 from .redaction import placeholder_option_keys
@@ -250,7 +252,7 @@ async def _restore_options(
 
 
 def _write_guard(
-    manager: BackupManager, client: Any, entity_id: str
+    manager: BackupManagerBase, client: Any, entity_id: str
 ) -> AbstractAsyncContextManager[None]:
     """The entry's guard, which the restore's options flow holds as well. A
     removal can name the entry by an entity_id, which it resolves itself."""

@@ -17,9 +17,9 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
+from .backup_engine.errors import _CAPTURE_TRANSIENT_ERRORS
 from .backup_flow_restore import apply_and_verify, log_flow_failure
 from .backup_ha_io import require_dict, ws_send
-from .backup_manager import _CAPTURE_TRANSIENT_ERRORS
 from .client.rest_client import HomeAssistantAuthError, HomeAssistantCommandNotSent
 from .tools.config_entry_flow import CreationFlowError, OptionsFlowError
 

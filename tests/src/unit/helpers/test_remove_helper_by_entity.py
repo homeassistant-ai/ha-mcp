@@ -26,12 +26,13 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from ha_mcp import backup_engine
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 from ha_mcp.errors import DEFAULT_SUGGESTIONS, ErrorCode
 from ha_mcp.tools import auto_backup, helper_flows
-from ha_mcp.tools.tools_integrations import IntegrationTools
+from ha_mcp.tools.tools_integrations_remove import IntegrationRemovalTools
 
 from .._client_spies import sent_messages
 from .._core_setup import install_custom_helper
@@ -42,10 +43,10 @@ CUSTOM = "my_custom_helper"
 @pytest.fixture
 async def tools(
     hass: HomeAssistant, core_client: HomeAssistantClient
-) -> IntegrationTools:
+) -> IntegrationRemovalTools:
     # ``config`` serves the registry commands and the config entry delete.
     assert await async_setup_component(hass, "config", {})
-    return IntegrationTools(core_client)
+    return IntegrationRemovalTools(core_client)
 
 
 def _flow_entity(
@@ -79,7 +80,11 @@ def _input_boolean_ids(hass: HomeAssistant) -> list[str]:
 
 
 async def _remove(
-    tools: IntegrationTools, entity_id: str, *, confirm: bool = True, **kwargs: Any
+    tools: IntegrationRemovalTools,
+    entity_id: str,
+    *,
+    confirm: bool = True,
+    **kwargs: Any,
 ) -> dict[str, Any]:
     result: dict[str, Any] = await tools.ha_remove_helpers_integrations(
         target=entity_id, confirm=confirm, wait=False, **kwargs
@@ -104,7 +109,10 @@ def _no_deletes(client: HomeAssistantClient) -> Iterator[None]:
 
 
 async def _refused(
-    tools: IntegrationTools, client: HomeAssistantClient, entity_id: str, **kwargs: Any
+    tools: IntegrationRemovalTools,
+    client: HomeAssistantClient,
+    entity_id: str,
+    **kwargs: Any,
 ) -> dict[str, Any]:
     with _no_deletes(client), pytest.raises(ToolError) as exc_info:
         await _remove(tools, entity_id, **kwargs)
@@ -123,7 +131,7 @@ def auto_backup_on(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 async def test_entity_of_a_non_helper_integration_is_refused(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
 ) -> None:
@@ -139,7 +147,7 @@ async def test_entity_of_a_non_helper_integration_is_refused(
 @pytest.mark.parametrize("platform", ["utility_meter", "otp"])
 async def test_a_flow_helper_is_removed_by_its_entity_without_naming_its_type(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     entity_registry: er.EntityRegistry,
     platform: str,
 ) -> None:
@@ -156,7 +164,7 @@ async def test_a_flow_helper_is_removed_by_its_entity_without_naming_its_type(
 
 async def test_a_subentry_id_with_an_entity_target_never_removes_that_entitys_helper(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     entity_registry: er.EntityRegistry,
 ) -> None:
     """A caller who names a subentry means that subentry. An entity_id is not
@@ -173,7 +181,7 @@ async def test_a_subentry_id_with_an_entity_target_never_removes_that_entitys_he
 
 async def test_a_subentry_id_with_another_helper_type_is_refused_and_removes_nothing(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     entity_registry: er.EntityRegistry,
 ) -> None:
     """``helper_type`` names the entity's own helper and ``subentry_id`` a
@@ -189,7 +197,9 @@ async def test_a_subentry_id_with_another_helper_type_is_refused_and_removes_not
 
 
 async def test_a_storage_helper_is_removed_by_its_entity_without_naming_its_type(
-    hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    core_client: HomeAssistantClient,
 ) -> None:
     entity_id = await _storage_entity(hass, core_client)
 
@@ -206,7 +216,7 @@ async def test_a_storage_helper_is_removed_by_its_entity_without_naming_its_type
 
 async def test_unconfirmed_entity_only_call_deletes_nothing(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
 ) -> None:
@@ -220,7 +230,7 @@ async def test_unconfirmed_entity_only_call_deletes_nothing(
 
 async def test_an_unread_helper_flow_list_is_a_connection_error_not_a_refusal(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     monkeypatch: pytest.MonkeyPatch,
@@ -240,14 +250,14 @@ async def test_an_unread_helper_flow_list_is_a_connection_error_not_a_refusal(
 
 
 async def test_entity_missing_from_the_registry_is_not_found(
-    tools: IntegrationTools, core_client: HomeAssistantClient
+    tools: IntegrationRemovalTools, core_client: HomeAssistantClient
 ) -> None:
     error = await _refused(tools, core_client, "sensor.typo")
     assert error["code"] == "ENTITY_NOT_FOUND"
 
 
 async def test_yaml_helper_that_only_core_lists_is_not_found(
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
 ) -> None:
@@ -261,7 +271,9 @@ async def test_yaml_helper_that_only_core_lists_is_not_found(
 
 
 async def test_entity_without_a_registry_entry_is_not_reported_missing(
-    hass: HomeAssistant, tools: IntegrationTools, core_client: HomeAssistantClient
+    hass: HomeAssistant,
+    tools: IntegrationRemovalTools,
+    core_client: HomeAssistantClient,
 ) -> None:
     """zone.home has a state but no registry entry; telling the caller it is
     missing sends them to ha_search(), which finds it."""
@@ -274,7 +286,7 @@ async def test_entity_without_a_registry_entry_is_not_reported_missing(
 
 
 async def test_a_dropped_registry_read_names_its_cause(
-    tools: IntegrationTools, core_client: HomeAssistantClient
+    tools: IntegrationRemovalTools, core_client: HomeAssistantClient
 ) -> None:
     with (
         patch.object(
@@ -294,7 +306,7 @@ async def test_a_dropped_registry_read_names_its_cause(
 # Core closes the refused connection; aiohttp's heartbeat timer outlives it.
 @pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_a_refused_registry_read_keeps_its_token_guidance(
-    tools: IntegrationTools, core_client: HomeAssistantClient
+    tools: IntegrationRemovalTools, core_client: HomeAssistantClient
 ) -> None:
     """Core refuses the token: the error keeps its token guidance and adds the
     entry_id route, which needs no registry read. Adding it must not leak into
@@ -318,7 +330,7 @@ async def test_a_refused_registry_read_keeps_its_token_guidance(
 @pytest.mark.parametrize("kind", ["flow", "storage"])
 async def test_entity_route_logs_one_tool_call(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     monkeypatch: pytest.MonkeyPatch,
@@ -345,7 +357,7 @@ async def test_entity_route_logs_one_tool_call(
 @pytest.mark.parametrize("kind", ["flow", "storage"])
 async def test_entity_route_backs_up_the_resolved_helper_before_deleting(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     core_client: HomeAssistantClient,
     entity_registry: er.EntityRegistry,
     monkeypatch: pytest.MonkeyPatch,
@@ -414,8 +426,10 @@ async def test_a_helper_whose_options_are_not_backed_up_is_removed_with_the_reas
         options=None if platform == "otp" else {"note": "x"},
     )
 
-    with caplog.at_level(logging.INFO, logger=bm.logger.name):
-        result = await _remove(IntegrationTools(component_core_client), entity_id)
+    with caplog.at_level(logging.INFO, logger=backup_engine.__name__):
+        result = await _remove(
+            IntegrationRemovalTools(component_core_client), entity_id
+        )
 
     assert hass.config_entries.async_get_entry(entry.entry_id) is None
     [warning] = result["warnings"]
@@ -423,7 +437,9 @@ async def test_a_helper_whose_options_are_not_backed_up_is_removed_with_the_reas
         f"No pre-write backup of helper_{platform}:{entry.entry_id} was taken"
     )
     assert reason in warning
-    backup_logs = [r for r in caplog.records if r.name == bm.logger.name]
+    backup_logs = [
+        r for r in caplog.records if r.name.startswith(backup_engine.__name__)
+    ]
     assert all(r.levelno < logging.WARNING for r in backup_logs)
     assert any(
         r.levelno == logging.INFO and reason in r.getMessage() for r in backup_logs
@@ -433,7 +449,7 @@ async def test_a_helper_whose_options_are_not_backed_up_is_removed_with_the_reas
 @pytest.mark.usefixtures("auto_backup_on")
 async def test_a_flow_helper_named_by_type_is_snapshotted_once_before_deleting(
     hass: HomeAssistant,
-    tools: IntegrationTools,
+    tools: IntegrationRemovalTools,
     entity_registry: er.EntityRegistry,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -20,6 +20,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
 from ha_mcp import config
+from ha_mcp.backup_engine.errors import BackupRestoreError, MandatoryBackupError
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnectionError
 
 from .._command_faults import received
@@ -91,7 +92,7 @@ async def test_capture_of_secret_scrubbed_options_is_refused(
         f'example_state: "{state_template("saved")}"\n',
     )
 
-    with pytest.raises(bm.MandatoryBackupError, match="redacted"):
+    with pytest.raises(MandatoryBackupError, match="redacted"):
         await manager.maybe_snapshot(DOMAIN, template_entry.entry_id, mandatory=True)
 
     assert not list(manager.backup_dir.glob("*.yaml"))
@@ -150,7 +151,7 @@ async def test_restore_refuses_snapshot_whose_target_is_another_entry(
 
     with (
         received(hass, HELPERS_LIST) as reads,
-        pytest.raises(bm.BackupRestoreError) as caught,
+        pytest.raises(BackupRestoreError) as caught,
     ):
         await manager.restore_snapshot(path.name)
 
@@ -208,7 +209,7 @@ async def test_failed_restore_still_names_its_safety_backup(
         AsyncMock(side_effect=HomeAssistantConnectionError("reply lost")),
     )
 
-    with pytest.raises(bm.BackupRestoreError) as caught:
+    with pytest.raises(BackupRestoreError) as caught:
         await manager.restore_snapshot(path.name)
 
     assert caught.value.outcome["apply_status"] == "unknown"

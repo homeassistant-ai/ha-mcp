@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
 from .backup_diff import json_equal
-from .backup_manager import (
+from .backup_engine.errors import (
     _CAPTURE_TRANSIENT_ERRORS,
     BackupReadError,
     BackupRestoreError,

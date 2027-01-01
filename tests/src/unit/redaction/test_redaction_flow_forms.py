@@ -24,10 +24,8 @@ from ha_mcp.redaction import (
     known_secret_values,
     redact_flow_schema,
 )
-from ha_mcp.tools.tools_integrations import (
-    IntegrationTools,
-    fetch_entry_options_with_status,
-)
+from ha_mcp.tools.integration_entry_detail import fetch_entry_options_with_status
+from ha_mcp.tools.tools_integrations import IntegrationTools
 
 from .._redaction_registry import clean_registry as clean_registry
 from .._tool_errors import error_body

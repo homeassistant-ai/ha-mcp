@@ -23,6 +23,7 @@ from homeassistant.setup import async_setup_component
 
 from ha_mcp import backup_manager as bm
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
+from ha_mcp.backup_engine.storage import SCHEMA_VERSION
 from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantCommandError
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 from ha_mcp.tools.tools_resources import ResourceTools
@@ -365,7 +366,7 @@ async def test_restore_does_not_recreate_on_other_core_errors(
     (manager.backup_dir / name).write_text(
         yaml.safe_dump(
             {
-                "schema_version": bm.SCHEMA_VERSION,
+                "schema_version": SCHEMA_VERSION,
                 "domain": "dashboard_resource",
                 "entity_id": "old",
                 "config": {"id": "old", **THEME},
