@@ -1,16 +1,17 @@
 """The standalone config of a blueprint automation or script, for
 ``ha_mcp_tools/blueprint_take_control``.
 
-Core renders a blueprint item when it loads it: the blueprint with the item's
-inputs, under what the item sets itself (``BlueprintInputs.async_substitute``).
-This command has Core render the stored config the same way, so the config
-that replaces the blueprint link is the one Core has been running. Core's
-``blueprint/substitute`` takes only a path and inputs, and so leaves out what
-the item sets itself.
+Before Core saves an automation or a script it checks the config with the
+domain's ``async_validate_config_item``, which renders a blueprint item as
+Core's loader does: the blueprint with the item's inputs, under what the item
+sets itself. The rendering is that check's ``raw_config``, which this command
+answers. Core's ``blueprint/substitute`` takes only a path and inputs, and so
+leaves out what the item sets itself.
 """
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -24,13 +25,15 @@ if TYPE_CHECKING:
 async def _blueprint_take_control(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
-    from homeassistant.components.blueprint import DOMAIN
+    from homeassistant.loader import async_get_integration
 
-    # Core's blueprint/substitute, asked first, refuses a domain without blueprints.
-    inputs = await hass.data[DOMAIN][msg["domain"]].async_inputs_from_config(
-        msg["config"]
+    integration = await async_get_integration(hass, msg["domain"])
+    core = await integration.async_get_platform("config")
+    # Core's validators change the dict they are given.
+    checked = await core.async_validate_config_item(
+        hass, msg["key"], copy.deepcopy(msg["config"])
     )
-    return {"config": inputs.async_substitute()}
+    return {"config": checked.raw_config}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (
@@ -38,6 +41,8 @@ COMMANDS: tuple[ComponentCommand, ...] = (
         name="blueprint_take_control",
         schema={
             vol.Required("domain"): str,
+            # The item's key in the domain's config file.
+            vol.Required("key"): str,
             vol.Required("config"): dict,
         },
         handler=_blueprint_take_control,

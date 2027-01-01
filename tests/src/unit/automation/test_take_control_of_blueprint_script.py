@@ -130,6 +130,19 @@ async def test_labels_survive_the_conversion(
     assert stored["description"] == "written by a human, must survive"
 
 
+async def test_a_mode_the_script_sets_itself_is_kept(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Core runs the script with its own ``mode``, not the blueprint's."""
+    await _scripts(hass, {**_BLUEPRINT_SCRIPT, "mode": "single"})
+
+    await ConfigScriptTools(component_core_client).ha_config_set_script(
+        script_id=_SID, take_control_of_blueprint=True, wait=False
+    )
+
+    assert (await _stored(component_core_client))["mode"] == "single"
+
+
 async def test_response_names_the_blueprint(tools: ConfigScriptTools) -> None:
     result = await tools.ha_config_set_script(
         script_id=_SID, take_control_of_blueprint=True, wait=False

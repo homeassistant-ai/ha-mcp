@@ -1,8 +1,8 @@
 """``ha_config_set_automation(take_control_of_blueprint=True)`` on real Core (#2329).
 
-Core renders the stored automation as it does when it loads it, the blueprint
-with the automation's inputs under what the automation sets itself, and the
-tool saves that. Core keeps the automation in ``automations.yaml`` and the
+Core's own check of the stored automation renders the blueprint with the
+automation's inputs under what the automation sets itself, and the tool saves
+that rendering. Core keeps the automation in ``automations.yaml`` and the
 blueprint under ``blueprints/automation``.
 """
 

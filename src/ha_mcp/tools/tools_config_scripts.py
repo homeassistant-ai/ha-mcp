@@ -462,11 +462,11 @@ class ConfigScriptTools:
             bool,
             Field(
                 description="Convert a blueprint-backed script into an editable "
-                'standalone one -- the UI\'s "Take control". Renders the blueprint '
+                'standalone one, like the UI\'s "Take control". Renders the blueprint '
                 "with its current inputs and saves the result over the same script, "
-                "which keeps its script_id and what it sets itself (such as alias) and has "
-                "its own sequence and no 'use_blueprint'. Mutually exclusive with config "
-                "and python_transform.",
+                "which keeps its script_id and every key it sets itself (such as mode) "
+                "and has its own sequence and no 'use_blueprint'. Takes no config or "
+                "python_transform.",
                 default=False,
             ),
         ] = False,
@@ -553,8 +553,7 @@ class ConfigScriptTools:
           python_transform="config['sequence'].append({'delay': {'seconds': 5}})"
         - config: new scripts or full restructures. Needs 'sequence' (regular) or
           'use_blueprint' {path, input} (blueprint-based).
-        - take_control_of_blueprint: convert a blueprint-backed script into a
-          standalone one. Takes no config of its own.
+        - take_control_of_blueprint: see TAKE CONTROL below.
         - run (alone with script_id): 'start' runs the script (optional
           variables), 'stop' stops its running executions. Write config changes
           in a separate call first: Home Assistant signals no completion of the
@@ -574,7 +573,9 @@ class ConfigScriptTools:
         Assistant can still count the script as a user of the blueprint, and
         refuse to delete that one, while its config runs exactly as the
         blueprint's did: until it is edited or removed or Home Assistant restarts.
-        To preview the rendering without writing, use ha_manage_blueprints(action="substitute", domain="script", path=..., input=...).
+        ha_manage_blueprints(action="substitute", domain="script", path=..., input=...)
+        previews the blueprint's own rendering without writing; what the script
+        sets itself is not in it.
         """
         bp_warnings: BestPracticeCheckResult = BestPracticeCheckResult()
         try:

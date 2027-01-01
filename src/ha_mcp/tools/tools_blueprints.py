@@ -257,8 +257,8 @@ class BlueprintTools:
                     "'list' installed blueprints, 'get' one blueprint's "
                     "metadata/inputs/YAML, 'import' one from a URL, 'save' YAML "
                     "text to a blueprint path, 'delete' an installed one, or "
-                    "'substitute' to render a standalone config (the UI's "
-                    '"Take control")'
+                    "'substitute' to render a blueprint and inputs into a "
+                    "standalone config"
                 )
             ),
         ],
@@ -780,9 +780,9 @@ class BlueprintTools:
     ) -> dict[str, Any]:
         """Render a blueprint plus inputs into a standalone config.
 
-        The same rendering ``ha_config_set_automation(
-        take_control_of_blueprint=True)`` performs, minus the write: this
-        returns the config for inspection and leaves the automation alone.
+        Core's rendering of the blueprint and inputs alone, for inspection.
+        ``take_control_of_blueprint=True`` of the config tools also keeps what
+        the automation or script sets itself.
         """
         config = await substitute_blueprint(self._client, domain, path, blueprint_input)
         return {

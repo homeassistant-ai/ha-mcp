@@ -408,12 +408,12 @@ class AutomationConfigTools:
             bool,
             Field(
                 description="Convert a blueprint-backed automation into an editable "
-                'standalone one -- the UI\'s "Take control". Renders the blueprint '
+                'standalone one, like the UI\'s "Take control". Renders the blueprint '
                 "with its current inputs and saves the result over the same "
-                "automation, which keeps its entity_id and what it sets itself "
-                "(such as alias) and has its own triggers/conditions/actions and no "
-                "'use_blueprint'. Requires entity_id; mutually exclusive with "
-                "config and python_transform.",
+                "automation, which keeps its entity_id and every key it sets itself "
+                "(such as mode) and has its own triggers/conditions/actions and no "
+                "'use_blueprint'. Requires entity_id; takes no config or "
+                "python_transform.",
                 default=False,
             ),
         ] = False,
@@ -519,8 +519,7 @@ class AutomationConfigTools:
           triggers and actions; blueprint automations have use_blueprint
           {path, input}. Home Assistant validates the config, and a rejection
           carries its own error text.
-        - take_control_of_blueprint: convert a blueprint-backed automation into a
-          standalone one. Takes no config of its own.
+        - take_control_of_blueprint: see TAKE CONTROL below.
         - run_sequence (no other mode, enabled, run_actions or category;
           entity_id, config_hash and wait=False are ignored, with a warning): e.g.
           one step of the automation. The automation's trigger and variables
@@ -545,8 +544,9 @@ class AutomationConfigTools:
         blueprint, and refuse to delete that one, while its config runs exactly
         as the blueprint's did: until it is edited or removed or Home Assistant
         restarts, not on a reload. The response names the blueprint in
-        `took_control_of_blueprint`. To preview the rendering without writing
-        anything, use ha_manage_blueprints(action="substitute", path=..., input=...).
+        `took_control_of_blueprint`. ha_manage_blueprints(action="substitute",
+        path=..., input=...) previews the blueprint's own rendering without
+        writing anything; what the automation sets itself is not in it.
         """
         bp_warnings: BestPracticeCheckResult = BestPracticeCheckResult()
         try:
@@ -775,12 +775,14 @@ class AutomationConfigTools:
         # The caller need not supply a hash (unlike python_transform, whose
         # expression is written against a config the caller already read), so
         # this read's own hash is returned for the write to lock against.
-        current_config, fetched_hash, _ = await self._get_automation_config_internal(
-            entity_id
-        )
+        (
+            current_config,
+            fetched_hash,
+            target,
+        ) = await self._get_automation_config_internal(entity_id)
 
         taken, blueprint_path = await take_control_config(
-            self._client, "automation", entity_id, current_config
+            self._client, "automation", target.config_id, current_config
         )
         return TakenControl(taken, blueprint_path, fetched_hash)
 
