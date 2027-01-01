@@ -259,6 +259,9 @@ def test_every_scheduled_workflow_emails_the_maintainers_when_it_fails(
             followers.add(workflow["name"])
     email = load_workflow("scheduled-failure-email.yml")
     followers.remove(email["name"])
+    # Left out on purpose: their failures need no maintainer.
+    for gate in ("fork-ci-gate.yml", "report-gate.yml"):
+        names.remove(load_workflow(gate)["name"])
 
     assert followers
     assert set(email[True]["workflow_run"]["workflows"]) == names | followers

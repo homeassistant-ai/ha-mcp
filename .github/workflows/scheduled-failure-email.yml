@@ -6,15 +6,14 @@ name: Scheduled failure email
 # They are named one by one: GitHub emails nobody when a bot mentions the team.
 on:
   workflow_run:
+    # Not the fork CI gate and the report gate: their failures need no maintainer.
     workflows:
       - Build HAOS Test Image (Prime Shared Cache)
       - Close inactive issues
-      - Close issues still missing a report
       - "🤖 Close needs-info Issues"
       - Deploy to GitHub Pages
       - E2E Tests (beta)
       - Embedded component compatibility
-      - Fork CI gate
       - HAOS E2E Tests (beta)
       - Locale Sync
       - Mirror Python Base Image
