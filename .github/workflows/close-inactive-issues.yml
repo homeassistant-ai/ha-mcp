@@ -1,8 +1,9 @@
 name: Close inactive issues
 
 on:
-  schedule:
-    - cron: "30 1 * * *"
+  # From hourly-tick.yml, daily.
+  repository_dispatch:
+    types: [close-inactive-issues]
   workflow_dispatch:
 
 jobs:

@@ -261,6 +261,8 @@ missing required live-testing evidence blocks merging, not requesting review.
 | Workflow | Trigger | Purpose |
 |---|---|---|
 | `pr.yml` | Pull request or manual | Fast checks and validation orchestration, including the beta Core unit lanes and the external Docker E2E lane during an active beta. |
+| `hourly-tick.yml` | Itself, every hour; its own cron as a restart; push to `master` touching the workflow; or manual; this repository only | Start every scheduled workflow in the first tick after its scheduled hour ([how it works](#hourly-tick)). |
+| `scheduled-failure-email.yml` | `workflow_run` after every scheduled workflow except `fork-ci-gate.yml` and `report-gate.yml`, and after the ones that follow a release | Email the maintainers when a run a bot started fails, by mentioning them on the commit. |
 | `renovate.yml` | Hourly, human dashboard/PR checkbox edit, or manual | Refresh dependency discovery and process eligible updates. |
 | `renovate-validation.yml` | Relevant pull request or manual | Validate configuration with the scanner’s pinned Renovate engine, without credentials. |
 | `renovate-auto-merge.yml` | Renovate enables auto-merge or updates its PR | Approve the verified current head with the separate maintainer account; GitHub enforces merge requirements. |
@@ -286,7 +288,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `dev-ha-env.yml` | Manual, forks only | Live throwaway HA (Docker or HAOS) running a branch's server standalone, embedded or as the app, behind encrypted-URL tunnels; see [`docs/dev-ha-env.md`](../dev-ha-env.md). |
 | `test.yml` | Manual | Smoke-test the generic Codex action and secret refresh. |
 | `issue-intake.yml` | Human issue activity or manual | Factual issue documentation with maintainer overrides, after the report gate. |
-| `fork-ci-gate.yml` | First-time contributor's pull request, every 30 minutes, or manual | Set a `Fork CI` commit status on the head commit from its fork's `pr.yml` checks, and label `needs fork CI` and comment until they pass; it never runs pull-request code. |
+| `fork-ci-gate.yml` | First-time contributor's pull request, hourly, or manual | Set a `Fork CI` commit status on the head commit from its fork's `pr.yml` checks, and label `needs fork CI` and comment until they pass; it never runs pull-request code. |
 | `report-gate.yml` | Hourly or manual | Close bug reports still missing the answer required by their report label after 24 hours. |
 | `slash-agent.yml` | Maintainer slash command, trusted continuation event, or manual | Issue response and issue-to-PR implementation through readiness. |
 | `slash-agent-review-event.yml` | PR review or inline comment | Secretless wakeup for the slash controller; it reads no PR code. |
@@ -308,6 +310,41 @@ HACS validation is tried once more in the same job: it reads `hacs.json` with
 one download from GitHub's raw file host and reports the file as invalid when
 that download is refused.
 
+### Hourly tick
+
+GitHub delays and drops cron runs, so `hourly-tick.yml` starts every scheduled
+workflow instead. Each run waits on the wait timer of the `hourly-tick`
+environment, starts the next run, and then starts the workflows that are due. A
+waiting run holds no runner.
+
+- The schedule is the table in `hourly-tick.yml`, in two-digit UTC hours. To
+  schedule a workflow, add a line there and give the workflow a
+  `repository_dispatch` trigger whose type is its file name without `.yml`. Do
+  not give it a cron.
+- A workflow is due from its scheduled hour until it has run, so a late tick
+  catches up. Push and manual runs do not count, except a manual stable
+  release.
+- A failed run is not started again, except a stable release that failed before
+  its `Semantic Release` job. One that failed later may have pushed its tag:
+  finish it with "Re-run failed jobs".
+- A workflow disabled in the Actions tab is skipped without an error.
+- The runs belong to a bot, so GitHub emails nobody when one fails. Instead,
+  `scheduled-failure-email.yml` comments on the commit and mentions each
+  maintainer, which emails them, for every failed run, also of an hourly
+  workflow that keeps failing. `fork-ci-gate.yml` and `report-gate.yml` are
+  left out: their failures need no maintainer. Add a new scheduled workflow's
+  `name` to its list. The tick does the same when it fails three times in a
+  row, then once a day. When the maintainers change, update the mentions in
+  both files.
+- The interval is the environment's wait timer, 60 minutes, in the repository
+  settings. The next run is not started when the timer is missing or under 30
+  minutes.
+- The chain restarts itself from the workflow's own cron. To restart it sooner,
+  for example after changing the timer, dispatch `hourly-tick.yml`; the first
+  tick follows after the wait timer.
+- The workflows are started with the release app's token. When a run started
+  with the workflow token completes, no `workflow_run` workflow starts.
+
 ## Bundle publication
 
 Nothing built is committed: git holds the component's source,
@@ -325,8 +362,9 @@ for embedded builds and snapshot branches for Marketplace testing.
 
 ## Dependency scans and release policy
 
-Renovate scans the whole repository hourly, at minute 17 UTC. Scanning refreshes
-the dependency dashboard even when a package is not eligible for a PR.
+Renovate scans the whole repository hourly, started by the
+[hourly tick](#hourly-tick). Scanning refreshes the dependency dashboard even
+when a package is not eligible for a PR.
 Ordinary dependencies retain the Tuesday-after-15:00-UTC window and seven-day
 release-age policy (including the existing timestamp-optional and vulnerability
 exceptions). `updateNotScheduled: false` also prevents ordinary branch updates
@@ -348,8 +386,8 @@ start the scanner. Checkout uses trusted default-branch code, never PR code.
 Renovate itself consumes the checkbox and applies its native override semantics;
 the workflow does not rebase branches or force dependency policy globally.
 Manual workflow dispatch likewise starts an ordinary scan. Runs serialize
-without cancelling an active writer. GitHub's scheduled events are best-effort
-and may be delayed or dropped; checkbox events avoid waiting for the hourly scan.
+without cancelling an active writer. Checkbox events avoid waiting for the hourly
+scan.
 See [GitHub's event documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
 and [Renovate's native rebase documentation](https://docs.renovatebot.com/updating-rebasing/#manual-rebasing).
 
@@ -464,9 +502,9 @@ scope when a change to shipped files should still stay out of user release
 notes, for example:
 `feat(internal): Log package version on startup`.
 Every `master` commit updates the development channel; stable releases are
-normally cut on the 1st and 15th of each month at 10:00 UTC, and when the
-Core pin in `tests/test_constants.py` moves to a new monthly Home Assistant
-release.
+normally cut on the 1st and 15th of each month, by the first
+[hourly tick](#hourly-tick) after 10:00 UTC, and when the Core pin in
+`tests/test_constants.py` moves to a new monthly Home Assistant release.
 
 For an urgent release, merge the fix through the normal branch and pull-request
 flow, then manually dispatch `semver-release.yml` from `master`. Use

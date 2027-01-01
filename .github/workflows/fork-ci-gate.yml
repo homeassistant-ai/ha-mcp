@@ -5,13 +5,14 @@ name: Fork CI gate
 # for the pull request's head commit, sets a "Fork CI" status on that commit
 # and labels the pull request until they pass (.github/fork-ci-gate/gate.mjs). It runs on pull_request_target so it
 # needs no approval itself, and it never checks out or runs pull-request code.
-# The schedule picks up a fork run that finishes after the last push.
+# The hourly run picks up a fork run that finishes after the last push.
 on:
   pull_request_target:
     types: [opened, reopened, synchronize]
     branches: [master]
-  schedule:
-    - cron: "23,53 * * * *"
+  # From hourly-tick.yml, hourly.
+  repository_dispatch:
+    types: [fork-ci-gate]
   workflow_dispatch:
 
 permissions:

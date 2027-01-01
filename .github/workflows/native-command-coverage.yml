@@ -4,8 +4,9 @@ name: Native command coverage
 # (#2632). A gap is work to consider, not a defect of one change, so this is no
 # pull-request check and fails only when a source cannot be read.
 on:
-  schedule:
-    - cron: "23 5 * * 3"
+  # From hourly-tick.yml, weekly.
+  repository_dispatch:
+    types: [native-command-coverage]
   workflow_dispatch:
 
 permissions:

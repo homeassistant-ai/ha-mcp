@@ -17,14 +17,14 @@ on:
       - 'tests/src/e2e/utilities/performance.py'
       - '.github/workflows/performance-tests.yml'
   workflow_dispatch:
-  # Run weekly to catch performance regressions
-  schedule:
-    - cron: '0 6 * * 1'  # Every Monday at 6 AM UTC
+  # From hourly-tick.yml, weekly, to catch performance regressions.
+  repository_dispatch:
+    types: [performance-tests]
 
 permissions:
   contents: read
 
-# Cancel the previous commit's run when a PR is pushed again. push/schedule/
+# Cancel the previous commit's run when a PR is pushed again. push/weekly/
 # dispatch runs fall back to the unique run id, so master keeps one run per
 # commit — the perf history is per-commit and must not be thinned out. See
 # pr.yml for the full rationale.

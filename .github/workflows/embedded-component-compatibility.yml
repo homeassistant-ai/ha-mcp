@@ -1,8 +1,9 @@
 name: Embedded component compatibility
 
 on:
-  schedule:
-    - cron: "41 3 * * *"
+  # From hourly-tick.yml, nightly.
+  repository_dispatch:
+    types: [embedded-component-compatibility]
   workflow_dispatch:
 
 permissions:
@@ -25,7 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'schedule' && 'master' || github.sha }}
           persist-credentials: false
           submodules: true
       - name: Resolve the latest Marketplace release

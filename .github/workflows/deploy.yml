@@ -19,8 +19,9 @@ on:
     branches: [master]
     paths:
       - '.github/workflows/deploy.yml'
-  schedule:
-    - cron: '17 3 * * 0'
+  # From hourly-tick.yml, weekly.
+  repository_dispatch:
+    types: [deploy]
   workflow_dispatch:
     inputs:
       ref:

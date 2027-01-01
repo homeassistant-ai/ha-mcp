@@ -390,7 +390,7 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
     """Both beta lanes bake the same beta OS, Supervisor, and Core.
 
     The lanes live in a single workflow file for each user-originated master
-    update, nightly schedule, or manual dispatch, and each bakes its own qcow2.
+    update, nightly run, or manual dispatch, and each bakes its own qcow2.
     Neither touches the Actions cache: a ~4.9 GB image in a 10 GB repository
     budget evicted the stable qcow2 and the Home Assistant container images
     that the pull-request lanes restore (#2311).
@@ -422,7 +422,6 @@ def test_beta_lanes_share_a_current_supervisor_and_core_image() -> None:  # noqa
         "push to an open PR"
     )
     assert triggers["push"]["branches"] == ["master"]
-    assert triggers["schedule"] == [{"cron": "17 3 * * *"}]
     assert workflow["concurrency"] == {
         "group": (
             "${{ github.workflow }}-${{ github.event_name == "
@@ -589,7 +588,6 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
     assert triggers["push"] == {"branches": ["master"]}, (
         "no paths filter: a nightly must run regardless of the last commit"
     )
-    assert triggers["schedule"] == [{"cron": "37 3 * * *"}]
     assert set(triggers["workflow_dispatch"]["inputs"]) == {
         "pytest_args",
         "pytest_paths",
@@ -770,7 +768,8 @@ def _actions_expression(text: str, context: dict[str, Any]) -> Any:
         ("pull_request", True, "true", "true", set()),
         ("workflow_dispatch", True, "true", "false", {"e2e-tests"}),
         ("push", None, "true", "false", "all"),
-        ("schedule", None, "false", "false", "all"),
+        # The nightly run.
+        ("repository_dispatch", None, "false", "false", "all"),
         ("push", None, "false", "true", set()),
         ("workflow_dispatch", None, "false", "true", "all"),
     ],
@@ -803,7 +802,7 @@ def test_container_beta_jobs_a_pull_request_and_a_full_run_start(
 
     group = workflow["concurrency"]["group"]
     prefix, expression = group.split("${{", 1)
-    full_run = event in ("push", "schedule")
+    full_run = event in ("push", "repository_dispatch")
     assert prefix + str(_actions_expression(expression, context)) == (
         f"{prefix}full" if full_run else f"{prefix}4242"
     )

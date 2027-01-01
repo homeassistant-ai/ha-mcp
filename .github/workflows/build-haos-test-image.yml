@@ -7,7 +7,7 @@ name: Build HAOS Test Image (Prime Shared Cache)
 # sanity-check (e.g. on a Renovate HAOS-version bump PR) without re-running
 # the bake locally.
 #
-# Triggered on: manual dispatch, weekly cron (refreshes addon Docker layers),
+# Triggered on: manual dispatch, weekly (refreshes addon Docker layers),
 # and push to master that touches any input baked into the qcow2.
 #
 # INVARIANT — the path triggers below MUST mirror the ``git ls-tree`` paths
@@ -43,10 +43,10 @@ on:
       - '!**/*.md'
       # The workflow itself — bumping the build script or env triggers a cache refresh.
       - '.github/workflows/build-haos-test-image.yml'
-  schedule:
-    # Weekly Monday 06:00 UTC — keeps the image current with addon updates
-    # even when nothing in this repo changes.
-    - cron: '0 6 * * 1'
+  # From hourly-tick.yml, weekly — keeps the image current with addon updates
+  # even when nothing in this repo changes.
+  repository_dispatch:
+    types: [build-haos-test-image]
 
 permissions:
   contents: read
@@ -208,7 +208,7 @@ jobs:
         # from ~6 min (uncompressed baseline) to 47–58 s.
         #
         # Cost: the convert pass adds ~6 min to the bake runner —
-        # paid only on master push / weekly cron / manual dispatch,
+        # paid only on master push / weekly run / manual dispatch,
         # not on PR runs.
         run: |
           orig_bytes=$(stat -c%s haos-test-image.qcow2)

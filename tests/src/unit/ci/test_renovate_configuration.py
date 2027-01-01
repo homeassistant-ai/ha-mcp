@@ -68,7 +68,6 @@ def test_immediate_policy_is_limited_to_ha_release_inputs() -> None:
 def test_scan_discovers_config_once_and_preserves_manual_events() -> None:
     """A package exemption is ineffective without scans and repository discovery."""
     workflow = yaml.safe_load((_ROOT / ".github/workflows/renovate.yml").read_text())
-    assert workflow[True]["schedule"] == [{"cron": "17 * * * *"}]
     assert "workflow_dispatch" in workflow[True]
     assert workflow[True]["issues"]["types"] == ["edited"]
     assert workflow[True]["pull_request_target"] == {

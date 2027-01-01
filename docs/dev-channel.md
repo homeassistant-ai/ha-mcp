@@ -14,7 +14,7 @@ The dev channel gives early access to features, bug fixes, and improvements as s
 | Channel | When Updated | Package/Tag |
 |---------|--------------|-------------|
 | **Dev** | Every push to master | `ha-mcp-dev` / `:dev` |
-| **Stable** | 1st and 15th of each month (10:00 UTC), and after each monthly Home Assistant release | `ha-mcp` / `:latest` |
+| **Stable** | 1st and 15th of each month (from 10:00 UTC), and after each monthly Home Assistant release | `ha-mcp` / `:latest` |
 
 **Docker tags at a glance** (image `ghcr.io/homeassistant-ai/ha-mcp`):
 

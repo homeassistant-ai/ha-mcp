@@ -1,8 +1,9 @@
 name: "🤖 Close needs-info Issues"
 
 on:
-  schedule:
-    - cron: "0 9 * * *" # Daily at 09:00 UTC
+  # From hourly-tick.yml, daily.
+  repository_dispatch:
+    types: [close-needs-info]
   workflow_dispatch: {}
 
 concurrency:
@@ -217,7 +218,7 @@ jobs:
               // ceil, not round: the close lands on the first daily run where
               // daysSince >= DAYS_BEFORE_CLOSE, i.e. ceil(remaining) runs from
               // now — round undercounts by one for any issue labeled in the
-              // half-day after the 09:00 UTC cron.
+              // half-day after the daily run.
               const daysLeft = Math.max(1, Math.ceil(DAYS_BEFORE_CLOSE - daysSince));
               const notice = isFinal
                 ? `⚠️ **Final reminder** — this issue will be closed automatically **tomorrow** unless the requested information is provided.`

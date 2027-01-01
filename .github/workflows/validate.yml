@@ -6,8 +6,9 @@ name: Validate
 on:
   push:
     branches: [master]
-  schedule:
-    - cron: "0 6 * * 1"
+  # From hourly-tick.yml, weekly.
+  repository_dispatch:
+    types: [validate]
   workflow_dispatch:
 
 permissions:

@@ -29,9 +29,9 @@ on:
         required: true
   push:
     branches: [master]
-  schedule:
-    # 03:37 UTC is 11:37 PM EDT, staggered off the HAOS beta lanes' 03:17.
-    - cron: '37 3 * * *'
+  # From hourly-tick.yml, nightly.
+  repository_dispatch:
+    types: [e2e-beta-tests]
   workflow_dispatch:
     inputs:
       pytest_args:
@@ -49,7 +49,7 @@ on:
 permissions:
   contents: read
 
-# Push and scheduled runs are full compatibility checks, so a newer one
+# Push and nightly runs are full compatibility checks, so a newer one
 # supersedes an older one. Manual dispatches may target only part of the suite;
 # give each one a unique group so it cannot cancel or replace a full run. A
 # pull request's call gets its run's group too, so one pull request cannot
@@ -102,7 +102,7 @@ jobs:
         # workflow-level HA_IMAGE_GHCR pins are pre-pull and cache-key inputs;
         # a unit guard keeps all of them equal). The stable lanes run that
         # exact image on every pull request, so the jobs below are skipped on
-        # push and schedule -- including the nightly, which therefore does
+        # push and nightly -- the nightly therefore does
         # not run while beta and stable agree. A manual dispatch always runs:
         # it is a deliberate request, often a targeted one via
         # pytest_args/pytest_paths. Compared against the pin rather than

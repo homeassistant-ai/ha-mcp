@@ -32,7 +32,7 @@ jobs:
           fetch-depth: 0
 
       # A SemVer Release run that released nothing (a pushed Core pin that is
-      # not a new monthly Core, a schedule with nothing to release) still
+      # not a new monthly Core, a scheduled run with nothing to release) still
       # completes with success. Publishing after it would rebuild the existing
       # version's image and move :stable and :latest to the new build.
       - name: Check that the triggering run released

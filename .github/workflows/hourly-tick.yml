@@ -1,0 +1,195 @@
+name: Hourly tick
+
+# Starts every workflow that runs on a schedule, because GitHub delays cron runs
+# by hours and drops most of the hourly ones. Each run of this workflow waits on
+# the wait timer of the "hourly-tick" environment (60 minutes, in the repository
+# settings), starts the next run, then starts what is due. A waiting job holds
+# no runner.
+on:
+  # Restarts the chain when a run ended without starting the next one. While
+  # the chain runs, the next tick replaces this run in the queue.
+  schedule:
+    - cron: '11 * * * *'
+  # Starts the chain when this file reaches master.
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/hourly-tick.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run waiting on the timer and one queued behind it, so a restart never
+# adds a second chain.
+concurrency:
+  group: hourly-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    if: github.repository == 'homeassistant-ai/ha-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: hourly-tick
+      deployment: false  # no deployment record every hour; the timer still applies
+    permissions:
+      actions: write  # start the next tick
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # First, so nothing below can break the chain.
+      - name: Start the next tick
+        id: next
+        run: |
+          # GitHub creates a missing environment without a timer, and the chain
+          # would then restart itself every few seconds. A timer under 30
+          # minutes is refused as a mistake too.
+          for attempt in 1 2 3; do
+            if wait=$(gh api "repos/$GH_REPO/environments/hourly-tick" \
+              --jq '[.protection_rules[] | select(.type == "wait_timer") | .wait_timer] | first // 0'); then
+              if [ "$wait" -lt 30 ]; then
+                echo "::error::The hourly-tick environment has a wait timer of $wait minutes; set it to 60 in the repository settings."
+                exit 1
+              fi
+              if gh workflow run hourly-tick.yml; then exit 0; fi
+            fi
+            echo "Attempt $attempt failed."
+            sleep 10
+          done
+          echo "::error::Could not start the next tick."
+          exit 1
+
+      # The workflows below are started as the release app. When a run started
+      # with the workflow token completes, no workflow_run workflow starts, so a
+      # release would not reach release-publish.yml, the mirror sync or the site
+      # deploy.
+      - name: Generate the release app token
+        id: app-token
+        if: ${{ !cancelled() }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      # A workflow is due from its latest scheduled hour until it has run, so a
+      # late tick catches up and nothing runs twice. It is started with the
+      # repository_dispatch event named after its file.
+      #
+      # Columns of the schedule, each "*" for any: workflow, UTC hour (two
+      # digits), days of the month (two digits, comma-separated), weekday (0 is
+      # Sunday).
+      - name: Start what is due
+        id: due
+        if: ${{ !cancelled() && steps.app-token.outcome == 'success' }}
+        env:
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: |
+          failed=0
+
+          # Whether a run listed on stdin did the scheduled work. A push or a
+          # manual run did not, except a manual release.
+          served() {
+            local id event conclusion release_job
+            while read -r id event conclusion; do
+              case "$1 $event" in
+                *" repository_dispatch" | *" schedule" | "semver-release workflow_dispatch") ;;
+                *) continue ;;
+              esac
+              # A release that failed before its release job is started again.
+              # After that job the tag may exist, and a new run would end green
+              # without publishing it: only "Re-run failed jobs" finishes it.
+              if [[ "$1 $conclusion" =~ ^semver-release\ (failure|timed_out|startup_failure)$ ]]; then
+                # Every attempt: a full rerun skips the job in the latest one.
+                if ! release_job=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?filter=all&per_page=100" \
+                  --jq '[.jobs[] | select(.name == "Semantic Release") | .conclusion | select(. != "skipped")] | first // "skipped"'); then
+                  echo "::error::Could not read the jobs of release run $id."
+                  failed=1
+                elif [ "$release_job" = skipped ]; then
+                  continue
+                fi
+              fi
+              return 0
+            done
+            return 1
+          }
+
+          now=$(date -u +%FT%H)
+          # Date, day of the month and weekday, today first.
+          days=$(jq -rn --arg today "${now%T*}T00:00:00Z" \
+            'range(32) as $ago | ($today | fromdate) - $ago * 86400 | strftime("%Y-%m-%d %d %w")')
+          while read -r workflow hour dom weekday; do
+            if [ "$hour" = '*' ]; then hour=${now#*T}; fi
+            while read -r date day_of_month day_of_week; do
+              due="${date}T$hour"
+              if [[ ! "$due" > "$now" && ( $dom = '*' || ",$dom," = *",$day_of_month,"* ) &&
+                    ( $weekday = '*' || $weekday = "$day_of_week" ) ]]; then
+                break
+              fi
+            done <<< "$days"
+
+            if ! runs=$(gh api --paginate -X GET "repos/$GH_REPO/actions/workflows/$workflow.yml/runs" \
+              -f branch=master -f "created=>=$due:00:00Z" -F per_page=100 \
+              --jq '.workflow_runs[] | "\(.id) \(.event) \(.conclusion // "running")"'); then
+              echo "::error::Could not read the runs of $workflow.yml; not started."
+              failed=1
+              continue
+            fi
+            if served "$workflow" <<< "$runs"; then continue; fi
+
+            echo "Starting $workflow, due since $due:00 UTC"
+            if ! GH_TOKEN=$APP_TOKEN gh api "repos/$GH_REPO/dispatches" -f "event_type=$workflow"; then
+              echo "::error::Could not start $workflow."
+              failed=1
+            fi
+          done <<'SCHEDULE'
+          renovate                          *   *      *
+          report-gate                       *   *      *
+          fork-ci-gate                      *   *      *
+          close-inactive-issues             01  *      *
+          haos-e2e-beta-tests               03  *      *
+          deploy                            03  *      0
+          e2e-beta-tests                    04  *      *
+          mirror-python-base                04  *      1
+          embedded-component-compatibility  05  *      *
+          locale-sync                       05  *      *
+          native-command-coverage           05  *      3
+          build-haos-test-image             06  *      1
+          performance-tests                 06  *      1
+          validate                          06  *      1
+          stale-pr-takeover                 08  *      *
+          close-needs-info                  09  *      *
+          semver-release                    10  01,15  *
+          SCHEDULE
+          exit "$failed"
+
+  # One failed tick is caught up by the next. On the third in a row, and then
+  # once a day, this emails the maintainers as scheduled-failure-email.yml does
+  # for the other workflows. That one never sees a run started with the workflow
+  # token.
+  email:
+    needs: tick
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read    # earlier ticks
+      contents: write  # comment on the commit
+    steps:
+      - name: Mention the maintainers when ticks keep failing
+        id: email
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Failed ticks before this one, back to the last that succeeded. A
+          # cancelled run is a restart the chain replaced.
+          earlier=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/hourly-tick.yml/runs?status=completed&per_page=100" \
+            --jq '.workflow_runs[].conclusion | select(. != "cancelled")')
+          in_a_row=$(awk '$0 != "failure" { exit } { n++ } END { print n + 1 }' <<< "$earlier")
+          echo "Failed ticks in a row: $in_a_row"
+          if [ $((in_a_row % 24)) -ne 3 ]; then exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" \
+            -f body="@julienld @kingpanther13 @Patch76 @sergeykad The **hourly tick** failed $in_a_row times in a row, so scheduled workflows may not start: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
