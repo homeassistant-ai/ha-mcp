@@ -1,5 +1,5 @@
 """The client's own connection: what it logs of its frames, and a
-connect that is cancelled before Core has let it in."""
+connect or close that is cancelled before it is done."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import HomeAssistantWebSocketClient
 
 from ._websocket_client_core import WS_LOGGER, held_auth
-from ._ws_transport import connected_ws, until
+from ._ws_transport import answers_unread, connected_ws, until
 
 APPROVAL = "ha_mcp_approval_response"
 
@@ -147,3 +147,26 @@ async def test_a_cancelled_connect_does_not_close_the_next_connect(
             assert client.is_connected
         finally:
             await client.disconnect()
+
+
+@pytest.mark.parametrize("closing", [False, True], ids=["reader", "handshake"])
+async def test_a_cancelled_close_drops_the_connection_and_stays_cancelled(
+    core_client: HomeAssistantClient, closing: bool
+) -> None:
+    """A caller's deadline that ran out while the client stopped its reader was
+    lost, so the caller went on waiting; one that ran out during the closing
+    handshake left the socket open."""
+    async with connected_ws(core_client) as client:
+        websocket = client.websocket
+        assert websocket is not None
+        with answers_unread(client):
+            close = asyncio.ensure_future(client.disconnect())
+            await asyncio.sleep(0)
+            if closing:
+                await until(lambda: websocket.state is State.CLOSING)
+            close.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await close
+
+            assert websocket.state is State.CLOSED
+            assert client.is_connected is False
