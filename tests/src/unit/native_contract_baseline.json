@@ -456,13 +456,13 @@
   "src/ha_mcp/tools/tools_config_dashboards.py": [
     {
       "expr": "await self._client.run_ws_command({'type': 'lovelace/config'}, expected_error_codes=frozenset({CONFIG_NOT_FOUND_CODE}))",
-      "line": 3471,
+      "line": 3467,
       "rule": "discarded-reply",
       "symbol": "DashboardConfigTools.ha_config_delete_dashboard"
     },
     {
       "expr": "await self._client.run_ws_command(request)",
-      "line": 3481,
+      "line": 3477,
       "rule": "discarded-reply",
       "symbol": "DashboardConfigTools.ha_config_delete_dashboard"
     }
