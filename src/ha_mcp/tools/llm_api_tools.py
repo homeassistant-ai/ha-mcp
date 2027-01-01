@@ -183,16 +183,18 @@ def held_action_refusal(frame: dict[str, Any]) -> str | None:
     backup controls hold. ``call_llm_tool`` and run_sequence refuse the same
     actions for their tools."""
     kind = frame.get("type")
-    if kind == _CALL:
-        run = frame.get("args")
-    elif kind == _CORE_TOOLS:
-        run = frame.get("calls")
+    if kind in (_CALL, _CORE_TOOLS):
+        run = frame.get("args" if kind == _CALL else "calls")
+        # Anywhere in a tool's arguments, as ``call_llm_tool`` reads them.
+        named = [*_own_actions(run), *_run_actions(run)]
     else:
         run = frame.get("sequence") if kind == "execute_script" else None
+        # Only what a step runs: its data is passed on, as run_sequence reads it.
+        named = [*_run_actions(run)]
         # Core resolves a templated name when the step runs, after these checks.
-        if any("{" in action for action in _run_actions(run)):
+        if any("{" in action for action in named):
             return _TEMPLATED_STEP
-    for action in (*_own_actions(run), *_run_actions(run)):
+    for action in named:
         domain, _, service = action.partition(".")
         if is_component_domain(domain):
             return component_service_refusal(f"services/{COMPONENT_DOMAIN}")
