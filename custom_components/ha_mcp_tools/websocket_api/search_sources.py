@@ -112,10 +112,11 @@ def group_members(
 ) -> dict[str, list[str] | None]:
     """The members Core lists for each entity, None for no group.
 
-    Core's group helper holds the groups it has loaded. One it has not loaded,
-    such as a disabled one, keeps its members in its registry entry. A group
-    the helper does not hold lists them in its state under ``entity_id``, where
-    Core's ``get_entity_ids`` reads them; a scene lists its entities there too.
+    Core's group helper holds the groups it has loaded. One it has unloaded,
+    such as a group disabled since Home Assistant started, still has them in
+    its registry entry. A group the helper does not hold lists them in its state
+    under ``entity_id``, where Core's ``get_entity_ids`` reads them; a scene
+    lists its entities there too.
     """
     loaded = get_group_entities(hass)
     found: dict[str, list[str] | None] = {}

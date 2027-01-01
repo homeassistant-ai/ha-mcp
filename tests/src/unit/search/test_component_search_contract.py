@@ -559,7 +559,7 @@ async def test_a_loaded_groups_members_are_those_of_cores_group_helper(
     assert await _members_of(component_ws, "helper group") == ["light.one", "light.two"]
 
 
-async def test_a_disabled_groups_members_are_those_its_registry_entry_keeps(
+async def test_a_group_just_disabled_has_the_members_its_registry_entry_keeps(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
     entity_registry: er.EntityRegistry,
