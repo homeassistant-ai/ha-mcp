@@ -771,15 +771,13 @@ class TestSetEntityNegativeInputs:
                     or error["code"] == "COMPONENT_NOT_INSTALLED"
                 ), error
                 return
-            # Core leaves the key out while no room is mapped.
-            mapped = before["vacuum_segments"].get("areas", [])
             try:
                 await mcp.call_tool_success("ha_set_entity", write)
                 read = await mcp.call_tool_success("ha_get_entity", rooms)
                 assert read["vacuum_segments"]["areas"] == areas
             finally:
                 await mcp.call_tool_success(
-                    "ha_set_entity", {"entity_id": vacuum, "vacuum_areas": mapped}
+                    "ha_set_entity", {"entity_id": vacuum, "vacuum_areas": []}
                 )
 
     async def test_set_entity_invalid_assistant_rejected(self, mcp_client) -> None:

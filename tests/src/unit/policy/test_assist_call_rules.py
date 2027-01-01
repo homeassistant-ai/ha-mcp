@@ -231,6 +231,36 @@ async def test_a_blank_field_is_judged_as_home_assistant_reads_it(
 
 
 @pytest.mark.usefixtures("_assist")
+async def test_an_llm_api_tools_blank_argument_is_judged_as_sent(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Only Assist's own tools take a blank field as one not given."""
+    blank = {**LLM_CALL, "data": {"template": ""}}
+    on_blank = Rule(
+        tool_name=TOOL,
+        when=[Predicate(path="args.data.template", op="eq", value="")],
+    )
+    ran: list[dict[str, Any]] = []
+    queue = ApprovalQueue()
+    server = FastMCP("llm-blank-field-test")
+
+    @server.tool(name=TOOL, annotations={"readOnlyHint": False})
+    async def assist(tool: str, data: dict[str, Any], llm_api: str) -> dict[str, bool]:
+        ran.append(data)
+        return {"ran": True}
+
+    client = component_core_client
+    server.add_middleware(
+        gate(Policy(rules=[on_blank]), queue, get_client=lambda: client)
+    )
+    async with Client(server) as mcp:
+        await mcp.call_tool(TOOL, blank, raise_on_error=False)
+
+    assert ran == []
+    assert [entry.args for entry in queue.list_pending()] == [blank]
+
+
+@pytest.mark.usefixtures("_assist")
 async def test_a_whole_object_is_compared_with_its_blank_fields(
     component_core_client: HomeAssistantClient,
 ) -> None:

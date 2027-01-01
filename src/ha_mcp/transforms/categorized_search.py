@@ -314,10 +314,10 @@ def _admits(
     the exception: it is reachable from every proxy. The read proxy is the
     one hard boundary — it carries ``readOnlyHint`` — so of any write tool it
     admits only a call the read-only predicate approves. The write and delete
-    proxies both carry ``destructiveHint`` and run the whole tool: its delete actions are
-    not statically enumerable (``ha_manage_radio`` takes a free-form
-    ``command``, ``ha_manage_updates`` a free-form ``action``), so neither
-    proxy pretends to carve them out.
+    proxies both carry ``destructiveHint`` and run the whole tool: its delete
+    actions are not statically enumerable (``ha_manage_radio`` takes a
+    free-form ``command``, ``ha_manage_updates`` a free-form ``action``), so
+    neither proxy pretends to carve them out.
     """
     if category == "read":
         return name in transform._read_tools or (
