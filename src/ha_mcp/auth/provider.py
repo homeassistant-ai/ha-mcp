@@ -392,9 +392,10 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         blindly appending ours would produce an ambiguous double-``iss``
         response — and common parsers take the FIRST value, which is precisely
         the issuer mix-up RFC 9207 exists to prevent. Any pre-existing ``iss``
-        is dropped so the one this server stamps is authoritative.
+        is dropped so the one this server stamps is authoritative, and a client
+        of several authorization servers is not fed another one's code.
 
-        The rest stays as registered: ``urlunparse`` drops a hostless ``//``.
+        Nothing before the query changes: ``urlunparse`` drops a hostless ``//``.
         """
         rest, hash_mark, fragment = url.partition("#")
         base, _, query = rest.partition("?")
@@ -547,7 +548,12 @@ class HomeAssistantOAuthProvider(OAuthProvider):
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         """Retrieve client information by ID."""
-        return self.clients.get(client_id)
+        client = self.clients.get(client_id)
+        if client is None or not client.redirect_uris:
+            return client
+        # /authorize reads ``http://host`` as ``http://host/``, registration does not.
+        uris = [AnyUrl(str(uri)) for uri in client.redirect_uris]
+        return client.model_copy(update={"redirect_uris": uris})
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         """Register a new OAuth client."""
@@ -799,12 +805,6 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         # Clean up pending authorization
         del self.pending_authorizations[txn_id]
 
-        # Redirect back to client with auth code. RFC 9207: the authorization
-        # response carries the issuer that produced it, so a client registered
-        # with several authorization servers cannot be fed a code minted by a
-        # different one. _ensure_single_iss (rather than an ``iss=`` kwarg
-        # here) collapses any ``iss`` baked into the registered redirect URI: a
-        # double ``iss`` is ambiguous to strict clients.
         redirect_uri = self._ensure_single_iss(
             pending["redirect_uri"],
             code=auth_code_value,

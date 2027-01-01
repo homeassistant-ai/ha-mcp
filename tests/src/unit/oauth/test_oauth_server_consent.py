@@ -249,6 +249,18 @@ async def test_an_app_with_its_own_callback_scheme_can_sign_in(
     assert tokens["access_token"]
 
 
+async def test_a_client_whose_callback_has_no_path_can_sign_in(
+    oauth_client: httpx.AsyncClient,
+) -> None:
+    """``/authorize`` answered HTTP 400, "not registered", for the very callback
+    the client had registered."""
+    client = await connector(oauth_client, redirect_uris=["http://127.0.0.1:33418"])
+
+    tokens = await client.sign_in("llat")
+
+    assert tokens["access_token"]
+
+
 @pytest.mark.parametrize(
     "callback",
     ["com.example.app:///oauth/callback", "https://client.example/cb?keep="],

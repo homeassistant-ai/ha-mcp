@@ -571,8 +571,8 @@ class TestBuildConnectUrls:
     async def test_direct_access_line_brackets_an_ipv6_host(
         self, hass: HomeAssistant
     ) -> None:
-        """Without brackets the address runs into the port and no client can
-        use the URL."""
+        """Without brackets the address runs into the port, and clients such as
+        curl refuse the URL."""
         await set_internal_url(hass, "http://[fd00::1]:8123")
 
         urls = esetup.build_connect_urls(hass, _entry(hass))
