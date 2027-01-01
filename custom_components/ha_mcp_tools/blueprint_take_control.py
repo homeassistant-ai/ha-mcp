@@ -6,7 +6,10 @@ domain's ``async_validate_config_item``, which renders a blueprint item as
 Core's loader does: the blueprint with the item's inputs, under what the item
 sets itself. The rendering is that check's ``raw_config``, which this command
 answers. Core's ``blueprint/substitute`` takes only a path and inputs, and so
-leaves out what the item sets itself.
+leaves out what the item sets itself. Core's ``automation/config`` and
+``script/config`` send the same rendering for an item Core has loaded. This
+command renders the stored item itself, so one Core cannot render gets Core's
+refusal.
 """
 
 from __future__ import annotations

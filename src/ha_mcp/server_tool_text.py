@@ -232,7 +232,7 @@ LITE_DOCSTRINGS: dict[str, str] = {
         "`entity_id` and `config_hash` from "
         "ha_config_get_automation), or `take_control_of_blueprint` "
         "to convert a blueprint-backed automation into an editable "
-        "standalone one (the UI's Take control action). Omit "
+        "standalone one (like the UI's Take control). Omit "
         "`entity_id` to create a new automation. Reusing an entity_id targets "
         "the same automation. "
         "`enabled` turns it on or off and `run_actions` runs it now, with a "

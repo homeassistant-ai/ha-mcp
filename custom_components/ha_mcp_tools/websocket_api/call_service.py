@@ -359,8 +359,9 @@ def _members(hass: HomeAssistant, entity_id: str) -> set[str]:
             if entity is not None and entity.group is not None
             else get_entity_ids(hass, current)
         )
-        # Other entities keep a single id of their own under the same attribute.
-        new = set() if isinstance(listed, str) else {*listed} - members - {entity_id}
+        # Other entities keep a single value of their own under the same attribute.
+        several = isinstance(listed, (list, tuple, set, frozenset))
+        new = {*listed} - members - {entity_id} if several else set()
         members |= new
         unread.extend(new)
     return members
