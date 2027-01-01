@@ -477,6 +477,28 @@ class TestCodeModeBridges:
         assert "backup_read_only=true" in result["error"]
         sent.assert_no_command()
 
+    async def test_ws_send_refuses_a_script_step_with_a_templated_action_name(
+        self,
+        settings: Settings,
+        core_client: HomeAssistantClient,
+        sent: Spies,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Home Assistant resolves the name when the step runs, after the
+        controls looked at it, so a template could name a backup action."""
+        monkeypatch.setattr(settings, "backup_read_only", True)
+        frame = {
+            "type": "execute_script",
+            "sequence": [{"action": "{{ 'backup' ~ '.create' }}"}],
+        }
+
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await ws_send({frame!r})"
+        )
+
+        assert "literal action name" in result["error"]
+        sent.assert_no_command()
+
     @pytest.mark.parametrize(
         "endpoint",
         [
