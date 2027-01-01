@@ -681,9 +681,7 @@ async def test_a_number_under_a_lights_entity_id_stops_no_call(
     await hass.async_block_till_done()
     hass.states.async_set("light.a", "on", {"entity_id": 5})
 
-    seen = await _run(
-        component_ws, action="light.turn_off", target={"label_id": label}
-    )
+    seen = await _run(component_ws, action="light.turn_off", target={"label_id": label})
 
     assert seen["ok"] is True
     assert lights.targets() == ["light.a"]
