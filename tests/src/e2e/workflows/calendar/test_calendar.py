@@ -76,13 +76,8 @@ class TestCalendarEvents:
         if "can_update_events" in data:
             assert isinstance(data["can_update_events"], bool)
             assert isinstance(data["can_delete_events"], bool)
-        else:
-            # Core has its calendar tool from 2027.1, reached through the
-            # component: without either, the events come with the reason.
-            assert any(
-                "2027.1" in reason or "ha_mcp_tools" in reason
-                for reason in data["warnings"]
-            ), data["warnings"]
+        else:  # Core has the flags from 2027.1, through the component.
+            assert any("2027.1" in w or "ha_mcp_tools" in w for w in data["warnings"])
 
         logger.info(f"Retrieved {data['count']} event(s) from {calendar_entity}")
 
