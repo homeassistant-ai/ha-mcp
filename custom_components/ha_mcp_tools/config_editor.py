@@ -34,12 +34,13 @@ _PLATFORMS = {
     "script": "script",
     "scene": HOMEASSISTANT_DOMAIN,
 }
-_RELOAD_TIMEOUT_S = 10
+RELOAD_TIMEOUT_S = 10
 
 
 def _editor(hass: HomeAssistant, domain: str) -> Any:
-    """Core's editor of the domain. None on Core 2026.12, which has none: only
-    for the 2027.1 beta, remove once 2027.1 is released."""
+    """Core's editor of the domain. None on Core 2026.12, which has none: that
+    case (``editor: False`` in the answer) is only for the 2027.1 beta, remove
+    it once 2027.1 is released."""
     from homeassistant.components import automation, scene, script
 
     module = {"automation": automation, "script": script, "scene": scene}[domain]
@@ -67,9 +68,9 @@ async def _changed(editor: Any, key: str, version: str | None) -> bool:
 
 async def _reload_error(reload: asyncio.Task[None]) -> str | None:
     """Why the reload a save started did not load it; None once it has."""
-    done, _ = await asyncio.wait([reload], timeout=_RELOAD_TIMEOUT_S)
+    done, _ = await asyncio.wait([reload], timeout=RELOAD_TIMEOUT_S)
     if not done:
-        return f"not finished after {_RELOAD_TIMEOUT_S} seconds"
+        return f"not finished after {RELOAD_TIMEOUT_S} seconds"
     if (err := reload.exception()) is not None:
         _LOGGER.warning("The reload after a saved config failed", exc_info=err)
         return str(err) or type(err).__name__
@@ -108,6 +109,10 @@ async def _delete(editor: Any, msg: dict[str, Any]) -> dict[str, Any]:
     try:
         deleted = await editor.async_delete(key, expected_hash=version)
     except HomeAssistantError as err:
+        if version is not None and await _stored(editor, key) is None:
+            # Core refuses a version of an item it does not store (one defined
+            # in other YAML, say) as changed: answer as without a version.
+            return {"deleted": None}
         if await _changed(editor, key, version):
             return {"changed": str(err)}
         raise

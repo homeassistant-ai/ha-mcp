@@ -16,9 +16,9 @@ async def save_script(
     key: str,
     version: str | None,
 ) -> dict[str, Any]:
-    """Save ``config`` under ``key``, over ``version`` alone when one is given,
-    through Core's editor or else its REST API. ``script_id`` names a script
-    without an alias."""
+    """Save ``config`` under ``key`` through Core's editor, which saves over
+    ``version`` alone when one is given, or else through its REST API, which
+    compares nothing. ``script_id`` names a script without an alias."""
     config.setdefault("alias", script_id.removeprefix("script."))
     saved = await save_stored(client, "script", key, config, version)
     result: dict[str, Any] = {"script_id": key}

@@ -297,7 +297,8 @@ class ConfigScriptTools:
         """The stored body and storage key of a script about to be written.
 
         Raises ToolError when a bare ``script_id`` resolved to another script's
-        key, or when the stored version is not ``config_hash`` (conflict).
+        key, or when the stored version is not ``config_hash`` (conflict); a
+        ``set`` leaves that comparison to Core's editor where there is one.
         """
         stored, resolved_id = await self._read_script(script_id)
         actual_config = stored.config
@@ -1018,8 +1019,8 @@ class ConfigScriptTools:
         Deletes a script from Home Assistant's editable script storage
         (``scripts.yaml``, as the UI and ha_config_set_script write it); a
         script defined elsewhere in YAML is refused, naming its file.
-        ``deleted_config`` is the config that was stored (Home Assistant
-        2027.1, with the ha_mcp_tools component).
+        ``deleted_config`` is the config that was stored (from Home Assistant
+        2027.1 on, with the ha_mcp_tools component).
 
         WARNING: Deleting a script that is used by automations may cause those automations to fail.
         """

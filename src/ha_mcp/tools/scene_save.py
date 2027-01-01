@@ -52,9 +52,9 @@ async def save_scene(
     *,
     read_back: bool = False,
 ) -> tuple[dict[str, Any], bool]:
-    """Save ``config`` under ``key``, over ``version`` alone when one is given,
-    through Core's editor or else its REST API. ``scene_id`` names a scene
-    without a name.
+    """Save ``config`` under ``key`` through Core's editor, which saves over
+    ``version`` alone when one is given, or else through its REST API, which
+    compares nothing. ``scene_id`` names a scene without a name.
 
     Returns the result and whether to activate the scene: before the reload the
     save started, it would still set its previous states, so without that

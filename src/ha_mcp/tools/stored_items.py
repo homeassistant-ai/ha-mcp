@@ -6,7 +6,9 @@ starts. ``config_hash`` is then Core's ``config_version``. Core's REST config
 API, with this server's own hash, serves an installation without the component.
 
 Core 2026.12 has no config editor and takes the REST route with the component
-too. Only for the 2027.1 beta: remove once 2027.1 is released.
+too. That case (``editor: False`` in the component's answer) is only for the
+2027.1 beta: remove it once 2027.1 is released. The REST route itself stays, for
+installations without the component.
 """
 
 from __future__ import annotations
@@ -51,7 +53,9 @@ class StoredItem(NamedTuple):
 
 class SavedItem(NamedTuple):
     """What Core's editor stored. Without a ``reload_error`` the reload the save
-    started has ended, so the item's entity is the one it describes."""
+    started has ended, so the item's entity is the one it describes.
+    ``entity_id`` is None while Core has no entity for the item, ``version`` when
+    the item was gone again after the save."""
 
     version: str | None
     reload_error: HomeAssistantError | None
@@ -83,16 +87,22 @@ async def read_stored(client: Any, domain: str, key: str) -> StoredItem | None:
     stored = reply["stored"]
     if stored is None:
         return None
-    return StoredItem(stored["config"], stored["config_version"], True)
+    return StoredItem(stored["config"], stored["config_version"], core_compares=True)
 
 
-def _raise_changed(domain: str, key: str, message: str) -> NoReturn:
+def _raise_changed(domain: str, key: str, message: str, action: str) -> NoReturn:
     """The item is no longer at the version the caller read."""
+    read = f"Read it again with ha_config_get_{domain}"
+    then = (
+        "delete it with that config_hash if it should still go"
+        if action == "delete"
+        else "apply your change to that config and pass its config_hash"
+    )
     raise_tool_error(
         create_error_response(
             ErrorCode.SERVICE_CALL_FAILED,
             message,
-            suggestions=[f"ha_config_get_{domain} returns the new config_hash"],
+            suggestions=[f"{read}, then {then}"],
             context={f"{domain}_id": key},
         )
     )
@@ -112,7 +122,7 @@ async def _edit(
     if reply is None or not reply["editor"]:
         return None
     if "changed" in reply:
-        _raise_changed(domain, key, reply["changed"])
+        _raise_changed(domain, key, reply["changed"], fields["action"])
     return reply
 
 
@@ -140,9 +150,10 @@ async def delete_stored(
     client: Any, domain: str, key: str, version: str | None
 ) -> dict[str, Any] | None:
     """Delete the item through Core's editor, only at ``version`` when one is
-    given, and return its config; a 404 when there is no item. None when there
-    is no editor: nothing was deleted, and ``version`` is the caller's to
-    compare."""
+    given, and return its config; a 404 when nothing is stored under ``key``,
+    with or without a version. None when there is no editor: nothing was
+    deleted, and ``version`` is the caller's to compare. Without the component
+    nothing can compare a ``version``, and the delete is refused."""
     reply = await _edit(client, domain, key, version, action="delete")
     if reply is not None:
         deleted: dict[str, Any] | None = reply["deleted"]

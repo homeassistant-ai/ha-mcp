@@ -1041,7 +1041,8 @@ class AutomationConfigTools:
         )
         config_id = str(result["unique_id"])
 
-        # A create already polled for the entity inside the upsert; with wait=True
+        # A create already looked for the entity inside the save (after the
+        # reload Core's editor started, or by polling over REST); with wait=True
         # or a category the resolver below polls. Either way, apply_runtime_state
         # must not start a further poll of its own.
         entity_already_polled = (
@@ -1100,8 +1101,9 @@ class AutomationConfigTools:
     ) -> tuple[_Target, StoredItem | None]:
         """Read a write's target: what is stored, or None for an unused config id.
 
-        The hash check, or the requirement of one before replacing, runs on the
-        stored body. A hash naming nothing stored is RESOURCE_NOT_FOUND, an
+        The hash check runs on the stored body, unless Core's editor compares
+        the hash as it saves; so does the requirement of a hash before
+        replacing. A hash naming nothing stored is RESOURCE_NOT_FOUND, an
         entity_id with no stored body CONFIG_NOT_FOUND: only an unused config id
         creates.
         """
@@ -1283,7 +1285,7 @@ class AutomationConfigTools:
 
         A disabled automation is removed too. The returned `automation_id` is
         the resolved entity_id, falling back to the input; `deleted_config` is
-        the config that was stored (Home Assistant 2027.1, with the
+        the config that was stored (from Home Assistant 2027.1 on, with the
         ha_mcp_tools component).
 
         EXAMPLES:

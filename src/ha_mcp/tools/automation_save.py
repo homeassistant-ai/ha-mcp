@@ -65,8 +65,9 @@ async def save_automation(
     enabled: bool | None,
     run_actions: bool,
 ) -> tuple[dict[str, Any], bool]:
-    """Save ``config`` under ``config_id`` (a generated one without it), over
-    ``version`` alone when one is given.
+    """Save ``config`` under ``config_id`` (a generated one without it). Core's
+    editor saves over ``version`` alone when one is given; its REST API
+    compares nothing.
 
     A config Core refuses is VALIDATION_FAILED with Core's text. Returns the
     result, with ``operation`` and ``config_hash``, and whether ``run_actions``

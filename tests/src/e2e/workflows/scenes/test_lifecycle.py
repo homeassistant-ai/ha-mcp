@@ -196,7 +196,17 @@ class TestSceneLifecycle:
         )
         assert "light.kitchen_lights" not in get_data_4["config"].get("entities", {})
 
-        # 4. Delete
+        # 4. Delete. One that names the replaced version deletes nothing: refused
+        # as changed, or, without the component, as a check it cannot make.
+        refused = await mcp.call_tool_failure(
+            "ha_config_remove_scene",
+            {"scene_id": scene_id, "config_hash": get_data_3["config_hash"]},
+        )
+        assert (
+            "Read it again" in refused["error"]["message"]
+            or "modified since last read" in refused["error"]["message"]
+            or refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+        ), refused
         await MCPAssertions(mcp_client).call_tool_success(
             "ha_get_state", {"entity_id": "scene.e2e_basic"}
         )

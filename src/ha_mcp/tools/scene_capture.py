@@ -110,9 +110,9 @@ async def read_captures(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[str]]]:
     """The current states of ``entity_ids`` and of the devices' entities, keyed
     by Core's entity_id, as the scene editor stores them: a state with all its
-    attributes. A device entity without a state is skipped; the second value maps each device to the entity_ids captured from it. An
-    unknown device and a picked entity without a state are added to
-    ``problems``."""
+    attributes. A device entity without a state is skipped; the second value
+    maps each device to the entity_ids captured from it. An unknown device and
+    a picked entity without a state are added to ``problems``."""
     devices = await _device_members(client, device_ids, problems)
     member_ids = [e for members in devices.values() for e in members]
     states = await _read_states(client, list(dict.fromkeys([*entity_ids, *member_ids])))

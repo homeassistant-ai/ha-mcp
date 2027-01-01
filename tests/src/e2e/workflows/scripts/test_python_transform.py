@@ -441,3 +441,18 @@ async def test_full_config_update_with_stale_hash(mcp_client, ha_client):
         "ha_config_get_script", {"script_id": "test_full_stale"}
     )
     assert kept["config"]["alias"] == "Modified"
+
+    # A delete that names the old version deletes nothing either: refused as
+    # changed, or, without the component, as a check it cannot make.
+    refused = await mcp.call_tool_failure(
+        "ha_config_remove_script",
+        {"script_id": "test_full_stale", "config_hash": old_hash},
+    )
+    assert (
+        "Read it again" in refused["error"]["message"]
+        or "modified since last read" in refused["error"]["message"]
+        or refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
+    ), refused
+    await mcp.call_tool_success(
+        "ha_config_get_script", {"script_id": "test_full_stale"}
+    )

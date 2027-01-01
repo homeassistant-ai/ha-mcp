@@ -7,18 +7,24 @@ drop ``since_2027_1`` once 2027.1 is released.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant import config as conf_util
 from homeassistant.components import automation, scene, script
 from homeassistant.core import HomeAssistant
+from homeassistant.setup import async_setup_component
 from homeassistant.util.yaml import load_yaml
+from pytest_homeassistant.common import async_capture_events
 
+from custom_components.ha_mcp_tools import config_editor
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import entity_registration
@@ -205,7 +211,7 @@ async def test_a_delete_with_a_hash_deletes_only_that_version(
         assert (await call)["success"] is True
         assert await item.stored_name() is None
     else:
-        assert "config_hash" in str((await _refused(call))["error"])
+        assert (await _refused(call))["error"]["code"] == "SERVICE_CALL_FAILED"
         assert await item.stored_name() == "Theirs"
 
 
@@ -323,28 +329,105 @@ async def test_without_the_component_a_delete_with_a_hash_deletes_nothing(
     assert again["config_hash"] == current["config_hash"]
 
 
+@contextmanager
+def _slow_config_read() -> Iterator[None]:
+    """Reading the configuration takes longer than the tool's next request, as
+    on a real install; in-process a reload would end before it."""
+    read = conf_util.async_hass_config_yaml
+
+    async def slow_read(hass: HomeAssistant) -> dict[str, Any]:
+        await asyncio.sleep(0.3)
+        return await read(hass)
+
+    with patch.object(conf_util, "async_hass_config_yaml", slow_read):
+        yield
+
+
 @since_2027_1
 @pytest.mark.parametrize("item", ["automation", "scene"], indirect=True)
-async def test_a_write_that_acts_on_its_entity_sends_no_second_reload(
-    item: _Item, component_core_client: HomeAssistantClient
+@pytest.mark.parametrize("outlasts_the_wait", [False, True])
+async def test_a_write_that_acts_on_its_entity_acts_on_what_it_wrote(
+    item: _Item,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    outlasts_the_wait: bool,
 ) -> None:
-    """Core's editor hands back the reload the save started, so the tool needs
-    no reload of its own before it acts on the new entity."""
-    act = {"activate": True} if item.domain == "scene" else {"enabled": False}
+    """Core's editor hands back the reload the save started: the tool waits for
+    that one and sends none of its own. Behind a reload that outlasts the wait
+    it queues one, so either way the new actions run, or the new states are set,
+    not those the write replaced."""
+    hass = item.hass
+    helper = {"input_boolean": {"tv": {}}}
+    assert await async_setup_component(hass, "input_boolean", helper)
+    ran = async_capture_events(hass, "evening_ran")
+    edit: dict[str, Any] = (
+        {"actions": [{"event": "evening_ran"}]}
+        if item.domain == "automation"
+        else {"entities": {"input_boolean.tv": "on"}}
+    )
+    act = "run_actions" if item.domain == "automation" else "activate"
+    if outlasts_the_wait:
+        monkeypatch.setattr(config_editor, "RELOAD_TIMEOUT_S", 0)
     current = await item.get(_KEY)
 
-    with patch.object(
-        component_core_client, "call_service", wraps=component_core_client.call_service
-    ) as sent:
+    with (
+        _slow_config_read(),
+        patch.object(
+            component_core_client,
+            "call_service",
+            wraps=component_core_client.call_service,
+        ) as sent,
+    ):
         await item.set(
-            config=item.body("Evening"),
+            config={**item.body("Evening"), **edit},
             config_hash=current["config_hash"],
-            **act,
+            **{act: True},
             **_named(item),
         )
+    await hass.async_block_till_done()
 
-    assert "reload" not in [call.args[1] for call in sent.await_args_list]
+    reloads = [call for call in sent.await_args_list if call.args[1] == "reload"]
+    assert len(reloads) == outlasts_the_wait
     if item.domain == "automation":
-        state = item.hass.states.get("automation.morning")
-        assert state is not None
-        assert (state.name, state.state) == ("Evening", "off")
+        assert len(ran) == 1
+    else:
+        tv = hass.states.get("input_boolean.tv")
+        assert tv is not None
+        assert tv.state == "on"
+
+
+@since_2027_1
+@pytest.mark.parametrize("item", ["script"], indirect=True)
+async def test_a_save_whose_reload_is_still_running_is_saved_with_a_warning(
+    item: _Item, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The write landed: an error would have the caller send it again."""
+    monkeypatch.setattr(config_editor, "RELOAD_TIMEOUT_S", 0)
+    current = await item.get(_KEY)
+
+    with _slow_config_read():
+        result = await item.set(
+            config=item.body("Evening"),
+            config_hash=current["config_hash"],
+            **_named(item),
+        )
+    await item.hass.async_block_till_done()
+
+    assert result["success"] is True
+    assert result["warnings"]
+    assert await item.stored_name() == "Evening"
+
+
+@since_2027_1
+@pytest.mark.parametrize("item", ["automation"], indirect=True)
+async def test_a_new_automation_home_assistant_could_not_load_is_named_by_its_id(
+    item: _Item,
+) -> None:
+    """It has no entity to name it by, and the caller has to reach it again."""
+    await _break_another_file(item)
+
+    result = await item.set(config=item.body("Evening"))
+
+    assert result["entity_not_verified"] is True
+    assert result["automation_id"] == result["unique_id"]
+    assert "missing.yaml" in " ".join(result["warnings"])

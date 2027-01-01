@@ -280,7 +280,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         """The stored body and storage key of a scene about to be written.
 
         Raises ``ToolError`` when a bare ``scene_id`` resolved to another scene's
-        key, or when the stored version is not ``config_hash`` (conflict).
+        key, or when the stored version is not ``config_hash`` (conflict); a
+        ``set`` leaves that comparison to Core's editor where there is one.
         """
         stored, resolution = await self._read_scene(scene_id)
         actual_config, current_hash = stored.config, stored.version
@@ -810,7 +811,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         # ``resolved_id`` directly (not the caller-input ``scene_id``)
         # so the outer field always matches the storage key carried
         # in ``result``. ``result["scene_id"]`` is also the storage
-        # key from rest_client; the kwarg-after-spread order means
+        # key the save wrote; the kwarg-after-spread order means
         # the explicit assignment wins on key-collision regardless.
         response: dict[str, Any] = {
             "success": True,
@@ -851,9 +852,10 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         )
         problems: list[dict[str, Any]] = []
         id_unchecked = False
-        # A supplied ``config_hash`` is verified; ``_fetch_and_verify_hash``
-        # raises ToolError on a mismatch, and its verified read supplies
-        # ``resolved_id``, so the upsert and response use the storage key.
+        # A supplied ``config_hash`` is verified: by Core's editor as it saves,
+        # where there is one, else by ``_fetch_and_verify_hash``, which raises
+        # ToolError on a mismatch. Its read supplies ``resolved_id``, so the
+        # save and the response use the storage key.
         #
         # Path branching: the hash arm's inner fetch reads the config
         # first, so a non-storage scene (Hue/vendor, raw-YAML) surfaces
@@ -949,8 +951,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
 
         # Issue #1168 R3 blocker 6: build response from ``resolved_id``
         # so the outer ``scene_id`` always matches the storage key.
-        # ``result["scene_id"]`` is also the storage key (from
-        # rest_client); explicit assignment after the spread guards
+        # ``result["scene_id"]`` is also the storage key (the one the
+        # save wrote); explicit assignment after the spread guards
         # against any future result-shape drift.
         response = {
             "success": True,
@@ -1006,7 +1008,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         ha_config_set_scene write them) or one made by ``scene.create``
         (through Core's ``scene.delete``); a scene defined elsewhere in YAML or
         by an integration is CONFIG_NOT_FOUND. ``deleted_config`` is the config
-        that was stored (Home Assistant 2027.1, with the ha_mcp_tools component).
+        that was stored (from Home Assistant 2027.1 on, with the ha_mcp_tools
+        component).
 
         The scene is deleted even when automations or scripts reference it;
         they are listed in ``referenced_by``. Without the
@@ -1139,7 +1142,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             try:
                 return await self._delete_stored_scene(scene_id, target, config_hash)
             except SceneStorageConfigNotFoundError as e:
-                if not scene_id.startswith("scene."):
+                # A version names a stored scene: scene.delete compares none.
+                if config_hash is not None or not scene_id.startswith("scene."):
                     raise
                 platform, disabled = e.platform, e.disabled
         try:
