@@ -265,7 +265,7 @@ class CalendarTools:
         ] = None,
         max_results: Annotated[
             int,
-            Field(description="Maximum number of events to return", default=20),
+            Field(description="Maximum number of events to return", default=20, ge=0),
         ] = 20,
     ) -> dict[str, Any]:
         """Get calendar events from a calendar entity within a time range.

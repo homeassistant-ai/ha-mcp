@@ -241,6 +241,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             int | None,
             Field(
                 default=None,
+                ge=0,
                 description=(
                     "When `group_by_domain=True`, cap entity-registry results "
                     "per domain to this number. Ignored otherwise."
@@ -628,6 +629,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             int | None,
             Field(
                 default=None,
+                ge=0,
                 description="Override default entity cap per domain (minimal=10, standard/full=unlimited). 0 = no limit on entities or states. Also caps each home_summaries entry's entity_ids; its count stays complete.",
             ),
         ] = None,
