@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from .core_reads import CoreCall, ask_core_tools
+from .response_helpers import warn_ignored
 
 # Core's tool for each section.
 _SECTIONS = {
@@ -31,6 +32,8 @@ async def add_core_tool_sections(
         for section, tool in _SECTIONS.items()
         if section in includes
     }
+    if page and not calls:
+        warn_ignored(result, ["discovery_offset"], "include names no section it pages")
     for section, answer in (await ask_core_tools(client, calls)).items():
         failed = {"error": answer.problem}
         result[section] = failed if answer.data is None else answer.data

@@ -329,19 +329,18 @@ class CallAssistTools:
         type is exposed to Assist.
 
         With llm_api it reaches the tools an LLM API hands a conversation
-        agent, with no agent set up: Core's Assist and Home Assistant APIs, an
-        integration's own (KNX's, or a custom integration's such as Spook's)
-        and those of MCP servers added to Home Assistant. Read the API's
-        api_prompt before its first call; the tool runs as this server's Home
-        Assistant user and its result comes back whole.
+        agent, with no agent set up, such as KNX's, a custom integration's
+        (Spook's) and those of MCP servers added to Home Assistant. Read the
+        API's api_prompt before its first call; the tool runs as this server's
+        Home Assistant user and its result comes back whole.
         ha_list_services(catalog="llm_tools") searches the tools of every API.
 
         Caveats: without 'name', 'area' or 'floor' a call can act on every
         exposed entity of the tool's device type, or of the given 'domain', and
         Home Assistant takes a blank field as one not given. In Read Only
         Mode only the LLM API tools Home Assistant annotates read_only are
-        called. Tools that manage users, sessions or tokens are refused. Needs the ha_mcp_tools
-        component.
+        called. Tools that manage users, sessions or tokens are refused. Needs
+        the ha_mcp_tools component.
 
         Examples:
         - ha_call_assist()

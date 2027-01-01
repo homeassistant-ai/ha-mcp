@@ -174,8 +174,9 @@ STRICT_BPS_GATED_TOOLS: dict[str, str] = {
 
 
 def _reaches_gated_actions(name: str, args: dict[str, Any]) -> bool:
-    """Whether the call can do what the gate covers. Without ``llm_api``,
-    ha_call_assist only controls devices."""
+    """Whether the call is one the gate covers. Without ``llm_api``,
+    ha_call_assist only controls devices; with it every call counts, also one
+    that only describes an API or a tool."""
     return name != "ha_call_assist" or args.get("llm_api") is not None
 
 

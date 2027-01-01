@@ -85,6 +85,32 @@ async def test_the_rooms_and_the_areas_set_for_them_are_read_back(
 
 
 @since_2027_1
+async def test_an_empty_list_clears_the_mapping(
+    tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
+) -> None:
+    areas = [{"area_id": kitchen, "segment_ids": ["1"]}]
+    await tools.ha_set_entity(entity_id=vacuum, vacuum_areas=areas)
+
+    await tools.ha_set_entity(entity_id=vacuum, vacuum_areas=[])
+
+    assert _mapping(entity_registry, vacuum) == {}
+
+
+async def test_a_mapping_for_a_list_of_entities_is_refused(
+    tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
+) -> None:
+    """A bulk update would drop it silently."""
+    with pytest.raises(ToolError) as exc:
+        await tools.ha_set_entity(
+            [vacuum, "vacuum.other"],
+            vacuum_areas=[{"area_id": kitchen, "segment_ids": ["1"]}],
+        )
+
+    assert "vacuum_areas" in error_of(exc)["message"]
+    assert _mapping(entity_registry, vacuum) is None
+
+
+@since_2027_1
 async def test_a_room_the_vacuum_does_not_have_changes_nothing(
     tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
 ) -> None:

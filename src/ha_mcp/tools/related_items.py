@@ -19,7 +19,8 @@ RelatedType = Annotated[
             "'all', or one type such as 'automation', 'script', 'scene' or "
             "'group'. Home Assistant does not search dashboards, nor automations "
             "disabled in the entity registry, so an empty answer does not prove "
-            "that nothing uses it. Config entry IDs are in its short form."
+            "that nothing uses it. A config entry is named by Home Assistant's "
+            "short ID for it, '<domain>:<end of its entry_id>'."
         ),
         default=None,
     ),

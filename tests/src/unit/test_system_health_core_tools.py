@@ -43,7 +43,13 @@ async def test_the_web_server_and_its_webhooks_are_read_without_the_secret_ids(
     webhook.async_register(hass, "made_up", OTHER_ID, OTHER_ID, _unused)
 
     result = await health.ha_get_system_health(
-        include=["http_config", "ip_bans", "webhooks", "network_adapters"]
+        include=[
+            "dhcp_devices",
+            "http_config",
+            "ip_bans",
+            "webhooks",
+            "network_adapters",
+        ]
     )
 
     assert [hook["name"] for hook in result["webhooks"]["webhooks"]] == [
@@ -54,6 +60,8 @@ async def test_the_web_server_and_its_webhooks_are_read_without_the_secret_ids(
     assert "stable" in result["http_config"]
     assert "bans" in result["ip_bans"]
     assert result["network_adapters"]["adapters"]
+    # One section Core cannot answer leaves the others theirs.
+    assert result["dhcp_devices"] == {"error": "The dhcp integration is not loaded"}
 
 
 @since_2027_1
@@ -87,6 +95,14 @@ async def test_a_section_whose_integration_is_not_loaded_says_so_beside_the_rest
 
     assert result["dhcp_devices"] == {"error": "The dhcp integration is not loaded"}
     assert result["config_flows"] == {"flows": [], "count": 0}
+
+
+async def test_an_offset_with_no_section_to_page_is_not_ignored_silently(
+    health: SystemTools,
+) -> None:
+    result = await health.ha_get_system_health(discovery_offset=50)
+
+    assert "discovery_offset ignored" in result["warnings"][0]
 
 
 @before_2027_1

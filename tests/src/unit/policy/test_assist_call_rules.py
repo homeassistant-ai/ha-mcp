@@ -133,17 +133,59 @@ def test_an_approval_of_device_control_does_not_cover_the_llm_apis() -> None:
         LLM_CALL, Predicate(path="args.tool", op="eq", value=LLM_CALL["tool"])
     )
     assert _approved(LLM_CALL, this_api)
+    assert _approved(LLM_CALL, Predicate(path="args", op="eq", value=LLM_CALL))
+    # Every call has arguments, so this reads none of them.
+    assert not _approved(LLM_CALL, Predicate(path="args", op="exists"))
 
 
 def test_a_gate_on_the_tool_that_made_these_calls_still_holds_them() -> None:
     former = "ha_manage_pipeline"
     action = Predicate(path="args.command", op="eq", value=LLM_CALL["tool"])
     other = Predicate(path="args.command", op="eq", value="cloud/status")
+    as_it_took_them = {
+        "llm_api": LLM_CALL["llm_api"],
+        "command": LLM_CALL["tool"],
+        "data": LLM_CALL["data"],
+    }
+    whole = Predicate(path="args", op="eq", value=as_it_took_them)
     assert _gated(LLM_CALL, tool=former)
     assert _gated(LLM_CALL, action, tool=former)
+    assert _gated(LLM_CALL, whole, tool=former)
     assert not _gated(LLM_CALL, other, tool=former)
     assert not _gated(_unlock(name=LOCK), tool=former)
     assert not _allows(LLM_CALL, "allow", former)
+
+
+async def test_a_gate_on_the_former_tools_llm_api_holds_only_those_calls() -> None:
+    """A rule written while ha_manage_pipeline took ``llm_api`` holds the LLM
+    API calls ha_call_assist makes now, and no pipeline command."""
+    ran: list[str] = []
+    queue = ApprovalQueue()
+    server = FastMCP("former-llm-tool-test")
+
+    @server.tool(name="ha_manage_pipeline", annotations={"readOnlyHint": False})
+    async def pipeline(command: str | None = None) -> dict[str, bool]:
+        ran.append("ha_manage_pipeline")
+        return {"ran": True}
+
+    @server.tool(name=TOOL, annotations={"readOnlyHint": False})
+    async def assist(tool: str, data: dict[str, Any], llm_api: str) -> dict[str, bool]:
+        ran.append(TOOL)
+        return {"ran": True}
+
+    on_the_api = Rule(
+        tool_name="ha_manage_pipeline",
+        when=[Predicate(path="args.llm_api", op="eq", value=LLM_CALL["llm_api"])],
+    )
+    server.add_middleware(gate(Policy(rules=[on_the_api]), queue))
+    async with Client(server) as mcp:
+        await mcp.call_tool(TOOL, LLM_CALL, raise_on_error=False)
+        await mcp.call_tool(
+            "ha_manage_pipeline", {"command": "cloud/status"}, raise_on_error=False
+        )
+
+    assert ran == ["ha_manage_pipeline"]
+    assert [entry.args for entry in queue.list_pending()] == [LLM_CALL]
 
 
 async def _run_under(

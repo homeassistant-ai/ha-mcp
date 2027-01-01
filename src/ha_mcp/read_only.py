@@ -26,7 +26,10 @@ The exempt tools are the mixed read/write tools whose read surface has
 no pure-read duplicate elsewhere in the catalog — disabling them
 outright would make that data unreachable in read-only mode. Each entry
 carries an argument-level predicate that decides, per invocation,
-whether the call is a read (allowed) or a write (blocked).
+whether the call is a read (allowed) or a write (blocked). One call it
+cannot judge from its arguments: an LLM API tool of ha_call_assist, which
+it lets through and the component refuses unless Home Assistant annotates
+the tool as read-only.
 """
 
 from __future__ import annotations
@@ -396,8 +399,9 @@ WS_READS = RADIO_READS | PIPELINE_READS
 
 # Mixed read/write tools whose read surface has no pure-read duplicate
 # (verified per tool: ha_get_app cannot proxy-read addon-internal
-# APIs; energy prefs, assist pipelines and Core's LLM APIs are reachable only
-# through these tools; edit-backup listing exists nowhere else; the saved-tools
+# APIs; energy prefs and assist pipelines are reachable only through these
+# tools, and so is calling a tool of Core's LLM APIs, which ha_list_services
+# only lists; edit-backup listing exists nowhere else; the saved-tools
 # cache is only listable here; most of ha_manage_radio's reads (RADIO_READS)
 # have no pure-read duplicate elsewhere, while its node and network status
 # reads overlap ha_get_device / ha_get_system_health but stay reachable here

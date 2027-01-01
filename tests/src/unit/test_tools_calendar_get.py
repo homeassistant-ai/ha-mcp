@@ -95,13 +95,13 @@ async def test_the_answer_says_which_edits_the_calendar_takes(
 
 
 @since_2027_1
-async def test_a_window_core_cuts_short_is_read_on_from_its_last_event(
+async def test_a_window_core_cuts_short_says_so_and_a_shorter_one_is_whole(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
     hass_ws_client: WebSocketGenerator,
 ) -> None:
     """Core's tool returns only part of a window with many events and says so;
-    a call that starts at the last event returned reaches the later ones."""
+    a shorter window comes back whole, without the mark."""
     await set_up_core_apis(hass)
     await local_calendar(hass, "Test")
     now = dt_util.now()
@@ -111,13 +111,18 @@ async def test_a_window_core_cuts_short_is_read_on_from_its_last_event(
     read = CalendarTools(component_core_client).ha_config_get_calendar_events
     end = (now + dt.timedelta(days=200)).isoformat()
 
+    sooner = (now + dt.timedelta(days=30)).isoformat()
+
     cut = await read("calendar.test", start=now.isoformat(), end=end, max_results=500)
-    last = cut["events"][-1]["start"]
-    rest = await read("calendar.test", start=last, end=end, max_results=500)
+    whole = await read(
+        "calendar.test", start=now.isoformat(), end=sooner, max_results=500
+    )
 
     assert cut["truncated"] is True
     assert len(cut["events"]) < 200
-    assert rest["events"][-1]["start"] > last
+    assert "truncated" not in whole
+    assert whole["events"]
+    assert whole["events"] == cut["events"][: len(whole["events"])]
 
 
 @since_2027_1

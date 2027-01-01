@@ -25,7 +25,8 @@ VacuumAreas = Annotated[
             "Vacuums only: the segments (rooms) that belong to each area, as "
             '[{"area_id": "kitchen", "segment_ids": ["3"]}]. Replaces the whole '
             "mapping, so also give the areas that stay the same; "
-            "ha_get_entity(include=['vacuum_segments']) reads both."
+            "ha_get_entity(include=['vacuum_segments']) reads both. Needs Home "
+            "Assistant 2027.1 and the ha_mcp_tools component."
         ),
         default=None,
     ),

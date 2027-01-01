@@ -53,8 +53,9 @@ class CoreParts(NamedTuple):
 
     @property
     def asked(self) -> list[str]:
-        """The names of the parameters given."""
-        return [name for name, value in self._asdict().items() if value]
+        """The names of the parameters given; Core judges any related_type."""
+        given = self._asdict() | {"related_type": self.related_type is not None}
+        return [name for name, value in given.items() if value]
 
     def calls(self, entity_id: str) -> dict[str, CoreCall]:
         calls: dict[str, CoreCall] = {
@@ -107,6 +108,8 @@ async def with_core_parts(
         if answer.data is None
     ]
     if refused and len(problems) == len(answers):
+        if not problems:
+            raise refused
         body = structured_error_body(refused) or {}
         raise tool_error_from_response({**body, "warnings": problems})
     response |= {key: a.data for key, a in answers.items() if a.data is not None}

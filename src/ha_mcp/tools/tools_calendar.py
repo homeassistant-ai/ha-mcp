@@ -47,6 +47,12 @@ _FIND_CALENDARS_HINT = (
     "calendar entities"
 )
 
+# Core's tool words its refusals itself; only a calendar it does not find
+# leaves a next step open.
+_NOT_FOUND_HINT = (
+    "For a calendar that was not found, ha_search(query='calendar', "
+    "domain_filter='calendar') finds the calendar entities"
+)
 _CORE_TOOL = "calendar__list_events"
 _WRITE_FLAGS = "can_update_events, can_delete_events"
 
@@ -271,9 +277,8 @@ class CalendarTools:
         Home Assistant's own calendar tool, and can_update_events and
         can_delete_events tell whether the calendar takes those edits. That tool
         returns only part of a window with many events and then sets truncated
-        (total_available counts what it returned): call again with start at
-        the last event's start. To find calendar entities, use
-        ha_search(domain_filter='calendar').
+        (total_available counts what it returned): ask for a shorter window. To
+        find calendar entities, use ha_search(domain_filter='calendar').
 
         EXAMPLES:
         - Next week (defaults): ha_config_get_calendar_events("calendar.family")
@@ -310,7 +315,7 @@ class CalendarTools:
                         ErrorCode.SERVICE_CALL_FAILED,
                         listed.problem,
                         context=window,
-                        suggestions=[_FIND_CALENDARS_HINT],
+                        suggestions=[_NOT_FOUND_HINT],
                     )
                 )
             else:

@@ -39,16 +39,21 @@ def is_llm_call(name: str, args: dict[str, Any]) -> bool:
 
 def as_former_call(args: dict[str, Any]) -> dict[str, Any]:
     """An LLM API call as ``FORMER_LLM_TOOL`` took it."""
-    return {**args, "command": args.get("tool")}
+    rest = {key: value for key, value in args.items() if key != "tool"}
+    return {**rest, "command": args.get("tool")}
 
 
 def covers_llm_calls(rule: Rule) -> bool:
     """Whether an allow rule may approve an LLM API call: one on ha_call_assist
-    has to read ``llm_api``, or it was written for device control only."""
+    has to read ``llm_api``, or it was written for device control only. A rule
+    on the whole of ``args`` reads it when it gives the arguments to equal."""
     if rule.tool_name != ASSIST_TOOL:
         return True
-    paths = (predicate.path.removeprefix("args.") for predicate in rule.when)
-    return any(path in ("args", "llm_api") for path in paths)
+    return any(
+        (path := predicate.path.removeprefix("args.")) == "llm_api"
+        or (path == "args" and predicate.op in ("eq", "in"))
+        for predicate in rule.when
+    )
 
 
 def _named_entity(args: dict[str, Any]) -> str | None:
@@ -64,8 +69,10 @@ def _named_entity(args: dict[str, Any]) -> str | None:
 
 
 def reaches_unseen(args: dict[str, Any]) -> bool:
-    """Whether the call acts on entities it does not name by ID, as far as
-    Assist's matching decides it."""
+    """Whether Assist's matching decides which entities the call acts on. Never
+    for an LLM API call: what such a tool acts on is not read from its
+    arguments, so its approval is for that tool with those arguments, as it
+    was on ``FORMER_LLM_TOOL``."""
     if is_llm_call(ASSIST_TOOL, args):
         return False
     return bool(args.get("tool")) and _named_entity(args) is None

@@ -262,10 +262,10 @@ class OverviewMixin(SearchToolsBase):
         With the component they are Core's own ``repairs__get_issues`` answer,
         whole: Core leaves the dismissed ("ignored") ones out unless asked for
         and translates each title and description; each also gets the ``data``
-        the Repairs page reads, a statistics repair's issue type and units among
-        it. Without it, a frozen route,
-        they are Core's ``repairs/list_issues`` rows without the texts and a
-        warning says so; the dismissed ones are left out unless asked for, as
+        the Repairs page reads, among it a statistics repair's issue type and,
+        for a changed unit, both units. Without it, a frozen route, they are
+        Core's ``repairs/list_issues`` rows without the texts and a warning
+        says so; the dismissed ones are left out unless asked for, as
         on the Repairs page, and ``dismissed_repair_count`` counts them. A
         failed ``core_repairs`` call is the tool's error instead, as for the
         whole overview, so it stays outside the error handling.

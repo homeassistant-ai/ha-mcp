@@ -38,14 +38,17 @@ def core_answer(tool: str, reply: dict[str, Any]) -> CoreAnswer:
         if missing["loaded"]:
             # Only for 2026.12: remove once 2027.1 is released.
             needs = f"{tool} needs Home Assistant 2027.1 or newer"
-            return CoreAnswer(None, needs, True)
+            return CoreAnswer(None, needs, unavailable=True)
         integration = missing["integration"]
-        return CoreAnswer(None, f"The {integration} integration is not loaded", True)
+        not_loaded = f"The {integration} integration is not loaded"
+        return CoreAnswer(None, not_loaded, unavailable=True)
     error = reply["error"]
     return CoreAnswer(None, str(error.get("error_text") or error.get("error")))
 
 
-async def ask_core_tools(client: Any, calls: dict[str, CoreCall]) -> dict[str, Any]:
+async def ask_core_tools(
+    client: Any, calls: dict[str, CoreCall]
+) -> dict[str, CoreAnswer]:
     """The :class:`CoreAnswer` to each call, by the key it is given under."""
     if not calls:
         return {}
@@ -56,7 +59,7 @@ async def ask_core_tools(client: Any, calls: dict[str, CoreCall]) -> dict[str, A
         caps = await get_component_caps(client)
         without = f"{', '.join(calls)} could not be read"
         problem = component_unusable_warning(caps, without)
-        return dict.fromkeys(calls, CoreAnswer(None, problem, True))
+        return dict.fromkeys(calls, CoreAnswer(None, problem, unavailable=True))
     return {
         key: core_answer(call.tool, answer)
         for (key, call), answer in zip(calls.items(), reply["answers"], strict=True)

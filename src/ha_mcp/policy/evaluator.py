@@ -534,12 +534,16 @@ def _retired_argument(
     renamed, and can never match again. Under a require-approval list it gates
     every call instead (fail closed), and when no other rule matches the
     approval names it, so the operator learns the rule needs rewriting. A ``*`` rule and a path starting
-    at a wildcard or at ``args`` itself name no argument of one tool.
+    at a wildcard or at ``args`` itself name no argument of one tool. A rule on
+    ``FORMER_LLM_TOOL`` that reads ``llm_api`` still matches the LLM API calls
+    ha_call_assist makes (``match_rule``), so it is not one of these.
     """
     if rule.tool_name != tool_name:
         return None
     if tool_name == ASSIST_TOOL:
         declared = {*declared, VIEWED_ARGUMENT}
+    if tool_name == FORMER_LLM_TOOL:
+        declared = {*declared, "llm_api"}
     for predicate in rule.when:
         parts = _arg_segments(predicate.path)
         if parts and parts[0] not in ("*", KEYS_SEGMENT, *declared):

@@ -826,8 +826,9 @@ class SystemTools:
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
         """Fetch Home Assistant's repair issues with the ``data`` the Repairs
-        page reads, a statistics repair's issue type and units among it: with
-        the component ``core_repairs`` (Core's texts); without it ``frozen_repairs``,
+        page reads, among it a statistics repair's issue type and, for a changed
+        unit, both units: with the component ``core_repairs`` (Core's texts);
+        without it ``frozen_repairs``,
         ``dismissed_count`` counting the dismissed. Both omit dismissed ones
         unless ``include_dismissed``. Core's raise is the section's ``error``,
         a failed component command the tool's.

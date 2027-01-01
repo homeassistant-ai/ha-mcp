@@ -23,7 +23,8 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 # The tools of Core's user, session and token administration. A pattern, so
-# that one Core adds later is refused too.
+# that one Core adds later under such a name is refused too; a Core release
+# with new auth or config tools is checked against it.
 _CREDENTIAL_TOOL = re.compile(
     r"(?:^|__)(?:auth|config)__\w*(?:user|token|password|credential)", re.IGNORECASE
 )

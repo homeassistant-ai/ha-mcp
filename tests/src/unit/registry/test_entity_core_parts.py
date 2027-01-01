@@ -26,7 +26,7 @@ from ha_mcp.tools.tools_registry import RegistryTools
 
 from .._core_llm_tools import before_2027_1, since_2027_1
 from .._llm_api_helpers import set_up_core_apis
-from .._tool_errors import error_of
+from .._tool_errors import error_body, error_of
 from ._entity_tools_core import registry_entity
 
 LAMP = "light.kitchen"
@@ -178,8 +178,11 @@ async def test_what_still_uses_a_removed_entity_is_found(
 
 
 @since_2027_1
-async def test_a_type_core_does_not_know_keeps_the_entry(tools: EntityTools) -> None:
-    result = await tools.ha_get_entity(LAMP, related_type="dashboard")
+@pytest.mark.parametrize("unknown", ["dashboard", ""], ids=["dashboard", "blank"])
+async def test_a_type_core_does_not_know_keeps_the_entry(
+    tools: EntityTools, unknown: str
+) -> None:
+    result = await tools.ha_get_entity(LAMP, related_type=unknown)
 
     [warning] = result["warnings"]
     assert warning.startswith("related_items unavailable: ")
@@ -272,16 +275,28 @@ async def test_an_entity_core_does_not_know_at_all_stays_not_found(
     assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
 
 
+async def test_an_entity_not_found_with_nothing_to_ask_core_keeps_its_error(
+    tools: EntityTools,
+) -> None:
+    with pytest.raises(ToolError) as exc:
+        await tools.ha_get_entity("light.nowhere", related_offset=50)
+
+    assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
+    assert "warnings" not in error_body(exc)
+
+
 async def test_a_list_of_entities_says_the_parts_were_left_out(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
-    """Also when only one of them has a registry entry."""
+    """Also when only one of them has a registry entry, and for no entity."""
     hass.states.async_set("sensor.yaml_only", "on")
 
     result = await tools.ha_get_entity([LAMP, "sensor.yaml_only"], include=["details"])
+    registry_wide = await tools.ha_get_entity(include=["details"])
 
     assert "details" not in result
     assert result["warnings"] == ["include ignored: for one entity only"]
+    assert "include ignored: for one entity only" in registry_wide["warnings"]
 
 
 async def test_a_device_list_says_related_type_was_left_out(
