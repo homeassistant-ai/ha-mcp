@@ -30,7 +30,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
-from custom_components.ha_mcp_tools import search_page
+from custom_components.ha_mcp_tools import quick_bar_search, search_page
 from custom_components.ha_mcp_tools.page_host import (
     CoreAnswers,
     HostedPage,
@@ -651,6 +651,7 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
     area_registry: ar.AreaRegistry,
     device_registry: dr.DeviceRegistry,
     entity_registry: er.EntityRegistry,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The search is a copy of the quick bar's: a frontend release that changes
     its search fails here, and the copy follows."""
@@ -729,8 +730,20 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
         "lmap",
         "nothing like it",
     ]
+    copied: list[list[str]] = []
+    find = quick_bar_search.find
+
+    def recorded(query: str, items: Any) -> list[str]:
+        matches = find(query, items)
+        copied.append(list(matches))
+        return matches
+
+    monkeypatch.setattr(quick_bar_search, "find", recorded)
     for query, found in shown.items():
         ours = _ids(await search(query=query, limit=100))
+        copy_found = copied.pop()
+        assert copy_found == found, query
+        # What Core's own search finds follows the copy's matches.
         assert ours[: len(found)] == found, query
 
 
