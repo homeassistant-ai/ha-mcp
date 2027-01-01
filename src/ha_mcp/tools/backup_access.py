@@ -318,9 +318,6 @@ def guard_snapshot_route(
         refuse_retention_change(ws_params or {})
 
 
-_CORE_TOOL_COMMANDS = ("ha_mcp_tools/llm_tool_call", "ha_mcp_tools/core_tools")
-
-
 def core_tool_limits() -> dict[str, list[str]]:
     """What the snapshot controls leave of the tools Core's backup integration
     gives assistants, as the keys the component's Core-tool commands take."""
@@ -330,14 +327,6 @@ def core_tool_limits() -> dict[str, list[str]]:
     if settings.backup_read_only is True:
         return {"no_tools_of": [], "read_only_tools_of": ["backup"]}
     return {"no_tools_of": [], "read_only_tools_of": []}
-
-
-def with_core_tool_limits(message: dict[str, Any]) -> dict[str, Any]:
-    """A raw frame for one of the component's Core-tool commands with the
-    limits the settings give, whatever limits the frame came with."""
-    if message.get("type") in _CORE_TOOL_COMMANDS:
-        return {**message, **core_tool_limits()}
-    return message
 
 
 def refuse_held_core_tool(reason: str) -> None:

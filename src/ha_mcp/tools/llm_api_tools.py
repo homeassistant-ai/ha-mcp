@@ -45,6 +45,7 @@ from .util_helpers import (
 )
 
 _CALL = "ha_mcp_tools/llm_tool_call"
+_CORE_TOOLS = "ha_mcp_tools/core_tools"
 _LISTING = "ha_call_assist() lists the LLM APIs"
 
 
@@ -155,6 +156,14 @@ async def describe_llm_api(client: Any, api: str, tool: str | None) -> dict[str,
             _refuse_credentials(tool, context)
         del row["api_prompt"]
     return {"success": True, "llm_api": row}
+
+
+def with_backup_limits(frame: dict[str, Any]) -> dict[str, Any]:
+    """A raw frame for a component command that calls a tool its sender names,
+    with the limits the backup settings give, whatever limits it came with."""
+    if frame.get("type") in {_CALL, _CORE_TOOLS}:
+        return {**frame, **core_tool_limits()}
+    return frame
 
 
 async def call_llm_tool(
