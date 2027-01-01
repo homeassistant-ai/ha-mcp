@@ -156,7 +156,7 @@ async def _subscription_first_event(client: Any, command: str) -> dict[str, Any]
         return None
     try:
         message = await asyncio.wait_for(queue.get(), timeout=DESCRIPTIONS_TIMEOUT_S)
-    except TimeoutError:
+    except TimeoutError, asyncio.QueueShutDown:
         return None
     finally:
         await ws.release_subscription(sub_id)

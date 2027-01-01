@@ -13,6 +13,7 @@ from typing import Any
 from .backup_ha_io import ws_send
 from .backup_manager import DomainHandler
 from .backup_registry_items import compare_row
+from .client.rest_client import HomeAssistantCommandError
 from .tools.component_devices import fetch_device_via_component
 
 
@@ -36,19 +37,30 @@ async def _fetch_device(client: Any, device_id: str) -> Any:
 async def _restore_device(client: Any, entity_id: str, config: Any) -> Any:
     # Re-apply the captured registry state. Uses the same field NAMES as
     # ``_update_device_internal`` but, unlike that partial-update path, always
-    # sends all four — restore reverts the device to the snapshot, so a
+    # sends all of them: restore reverts the device to the snapshot, so a
     # captured ``None`` area/name is intentionally re-applied (cleared).
-    return await ws_send(
+    target = {"type": "config/device_registry/update", "device_id": entity_id}
+    result: dict[str, Any] = await ws_send(
         client,
         {
-            "type": "config/device_registry/update",
-            "device_id": entity_id,
+            **target,
             "name_by_user": config.get("name_by_user"),
             "area_id": config.get("area_id"),
-            "disabled_by": config.get("disabled_by"),
             "labels": config.get("labels", []),
         },
     )
+    # On its own and only when changed: Core refuses a whole update for a
+    # disabler only Home Assistant itself sets.
+    saved, now = config.get("disabled_by"), result.get("disabled_by")
+    if saved == now:
+        return result
+    try:
+        return await ws_send(client, {**target, "disabled_by": saved})
+    except HomeAssistantCommandError as err:
+        if err.code != "invalid_format":
+            raise
+        refusal = f"disabled_by stays {now!r}: Home Assistant refused {saved!r}: {err}"
+        return {**result, "warnings": [refusal]}
 
 
 HANDLER = DomainHandler(

@@ -14,6 +14,7 @@ from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from contextlib import ExitStack, asynccontextmanager, contextmanager
 from typing import Any
 
+import anyio
 import httpx
 import pytest
 from homeassistant.components import websocket_api
@@ -554,6 +555,21 @@ async def test_ws_unanswered_unsubscribe_keeps_result(
             )
             result = await wait_for_entity_registered(core_client, ENTITY)
     assert result is True
+    assert len(seen["unsubscribe_events"]) == 2
+
+
+async def test_ws_cancelled_wait_releases_every_subscription(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """A client that cancels its call left a subscription open on the shared
+    socket, and Core sent it every registry event from then on."""
+    with (
+        received(hass, "unsubscribe_events") as seen,
+        anyio.CancelScope() as scope,
+        answered(core_client, {1: scope.cancel}),
+    ):
+        await wait_for_entity_registered(core_client, ENTITY, timeout=NEVER_S)
+    assert scope.cancelled_caught
     assert len(seen["unsubscribe_events"]) == 2
 
 
