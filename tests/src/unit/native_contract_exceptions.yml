@@ -406,7 +406,7 @@ exceptions:
   reason: HA-MCP's own message about its own operation (its tools, files, cursors, settings or result), not a statement of Home Assistant's rules.
 - path: custom_components/ha_mcp_tools/dashboard_edit.py
   rule: result-prose
-  symbol: async_edit_dashboard
+  symbol: unverified_warnings
   expr: '{''warnings'': [''Dashboard save completed, but its current config could not be verified. Read the dashboard before editing it again.'', *(await _card_warnings(hass, fallback, msg)).get(''warnings'', [])]}'
   reason: 'Discloses a read or write that did not complete, passing on the error Home Assistant gave (native-core-contracts.md: say what went unchecked).'
 - path: custom_components/ha_mcp_tools/file_ops.py
