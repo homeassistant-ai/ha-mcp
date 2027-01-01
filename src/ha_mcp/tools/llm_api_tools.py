@@ -170,6 +170,12 @@ def with_backup_limits(frame: dict[str, Any]) -> dict[str, Any]:
     return frame
 
 
+_TEMPLATED_STEP = (
+    "ws_send sends an execute_script frame only with a literal action name such "
+    "as 'light.turn_on' in each step, not a template."
+)
+
+
 def held_action_refusal(frame: dict[str, Any]) -> str | None:
     """The refusal, as text, of an action a raw frame has Core run, through a
     tool or as a script step: one of the component's own services, or one the
@@ -182,6 +188,9 @@ def held_action_refusal(frame: dict[str, Any]) -> str | None:
         run = frame.get("calls")
     else:
         run = frame.get("sequence") if kind == "execute_script" else None
+        # Core resolves a templated name when the step runs, after these checks.
+        if any("{" in action for action in _run_actions(run)):
+            return _TEMPLATED_STEP
     for action in (*_own_actions(run), *_run_actions(run)):
         domain, _, service = action.partition(".")
         if is_component_domain(domain):
