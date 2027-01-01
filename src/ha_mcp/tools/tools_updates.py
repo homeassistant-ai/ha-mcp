@@ -429,8 +429,9 @@ class UpdateTools:
 
     async def _send_update_call(
         self, action: str, target: dict[str, Any], data: dict[str, Any]
-    ) -> None:
-        await self._client.run_ws_command(
+    ) -> dict[str, Any]:
+        """Core's answer to the call."""
+        answer: dict[str, Any] = await self._client.run_ws_command(
             {
                 "type": "call_service",
                 "domain": "update",
@@ -443,6 +444,7 @@ class UpdateTools:
             },
             expected_error_codes=_CORE_REFUSALS,
         )
+        return answer
 
     async def _row_now(self, row: dict[str, Any]) -> dict[str, Any] | None:
         """``row`` with its entity's state read again, None when it is gone: an
@@ -499,7 +501,7 @@ class UpdateTools:
             if action == "install":
                 item, data = _install_request(row, sends[row["entity_id"]], version)
             try:
-                await self._send_update_call(
+                answer = await self._send_update_call(
                     action, {"entity_id": row["entity_id"]}, data
                 )
             except HomeAssistantCommandError as refusal:
@@ -523,7 +525,7 @@ class UpdateTools:
                 else:
                     raise
                 break
-            results.append({"success": True, **item})
+            results.append({"success": True, **item, **answer})
         return results
 
     async def _execute_batch_action(
@@ -630,9 +632,10 @@ class UpdateTools:
             if page is None
             else list(page["check_asks"])
         )
+        answer: dict[str, Any] = {}
         if entity_ids:
             try:
-                await self._client.run_ws_command(
+                answer = await self._client.run_ws_command(
                     {
                         "type": "call_service",
                         "domain": "homeassistant",
@@ -650,7 +653,7 @@ class UpdateTools:
                 await _wait_for_supervisor_check(rows)
             else:
                 await asyncio.sleep(page["check_wait"])
-        result = await self._list_updates(include_skipped)
+        result = {**await self._list_updates(include_skipped), **answer}
         result["refreshed"] = len(entity_ids)
         if not entity_ids:
             if page is None:

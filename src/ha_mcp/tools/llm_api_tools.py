@@ -168,15 +168,20 @@ def with_backup_limits(frame: dict[str, Any]) -> dict[str, Any]:
 
 
 def held_action_refusal(frame: dict[str, Any]) -> str | None:
-    """The backup controls' refusal, as text, of an action a raw frame has a
-    tool run: ``call_llm_tool`` holds the same actions for ``ha_call_assist``."""
+    """The backup controls' refusal, as text, of an action a raw frame has Core
+    run, through a tool or as a script step: ``call_llm_tool`` and run_sequence
+    hold the same actions for their tools."""
     kind = frame.get("type")
-    calls = [frame] if kind == _CALL else frame.get("calls") if kind == _CORE_TOOLS else []
-    for call in calls if isinstance(calls, list) else []:
-        for action in _run_actions(call.get("args") if isinstance(call, dict) else None):
-            domain, _, service = action.partition(".")
-            if refusal := snapshot_route_refusal(domain=domain, service=service):
-                return refusal
+    if kind == _CALL:
+        run = frame.get("args")
+    elif kind == _CORE_TOOLS:
+        run = frame.get("calls")
+    else:
+        run = frame.get("sequence") if kind == "execute_script" else None
+    for action in _run_actions(run):
+        domain, _, service = action.partition(".")
+        if refusal := snapshot_route_refusal(domain=domain, service=service):
+            return refusal
     return None
 
 

@@ -20,7 +20,8 @@ async def sandbox_ws_reply(client: Any, message: dict[str, Any]) -> dict[str, An
     Bridge methods never raise a refusal into sandbox code, so it reads a flag.
     A render keeps its template, listeners and warnings beside the result. A
     message that cannot be encoded is a failure too (``client_error`` for a
-    render); a command that gets no answer still raises.
+    render); a command that gets no answer still raises. A frame that has one
+    of Core's tools run an action the backup controls hold is not sent.
     """
     if refusal := held_action_refusal(message):
         return {"error": refusal}

@@ -383,7 +383,7 @@ class EntityTools:
             "name_by_user": new_device_name,
         }
         try:
-            await self._client.run_ws_command(device_msg)
+            device = await self._client.run_ws_command(device_msg)
         except (HomeAssistantCommandError, *NO_ANSWER_ERRORS) as failure:
             return {
                 "warnings": [
@@ -391,7 +391,8 @@ class EntityTools:
                 ],
                 "device_id": device_id,
             }, entity_entry
-        return {"success": True, "device_id": device_id}, entity_entry
+        renamed = {"success": True, "device_id": device_id, "device_entry": device}
+        return renamed, entity_entry
 
     def _build_expose_failure_context(
         self,

@@ -281,7 +281,7 @@ class SystemTools:
 
         try:
             domain, service = NAMED_RELOADS.get(target) or (target, "reload")
-            await self._call_reload(target, domain, service)
+            answer = await self._call_reload(target, domain, service)
         except ToolError:
             raise
         except Exception as e:  # noqa: BLE001
@@ -295,6 +295,7 @@ class SystemTools:
             "message": f"Home Assistant ran {domain}.{service}",
             "target": target,
             "service": f"{domain}.{service}",
+            **answer,
         }
 
     async def _not_found_hints(
@@ -320,12 +321,14 @@ class SystemTools:
             "block added for it may need ha_restart"
         )
 
-    async def _call_reload(self, target: str, domain: str, service: str) -> None:
+    async def _call_reload(
+        self, target: str, domain: str, service: str
+    ) -> dict[str, Any]:
         """Call the reload over WebSocket, where Core's refusal keeps its error
-        code as well as its text; REST drops the code."""
+        code as well as its text (REST drops the code), and return its answer."""
         wait = max(float(self._client.timeout), RELOAD_WAIT_SECONDS)
         try:
-            await self._client.run_ws_command(
+            answer: dict[str, Any] = await self._client.run_ws_command(
                 {
                     "type": "call_service",
                     "domain": domain,
@@ -333,6 +336,7 @@ class SystemTools:
                     "_wait_timeout": wait,
                 }
             )
+            return answer
         except HomeAssistantCommandNotSent:
             raise
         except HomeAssistantCommandError as refusal:
