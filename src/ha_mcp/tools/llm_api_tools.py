@@ -79,7 +79,9 @@ def _run_actions(node: Any) -> Iterator[str]:
         for key, value in node.items():
             if key in _PAYLOAD_KEYS:
                 continue
-            if key in ("action", "service") and isinstance(value, str):
+            if key in ("action", "service", "service_template") and isinstance(
+                value, str
+            ):
                 yield value
             else:
                 yield from _run_actions(value)
