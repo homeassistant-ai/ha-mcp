@@ -728,7 +728,7 @@ class EntityTools:
                 notes,
             )
             sensor, sensor_entry = await write_sensor_options(
-                self._client, entity_id, parsed_options, updates_made
+                self._client, entity_id, parsed_options, updates_made, vacuum
             )
             written = vacuum | sensor
             # Phase 3: Send entity registry update (covers all fields except expose_to)
