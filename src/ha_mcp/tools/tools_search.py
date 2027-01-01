@@ -339,7 +339,7 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             Field(
                 ge=1,
                 le=300,
-                description="Seconds the component gives Home Assistant's frontend code for applying filters and reading group members. A run stopped there answers `partial: True`: unapplied filters list no entity, and group members are left out.",
+                description="Seconds the component gives Home Assistant's frontend code for applying filters. A run stopped there answers `partial: True`: unapplied filters list no entity.",
             ),
         ] = 20,
         reply_timeout: Annotated[

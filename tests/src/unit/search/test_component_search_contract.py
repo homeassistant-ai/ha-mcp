@@ -42,15 +42,18 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
+from homeassistant.util.json import json_loads
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
+from custom_components.ha_mcp_tools.page_host import HostedPage
 from custom_components.ha_mcp_tools.websocket_api.constants import ALL_SEARCH_TYPES
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import get_websocket_client
 from ha_mcp.utils.entity_membership import normalize_member_entity_ids
 
+from .._card_definitions_core import cd
 from .._component_core import ws_result
 from .._core_setup import add_test_entry, set_up_domain
 from .._search_tool import _build_ha_search, _setup_visibility_disabled
@@ -542,6 +545,87 @@ async def test_the_component_gives_the_members_the_frontend_lists(
     (record,) = result["entities"]
     assert record.get("member_entity_ids") == expected
     assert record["is_group"] is (expected is not None)
+
+
+_GROUP_SOURCE = "src/data/group.ts"
+_MEMBERS_JS = r"""
+// The rule for a group's members: of what its module exports, the one that reads
+// them from a registry entry before the state.
+function __members(p) {
+  var rule = __export(p.module, function (rule) {
+    return String(rule({ attributes: { entity_id: ['a.b'] } },
+      { capabilities: { group_entities: ['c.d'] } })) === 'c.d' && rule({ attributes: {} }) === undefined;
+  });
+  return p.items.map(function (item) {
+    var ids = rule(item[0], item[1]);
+    return ids === undefined ? null : ids;
+  });
+}
+"""
+
+
+async def test_a_groups_members_are_those_the_frontend_reads(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
+    search_definitions: cd.CardDefinitions,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Core keeps the members and the component reads them there; the frontend's
+    own rule for them, on the same states and registry entries, agrees."""
+    kept = entity_registry.async_get_or_create(
+        "light", "test", "kept", capabilities={"group_entities": ["light.one"]}
+    )
+    hass.states.async_set(kept.entity_id, "on", {"entity_id": ["light.old"]})
+    hass.states.async_set(
+        "light.modern", "on", {"group_entities": [], "entity_id": ["light.old"]}
+    )
+    hass.states.async_set("group.legacy", "on", {"entity_id": ["light.a", "light.b"]})
+    hass.states.async_set("light.single", "on", {"entity_id": "light.reference"})
+    hass.states.async_set("light.leaf", "on")
+    states = sorted(hass.states.async_all(), key=lambda state: state.entity_id)
+    items = [
+        [
+            json_loads(state.as_dict_json),
+            {
+                "capabilities": getattr(
+                    entity_registry.async_get(state.entity_id), "capabilities", None
+                )
+            },
+        ]
+        for state in states
+    ]
+
+    def read() -> list[list[str] | None]:
+        page = HostedPage(search_definitions, _GROUP_SOURCE)
+        try:
+            page.load(_MEMBERS_JS)
+            found: list[list[str] | None] = page.call(
+                "__members", {"module": page.module(_GROUP_SOURCE), "items": items}
+            )
+            return found
+        finally:
+            page.close()
+
+    shown = dict(
+        zip(
+            (state.entity_id for state in states),
+            await hass.async_add_executor_job(read),
+            strict=True,
+        )
+    )
+    assert shown[kept.entity_id] == ["light.one"]
+    assert shown["light.leaf"] is None
+    for entity_id, members in shown.items():
+        result = await ws_result(
+            component_ws,
+            "ha_mcp_tools/search",
+            query=entity_id,
+            search_types=["entity"],
+            result_fields=["is_group", "member_entity_ids"],
+        )
+        (record,) = result["entities"]
+        assert record.get("member_entity_ids") == members, entity_id
+        assert record["is_group"] is (members is not None), entity_id
 
 
 @pytest.mark.parametrize(

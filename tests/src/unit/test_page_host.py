@@ -24,9 +24,10 @@ from custom_components.ha_mcp_tools.page_host import (
     nothing_asked,
     shared_page,
 )
-from custom_components.ha_mcp_tools.search_page import GROUP_SOURCE
 
 from ._card_definitions_core import real_definitions
+
+GROUP_SOURCE = "src/data/group.ts"
 
 # A dialog of the frontend that shows without asking Core anything.
 _DIALOG_SOURCE = "src/panels/lovelace/editor/hui-dialog-save-config.ts"

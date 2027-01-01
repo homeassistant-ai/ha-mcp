@@ -3,7 +3,8 @@
 A copy of the frontend's quick bar search (``quick_bar_search``) decides typos
 and order. Core's name search adds what the quick bar does not know: aliases,
 disabled entities, and the devices, areas, floors and labels whose entities
-belong to the answer.
+belong to the answer. A group's members are read from Core; only the Entities
+page's filters run the frontend's code.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.components.search import ItemType
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_GROUP_ENTITIES
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -104,38 +106,28 @@ async def _in_frontend[T](
             raise HomeAssistantError(str(err)) from err
 
 
-async def group_members(
-    hass: HomeAssistant,
-    view: _RegistryView,
-    entity_ids: Collection[str],
-    deadline: float,
+def group_members(
+    hass: HomeAssistant, view: _RegistryView, entity_ids: Collection[str]
 ) -> dict[str, list[str] | None]:
-    """The members the frontend shows for each entity, None for no group."""
-    states = _state_json([s for i in entity_ids if (s := hass.states.get(i))])
-    items = [
-        [
-            states.get(entity_id, {"attributes": {}}),
-            {
-                "capabilities": getattr(
-                    view.entity.async_get(entity_id), "capabilities", None
-                )
-            },
-        ]
-        for entity_id in entity_ids
-    ]
-    return dict(
-        zip(
-            entity_ids,
-            await _in_frontend(
-                hass,
-                deadline,
-                lambda build: shared_page(build).use(
-                    SearchPage, deadline, lambda page: page.members(items, deadline)
-                ),
-            ),
-            strict=True,
-        )
-    )
+    """The members Core lists for each entity, None for no group.
+
+    Core keeps a group's members under ``group_entities``, in the capabilities
+    of its registry entry and in its state, and a legacy group's under
+    ``entity_id``.
+    """
+    found: dict[str, list[str] | None] = {}
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        attributes = state.attributes if state else {}
+        kept = getattr(view.entity.async_get(entity_id), "capabilities", None) or {}
+        ids = kept.get(ATTR_GROUP_ENTITIES)
+        if ids is None:
+            ids = attributes.get(ATTR_GROUP_ENTITIES)
+        if ids is None:
+            ids = attributes.get(ATTR_ENTITY_ID)
+        # Other entities keep a single id of their own under ``entity_id``.
+        found[entity_id] = list(ids) if isinstance(ids, (list, tuple)) else None
+    return found
 
 
 def core_matches(

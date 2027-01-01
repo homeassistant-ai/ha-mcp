@@ -168,11 +168,7 @@ async def do_search(  # noqa: PLR0915
         ]
         entity_has_more = offset + len(entities) < entity_total
         if membership_requested and entities:
-            partial_reasons.extend(
-                await _add_membership(
-                    hass, view, entities, hidden, include_hidden, deadline
-                )
-            )
+            _add_membership(hass, view, entities, hidden, include_hidden)
 
     # --- Config surfaces (automations, scripts, scenes, helpers, entries) ----
     # One combined pagination window, mirroring the server's config branch.
@@ -589,23 +585,16 @@ def _entity_record(
     }
 
 
-async def _add_membership(
+def _add_membership(
     hass: HomeAssistant,
     view: _RegistryView,
     records: list[dict[str, Any]],
     hidden: set[str],
     include_hidden: bool,
-    deadline: float,
-) -> list[str]:
-    """Add ``is_group`` and ``member_entity_ids``, or return why they are
-    missing. The members are withheld when visibility or ``include_hidden``
-    leaves one of them out."""
-    try:
-        members = await group_members(
-            hass, view, [r["entity_id"] for r in records], deadline
-        )
-    except TimeoutError:
-        return [stopped("group members were not determined")]
+) -> None:
+    """Add ``is_group`` and ``member_entity_ids``. The members are withheld
+    when visibility or ``include_hidden`` leaves one of them out."""
+    members = group_members(hass, view, [r["entity_id"] for r in records])
     for record in records:
         ids = members[record["entity_id"]]
         record["is_group"] = ids is not None
@@ -616,7 +605,6 @@ async def _add_membership(
         ):
             continue
         record["member_entity_ids"] = ids
-    return []
 
 
 async def _search(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
