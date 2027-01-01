@@ -322,13 +322,21 @@ def summarize_ws_messages(
 def _without_escapes(value: Any) -> Any:
     """Parsed JSON with terminal escape sequences stripped from its strings:
     JSON text carries the escape character as ``\\u001b``."""
-    if isinstance(value, str):
-        return ANSI_ESCAPE_RE.sub("", value)
-    if isinstance(value, list):
-        return [_without_escapes(item) for item in value]
-    if isinstance(value, dict):
-        return {key: _without_escapes(item) for key, item in value.items()}
-    return value
+    # The decoder can read deeper JSON than a recursive walk. Wrap the root
+    # so a top-level string is cleaned just like a value inside a container.
+    root = [value]
+    pending: list[Any] = [root]
+    while pending:
+        container = pending.pop()
+        items = (
+            container.items() if isinstance(container, dict) else enumerate(container)
+        )
+        for key, item in items:
+            if isinstance(item, str):
+                container[key] = ANSI_ESCAPE_RE.sub("", item)
+            elif isinstance(item, (list, dict)):
+                pending.append(item)
+    return root[0]
 
 
 def _message(frame: Frame) -> Any:

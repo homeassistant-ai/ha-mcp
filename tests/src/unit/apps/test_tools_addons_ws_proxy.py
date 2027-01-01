@@ -727,6 +727,11 @@ class TestWhyCollectionStopped:
 
 
 class TestTheWindow:
+    async def test_deep_json_can_be_skipped(self, core_route: Route) -> None:
+        deep = "[" * 1100 + '"first"' + "]" * 1100
+        result = await _collect(core_route, deep, "next", message_offset=1)
+        assert result["messages"] == ["next"]
+
     @pytest.mark.parametrize(
         ("offset", "limit", "returned"),
         [
@@ -750,10 +755,7 @@ class TestTheWindow:
         frames = [f"m{i}" for i in range(5)]
 
         result = await _collect(
-            bridge_route,
-            *frames,
-            message_offset=offset,
-            message_limit=limit,
+            bridge_route, *frames, message_offset=offset, message_limit=limit
         )
 
         assert result["messages"] == returned
