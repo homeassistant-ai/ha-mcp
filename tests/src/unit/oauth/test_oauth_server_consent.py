@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import httpx
+import pytest
 from freezegun import freeze_time
 
 from ha_mcp.auth.consent_form import create_consent_html, create_error_html
@@ -205,9 +206,9 @@ async def test_a_sent_form_returns_a_code_from_this_issuer_to_the_client(
 async def test_a_callback_with_its_own_iss_gets_exactly_this_issuers(
     oauth_client: httpx.AsyncClient,
 ) -> None:
-    """Parsers take the first of two ``iss`` values: the client's must go."""
+    """Parsers take the first of two values: the client's own must go."""
     client = await connector(
-        oauth_client, redirect_uris=["https://client.example/cb?iss=evil&keep=1"]
+        oauth_client, redirect_uris=["https://client.example/cb?iss=evil&code=&keep=1"]
     )
 
     resp = await client.submit(await client.open_consent(), ha_token="llat")
@@ -217,3 +218,61 @@ async def test_a_callback_with_its_own_iss_gets_exactly_this_issuers(
     assert params["keep"] == ["1"]
     assert params["state"] == ["st-1"]
     assert params["code"]
+    assert resp.headers["location"].count("code=") == 1  # query() hides an empty one
+
+
+async def test_a_client_that_sends_no_state_can_sign_in(
+    oauth_client: httpx.AsyncClient,
+) -> None:
+    """``state`` is optional; without it the consent page answered HTTP 500."""
+    client = await connector(oauth_client)
+    txn_id = await client.open_consent(state=None)
+
+    page = await oauth_client.get("/consent", params={"txn_id": txn_id})
+    submitted = await client.submit(txn_id, ha_token="llat")
+
+    assert page.status_code == 200
+    assert submitted.status_code == 303
+    location = submitted.headers["location"]
+    assert "code" in query(location)
+    assert "state=" not in location  # query() would drop an empty one
+
+
+async def test_an_app_with_its_own_callback_scheme_can_sign_in(
+    oauth_client: httpx.AsyncClient,
+) -> None:
+    """Submitting the form answered HTTP 500 for a callback that is not http(s)."""
+    callback = "cursor://anysphere.cursor-mcp/oauth/callback"
+    client = await connector(oauth_client, redirect_uris=[callback])
+
+    tokens = await client.sign_in("llat")
+
+    assert tokens["access_token"]
+
+
+async def test_a_client_whose_callback_has_no_path_can_sign_in(
+    oauth_client: httpx.AsyncClient,
+) -> None:
+    """``/authorize`` answered HTTP 400, "not registered", for the very callback
+    the client had registered."""
+    client = await connector(oauth_client, redirect_uris=["http://127.0.0.1:33418"])
+
+    tokens = await client.sign_in("llat")
+
+    assert tokens["access_token"]
+
+
+@pytest.mark.parametrize(
+    "callback",
+    ["com.example.app:///oauth/callback", "https://client.example/cb?keep="],
+)
+async def test_the_client_is_sent_to_the_callback_it_registered(
+    oauth_client: httpx.AsyncClient, callback: str
+) -> None:
+    """An app's callback lost its ``//`` and an empty parameter was dropped, so
+    the client was sent to an address it had not registered."""
+    client = await connector(oauth_client, redirect_uris=[callback])
+
+    resp = await client.submit(await client.open_consent(), ha_token="llat")
+
+    assert resp.headers["location"].startswith(callback)
