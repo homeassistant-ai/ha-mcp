@@ -697,7 +697,8 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
         )
         entity_registry.async_update_entity(entry.entity_id, name="Zed", area_id=zed.id)
         hass.states.async_set(entry.entity_id, "on", {"friendly_name": "Zed"})
-    states = sorted(hass.states.async_all(), key=lambda state: state.entity_id)
+    # In Core's order, as a browser gets them: equal matches stay in it.
+    states = hass.states.async_all()
     home = {
         "states": {s.entity_id: json_loads(s.as_dict_json) for s in states},
         "entities": {
