@@ -21,9 +21,17 @@ from ha_mcp.client.rest_client import HomeAssistantClient, HomeAssistantConnecti
 from ha_mcp.tools import tools_calendar
 from ha_mcp.tools.tools_calendar import CalendarTools
 
-from ._calendars import calendar_config_dir, local_calendar, write_event
+from ._calendars import (
+    NO_EVENTS,
+    calendar_config_dir,
+    local_calendar,
+    remote_calendar,
+    write_event,
+)
+from ._core_llm_tools import before_2027_1, since_2027_1
 from ._error_log_core import expired_token_client
 from ._ha_timezone import unresolvable_zone
+from ._llm_api_helpers import set_up_core_apis
 from ._module_clock import set_module_clock
 from ._tool_errors import error_body, error_of
 
@@ -57,6 +65,103 @@ async def test_the_default_window_is_the_next_seven_days(
     )
 
     assert [event["summary"] for event in listed["events"]] == ["Soon", "Late"]
+
+
+@since_2027_1
+async def test_the_answer_says_which_edits_the_calendar_takes(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Core's own tool lists the events, with the uid the edit tools take."""
+    await set_up_core_apis(hass)
+    await local_calendar(hass, "Test")
+    await remote_calendar(hass, "Read only", NO_EVENTS)
+    soon = dt_util.now().replace(tzinfo=None) + dt.timedelta(hours=1)
+    await write_event(await hass_ws_client(hass), "calendar.test", "Soon", soon)
+    read = CalendarTools(component_core_client).ha_config_get_calendar_events
+
+    editable = await read("calendar.test")
+    fixed = await read("calendar.read_only")
+
+    assert (editable["can_update_events"], editable["can_delete_events"]) == (
+        True,
+        True,
+    )
+    assert (fixed["can_update_events"], fixed["can_delete_events"]) == (False, False)
+    [event] = editable["events"]
+    assert (event["summary"], bool(event["uid"])) == ("Soon", True)
+    assert "warnings" not in editable
+
+
+@since_2027_1
+async def test_a_window_core_cuts_short_is_read_on_from_its_last_event(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    hass_ws_client: WebSocketGenerator,
+) -> None:
+    """Core's tool returns only part of a window with many events and says so;
+    a call that starts at the last event returned reaches the later ones."""
+    await set_up_core_apis(hass)
+    await local_calendar(hass, "Test")
+    now = dt_util.now()
+    first = now.replace(tzinfo=None) + dt.timedelta(hours=1)
+    ws = await hass_ws_client(hass)
+    await write_event(ws, "calendar.test", "Daily", first, rrule="FREQ=DAILY")
+    read = CalendarTools(component_core_client).ha_config_get_calendar_events
+    end = (now + dt.timedelta(days=200)).isoformat()
+
+    cut = await read("calendar.test", start=now.isoformat(), end=end, max_results=500)
+    last = cut["events"][-1]["start"]
+    rest = await read("calendar.test", start=last, end=end, max_results=500)
+
+    assert cut["truncated"] is True
+    assert len(cut["events"]) < 200
+    assert rest["events"][-1]["start"] > last
+
+
+@since_2027_1
+async def test_a_calendar_core_does_not_have_is_refused_in_cores_words(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await set_up_core_apis(hass)
+    await local_calendar(hass, "Test")
+
+    with pytest.raises(ToolError) as exc:
+        await CalendarTools(component_core_client).ha_config_get_calendar_events(
+            "calendar.nowhere"
+        )
+
+    assert "calendar.nowhere" in error_of(exc)["message"]
+
+
+@before_2027_1
+async def test_an_older_core_reads_the_events_and_names_the_version_the_flags_need(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Delete once 2027.1 is released."""
+    await set_up_core_apis(hass)
+    await local_calendar(hass, "Test")
+
+    listed = await CalendarTools(component_core_client).ha_config_get_calendar_events(
+        "calendar.test"
+    )
+
+    assert listed["events"] == []
+    assert "2027.1" in listed["warnings"][0]
+
+
+async def test_without_the_component_the_events_come_with_a_warning(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    await local_calendar(hass, "Test")
+
+    listed = await CalendarTools(core_client).ha_config_get_calendar_events(
+        "calendar.test"
+    )
+
+    assert listed["events"] == []
+    assert listed["warnings"][0].startswith("can_update_events, can_delete_events")
 
 
 @pytest.mark.parametrize("given", ["start", "end"])

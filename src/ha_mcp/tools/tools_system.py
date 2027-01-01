@@ -11,7 +11,7 @@ import asyncio
 import logging
 from collections.abc import Coroutine
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import Field
 
@@ -28,7 +28,6 @@ from ..client.rest_client import (
 )
 from ..client.websocket_client import get_websocket_client
 from ..errors import ErrorCode, create_error_response
-from .coercion import JSON_STRING_COERCION
 from .component_api import (
     component_failed,
     component_supports,
@@ -46,10 +45,10 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .system_health_core_tools import CORE_TOOL_SECTIONS, add_core_tool_sections
 from .system_health_entries import add_config_entry_health, add_config_flows
+from .system_health_params import DiscoveryOffset, HealthSections
 from .system_health_sections import (
-    ZHA_FULL_LIMIT,
-    ZHA_SUMMARY_LIMIT,
     add_database_usage,
     add_health_labels,
     add_repair_data,
@@ -433,73 +432,7 @@ class SystemTools:
     @log_tool_usage
     async def ha_get_system_health(
         self,
-        include: Annotated[
-            list[
-                Literal[
-                    "repairs",
-                    "zha_network",
-                    "zha_network_full",
-                    "zwave_network",
-                    "thread_network",
-                    "matter_network",
-                    "integration_startup",
-                    "database_usage",
-                    "supervisor",
-                    "config_check",
-                    "dead_entities",
-                    "config_flows",
-                    "config_entry_health",
-                ]
-            ]
-            | None,
-            JSON_STRING_COERCION,
-            Field(
-                description=(
-                    "Extra sections: 'repairs' (Repair items with "
-                    "the data the Repairs page reads and, with the HA-MCP component, "
-                    "Core's title and description, and a statistics repair's "
-                    "statistics_issue: its dialog's text "
-                    "and fixes; active only unless include_dismissed_repairs=True); "
-                    f"'zha_network' (up to {ZHA_SUMMARY_LIMIT} devices with LQI "
-                    f"and RSSI), 'zha_network_full' (up to {ZHA_FULL_LIMIT} "
-                    "complete device records); "
-                    "'zwave_network' (Z-Wave JS driver "
-                    "connection, controller and node status); "
-                    "'thread_network' (the Thread datasets Home Assistant knows, "
-                    "and its OTBR border routers; no network keys); "
-                    "'matter_network' (what the Matter panel reads: Core's Matter "
-                    "config entry and network topology, nodes and connections "
-                    "capped at 50 each). With ha_mcp_tools, the ZHA, Z-Wave and "
-                    "Matter sections show Core's first enabled, non-ignored "
-                    "config entry and read the radio only while it is loaded; "
-                    "'supervisor' (Supervisor installs: resolution info with the "
-                    "unhealthy and unsupported reasons, and the Core and "
-                    "Supervisor container stats); 'integration_startup' (each "
-                    "integration's setup time in seconds, slowest first); "
-                    "'database_usage' (the recorder "
-                    "database size per table, entity and statistic, as the "
-                    "Storage card shows it, the 50 largest entities and "
-                    "statistics); "
-                    "'config_check' (validate the HA configuration, the "
-                    "pre-restart check ha_restart runs automatically; returns "
-                    "Core's {result: valid|invalid, errors, warnings}, the "
-                    "messages as one string or null; warnings alone stay "
-                    "valid); 'dead_entities' "
-                    "(orphaned/stale entity-registry entries: config_entry_orphans "
-                    "whose owning integration instance is gone, and stale_restored "
-                    "entries HA restored on startup that the loaded integration no "
-                    "longer provides, each with entity_id + platform for cleanup "
-                    "via ha_remove_entity; unknown-state entities and "
-                    "merely-offline devices are excluded); 'config_flows' (the "
-                    "config flows no user started: discovered devices and "
-                    "re-authentication requests); 'config_entry_health' (with "
-                    "the HA-MCP component: each entry "
-                    "the integration health dialog rates other than ok, with "
-                    "its rating: state, unavailable entities, Repairs issues, "
-                    "log errors and warnings, flows needing attention)."
-                )
-            ),
-        ] = None,
+        include: HealthSections = None,
         include_dismissed_repairs: Annotated[
             bool | None,
             Field(
@@ -522,6 +455,7 @@ class SystemTools:
                 )
             ),
         ] = False,
+        discovery_offset: DiscoveryOffset = 0,
     ) -> dict[str, Any]:
         """Get Home Assistant system health, including Zigbee (ZHA), Z-Wave JS, Thread and Matter networks.
 
@@ -537,7 +471,8 @@ class SystemTools:
         ha_manage_theme(action='list'). Not for a single device's radio state:
         use ha_get_device. Use this tool for the state of the whole
         installation: health checks, repairs, radio networks, Supervisor,
-        startup times and the configuration check.
+        startup times, the configuration check, the devices seen on the network,
+        serial ports and the web server.
 
         The result may include ``ha_mcp_update`` ``{current, latest,
         update_available}``. When update_available is true, tell the user a newer
@@ -546,6 +481,7 @@ class SystemTools:
         EXAMPLES:
         - ha_get_system_health(include=["repairs", "zha_network", "zwave_network", "config_check"])
         - ha_get_system_health(include=["supervisor", "integration_startup"])
+        - ha_get_system_health(include=["dhcp_devices"], discovery_offset=50)
         """
         includes: set[str] = set(include or [])
         include_dismissed_repairs_bool = bool(include_dismissed_repairs)
@@ -560,7 +496,7 @@ class SystemTools:
                 # when a requested section is served without the health
                 # WebSocket (REST or the client's own WebSocket bridge);
                 # otherwise the baseline was the deliverable, so re-raise.
-                if not (includes & _BASELINE_FREE):
+                if not (includes & (_BASELINE_FREE | CORE_TOOL_SECTIONS)):
                     raise
                 logger.warning("system_health baseline unavailable: %s", health_err)
                 ws_client = None
@@ -635,6 +571,9 @@ class SystemTools:
                 result["config_check"] = await self._fetch_config_check()
 
             await self._run_registry_sections(result, snapshot, includes)
+            await add_core_tool_sections(
+                self._client, result, includes, discovery_offset
+            )
 
             await add_version_notices(self._client, result)
             return result
@@ -887,8 +826,8 @@ class SystemTools:
         self, ws_client: Any, *, include_dismissed: bool = False
     ) -> dict[str, Any]:
         """Fetch Home Assistant's repair issues with the ``data`` the Repairs
-        page reads: with the component ``core_repairs`` (Core's texts, a
-        statistics repair's ``statistics_issue``); without it ``frozen_repairs``,
+        page reads, a statistics repair's issue type and units among it: with
+        the component ``core_repairs`` (Core's texts); without it ``frozen_repairs``,
         ``dismissed_count`` counting the dismissed. Both omit dismissed ones
         unless ``include_dismissed``. Core's raise is the section's ``error``,
         a failed component command the tool's.
@@ -906,7 +845,7 @@ class SystemTools:
             elif "error" in reply:
                 raise HomeAssistantError(reply["error"])
             else:
-                issues, issue_warnings = reply["issues"], reply["warnings"]
+                issues, issue_warnings = reply["issues"], []
                 dismissed_count = 0
             repairs = {"issues": issues, "count": len(issues)}
             if dismissed_count:

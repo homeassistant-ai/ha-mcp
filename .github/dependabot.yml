@@ -138,6 +138,7 @@ updates:
       - dependency-name: "infrared-protocols"
       - dependency-name: "knx-frontend"
       - dependency-name: "knx-telegram-store"
+      - dependency-name: "lorawan-connection"
       - dependency-name: "matter-ble-proxy"
       - dependency-name: "matter-python-client"
       - dependency-name: "mcp"

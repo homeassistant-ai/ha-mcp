@@ -46,6 +46,7 @@ from .helpers import (
     register_tool_methods,
 )
 from .integration_ws_commands import refuse_ws_command
+from .llm_api_tools import llm_tool_refusal
 from .no_component import no_component_only
 from .response_helpers import (
     build_pagination_metadata,
@@ -141,8 +142,8 @@ class ServiceDiscoveryTools:
                     "description_complete, undescribed_fields (when present), the "
                     "last three in full mode only. "
                     "llm_tools records: api, "
-                    "name, title, description, integration, annotations, schema "
-                    "(full mode only)."
+                    "name, title, description, integration, annotations, "
+                    "dispatchable, refusal (when refused), schema (full mode only)."
                 ),
             ),
         ] = None,
@@ -175,8 +176,8 @@ class ServiceDiscoveryTools:
                     "'llm_tools': the "
                     "tools integrations provide to Core's LLM APIs (ha-mcp's own "
                     "excluded), keyed 'api.name', with the schema a model gets; "
-                    "ha_manage_pipeline(llm_api=..., command=..., data=...) calls "
-                    "one. The last two need the ha_mcp_tools component."
+                    "ha_call_assist(llm_api=..., tool=..., data=...) calls one "
+                    "unless dispatchable is false. The last two need the ha_mcp_tools component."
                 ),
             ),
         ] = "services",
@@ -339,6 +340,9 @@ async def _llm_tool_rows(
             if (domain is None or row["integration"] == domain) and _matches(
                 query, row["name"], row["title"], row["description"]
             ):
+                row["dispatchable"] = row.pop("refused", None) is None
+                if not row["dispatchable"]:
+                    row["refusal"] = llm_tool_refusal(row["name"]).as_text()
                 rows[f"{api['id']}.{row['name']}"] = {"api": api["id"], **row}
     domains = {row["integration"] for row in rows.values() if row["integration"]}
     return rows, sorted(domains)

@@ -550,6 +550,7 @@ dev = [
     "infrared-protocols==10.9.0",
     "knx-frontend==2026.12.3.95500",
     "knx-telegram-store[postgres,sqlite]==0.16.0",
+    "lorawan-connection==1.3.2",
     "matter-ble-proxy==0.7.1",
     "matter-python-client==1.6.1",
     "mcp==2.3.0",

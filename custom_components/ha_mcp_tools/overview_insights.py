@@ -138,8 +138,7 @@ def _insights(build: FrontendBuild, data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _entity(entry: er.RegistryEntry) -> dict[str, Any]:
-    """The fields of ``hass.entities`` the rules here and in
-    ``statistics_issues`` read. The frontend maps Core's display rows to
+    """The fields of ``hass.entities`` the rules here read. The frontend maps Core's display rows to
     ``hass.entities`` inline in its app entry, with no export to run, so this
     names the fields it reads."""
     entity = {

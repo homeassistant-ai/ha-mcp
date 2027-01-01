@@ -60,6 +60,7 @@ INTEGRATIONS = (
     "trend",
     "utility_meter",
     "mqtt",
+    "lorawan",
 )
 
 

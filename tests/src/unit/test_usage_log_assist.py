@@ -16,6 +16,7 @@ from ha_mcp.tools.tools_assist_pipeline import (
     AssistPipelineTools,
     register_assist_pipeline_tools,
 )
+from ha_mcp.tools.tools_call_assist import CallAssistTools
 from ha_mcp.tools.validation_middleware import ValidationErrorMiddleware
 from ha_mcp.utils.usage_logger import get_recent_logs, log_tool_call
 
@@ -139,3 +140,13 @@ async def test_a_call_without_command_and_data_is_logged(
     assert logged["tool_name"] == "ha_manage_pipeline"
     assert logged["parameters"] == {"command": None, "data": None}
     assert logged["error_message"] is None
+
+
+async def test_assists_device_control_is_logged_with_its_target(
+    core_client: HomeAssistantClient,
+) -> None:
+    """A report about a device that was not found needs the name that was sent."""
+    call = {"tool": "intent__HassTurnOn", "data": {"name": "light.a"}}
+    await rejected_call_body(CallAssistTools(core_client).ha_call_assist(**call))
+
+    assert get_recent_logs(1)[0]["parameters"] == call

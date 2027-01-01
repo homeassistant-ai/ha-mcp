@@ -15,8 +15,9 @@ from ..client.exceptions import (
     HomeAssistantCommandError,
 )
 from ..errors import ErrorCode, create_error_response
-from .component_advice import component_unusable_warning
+from .component_advice import component_unasked_warning, component_unusable_warning
 from .component_api import (
+    ComponentDiscoveryError,
     ask_component,
     component_failed,
     get_component_caps,
@@ -34,6 +35,12 @@ logger = logging.getLogger(__name__)
 GET_ENTRIES_CHUNK_SIZE = 500
 
 WS_ENTITY_ENRICH = "ha_mcp_tools/entity_enrich"
+
+# What ha_get_entity's rows lack without the component's entity_enrich.
+_WITHOUT_ENRICHMENT = (
+    "the entries come without effective_area_id, area, floor, label_names, "
+    "full_name and has_entity_name"
+)
 
 # The per-id error of an id get_entries returns no entry for.
 _NOT_IN_REGISTRY = "Entity not found"
@@ -133,6 +140,44 @@ async def read_enrichment(
             return {}, component_unusable_warning(caps, without)
         enriched.update(reply["entities"])
     return enriched, None
+
+
+def _merge_entity_enrichment(
+    record: dict[str, Any], enrichment: dict[str, Any] | None
+) -> None:
+    """Attach what the component adds without overwriting a base key.
+
+    The base record carries the entity's own ``area_id`` and its label ids;
+    ``area`` / ``floor`` / ``label_names`` are names. No enrichment is a no-op.
+    """
+    if not enrichment:
+        return
+    record["effective_area_id"] = enrichment["effective_area_id"]
+    record["area"] = enrichment.get("area")
+    record["floor"] = enrichment.get("floor")
+    record["label_names"] = enrichment.get("labels") or []
+    record["full_name"] = enrichment["full_name"]
+    record["has_entity_name"] = enrichment["has_entity_name"]
+
+
+async def enrich_entries(
+    client: Any, entity_entries: list[dict[str, Any]]
+) -> str | None:
+    """Add the component's entity_enrich fields to ha_get_entity's entries.
+
+    Returns a warning when the entries come without them: no component
+    answered or it could not be asked, or, with ``legacy_component_fallback``
+    on, it is outdated or failed its command, which raises otherwise.
+    """
+    try:
+        enriched, warning = await read_enrichment(
+            client, [e["entity_id"] for e in entity_entries], _WITHOUT_ENRICHMENT
+        )
+    except ComponentDiscoveryError as exc:
+        return component_unasked_warning(exc, _WITHOUT_ENRICHMENT)
+    for entry in entity_entries:
+        _merge_entity_enrichment(entry, enriched.get(entry["entity_id"]))
+    return warning
 
 
 @no_component_only

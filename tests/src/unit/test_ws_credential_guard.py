@@ -27,6 +27,7 @@ from ha_mcp.tools.util_helpers import is_credential_ws_command
 
 from ._code_mode import run_custom_tool
 from ._haos_build_core import core_info
+from ._llm_api_helpers import relayed_users_tool, set_up_made_up_api
 from ._supervisor_core import load_supervisor_api, supervisor_requests
 
 
@@ -227,3 +228,26 @@ async def test_sandbox_ws_send_still_sends_whoami_and_other_supervisor_calls(
     await _sandbox_ws_send(core_client, monkeypatch, message)
 
     sent.assert_awaited_once_with(message)
+
+
+async def test_no_raw_route_calls_a_user_tool_through_the_component(
+    hass: HomeAssistant,
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Core's LLM APIs list users and sign them out."""
+    await set_up_made_up_api(hass, tools=(relayed_users_tool(),))
+    call = {"api": "made_up", "tool": "cabin__config__list_users", "args": {}}
+    command = "ha_mcp_tools/llm_tool_call"
+
+    sandboxed = await _sandbox_ws_send(
+        component_core_client, monkeypatch, {"type": command, **call}
+    )
+    with pytest.raises(ToolError) as excinfo:
+        await _tools(component_core_client).ha_call_service(
+            ws_command=command, data=call
+        )
+
+    assert "credentials" in json.dumps(sandboxed)
+    assert "sorted" not in json.dumps(sandboxed)
+    assert "ha_mcp_tools/*" in str(excinfo.value)

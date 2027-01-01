@@ -20,6 +20,7 @@ _EXEMPT_TOOL_MODULES = {
     "ha_manage_app": "tools_addons.py",
     "ha_manage_energy_prefs": "tools_energy.py",
     "ha_manage_pipeline": "tools_assist_pipeline.py",
+    "ha_call_assist": "tools_call_assist.py",
     "ha_manage_custom_tool": "tools_code.py",
     "ha_manage_radio": "tools_radio.py",
     "ha_manage_updates": "tools_updates.py",
@@ -61,7 +62,8 @@ _EXEMPT_INSPECTED_ARGS = {
         "method",
     },
     "ha_manage_energy_prefs": {"mode", "dry_run"},
-    "ha_manage_pipeline": {"command", "llm_api"},
+    "ha_manage_pipeline": {"command"},
+    "ha_call_assist": {"tool", "data", "llm_api"},
     "ha_manage_custom_tool": {"list_saved", "code", "run_saved"},
     "ha_manage_radio": {"command"},
     "ha_manage_updates": {"action"},
@@ -143,6 +145,10 @@ _EXEMPT_GATED_OR_READ_ARGS = {
         *("data", "listen", "timeout", "integration"),
         # The strict best-practices middleware takes it out before the tool runs.
         "BestPracticeKey",
+    },
+    "ha_call_assist": {
+        # Both only decide a wait; the middleware takes the key out, as above.
+        *("wait", "timeout", "BestPracticeKey"),
     },
     "ha_manage_custom_tool": {
         # (The FastMCP-injected ``ctx`` Context is excluded by

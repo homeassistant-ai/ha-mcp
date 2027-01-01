@@ -108,6 +108,44 @@ def test_an_empty_domain_list_names_no_domain() -> None:
     assert _gated(_unlock(area="Hall", domain=[]), lock)
 
 
+LLM_CALL = {
+    "llm_api": "homeassistant",
+    "tool": "homeassistant__call_action",
+    "data": {"action": "lock.unlock", "name": LOCK},
+}
+
+
+def test_an_llm_api_call_is_never_approved_by_what_it_names() -> None:
+    """Its arguments are another tool's: a name there says nothing about what
+    it acts on."""
+    assert _gated(LLM_CALL, ON_THE_LOCK)
+    assert not _approved(LLM_CALL, ON_THE_LOCK)
+    describes = {**LLM_CALL, "data": None}
+    assert not _gated(describes, ON_THE_LOCK)
+
+
+def test_an_approval_of_device_control_does_not_cover_the_llm_apis() -> None:
+    """Such a rule was written when the tool only controlled exposed devices."""
+    this_api = Predicate(path="args.llm_api", op="eq", value="homeassistant")
+    assert _approved(_unlock(name=LOCK))
+    assert not _approved(LLM_CALL)
+    assert not _approved(
+        LLM_CALL, Predicate(path="args.tool", op="eq", value=LLM_CALL["tool"])
+    )
+    assert _approved(LLM_CALL, this_api)
+
+
+def test_a_gate_on_the_tool_that_made_these_calls_still_holds_them() -> None:
+    former = "ha_manage_pipeline"
+    action = Predicate(path="args.command", op="eq", value=LLM_CALL["tool"])
+    other = Predicate(path="args.command", op="eq", value="cloud/status")
+    assert _gated(LLM_CALL, tool=former)
+    assert _gated(LLM_CALL, action, tool=former)
+    assert not _gated(LLM_CALL, other, tool=former)
+    assert not _gated(_unlock(name=LOCK), tool=former)
+    assert not _allows(LLM_CALL, "allow", former)
+
+
 async def _run_under(
     client: HomeAssistantClient, policy: Policy, *calls: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

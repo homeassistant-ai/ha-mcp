@@ -313,11 +313,17 @@ class TestDeviceGet:
         # Get device details
         get_result = await mcp_client.call_tool(
             "ha_get_device",
-            {"device_id": device_id},
+            {"device_id": device_id, "related_type": "all"},
         )
         get_data = parse_mcp_result(get_result)
 
         assert get_data.get("success"), f"Failed to get device: {get_data}"
+        # Core has the tool from 2027.1; before, a warning says so.
+        assert "related_items" in get_data or any(
+            warning.startswith("related_items unavailable")
+            and ("2027.1" in warning or "ha_mcp_tools" in warning)
+            for warning in get_data.get("warnings", [])
+        ), get_data
         assert "device" in get_data, "Response should contain device details"
         assert "entity_count" in get_data, "Response should contain entity_count"
 

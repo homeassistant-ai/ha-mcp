@@ -37,6 +37,7 @@ from ha_mcp.read_only import READ_ONLY_EXEMPT_TOOLS
             )
         ),
         ({"radio": "matter", "command": "matter/network_topology"}, True),
+        ({"radio": "lorawan", "command": "lorawan/devices/list"}, True),
         # Not changing a device, but blocked: Core turns the radio off for the
         # neighbor read, the log stream starts the driver's log forwarding, a
         # backup holding the network key is created or listed, an mDNS scan is

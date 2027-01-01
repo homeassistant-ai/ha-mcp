@@ -25,7 +25,12 @@ from ha_mcp.read_only import read_only_request
 from ha_mcp.tools.tools_service import ServiceTools
 from ha_mcp.tools.tools_services import ServiceDiscoveryTools
 
-from ._llm_api_helpers import set_up_core_apis, set_up_made_up_api
+from ._llm_api_helpers import (
+    LooseTool,
+    relayed_users_tool,
+    set_up_core_apis,
+    set_up_made_up_api,
+)
 from ._tool_errors import error_of
 
 
@@ -252,6 +257,20 @@ async def test_an_llm_tool_without_an_integration_is_listed(
 
     assert result["services"].keys() == {"made_up.sort", "made_up.count"}
     assert result["domains"] == ["made_up"]
+
+
+async def test_a_user_tool_is_listed_with_why_it_is_not_called(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    await set_up_made_up_api(hass, tools=(relayed_users_tool(), LooseTool()))
+
+    rows = (await _list(component_core_client, catalog="llm_tools"))["services"]
+
+    users = rows["made_up.cabin__config__list_users"]
+    assert users["dispatchable"] is False
+    assert "refused by policy" in users["refusal"]
+    assert "refused" not in users
+    assert rows["made_up.count"]["dispatchable"] is True
 
 
 async def test_an_llm_api_that_cannot_be_listed_is_a_warning(

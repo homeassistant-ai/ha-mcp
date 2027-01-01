@@ -871,6 +871,19 @@ entities are disabled or absent. The first reads the Z-Wave JS cache; the
 second asks the device for one full root parameter.
 See [parameter reads, freshness, and examples](zwave-parameter-reads.md).
 
+`ha_manage_radio(radio="lorawan", command="lorawan/devices/list")` lists the
+LoRaWAN devices the connected network servers report, with their latest radio
+data, also those Home Assistant has no device for.
+
+### Devices on the network, serial ports and the web server
+
+From Home Assistant 2027.1 and with `ha_mcp_tools`, `ha_get_system_health` also
+reads what Home Assistant's own tools say about these. Ask for a section in
+`include`: `dhcp_devices`, `ssdp_devices` and `zeroconf_services` (what Home
+Assistant has seen on the local network, set up or not), `serial_ports`,
+`network_adapters`, `http_config`, `ip_bans` and `webhooks` (without their
+secret IDs).
+
 ### Entity visibility filter (opt-in)
 
 By default the agent sees every entity. If auto-generated diagnostic or helper
@@ -1194,6 +1207,13 @@ has the domain of that ID. A field sent blank counts as not given, as Home
 Assistant takes it. A rule on `args.data.area` or `args.data.floor` therefore
 judges only an area or floor the call gives: `area` equals `Hall` does not hold a
 call that reaches the hall with a blank area, or with none.
+
+With `llm_api`, `ha_call_assist` runs any tool Home Assistant or an integration
+gives assistants, not only device control. A rule on one entity holds every such
+call and approves none. An allow rule on `ha_call_assist` approves these calls
+only when it has a condition on `args.llm_api`. `ha_manage_pipeline` made them
+before, and a require-approval rule on it still holds them, with `args.command`
+as the tool's name.
 
 ### Getting notified when a tool call is waiting for approval
 

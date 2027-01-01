@@ -16,17 +16,22 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_mcp_tools import llm_api
 from custom_components.ha_mcp_tools.const import DOMAIN
 
 from ._component_core import ws_result
+from ._core_llm_tools import since_2027_1
 from ._llm_api_helpers import (
+    LooseTool,
     SpoiledTool,
     TippedTool,
+    UsersTool,
     llm_context,
     registered_apis,
+    relayed_users_tool,
     set_up_core_apis,
     set_up_made_up_api,
 )
@@ -268,3 +273,51 @@ async def test_a_tool_of_ha_mcps_own_api_is_not_called(
     own = next(api_id for api_id in registered_apis(hass) if api_id.startswith(DOMAIN))
 
     assert await _call(component_ws, "ha_search", api=own) == {"refused": "own_api"}
+
+
+@pytest.mark.parametrize("tool", [UsersTool(), relayed_users_tool()])
+@pytest.mark.parametrize("read_only", [False, True])
+async def test_a_tool_that_lists_users_is_marked_and_not_called_under_any_name(
+    hass: HomeAssistant, component_ws: Any, tool: Any, read_only: bool
+) -> None:
+    """Core annotates such a listing as read-only, so no other gate stops it."""
+    await set_up_made_up_api(hass, tools=(tool, LooseTool()))
+
+    refused = await _call(component_ws, tool.name, read_only=read_only)
+    rows = (await _apis(component_ws))["made_up"]["tools"]
+
+    assert refused == {"refused": "credentials"}
+    assert {row["name"]: row.get("refused") for row in rows} == {
+        tool.name: "credentials",
+        "count": None,
+    }
+
+
+@since_2027_1
+@pytest.mark.usefixtures("core_apis")
+async def test_cores_user_and_session_tools_are_refused(
+    hass: HomeAssistant, component_ws: Any, hass_read_only_user: Any
+) -> None:
+    """They listed the users and signed another one out."""
+    assert await async_setup_component(hass, "config", {})
+    tools = (await _apis(component_ws, api="homeassistant"))["homeassistant"]["tools"]
+    session = await hass.auth.async_create_refresh_token(
+        hass_read_only_user, "https://example.com"
+    )
+
+    sign_out, args = "config__delete_refresh_tokens", {"token_id": session.id}
+    signed_out = await _call(component_ws, sign_out, api="homeassistant", args=args)
+    together = await ws_result(
+        component_ws,
+        "ha_mcp_tools/core_tools",
+        calls=[{"tool": sign_out, "args": args}],
+    )
+
+    assert signed_out == {"refused": "credentials"}
+    assert together == {"answers": [{"refused": "credentials"}]}
+    assert hass.auth.async_get_refresh_token(session.id) is session
+    assert {tool["name"] for tool in tools if tool.get("refused")} == {
+        "config__delete_refresh_tokens",
+        "config__list_refresh_tokens",
+        "config__list_users",
+    }

@@ -54,9 +54,11 @@ async def test_the_listing_names_each_integration_of_the_radio(mcp_client):
     """Thread's commands come from two integrations, each with its entry."""
     async with MCPAssertions(mcp_client) as mcp:
         data = await mcp.call_tool_success("ha_manage_radio", {"radio": "thread"})
+        lorawan = await mcp.call_tool_success("ha_manage_radio", {"radio": "lorawan"})
 
     assert set(data["entries"]) == {"thread", "otbr"}
     assert data["entries"]["otbr"] == []
+    assert lorawan["entries"] == {"lorawan": []}
 
 
 @pytest.mark.asyncio

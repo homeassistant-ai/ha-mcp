@@ -3,8 +3,7 @@
 With the component, ``ha_get_overview`` reads states, service names and the
 entity and area registries in one ``ha_mcp_tools/overview`` WebSocket call,
 Core's ``config__get_core_config`` and ``repairs__get_issues`` through
-``ha_mcp_tools/llm_tool_call``, the ``statistics_issue`` beside Core's repairs from
-``ha_mcp_tools/statistics_issues``, and ``ai_insights`` and ``home_summaries`` from
+``ha_mcp_tools/llm_tool_call``, and ``ai_insights`` and ``home_summaries`` from
 ``ha_mcp_tools/overview_insights``; config and notifications come from Core itself
 on either path. These tests pin that fast path, the error-taxonomy fallbacks
 (silent on ``unknown_command``; legacy + ``warnings[]`` on a command timeout or a

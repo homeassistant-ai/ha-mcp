@@ -95,7 +95,7 @@ class TestToolRows:
         body = await _tools(app_server(monkeypatch, core_client))
         rows = {row["name"]: row["description"] for row in body["tools"]}
 
-        assert rows["ha_manage_pipeline"].endswith("integrations give assistants.")
+        assert rows["ha_manage_pipeline"].endswith("satellites and timer lists.")
         assert rows["ha_config_set_helper"].endswith("and config subentries.")
 
     async def test_a_beta_gated_row_is_labelled_beta(

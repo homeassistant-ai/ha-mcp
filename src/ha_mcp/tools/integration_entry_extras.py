@@ -17,6 +17,7 @@ from ..client.exceptions import HomeAssistantError
 from .config_flows_in_progress import flows_of_entry, read_flows_in_progress
 from .core_refusals import failure_warning
 from .integration_entry_health import read_entry_health
+from .util_helpers import search_related
 
 logger = logging.getLogger(__name__)
 
@@ -29,18 +30,6 @@ async def _ws_result(client: Any, message: dict[str, Any], warnings: list[str]) 
         logger.warning("%s failed", message["type"], exc_info=True)
         warnings.append(failure_warning(f"{message['type']} failed", exc))
         return None
-
-
-async def _attach_related(
-    client: Any, resp: dict[str, Any], entry_id: str, warnings: list[str]
-) -> None:
-    message = {
-        "type": "search/related",
-        "item_type": "config_entry",
-        "item_id": entry_id,
-    }
-    if (related := await _ws_result(client, message, warnings)) is not None:
-        resp["related"] = related
 
 
 async def _attach_health(
@@ -76,7 +65,9 @@ async def attach_entry_extras(
     if manifest is not None:
         resp["manifest"] = manifest
     if include_related:
-        await _attach_related(client, resp, entry_id, warnings)
+        related = await search_related(client, "config_entry", entry_id, warnings)
+        if related is not None:
+            resp["related"] = related
     if include_health:
         await _attach_health(client, resp, entry_id, warnings)
     if warnings:

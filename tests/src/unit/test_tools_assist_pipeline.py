@@ -139,10 +139,8 @@ async def test_the_listing_without_the_component_says_once_why_it_is_empty(
     listing = await tool.ha_manage_pipeline()
 
     assert listing["commands"] == {}
-    assert "llm_apis" not in listing
     (warning,) = listing["warnings"]
     assert "assist_pipeline" in warning and "cloud" in warning
-    assert "LLM APIs" in warning
     assert "No ha_mcp_tools component answered" in warning
 
 

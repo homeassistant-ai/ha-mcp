@@ -4,9 +4,7 @@ Sends the WebSocket commands and services of the integrations behind the Voice
 assistants panel (``_Integration``) over the integration command bridge that
 ``ha_manage_radio`` uses, and lists the commands with Core's schemas. Only
 ``assist_pipeline/run`` takes its own path: Core stops a run when its
-subscription is released, so the tool holds it until the run ends. The tools
-of Core's LLM APIs, which Core serves over no command, are listed and called
-through the component (``llm_api_tools``).
+subscription is released, so the tool holds it until the run ends.
 """
 
 from __future__ import annotations
@@ -45,7 +43,6 @@ from .integration_ws_commands import (
     raise_unanswered,
     send_integration_command,
 )
-from .llm_api_tools import call_llm_tool, describe_llm_api, name_llm_apis
 from .tool_hints import write_hints
 
 #: The integrations whose commands and services the tool sends. ``cloud`` holds
@@ -75,12 +72,9 @@ def _domain(command: str) -> str:
     return command.split("/" if "/" in command else ".", 1)[0]
 
 
-def _unlisted(domains: list[str], llm_apis: bool, reason: str) -> str:
+def _unlisted(domains: list[str], reason: str) -> str:
     """What one cause left out of the listing."""
-    subjects = [f"{', '.join(domains)} commands"] if domains else []
-    if llm_apis:
-        subjects.append("the LLM APIs")
-    return f"{' and '.join(subjects)} not listed: {reason}"
+    return f"{', '.join(domains)} commands not listed: {reason}"
 
 
 def _failed_target_warnings(answer: Any) -> list[str]:
@@ -165,19 +159,7 @@ class AssistPipelineTools:
             else:
                 commands[domain] = [row["command"] for row in listing["commands"]]
         out: dict[str, Any] = {"success": True, "commands": commands}
-        apis_reason = None
-        if not integration:
-            apis = await name_llm_apis(self._client)
-            if apis["status"] == "available":
-                out["llm_apis"] = apis["apis"]
-            else:
-                # What left the commands unlisted left the APIs unlisted too.
-                apis_reason = next(iter(unlisted), apis["reason"])
-                unlisted.setdefault(apis_reason, [])
-        warnings += [
-            _unlisted(domains, reason == apis_reason, reason)
-            for reason, domains in unlisted.items()
-        ]
+        warnings += [_unlisted(domains, reason) for reason, domains in unlisted.items()]
         if warnings:
             out["warnings"] = warnings
         return out
@@ -281,18 +263,6 @@ class AssistPipelineTools:
             events.append(queue.get_nowait()["event"])
         return events, complete
 
-    async def _llm(
-        self,
-        api: str,
-        tool: str | None,
-        data: dict[str, Any] | None,
-        timeout: float | None,
-    ) -> dict[str, Any]:
-        """Call an LLM API's tool with its data; without either, describe."""
-        if tool is None or data is None:
-            return await describe_llm_api(self._client, api, tool)
-        return await call_llm_tool(self._client, api, tool, data, timeout)
-
     async def _pipeline_before_delete(
         self, data: dict[str, Any], context: dict[str, Any]
     ) -> Any:
@@ -335,8 +305,7 @@ class AssistPipelineTools:
                     "An Assist integration's WebSocket command (a slash, e.g. "
                     "'tts/engine/voices') or service (a dot, e.g. "
                     "'timer_list.create_timer'; ha_list_services lists them). "
-                    "With llm_api: a tool of that API. Omit to list the "
-                    "commands."
+                    "Omit to list the commands."
                 ),
                 default=None,
             ),
@@ -347,22 +316,7 @@ class AssistPipelineTools:
                 description=(
                     "Without a command: list this integration's commands with "
                     "their request schemas. Omit to list only the names, of "
-                    "every integration, and the LLM APIs."
-                ),
-                default=None,
-            ),
-        ] = None,
-        llm_api: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "An LLM API registered in Home Assistant, by the id the "
-                    "listing gives it (Core's 'assist' and 'homeassistant', or "
-                    "an integration's own); command then names one of its "
-                    "tools. Alone: the instructions the API gives a model "
-                    "(api_prompt) and its tools' names and titles. With "
-                    "command: the tool's description, annotations and "
-                    "parameter schema. With command and data: call the tool."
+                    "every integration."
                 ),
                 default=None,
             ),
@@ -373,8 +327,7 @@ class AssistPipelineTools:
             Field(
                 description=(
                     "The command's fields as its schema in the listing names "
-                    "them, a service's service data, or an LLM API tool's "
-                    "arguments ({} for a tool without any). A command's data "
+                    "them, or a service's service data. A command's data "
                     "may not hold 'id', 'type' or keys starting with '_'."
                 ),
                 default=None,
@@ -387,7 +340,7 @@ class AssistPipelineTools:
                     "Seconds to keep collecting a subscription's events after "
                     "its answer, e.g. for 'timer_list/item/subscribe'. Events "
                     "sent before the answer are always returned. Without "
-                    "effect on a service, a run or an LLM API tool."
+                    "effect on a service or a run."
                 ),
                 default=0,
                 ge=0,
@@ -411,11 +364,11 @@ class AssistPipelineTools:
         # here — see strict_bps.py for the declaration contract.
         BestPracticeKey: BestPracticeKeyParam = None,
     ) -> dict[str, Any]:
-        """Manage Assist through its integrations' own WebSocket commands and services, and call the tools of the LLM APIs registered in Home Assistant: pipelines, conversation agents, speech engines, satellites, timer lists, and the tools integrations give assistants.
+        """Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.
 
         Not for exposing entities to voice assistants (ha_get_entity,
-        ha_set_entity), not for controlling devices (ha_call_assist), and not
-        for ha-mcp's own tools, which are called directly.
+        ha_set_entity), and not for controlling devices or calling the tools
+        Home Assistant gives assistants (ha_call_assist).
 
         Use it to read and change pipelines, list what their fields accept
         (agents, engines, voices, wake words), read the debug record of past
@@ -425,23 +378,14 @@ class AssistPipelineTools:
         ('conversation/process'), test what the built-in agent matches
         ('conversation/agent/homeassistant/debug'), and read and change timers.
         Core validates each call against the command's schema and answers with
-        its own result and error text. With llm_api it reaches the tools an
-        LLM API hands a conversation agent, with no agent set up: Core's
-        Assist and Home Assistant APIs, an integration's own (KNX's, or a
-        custom integration's such as Spook's) and those of MCP servers added
-        to Home Assistant. Read the API's api_prompt before its first call; the
-        tool runs as this server's Home Assistant user and its result comes
-        back whole. ha_list_services(catalog="llm_tools") searches the tools
-        of every API. The listing and the LLM APIs need the ha_mcp_tools
+        its own result and error text. The listing needs the ha_mcp_tools
         component.
 
         Caveats: assist_pipeline/run and conversation/process execute what the
         sentence matches. The tool sends no audio. The cloud commands also
         cover remote access, webhooks and the cloud account, not only voice. A
         pipeline delete returns the pipeline as stored (deleted_pipeline;
-        pipeline_before_delete on an error). An LLM API tool does what its
-        annotations say (command without data); in Read Only Mode only
-        those Home Assistant annotates read_only are called.
+        pipeline_before_delete on an error).
 
         Examples:
         - ha_manage_pipeline(integration="tts")
@@ -449,14 +393,9 @@ class AssistPipelineTools:
         - ha_manage_pipeline(command="assist_pipeline/run", data={"start_stage": "intent", "end_stage": "intent", "input": {"text": "turn on the kitchen light"}, "pipeline": "<id>"})
         - ha_manage_pipeline(command="conversation/process", data={"text": "what time is it", "device_id": "<satellite device>"})
         - ha_manage_pipeline(command="timer_list.create_timer", data={"entity_id": "timer_list.kitchen", "duration": "00:05:00"})
-        - ha_manage_pipeline(llm_api="homeassistant")
-        - ha_manage_pipeline(llm_api="homeassistant", command="homeassistant__render_template")
-        - ha_manage_pipeline(llm_api="homeassistant", command="homeassistant__render_template", data={"template": "{{ now() }}"})
         """
         context: dict[str, Any] = {"command": command}
         try:
-            if llm_api is not None:
-                return await self._llm(llm_api, command, data, timeout)
             payload = data or {}
             if command is not None and _domain(command) not in _ASSIST_DOMAINS:
                 raise_tool_error(

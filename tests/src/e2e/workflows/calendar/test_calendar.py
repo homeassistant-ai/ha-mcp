@@ -73,15 +73,18 @@ class TestCalendarEvents:
         assert "count" in data, "Response should contain 'count' key"
         assert "time_range" in data, "Response should contain 'time_range' key"
         assert isinstance(data["events"], list), "Events should be a list"
+        if "can_update_events" in data:
+            assert isinstance(data["can_update_events"], bool)
+            assert isinstance(data["can_delete_events"], bool)
+        else:
+            # Core has its calendar tool from 2027.1, reached through the
+            # component: without either, the events come with the reason.
+            assert any(
+                "2027.1" in reason or "ha_mcp_tools" in reason
+                for reason in data["warnings"]
+            ), data["warnings"]
 
         logger.info(f"Retrieved {data['count']} event(s) from {calendar_entity}")
-        logger.info(f"Time range: {data['time_range']}")
-
-        # Validate event structure if events exist
-        for event in data["events"]:
-            logger.info(f"  - Event: {event.get('summary', 'Untitled')}")
-
-        logger.info("ha_config_get_calendar_events default range test completed")
 
     async def test_get_calendar_events_custom_range(self, mcp_client):
         """

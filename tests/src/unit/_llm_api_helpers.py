@@ -99,6 +99,17 @@ class TippedTool(SortTool):
         raise ValueError("the shelf tipped over")
 
 
+class UsersTool(LooseTool):
+    """The user listing of another Home Assistant, relayed by an MCP server."""
+
+    name = "config__list_users"
+
+
+def relayed_users_tool() -> llm.Tool:
+    """``UsersTool`` as Core's MCP client registers it: under the server's name."""
+    return llm.NamespacedTool("cabin", UsersTool())
+
+
 @dataclass(slots=True, kw_only=True)
 class MadeUpAPI(llm.API):
     """An LLM API that can fail to build, or bring its own serializer, prompt

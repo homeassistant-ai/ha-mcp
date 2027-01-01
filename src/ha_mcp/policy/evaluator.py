@@ -10,9 +10,13 @@ from typing import Any, Literal
 from ..tools.coercion import loads_if_json_container_str
 from .assist_calls import (
     ASSIST_TOOL,
+    FORMER_LLM_TOOL,
     VIEWED_ARGUMENT,
+    as_former_call,
     as_sent,
     assist_call_view,
+    covers_llm_calls,
+    is_llm_call,
     reaches_unseen,
 )
 from .model import Policy, Predicate, Rule
@@ -403,6 +407,11 @@ def _flatten_lists(values: Iterable[Any]) -> Iterator[Any]:
 def match_rule(
     rule: Rule, tool_name: str, args: dict[str, Any], *, strict: bool = False
 ) -> bool:
+    if is_llm_call(tool_name, args):
+        if strict and not covers_llm_calls(rule):
+            return False
+        if not strict and rule.tool_name == FORMER_LLM_TOOL:
+            return match_rule(rule, FORMER_LLM_TOOL, as_former_call(args))
     if rule.tool_name not in ("*", tool_name):
         return False
     if tool_name == SERVICE_TOOL:

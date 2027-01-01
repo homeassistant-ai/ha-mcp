@@ -9,6 +9,7 @@ and its answer comes back whole: the tool's own schema is what validates a call.
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -21,6 +22,11 @@ if TYPE_CHECKING:
     from homeassistant.helpers import llm
 
 _LOGGER = logging.getLogger(__name__)
+# The tools of Core's user, session and token administration. A pattern, so
+# that one Core adds later is refused too.
+_CREDENTIAL_TOOL = re.compile(
+    r"(?:^|__)(?:auth|config)__\w*(?:user|token|password|credential)", re.IGNORECASE
+)
 
 
 def llm_context(hass: HomeAssistant, context: Context) -> llm.LLMContext:
@@ -40,6 +46,16 @@ def llm_context(hass: HomeAssistant, context: Context) -> llm.LLMContext:
 def is_own_api(api_id: str) -> bool:
     """Whether ``api_id`` is one of the APIs ha-mcp itself registers."""
     return api_id.startswith(f"{DOMAIN}-")
+
+
+def manages_credentials(tool: llm.Tool) -> bool:
+    """Whether HA-MCP refuses ``tool``, judged by the name its integration gave
+    it: a merged API and Core's MCP client put their own in front."""
+    from homeassistant.helpers import llm
+
+    while isinstance(tool, llm.NamespacedTool):
+        tool = tool.tool
+    return _CREDENTIAL_TOOL.search(tool.name) is not None
 
 
 def _raised(err: Exception) -> dict[str, Any]:
@@ -86,7 +102,8 @@ async def call_core_tool_each(
 async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     """Call a tool of any LLM API but ha-mcp's own, as the command's user.
 
-    Core and the API keep their own admin checks. ``read_only`` leaves only the
+    Core and the API keep their own admin checks. A tool that manages users or
+    their tokens is refused on every route here. ``read_only`` leaves only the
     tools Core annotates as read-only callable, the rule Core's MCP server
     applies. The reply is Core's ``ToolResult`` whole (``result``), what the
     call raised (``raised``), or why it was not made (``refused``).
@@ -101,10 +118,10 @@ async def _call_llm_tool(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
         instance = await llm.async_get_api(
             hass, msg["api"], llm_context(hass, msg["ha_mcp_context"])
         )
-        if msg["read_only"] and any(
-            tool.name == msg["tool"] and not tool.annotations.read_only
-            for tool in instance.tools
-        ):
+        named = [tool for tool in instance.tools if tool.name == msg["tool"]]
+        if any(map(manages_credentials, named)):
+            return {"refused": "credentials"}
+        if msg["read_only"] and not all(tool.annotations.read_only for tool in named):
             return {"refused": "read_only"}
         result = await instance.async_call_tool(
             llm.ToolInput(tool_name=msg["tool"], tool_args=msg["args"])

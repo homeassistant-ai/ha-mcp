@@ -179,8 +179,7 @@ def _do_overview(hass: HomeAssistant, params: dict[str, Any]) -> dict[str, Any]:
     names each domain's services only. The server reads the rest of the overview
     apart: config (REST ``/api/config``) and notifications from Core itself, the
     URLs in use and the repairs from Core's ``config__get_core_config`` and
-    ``repairs__get_issues`` (``ha_mcp_tools/llm_tool_call``), the repairs'
-    ``statistics_issue`` from ``ha_mcp_tools/statistics_issues``, and
+    ``repairs__get_issues`` (``ha_mcp_tools/llm_tool_call``), and
     ``ai_insights`` and ``home_summaries`` from ``ha_mcp_tools/overview_insights``.
     """
     view = _resolve_registries(hass)

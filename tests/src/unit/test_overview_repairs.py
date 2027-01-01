@@ -2,7 +2,8 @@
 
 Regression coverage for issue #1307: dismissed repairs are filtered by default
 (matching the Home Assistant Repairs UI). With the component each repair is
-Core's ``repairs__get_issues`` answer, title and description included; without
+Core's ``repairs__get_issues`` answer, title and description included, with the
+``data`` the Repairs page reads beside it; without
 it, Core's ``repairs/list_issues`` row. The issues are raised and ignored
 through Core's issue registry and read back by the tool over the server's own
 client.
@@ -72,6 +73,15 @@ def _ids(result: dict[str, Any]) -> set[str]:
     return {repair["issue_id"] for repair in result["repairs"]}
 
 
+def _cores_keys(result: dict[str, Any]) -> list[dict[str, Any]]:
+    """The repairs without the ``data`` the tool reads for each beside Core's
+    keys (``test_statistics_issues`` covers what it holds)."""
+    return [
+        {key: value for key, value in repair.items() if key != "data"}
+        for repair in result["repairs"]
+    ]
+
+
 async def test_dismissed_repairs_are_left_out_and_counted_apart(
     hass: HomeAssistant, core_client: HomeAssistantClient, repairs: None
 ) -> None:
@@ -134,14 +144,14 @@ async def test_with_the_component_repairs_are_cores_own_answer(
 ) -> None:
     """With the component the repairs are Core's ``repairs__get_issues``
     answer, whole: the title and description Core translates, its placeholders
-    filled by Core, and a repair Core has no strings for without them. Nothing
-    is added, so no warning."""
+    filled by Core, and a repair Core has no strings for without them. Only
+    each repair's ``data`` is added, so no warning."""
     await _raise_with_cores_strings(hass, component_core_client)
     _raise(hass, "active_one")
 
     result = await _overview(component_core_client, fields=fields)
 
-    assert result["repairs"] == await cores_issues(
+    assert _cores_keys(result) == await cores_issues(
         hass, hass_admin_user, include_ignored=False
     )
     titled = next(r for r in result["repairs"] if r["domain"] == "homeassistant")
@@ -168,7 +178,7 @@ async def test_with_the_component_core_decides_on_the_dismissed_repairs(
         component_core_client, include_dismissed_repairs=include_dismissed
     )
 
-    assert result["repairs"] == await cores_issues(
+    assert _cores_keys(result) == await cores_issues(
         hass, hass_admin_user, include_ignored=include_dismissed
     )
     assert result["repair_count"] == (2 if include_dismissed else 1)

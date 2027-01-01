@@ -4,10 +4,11 @@ The config write tools attach best-practice ``skill_content`` unless
 the caller passes ``MandatoryBPS=false`` — purely advisory. This module
 adds a HARD GATE modeled on the Hubitat MCP server's acknowledgment gate:
 when strict mode is effective, those tools and the generic ones that reach
-the same actions (``ha_call_service``, ``ha_manage_pipeline``, #3517) are
-BLOCKED unless the call carries an acknowledgment key that is published ONLY
-inside the best-practices skill content served by ``ha_get_skill_guide``.
-The block error tells the model exactly how to obtain the key but never the
+the same actions (``ha_call_service``, ``ha_manage_pipeline``,
+``ha_call_assist`` with ``llm_api``, #3517) are BLOCKED unless the call
+carries an acknowledgment key that is published ONLY inside the
+best-practices skill content served by ``ha_get_skill_guide``. The block
+error tells the model exactly how to obtain the key but never the
 key itself, forcing it to actually fetch/read the best practices first. It
 also pre-arms the model with a recovery hint for clients that validate tool
 calls against a stale cached tool schema and reject the ``BestPracticeKey``
@@ -168,7 +169,14 @@ STRICT_BPS_GATED_TOOLS: dict[str, str] = {
     **BPS_CONTENT_TOOLS,
     "ha_call_service": "references/device-control.md",
     "ha_manage_pipeline": "references/device-control.md",
+    "ha_call_assist": "references/device-control.md",
 }
+
+
+def _reaches_gated_actions(name: str, args: dict[str, Any]) -> bool:
+    """Whether the call can do what the gate covers. Without ``llm_api``,
+    ha_call_assist only controls devices."""
+    return name != "ha_call_assist" or args.get("llm_api") is not None
 
 
 def _listed_tools(value: str) -> list[str]:
@@ -441,7 +449,8 @@ class StrictBpsMiddleware(Middleware):
         # off-spec client can send an unhashable value (dict/list) that
         # would otherwise TypeError instead of hitting the block error.
         if (
-            strict_bps_effective()
+            _reaches_gated_actions(name, args)
+            and strict_bps_effective()
             and name in strict_bps_gated_tools()
             and not (isinstance(supplied, str) and supplied in _valid_ack_keys())
             and await self._is_registered(name)
