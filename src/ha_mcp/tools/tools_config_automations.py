@@ -410,7 +410,7 @@ class AutomationConfigTools:
                 description="Convert a blueprint-backed automation into an editable "
                 'standalone one, like the UI\'s "Take control". Renders the blueprint '
                 "with its current inputs and saves the result over the same "
-                "automation, which keeps its entity_id and every key it sets itself "
+                "automation, which keeps its entity_id and what it sets itself "
                 "(such as mode) and has its own triggers/conditions/actions and no "
                 "'use_blueprint'. Requires entity_id; takes no config or "
                 "python_transform.",

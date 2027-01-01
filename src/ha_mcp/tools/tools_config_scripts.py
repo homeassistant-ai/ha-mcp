@@ -464,7 +464,7 @@ class ConfigScriptTools:
                 description="Convert a blueprint-backed script into an editable "
                 'standalone one, like the UI\'s "Take control". Renders the blueprint '
                 "with its current inputs and saves the result over the same script, "
-                "which keeps its script_id and every key it sets itself (such as mode) "
+                "which keeps its script_id and what it sets itself (such as mode) "
                 "and has its own sequence and no 'use_blueprint'. Takes no config or "
                 "python_transform.",
                 default=False,
