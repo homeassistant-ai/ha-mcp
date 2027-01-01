@@ -147,8 +147,32 @@ _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECAS
 # at the scheme made every character of a long unbroken word a candidate start,
 # quadratic in its length (about a minute for a 200 kB base64 blob).
 # The username may be empty (``redis://:password@host``), and a password may
-# hold an unescaped "@": the last one before the host ends it.
-_URL_USERINFO_RE = re.compile(r"(://)([^:/?#\s@]*):([^@/\s]+(?:@[^@/?#\s'\",]+)*)@")
+# hold unescaped "@"s anywhere: the last one before the host ends it.
+_URL_USERINFO_RE = re.compile(
+    r"(://)([^:/?#\s@]*):"
+    r"(?:[^@/\s]+|@+[^@/?#\s'\",]+)(?:@+[^@/?#\s'\",]+)*@*@"
+)
+
+
+def _quoted_value(quote: str) -> str:
+    """Pattern for a value in ``quote`` marks; an escaped one is part of it.
+
+    A value may also end in a literal backslash (``password="a\\", token="b"``).
+    Reading on would take the quote that opens the next value for the closing
+    one and expose that value, so a match that ends in ``key=`` is refused and
+    the value ends at its first quote.
+    """
+    body = rf"(?:[^{quote}\\]|\\.)*"
+    next_key = rf"[\s,;{{][\w.-]+\s*[:=]\s*{quote}"
+    return rf"{quote}(?!{body}{next_key}){body}{quote}|{quote}[^{quote}]*{quote}"
+
+
+_CREDENTIAL_RE = re.compile(
+    r"(?<![A-Za-z])(api[_-]?key|access[_-]?key|secret[_-]?key|token|secret|password|passwd)\b"
+    r"(['\"]?\s*[:=]\s*)"
+    rf"(?:{_quoted_value('"')}|{_quoted_value("'")}|[^\s,}}]+)",
+    re.IGNORECASE,
+)
 
 
 def sanitize_log_text(text: str) -> str:
@@ -194,16 +218,8 @@ def sanitize_log_text(text: str) -> str:
     # (underscore is a word-char, so \b doesn't fire there).
     # "authorization" has its own rule above.
     # A quoted key and value, as in JSON or a Python dict repr, are covered
-    # too: {"token": "a b"} and {'password': 'x'}. An escaped quote does not end
-    # the value; the plain quoted forms still catch one ending in a backslash.
-    text = re.sub(
-        r"(?<![A-Za-z])(api[_-]?key|access[_-]?key|secret[_-]?key|token|secret|password|passwd)\b"
-        r"(['\"]?\s*[:=]\s*)"
-        r"(?:\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|\"[^\"]*\"|'[^']*'|[^\s,}]+)",
-        r"\1\2[REDACTED]",
-        text,
-        flags=re.IGNORECASE,
-    )
+    # too: {"token": "a b"} and {'password': 'x'}.
+    text = _CREDENTIAL_RE.sub(r"\1\2[REDACTED]", text)
     # URL userinfo: scheme://user:password@host -> scheme://user:[REDACTED]@host
     text = _URL_USERINFO_RE.sub(r"\1\2:[REDACTED]@", text)
     # Long hex strings (API keys, tokens) - 32+ contiguous hex chars

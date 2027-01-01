@@ -135,6 +135,9 @@ class TestSanitizeLogText:
             (r"{'token': 'hun\'ter2 pw', 'host': 'x'}", "ter2"),
             # ... but a value that merely ends in a backslash still closes
             ('password: "correct horse\\"', "horse"),
+            # ... and the credential after it is still redacted
+            (r'password="first\", token="second"', "second"),
+            (r"password='first\', token='second'", "second"),
         ]
         for text, secret in cases:
             result = sanitize_log_text(text)
@@ -149,6 +152,8 @@ class TestSanitizeLogText:
             ("redis://:hunter2@core-redis:6379/0", "hunter2"),
             # Unescaped "@" in the password: the last one starts the host
             ("mqtt://user:hun@ter2@broker:1883", "ter2"),
+            ("mqtt://user:@hunter2@broker:1883", "hunter2"),
+            ("mqtt://user:hun@@ter2@broker:1883", "ter2"),
         ]
         for text, secret in cases:
             result = sanitize_log_text(text)
