@@ -148,10 +148,12 @@ _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECAS
 # quadratic in its length (about a minute for a 200 kB base64 blob).
 # The username may be empty (``redis://:password@host``), and a password may
 # hold unescaped "@"s anywhere: the last one before the host ends it. Without a
-# username it ends at a quote, so ``"http://:5000","mail":"me@..."`` is kept.
+# username, a quote that closes the surrounding string ends it, so
+# ``"http://:5000","mail":"me@..."`` is kept.
 _URL_USERINFO_RE = re.compile(
     r"(://)([^:/?#\s@]*):"
-    r"(?:(?<!//:)[^@/\s]+|[^@/\s'\"]+|@+[^@/?#\s'\",]+)(?:@+[^@/?#\s'\",]+)*@*@"
+    r"(?:(?<!//:)[^@/\s]+|(?:[^@/\s'\"]|['\"](?![\s,:;)>}\]]))+|@+[^@/?#\s'\",]+)"
+    r"(?:@+[^@/?#\s'\",]+)*@*@"
 )
 
 
@@ -159,13 +161,13 @@ def _quoted_value(quote: str) -> str:
     """Pattern for a value in ``quote`` marks; an escaped one is part of it.
 
     A value may also end in a literal backslash (``password="a\\", token="b"``).
-    Reading on would take the quote that opens the next value for the closing
-    one and expose that value, so a match that ends in ``key=`` is refused and
-    the value ends at its first quote.
+    Reading on could end at a quote of the next value and expose the rest of
+    it, so a match that would cross a ``key=`` is refused and the value ends at
+    its first quote.
     """
-    body = rf"(?:[^{quote}\\]|\\.)*"
-    next_key = rf"[\s,;{{][\w.-]+\s*[:=]\s*{quote}"
-    return rf"{quote}(?!{body}{next_key}){body}{quote}|{quote}[^{quote}]*{quote}"
+    next_key = r"[\s,;{]['\"]?[\w.-]+['\"]?\s*[:=]"
+    body = rf"(?:(?!{next_key})(?:[^{quote}\\]|\\.))*"
+    return rf"{quote}{body}{quote}|{quote}[^{quote}]*{quote}"
 
 
 _CREDENTIAL_RE = re.compile(

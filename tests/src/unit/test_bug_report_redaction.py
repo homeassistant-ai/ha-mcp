@@ -154,6 +154,12 @@ class TestSanitizeLogText:
             ("mqtt://user:hun@ter2@broker:1883", "ter2"),
             ("mqtt://user:@hunter2@broker:1883", "hunter2"),
             ("mqtt://user:hun@@ter2@broker:1883", "ter2"),
+            # A quote in the password, without a username
+            ("redis://:hun'ter2@core-redis:6379/0", "ter2"),
+            ('redis://:hun"ter2@core-redis:6379/0', "ter2"),
+            # A backslash-ending value before one in the other quote style
+            ("""password="a\\", token='hun"ter2'""", "ter2"),
+            ("""password='a\\', token="hun'ter2\"""", "ter2"),
         ]
         for text, secret in cases:
             result = sanitize_log_text(text)
@@ -165,8 +171,11 @@ class TestSanitizeLogText:
         text = '{"url":"mqtt://user:hunter2@broker:1883","mail":"me@example.com"}'
         assert sanitize_log_text(text) == text.replace("hunter2", "[REDACTED]")
         # Nor does a port without a host count as a password.
-        text = '{"url":"http://:5000","mail":"me@example.com"}'
-        assert sanitize_log_text(text) == text
+        for text in (
+            '{"url":"http://:5000","mail":"me@example.com"}',
+            "{'url':'http://:5000','mail':'me@example.com'}",
+        ):
+            assert sanitize_log_text(text) == text
 
     @pytest.mark.timeout(10)
     def test_a_long_unbroken_word_is_scrubbed_in_linear_time(self) -> None:
