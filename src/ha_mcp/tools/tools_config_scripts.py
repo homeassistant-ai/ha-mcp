@@ -1051,7 +1051,7 @@ class ConfigScriptTools:
             result: dict[str, Any] = (
                 {"script_id": key, "deleted_config": deleted}
                 if deleted is not None
-                else await self._client.delete_script_config(script_id)
+                else await self._client.delete_script_config(key)
             )
             if entity_id:
                 await verify_entity_removed(self._client, entity_id, result)

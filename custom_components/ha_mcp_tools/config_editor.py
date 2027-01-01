@@ -13,6 +13,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from homeassistant.const import CONF_ID
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
@@ -58,6 +59,13 @@ async def _stored(editor: Any, key: str) -> dict[str, Any] | None:
     return {"config": config, "config_version": config_hash(config)}
 
 
+def _wrote(stored: dict[str, Any], key: str, config: dict[str, Any]) -> bool:
+    """Whether ``stored`` is what the save of ``config`` wrote. A save that was
+    waiting for Core's lock writes before the read after it; Core stores an
+    item of a list with its id."""
+    return {**stored, CONF_ID: key} == {**config, CONF_ID: key}
+
+
 async def _changed(editor: Any, key: str, version: str | None) -> bool:
     """Whether a refused edit named another version than the one stored."""
     if version is None:
@@ -96,6 +104,8 @@ async def _save(
         raise
     # Read before the wait for the reload: a later read could find another save.
     saved = await _stored(editor, key)
+    if saved is not None and not _wrote(saved["config"], key, msg["config"]):
+        saved = None
     return {
         "saved": saved,
         "reload_error": await _reload_error(reload),
