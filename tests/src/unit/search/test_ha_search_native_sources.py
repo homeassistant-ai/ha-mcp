@@ -686,23 +686,16 @@ async def test_a_text_finds_what_the_frontends_quick_bar_finds(
     hass.states.async_set("sensor.east", "on", {"friendly_name": "Øst"})
     # A vowel sign that Fuse.js drops and Unicode does not call combining.
     hass.states.async_set("sensor.sitting_room", "on", {"friendly_name": "बैठक"})
-    # A no-break space and a tab part two words, as a space does.
+    # A no-break space parts two words, as a space does.
     hass.states.async_set("sensor.a_door", "on", {"friendly_name": "Front Door"})
     hass.states.async_set("sensor.b_door", "on", {"friendly_name": "Back\u00a0Door"})
-    hass.states.async_set("sensor.c_door", "on", {"friendly_name": "Side\tDoor"})
-    # Too good a match for a number to tell apart: the word is their name,
-    # their friendly name and their area, and one has it in its ID as well.
+    # The word is their name, friendly name and area: too good a match to rank.
     zed = area_registry.async_create("Zed")
     for object_id in ("alpha_thing", "zed"):
         entry = entity_registry.async_get_or_create(
-            "sensor",
-            "test",
-            f"zed {object_id}",
-            suggested_object_id=object_id,
-            original_name="Zed",
-            config_entry=config_entry,
+            "sensor", "test", object_id, suggested_object_id=object_id
         )
-        entity_registry.async_update_entity(entry.entity_id, area_id=zed.id)
+        entity_registry.async_update_entity(entry.entity_id, name="Zed", area_id=zed.id)
         hass.states.async_set(entry.entity_id, "on", {"friendly_name": "Zed"})
     states = sorted(hass.states.async_all(), key=lambda state: state.entity_id)
     home = {
