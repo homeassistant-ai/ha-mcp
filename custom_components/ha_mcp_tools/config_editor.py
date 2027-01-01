@@ -94,10 +94,11 @@ async def _save(
         if await _changed(editor, key, version):
             return {"changed": str(err)}
         raise
-    reload_error = await _reload_error(reload)
+    # Read before the wait for the reload: a later read could find another save.
+    saved = await _stored(editor, key)
     return {
-        "saved": await _stored(editor, key),
-        "reload_error": reload_error,
+        "saved": saved,
+        "reload_error": await _reload_error(reload),
         "entity_id": er.async_get(hass).async_get_entity_id(
             domain, _PLATFORMS[domain], key
         ),

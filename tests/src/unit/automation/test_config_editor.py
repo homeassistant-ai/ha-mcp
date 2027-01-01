@@ -362,7 +362,7 @@ async def test_a_write_that_acts_on_its_entity_acts_on_what_it_wrote(
     not those the write replaced."""
     hass = item.hass
     await set_up_call_action(hass)
-    helper = {"input_boolean": {"tv": {}}}
+    helper: dict[str, Any] = {"input_boolean": {"tv": {}}}
     assert await async_setup_component(hass, "input_boolean", helper)
     ran = async_capture_events(hass, "evening_ran")
     edit: dict[str, Any] = (
