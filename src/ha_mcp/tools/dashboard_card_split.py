@@ -23,7 +23,7 @@ _NESTED_CARD_KEY = "card"
 _NESTED_CUSTOM_FIELDS_KEY = "custom_fields"
 _NESTED_STATES_KEY = "states"
 # Bound on non-card nesting inside one card, which keeps the recursive split far
-# below Python's recursion limit even at the card bound.
+# below Python's recursion limit even at the card search's MAX_CARD_DEPTH.
 _MAX_NODE_DEPTH = 100
 
 

@@ -32,7 +32,8 @@ Use patches for known locations and Python transforms for loops or pattern-based
 changes. Supply at most one of `patch`, `python_transform`, or `config`: choose
 one for dashboard-content changes, and omit all three for metadata-only calls.
 Patches, Python transforms and full replacements of an existing dashboard with a
-saved config require a hash; a full replacement may instead set
+saved config require a hash (an [edit of one view](#editing-one-view) takes that
+view's `config_version` instead); a full replacement may instead set
 `force_replace=true` to overwrite deliberately (a supplied hash is still checked).
 When creating a new dashboard, a supplied
 hash is ignored because no prior config exists; this matches legacy behavior.
@@ -40,9 +41,9 @@ An existing dashboard with no saved config still rejects a supplied hash.
 A stale hash rejects the configuration change. Read the dashboard again before
 retrying. A patch that changes nothing does not save or emit a dashboard update.
 
-`patch` and `python_transform` requests cannot include dashboard metadata (`title`,
-`icon`, `require_admin`, `show_in_sidebar`, `set_default`); the tool rejects that
-combination before editing the dashboard.
+`patch` and `python_transform` requests for the whole dashboard cannot include
+dashboard metadata (`title`, `icon`, `require_admin`, `show_in_sidebar`,
+`set_default`); the tool rejects that combination before editing the dashboard.
 Update metadata in a separate `ha_config_set_dashboard` call without `patch`,
 `config`, or `python_transform`.
 
@@ -74,10 +75,14 @@ holds the full config of the view asked for. Then call `ha_config_set_dashboard`
 ```
 
 The reply's `views` has the new version of every view, for the next edit. The
-version belongs to a position: after a view before it was added or deleted, Home
-Assistant refuses the edit as "changed or moved". Adding a view checks no
-version. `patch`, `config_hash` and the dashboard's own settings do not go with
-an edit of one view.
+version is a short hash of the view's config, and Home Assistant compares it
+with the view now at that index. After a view before it was added or deleted,
+another view sits there: the edit is refused as "changed or moved", or as "has no
+view with index" when the index is gone, unless that view's config is identical.
+Adding a view checks no version, so `config_version` without `view_index` is
+refused before anything is sent. `patch` is not taken; `config_hash` and the
+dashboard's own settings (`title`, `icon` and the like) are ignored with a
+warning, and the view is still saved.
 
 Home Assistant edits single views only of storage dashboards that have an entry
 in its dashboard list. For a YAML dashboard, one generated from a strategy, or

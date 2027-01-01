@@ -89,8 +89,8 @@ server uses them only when the component's version equals its own.
   (``er.async_get_entity_aliases``), which the statistics listing's query
   matches.
 * ``ha_mcp_tools/dashboard_edit`` and ``ha_mcp_tools/dashboard_view_edit`` — save
-  a whole dashboard, or one view with Core's own tools. See ``dashboard_edit.py``
-  and ``dashboard_view.py``.
+  a whole dashboard, or save or delete one view with Core's own tools. See
+  ``dashboard_edit.py`` and ``dashboard_view.py``.
 * ``ha_mcp_tools/dashboards`` — Lovelace dashboards read in-process, four modes.
   ``list`` returns each dashboard's ``LovelaceConfig.config`` as Core's
   ``lovelace/dashboards/list`` sends it, with an additive per-row ``mode`` so the

@@ -16,6 +16,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util.file import WriteError
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.config import get_global_settings
 from ha_mcp.tools.tools_config_dashboards import DashboardConfigTools
 from ha_mcp.utils.config_hash import compute_config_hash
 
@@ -255,7 +256,10 @@ async def test_an_older_core_says_which_version_a_view_edit_needs(
         ({"view_index": 0, "config": LAB}, "config_version"),
         ({"view_index": 0, "python_transform": "config['a'] = 1"}, "config_version"),
         ({"view_action": "save", "python_transform": "config['a'] = 1"}, "view_config"),
-        ({"view_action": "save", "patch": [{"op": "remove", "path": "/a"}]}, "patch"),
+        (
+            {"view_action": "save", "patch": [{"op": "remove", "path": "/a"}]},
+            "view_config",
+        ),
     ],
 )
 async def test_what_a_view_edit_lacks_is_refused_by_core_and_writes_nothing(
@@ -265,9 +269,95 @@ async def test_what_a_view_edit_lacks_is_refused_by_core_and_writes_nothing(
     body = await refused(client, **edit)
 
     assert body["reason"] == "core_refused"
-    assert named in body["error"]["message"] + advice(body)
-    assert "'view_config' is config or python_transform" in advice(body)
+    assert named in body["error"]["message"]
+    assert "python_transform with a view_index" in advice(body)
+    assert "takes no patch" in advice(body)
     assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_version_without_its_view_index_adds_no_view(
+    client: HomeAssistantClient,
+) -> None:
+    """Core adds a view when it gets no index, and then compares no version:
+    the edited copy of a view would land beside the view it was read from."""
+    version = await version_of(client, 1)
+
+    body = await refused(client, config_version=version, config=LAB)
+
+    assert (body["reason"], body["write_committed"]) == ("view_index_needed", False)
+    assert "view_index" in body["error"]["message"]
+    assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_transform_of_a_view_that_is_not_there_is_the_edits_refusal(
+    client: HomeAssistantClient,
+) -> None:
+    body = await refused(
+        client, view_index=9, config_version="any", python_transform="config['a'] = 1"
+    )
+
+    assert (body["reason"], body["action"]) == ("view_not_read", "save_view")
+    assert body["write_committed"] is False
+    assert "no view with index 9" in body["error"]["message"]
+    assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_that_is_not_there_is_not_read(
+    client: HomeAssistantClient,
+) -> None:
+    body = await rejected_call_body(read_view(client, 9))
+
+    assert body["error"]["code"] == "RESOURCE_NOT_FOUND"
+    assert "no view with index 9" in body["error"]["message"]
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_of_the_default_dashboard_is_read_under_cores_name_for_it(
+    client: HomeAssistantClient,
+) -> None:
+    result = await read_view(client, 0, "default")
+
+    assert (result["url_path"], result["configured"]) == ("lovelace", False)
+
+
+@CORE_HAS_VIEW_TOOLS
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"config": {**LAB, "sections": [{"cards": {"item": []}}]}},
+        {"python_transform": "config['sections'] = [{'cards': {'item': []}}]"},
+    ],
+)
+async def test_section_cards_that_are_no_list_are_not_saved_in_a_view(
+    client: HomeAssistantClient, edit: dict[str, Any]
+) -> None:
+    """Core checks a view's own lists only; the frontend breaks on this one."""
+    version = await version_of(client, 1)
+
+    body = await refused(client, view_index=1, config_version=version, **edit)
+
+    assert "view.sections[0].cards" in body["malformed_list_fields"]
+    assert await stored(client) == TWO_VIEWS
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_edit_says_when_the_card_check_is_turned_off(
+    client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A view edit sends the card check's settings with the save, as a save of
+    the whole dashboard does."""
+    monkeypatch.setattr(get_global_settings(), "dashboard_card_check", False)
+    view = {**LAB, "cards": [{"type": "tile"}]}
+
+    result = await set_dashboard(
+        client, view_action="save", config=view, card_check_hold_minutes=0
+    )
+
+    assert "turned off in the HA-MCP settings" in " ".join(result["warnings"])
+    assert (await stored(client))["views"] == [HOME, OFFICE, view]
 
 
 @CORE_HAS_VIEW_TOOLS
@@ -301,6 +391,27 @@ async def test_a_view_edit_names_the_parameters_it_did_not_use(
 
     assert "title ignored" in " ".join(result["warnings"])
     assert (await stored(client))["views"] == [HOME, LAB]
+    clean = await set_dashboard(client, view_action="save", config=LAB)
+    assert "ignored" not in " ".join(clean.get("warnings", []))
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_deleted_view_does_not_report_a_transform_it_never_ran(
+    client: HomeAssistantClient,
+) -> None:
+    version = await version_of(client, 0)
+
+    result = await set_dashboard(
+        client,
+        view_action="delete",
+        view_index=0,
+        config_version=version,
+        python_transform="config['title'] = 'Never'",
+    )
+
+    assert "python_transform ignored" in " ".join(result["warnings"])
+    assert "python_expression" not in result
+    assert (await stored(client))["views"] == [OFFICE]
 
 
 async def test_without_the_component_a_view_edit_says_it_needs_it(

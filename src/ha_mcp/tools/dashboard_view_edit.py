@@ -13,11 +13,15 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
+
+from ..errors import ErrorCode
 from .component_advice import raise_component_unusable
 from .component_api import ask_core_tool, get_component_caps
 from .component_dashboard_edit import DashboardEditOptions, edit_view_via_component
 from .dashboard_edit_errors import raise_dashboard_edit_error
 from .dashboard_list_checks import reject_malformed_view_lists
+from .helpers import extract_tool_error_message, tool_error_code
 from .response_helpers import warn_ignored
 
 ReadViewIndexParam = Annotated[
@@ -110,8 +114,8 @@ async def read_dashboard_view(
         [
             "Use ha_config_get_dashboard(list_only=True) to see available dashboards",
             (
-                "Reading one view needs Home Assistant 2027.1 or newer; without "
-                "view_index the whole dashboard is returned"
+                "On Home Assistant older than 2027.1 one view cannot be read; "
+                "without view_index the whole dashboard is returned"
             ),
         ],
     )
@@ -136,11 +140,43 @@ def _refuse_another_version(
         )
 
 
+def _refuse_version_without_index(url_path: str, edit: ViewEdit) -> None:
+    """HA-MCP's own safeguard: given no index Core adds the view, and compares
+    no version."""
+    if edit.config_version is not None and edit.index is None:
+        raise_dashboard_edit_error(
+            url_path,
+            "view_index_needed",
+            "config_version is the version of one view: pass that view's view_index",
+            False,
+            f"{edit.action or 'save'}_view",
+        )
+
+
+async def _view_to_transform(
+    client: Any, url_path: str, edit: ViewEdit, index: int
+) -> dict[str, Any] | None:
+    """The view at ``index`` for a transform written for its current version,
+    or None where Core returns no view; a read Core refuses is the edit's
+    refusal."""
+    try:
+        read = await read_dashboard_view(client, url_path, index)
+    except ToolError as exc:
+        if tool_error_code(exc) != ErrorCode.RESOURCE_NOT_FOUND.value:
+            raise
+        said = extract_tool_error_message(exc)
+        raise_dashboard_edit_error(url_path, "view_not_read", said, False, "save_view")
+    view: dict[str, Any] | None = read.get("view_config")
+    if view is not None:
+        _refuse_another_version(url_path, edit, read["views"][index])
+    return view
+
+
 def view_read_result(
     view: dict[str, Any], resolved_from: str | None, force_reload: bool
 ) -> dict[str, Any]:
-    """The get reply for Core's answer ``view``: the internal id the dashboard
-    was named by, and the parameter a view read does not use."""
+    """The get reply: Core's answer ``view``, with the internal id the dashboard
+    was named by and a warning for the parameter a view read does not use."""
     result: dict[str, Any] = {"success": True, "action": "get", **view}
     if resolved_from is not None:
         result["resolved_from"] = resolved_from
@@ -160,10 +196,12 @@ async def edit_dashboard_view(
     """Add, replace, transform or delete one view; the component's reply.
 
     Which parameters a view edit needs, and whether the view is still the one
-    the caller read, is Core's to say: its tools refuse in their own words. A
-    transform with no view to read sends none, which Core refuses as well; one
-    written for another version of the view does not run.
+    the caller read, is Core's to say: its tools refuse in their own words. The
+    one case Core takes as another edit, a version without an index, is
+    refused here. A transform with no view to read sends none, which Core
+    refuses as well; one written for another version of the view does not run.
     """
+    _refuse_version_without_index(url_path, edit)
     args = edit.core_args(url_path)
     if edit.action == "delete":
         return await edit_view_via_component(client, url_path, "delete", args, options)
@@ -171,9 +209,8 @@ async def edit_dashboard_view(
     if transform is not None:
         source, config = "python_transform", None
         if edit.index is not None:
-            read = await read_dashboard_view(client, url_path, edit.index)
-            if (view := read.get("view_config")) is not None:
-                _refuse_another_version(url_path, edit, read["views"][edit.index])
+            view = await _view_to_transform(client, url_path, edit, edit.index)
+            if view is not None:
                 config = transform(view)
     if config is not None:
         reject_malformed_view_lists(config, url_path, source=source)

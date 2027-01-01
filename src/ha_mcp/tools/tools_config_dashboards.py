@@ -1025,8 +1025,9 @@ def note_screenshot_ignored(
     options: DashboardScreenshotOptions | None = None,
     mode: str,
 ) -> None:
-    """Name the get-mode-only options a list or search was given: ``view_path``
-    scopes the get mode and merely travels inside the options dataclass."""
+    """Name the get-mode-only options a list, a search or a view_index read was
+    given: ``view_path`` scopes the get mode and merely travels inside the
+    options dataclass."""
     given = {
         "include_screenshot": include_screenshot,
         "view_path": options and options.view_path,
@@ -2242,7 +2243,7 @@ class DashboardConfigTools:
             Field(
                 description="Python expression to transform existing dashboard config. "
                 "Mutually exclusive with config and patch. "
-                "Requires config_hash for validation. "
+                "Requires config_hash, or for one view its config_version. "
                 "See PYTHON TRANSFORM SECURITY below for allowed operations. "
                 "Examples: "
                 "Simple: python_transform=\"config['views'][0]['cards'][0]['icon'] = 'mdi:lamp'\" "
@@ -2257,7 +2258,8 @@ class DashboardConfigTools:
                 description="Config hash from ha_config_get_dashboard for optimistic locking. "
                 "REQUIRED for python_transform and patch, and for config "
                 "replacing an existing dashboard's saved config unless "
-                "force_replace (validates dashboard unchanged)."
+                "force_replace (validates dashboard unchanged). Not used with "
+                "view_index."
             ),
         ] = None,
         force_replace: ForceReplaceParam = False,
@@ -2363,10 +2365,9 @@ class DashboardConfigTools:
           expression where possible; a later call needs a fresh config_hash from
           ha_config_get_dashboard().
         - config: new dashboards only, or a full restructure. Replaces everything.
-          Omit it to create a dashboard without initial config.
-        - one view: view_index with config_version, and config, python_transform
-          or view_action, which also adds one. The reply's `views` has the new
-          config_version of every view.
+        - one view: view_index and config_version with config, python_transform or
+          view_action='delete'; view_action='save' with config and no view_index
+          adds a view. The reply's `views` has every view's new config_version.
 
         Use ha_config_get_dashboard(entity_id=...) to get the path of any card,
         and ha_search / ha_get_overview to find entity IDs — never guess them.
@@ -2375,7 +2376,8 @@ class DashboardConfigTools:
 
         title/icon/require_admin/show_in_sidebar/set_default can be sent in a
         metadata-only call or alongside a full config replacement, never with
-        python_transform, patch or an edit of one view. Built-in dashboards have
+        python_transform or patch; an edit of one view saves the view and warns
+        that it ignored them. Built-in dashboards have
         no config. Their settings, overview_preferences and the default dashboard
         are not in the edit backups; `previous` in the reply holds what the call
         replaced.
@@ -2935,7 +2937,7 @@ class DashboardConfigTools:
             "write_committed": saved["write_committed"],
             "post_write_verified": saved["post_write_verified"],
         }
-        if python_transform is not None:
+        if python_transform is not None and edit.action != "delete":
             result["python_expression"] = python_transform
         if pre_resolved_from is not None:
             result["resolved_from"] = pre_resolved_from
