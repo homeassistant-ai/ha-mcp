@@ -450,8 +450,9 @@ class TestCodeModeBridges:
                     }
                 ],
             },
+            {"type": "execute_script", "sequence": [{"action": "backup.create"}]},
         ],
-        ids=["llm_tool_call", "core_tools"],
+        ids=["llm_tool_call", "core_tools", "execute_script"],
     )
     async def test_ws_send_holds_an_action_cores_tool_would_run_to_the_controls(
         self,
@@ -461,8 +462,8 @@ class TestCodeModeBridges:
         monkeypatch: pytest.MonkeyPatch,
         frame: dict[str, Any],
     ) -> None:
-        """Core's tool that calls an action is no way around the controls: a raw
-        frame that has it run a backup action is not sent."""
+        """A raw frame that has Core run a backup action, through its tool that
+        calls actions or as a script step, is not sent."""
         monkeypatch.setattr(settings, "backup_read_only", True)
 
         result = await run_custom_tool(
