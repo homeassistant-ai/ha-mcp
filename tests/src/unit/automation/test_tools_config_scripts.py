@@ -525,6 +525,32 @@ async def test_category_lands_on_a_renamed_scripts_current_entity(
     assert entry.categories == {"script": category_id}
 
 
+@pytest.mark.parametrize("mode", WRITE_MODES)
+async def test_a_blank_category_clears_the_scripts_stored_one(
+    tools: ConfigScriptTools,
+    entity_registry: er.EntityRegistry,
+    category_registry: cr.CategoryRegistry,
+    mode: str,
+) -> None:
+    """The blank was read as "no change" and the category stayed."""
+    lighting = category_registry.async_create(name="Lighting", scope="script")
+    entity_registry.async_update_entity(
+        f"script.{KEY}", categories={"script": lighting.category_id}
+    )
+
+    result = await tools.ha_config_set_script(
+        script_id=KEY,
+        category="",
+        wait=False,
+        **await write_arguments(tools, mode, KEY),
+    )
+
+    entry = entity_registry.async_get(f"script.{KEY}")
+    assert entry is not None
+    assert entry.categories == {}
+    assert result["category"] is None
+
+
 class TestCollidingIds:
     """``key_a`` is renamed to ``script.first``, then ``key_b`` to ``script.key_a``:
     the bare key ``key_a`` names A, the entity id ``script.key_a`` names B, and

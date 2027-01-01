@@ -70,7 +70,9 @@ from .config_write_helpers import (
     augment_tool_error_with_skill_content,
     entry_category,
     merge_validation_meta,
+    read_back_hash,
     reject_malformed_config,
+    requested_category,
     transform_config,
 )
 from .frontend_text import note_not_set_up
@@ -79,7 +81,6 @@ from .helpers import (
     exception_to_structured_error,
     log_tool_usage,
     raise_tool_error,
-    read_or_warn,
     register_tool_methods,
     step_error,
     validate_identifier_not_empty,
@@ -431,7 +432,7 @@ class AutomationConfigTools:
         category: Annotated[
             str | None,
             Field(
-                description="Category ID to assign to this automation. Use ha_config_get_category(scope='automation') to list available categories, or ha_config_set_category() to create one.",
+                description="Category ID to assign to this automation. Use ha_config_get_category(scope='automation') to list available categories, or ha_config_set_category() to create one. '' or ' ' clears it.",
                 default=None,
             ),
         ] = None,
@@ -659,10 +660,7 @@ class AutomationConfigTools:
 
             config_dict = self._parse_and_validate_config(config)
 
-            # Extract category before sending to HA REST API (which rejects unknown keys).
-            # Parameter takes precedence over config dict value.
-            config_category = config_dict.pop("category", None)
-            effective_category = category if category is not None else config_category
+            effective_category = requested_category(category, config_dict)
 
             # Purely local input checks run before the tool's own reads, so
             # a malformed config rejects without spending them. (The
@@ -981,9 +979,7 @@ class AutomationConfigTools:
             held=held,
             source="python_transform",
         )
-        # Pop category before sending to HA REST API (rejects unknown keys)
-        transform_category = transformed_config.pop("category", None)
-        effective_category = category if category is not None else transform_category
+        effective_category = requested_category(category, transformed_config)
 
         self._check_input_guards(transformed_config, entity_id)
         bp_warnings = _check_best_practices(transformed_config)
@@ -1003,15 +999,14 @@ class AutomationConfigTools:
         )
         new_config_hash = await self._read_back_hash(target.config_id, result)
 
-        resolved_entity_id = result.get("entity_id") or target.entity_id
-        if effective_category and resolved_entity_id:
-            await apply_entity_category(
-                self._client,
-                resolved_entity_id,
-                effective_category,
-                "automation",
-                result,
-            )
+        # The wait follows below, in apply_runtime_state.
+        resolved_entity_id = await self._categorise(
+            target.config_id,
+            result.get("entity_id") or target.entity_id,
+            False,
+            effective_category,
+            result,
+        )
 
         resolved_entity_id = await apply_runtime_state(
             self._client,
@@ -1019,7 +1014,7 @@ class AutomationConfigTools:
             resolved_entity_id,
             enabled,
             wait,
-            target=entity_id,
+            target=None if result.get("entity_not_verified") else entity_id,
             run_actions=run_actions,
         )
         _sync_post_write_automation_result(result, resolved_entity_id)
@@ -1047,18 +1042,32 @@ class AutomationConfigTools:
     async def _read_back_hash(
         self, config_id: str, result: dict[str, Any]
     ) -> str | None:
-        """Hash of the body Core stored; the write is saved even if the read fails."""
-        warnings: list[str] = result.pop("warnings", [])
-        stored = await read_or_warn(
-            self._read_stored(config_id),
-            None,
-            warnings,
-            "the saved automation",
-            after_write=True,
+        read = self._read_stored(config_id)
+        return await read_back_hash(read, result, "the saved automation")
+
+    async def _categorise(
+        self,
+        config_id: str,
+        entity_id: str | None,
+        wait: bool,
+        category: str | None,
+        result: dict[str, Any],
+    ) -> str | None:
+        """Resolve the written automation's entity and set its category; one
+        that Core did not set up is a warning."""
+        entity_id = await resolve_post_write_entity(
+            self._client, config_id, entity_id, wait, result, category
         )
-        if warnings:
-            result["warnings"] = warnings
-        return compute_config_hash(stored) if stored is not None else None
+        _sync_post_write_automation_result(result, entity_id)
+        if result.get("entity_not_verified"):
+            await note_not_set_up(self._client, result, "automation")
+        if wait and entity_id:
+            await verify_entity_registered(self._client, entity_id, result)
+        if category is not None and entity_id:
+            await apply_entity_category(
+                self._client, entity_id, category, "automation", result
+            )
+        return entity_id
 
     async def _run_config_update(
         self,
@@ -1091,32 +1100,20 @@ class AutomationConfigTools:
         result["config_hash"] = await self._read_back_hash(config_id, result)
 
         # A create already polled for the entity inside the upsert; with wait=True
-        # the resolver below polls again. Either way, apply_runtime_state must
-        # not start a further poll of its own.
-        entity_already_polled = wait or bool(result.get("entity_not_verified"))
-        resolved_entity_id = await resolve_post_write_entity(
-            self._client,
+        # or a category the resolver below polls. Either way, apply_runtime_state
+        # must not start a further poll of its own.
+        entity_already_polled = (
+            wait
+            or effective_category is not None
+            or bool(result.get("entity_not_verified"))
+        )
+        resolved_entity_id = await self._categorise(
             config_id,
             result.get("entity_id") or (target.entity_id if target else None),
             wait,
+            effective_category,
             result,
         )
-        _sync_post_write_automation_result(result, resolved_entity_id)
-
-        if result.get("entity_not_verified"):
-            await note_not_set_up(self._client, result, "automation")
-
-        if wait and resolved_entity_id:
-            await verify_entity_registered(self._client, resolved_entity_id, result)
-
-        if effective_category and resolved_entity_id:
-            await apply_entity_category(
-                self._client,
-                resolved_entity_id,
-                effective_category,
-                "automation",
-                result,
-            )
 
         resolved_entity_id = await apply_runtime_state(
             self._client,
