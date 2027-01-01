@@ -117,21 +117,22 @@ GATED_WRITES: dict[str, dict[str, Any]] = {
     },
 }
 
-# The other ways to run an automation: Core's own action tool, by both routes.
+# The other ways to run an automation, each with one call.
 GENERIC_RUNS: dict[str, dict[str, Any]] = {
     "ha_call_service": {
         "domain": "automation",
         "service": "trigger",
         "entity_id": "automation.strict",
     },
-    "ha_manage_pipeline": {
+    "ha_call_assist": {
         "llm_api": "homeassistant",
-        "command": "homeassistant__call_action",
+        "tool": "homeassistant__call_action",
         "data": {
             "action": "automation.trigger",
             "target": {"entity_id": "automation.strict"},
         },
     },
+    "ha_manage_pipeline": {"command": "conversation/process"},
 }
 
 # ---------------------------------------------------------------------------
@@ -736,7 +737,7 @@ class TestTheGenericTools:
     """#3517: an agent without the key ran an automation with
     ``automation.trigger`` instead of reading the guide."""
 
-    @pytest.mark.parametrize("tool", GENERIC_RUNS)
+    @pytest.mark.parametrize("tool", ["ha_call_service", "ha_call_assist"])
     async def test_running_an_automation_through_a_generic_tool_needs_the_key(
         self, hass: HomeAssistant, strict_server: Server, tool: str
     ) -> None:
@@ -758,9 +759,7 @@ class TestTheGenericTools:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         # The space is how the app's free-text option is written by hand.
-        monkeypatch.setenv(
-            "STRICT_BPS_UNGATED_TOOLS", "ha_manage_pipeline, ha_call_service"
-        )
+        monkeypatch.setenv("STRICT_BPS_UNGATED_TOOLS", ", ".join(GENERIC_RUNS))
         reset_global_settings()
         assert await async_setup_component(hass, "homeassistant", {})
 

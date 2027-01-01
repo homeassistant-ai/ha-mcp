@@ -789,7 +789,7 @@ async def test_an_entity_only_search_never_reads_secrets_yaml(
     write_secrets(hass, f"api_password: {_SECRET}\n")
     hass.states.async_set("light.k", "on", {"friendly_name": "Kitchen"})
 
-    with executor_jobs(hass) as spy:
+    async with executor_jobs(hass) as spy:
         result = await config_search(
             component_ws, query="kitchen", search_types=["entity"]
         )
@@ -803,7 +803,7 @@ async def test_a_config_search_reads_secrets_yaml_off_the_event_loop(
 ) -> None:
     write_secrets(hass, f"api_password: {_SECRET}\n")
 
-    with executor_jobs(hass) as spy:
+    async with executor_jobs(hass) as spy:
         result = await config_search(
             component_ws, query=_SECRET, search_types=["automation"]
         )

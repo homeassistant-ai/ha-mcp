@@ -23,6 +23,7 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from .auto_backup import with_auto_backup
+from .core_reads import CoreCall, ask_core_tools
 from .core_refusals import raise_core_refusal
 from .helpers import (
     exception_to_structured_error,
@@ -31,6 +32,7 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .related_items import unavailable
 from .response_helpers import require_ha_timezone
 from .tool_hints import read_only_hints, write_hints
 
@@ -44,6 +46,15 @@ _FIND_CALENDARS_HINT = (
     "Use ha_search(query='calendar', domain_filter='calendar') to find "
     "calendar entities"
 )
+
+# Core's tool words its refusals itself; only a calendar it does not find
+# leaves a next step open.
+_NOT_FOUND_HINT = (
+    "For a calendar that was not found, ha_search(query='calendar', "
+    "domain_filter='calendar') finds the calendar entities"
+)
+_CORE_TOOL = "calendar__list_events"
+_WRITE_FLAGS = "can_update_events, can_delete_events"
 
 # Core's calendar view gives no reason with these statuses.
 _READ_REFUSAL_HINTS: dict[int | None, list[str]] = {
@@ -261,8 +272,13 @@ class CalendarTools:
 
         Returns each event's summary, start, end, description and location,
         plus the uid, recurrence_id and rrule when the calendar provides them
-        (the edit and remove tools use uid and recurrence_id). To find calendar
-        entities, use ha_search(domain_filter='calendar').
+        (the edit and remove tools use uid and recurrence_id). From Home
+        Assistant 2027.1, with the ha_mcp_tools component, the events come from
+        Home Assistant's own calendar tool, and can_update_events and
+        can_delete_events tell whether the calendar takes those edits. That tool
+        returns only part of a window with many events and then sets truncated
+        (total_available counts what it returned): ask for a shorter window. To
+        find calendar entities, use ha_search(domain_filter='calendar').
 
         EXAMPLES:
         - Next week (defaults): ha_config_get_calendar_events("calendar.family")
@@ -285,18 +301,38 @@ class CalendarTools:
                     # DST change: Python adds to the local time.
                     end = (now + timedelta(days=7)).isoformat()
 
-            # The client adds the /api prefix to Core's calendar view.
-            response = await self._client._request(
-                "GET",
-                f"/calendars/{self._client.path_segment(entity_id)}",
-                params={"start": start, "end": end},
-            )
-            events = response if isinstance(response, list) else []
+            # Core's own tool lists the events and says which edits the calendar
+            # takes. Its REST view serves an installation without the tool.
+            window = {"entity_id": entity_id, "start_time": start, "end_time": end}
+            call = {_WRITE_FLAGS: CoreCall(_CORE_TOOL, window)}
+            listed = (await ask_core_tools(self._client, call))[_WRITE_FLAGS]
+            if listed.data is not None:
+                found: dict[str, Any] = listed.data
+                events = found["events"]
+            elif not listed.unavailable:
+                raise_tool_error(
+                    create_error_response(
+                        ErrorCode.SERVICE_CALL_FAILED,
+                        listed.problem,
+                        context=window,
+                        suggestions=[_NOT_FOUND_HINT],
+                    )
+                )
+            else:
+                # The client adds the /api prefix to Core's calendar view.
+                response = await self._client._request(
+                    "GET",
+                    f"/calendars/{self._client.path_segment(entity_id)}",
+                    params={"start": start, "end": end},
+                )
+                events = response if isinstance(response, list) else []
+                found = {"warnings": [unavailable(_WRITE_FLAGS, listed.problem)]}
             limited_events = events[:max_results]
 
             return {
                 "success": True,
                 "entity_id": entity_id,
+                **found,
                 "events": limited_events,
                 "count": len(limited_events),
                 "total_available": len(events),

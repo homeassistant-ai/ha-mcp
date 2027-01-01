@@ -26,7 +26,10 @@ The exempt tools are the mixed read/write tools whose read surface has
 no pure-read duplicate elsewhere in the catalog — disabling them
 outright would make that data unreachable in read-only mode. Each entry
 carries an argument-level predicate that decides, per invocation,
-whether the call is a read (allowed) or a write (blocked).
+whether the call is a read (allowed) or a write (blocked). One call it
+cannot judge from its arguments: an LLM API tool of ha_call_assist, which
+it lets through and the component refuses unless Home Assistant annotates
+the tool as read-only.
 """
 
 from __future__ import annotations
@@ -38,6 +41,7 @@ from contextvars import ContextVar
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, NoReturn
 
+from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp._vendor.fastmcp.server.middleware.middleware import (
     CallNext,
     Middleware,
@@ -51,7 +55,7 @@ from .errors import ErrorCode, create_error_response
 from .mcp_client_context import refresh_client_tool_list
 from .renamed_tools import current_tool_name
 from .tool_dispatch import CALL_PROXY_META_TOOLS, coerce_proxy_arguments
-from .tools.helpers import raise_tool_error
+from .tools.helpers import raise_tool_error, tool_error_code
 
 if TYPE_CHECKING:
     from ha_mcp._vendor.fastmcp.server.transforms import GetToolNext
@@ -77,6 +81,20 @@ def read_only_request() -> Iterator[None]:
         yield
     finally:
         _request_read_only.reset(token)
+
+
+async def call_as_read[T](call: Awaitable[T], refuse: Callable[[], NoReturn]) -> T:
+    """A mixed tool's call through the read proxy; ``refuse`` answers one that
+    turns out to write, which some of them know only in the call."""
+    if is_read_only():
+        return await call
+    try:
+        with read_only_request():
+            return await call
+    except ToolError as refused:
+        if tool_error_code(refused) == ErrorCode.READ_ONLY_MODE:
+            refuse()
+        raise
 
 
 def read_only_remedy_hint() -> str:
@@ -217,9 +235,14 @@ PIPELINE_READS = frozenset(
 
 #: What Read Only Mode leaves of ha_manage_pipeline.
 PIPELINE_ALLOWED = (
-    "listing (no command), Assist's read commands, such as "
-    "'assist_pipeline/pipeline/list', and the LLM API tools Home Assistant "
-    "annotates as read-only"
+    "listing (no command) and Assist's read commands, such as "
+    "'assist_pipeline/pipeline/list'"
+)
+
+#: What Read Only Mode leaves of ha_call_assist.
+ASSIST_ALLOWED = (
+    "listing the tools and the LLM APIs (no tool or data), and with llm_api "
+    "describing its tools and calling those Home Assistant annotates as read-only"
 )
 
 
@@ -231,13 +254,15 @@ def _command_write(args: dict[str, Any], reads: frozenset[str]) -> str | None:
     return f"command={command!r}"
 
 
-def _pipeline_write(args: dict[str, Any]) -> str | None:
+def _assist_write(args: dict[str, Any]) -> str | None:
     """An LLM API tool (``llm_api``) is judged in the call: the tool sends it
     with Read Only Mode named, and the component refuses one Core does not
-    annotate as read-only."""
+    annotate as read-only. Every other tool controls devices."""
     if args.get("llm_api") is not None:
         return None
-    return _command_write(args, reads=PIPELINE_READS)
+    if args.get("tool") is None and args.get("data") is None:
+        return None
+    return f"tool={args.get('tool')!r}"
 
 
 def _security_policy_write(args: dict[str, Any]) -> str | None:
@@ -362,6 +387,8 @@ RADIO_READS = frozenset(
         "matter/subscribe_network_topology",
         "thread/list_datasets",
         "otbr/info",
+        "lorawan/devices/list",
+        "lorawan/devices/subscribe",
     }
 )
 
@@ -372,8 +399,9 @@ WS_READS = RADIO_READS | PIPELINE_READS
 
 # Mixed read/write tools whose read surface has no pure-read duplicate
 # (verified per tool: ha_get_app cannot proxy-read addon-internal
-# APIs; energy prefs and assist pipelines are reachable only through
-# these tools; edit-backup listing exists nowhere else; the saved-tools
+# APIs; energy prefs and assist pipelines are reachable only through these
+# tools, and so is calling a tool of Core's LLM APIs, which ha_list_services
+# only lists; edit-backup listing exists nowhere else; the saved-tools
 # cache is only listable here; most of ha_manage_radio's reads (RADIO_READS)
 # have no pure-read duplicate elsewhere, while its node and network status
 # reads overlap ha_get_device / ha_get_system_health but stay reachable here
@@ -414,9 +442,10 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "previews (mode='set', dry_run=true)",
     ),
     "ha_manage_pipeline": ReadOnlyExemption(
-        _pipeline_write,
+        partial(_command_write, reads=PIPELINE_READS),
         PIPELINE_ALLOWED,
     ),
+    "ha_call_assist": ReadOnlyExemption(_assist_write, ASSIST_ALLOWED),
     "ha_manage_custom_tool": ReadOnlyExemption(
         _custom_tool_write,
         "listing saved tools (list_saved=True)",
@@ -428,7 +457,7 @@ READ_ONLY_EXEMPT_TOOLS: dict[str, ReadOnlyExemption] = {
         "parameter reads, statistics streams and zwave_js.ping, ZHA device, "
         "group, network settings and cluster reads, Matter node diagnostics, "
         "ping and topology, the Thread datasets and border routers "
-        "('otbr/info')",
+        "('otbr/info'), and the LoRaWAN devices",
     ),
     # Update listing/details exist only here — ha_get_updates was merged
     # into this tool (issue #1726), so hiding it would remove the read

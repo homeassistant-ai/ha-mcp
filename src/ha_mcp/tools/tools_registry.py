@@ -36,6 +36,7 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .related_items import RelatedOffset, RelatedType, add_related_items
 from .response_helpers import build_pagination_metadata
 from .tool_hints import read_only_hints, write_hints
 
@@ -727,6 +728,8 @@ class RegistryTools:
                 ),
             ),
         ] = "summary",
+        related_type: RelatedType = None,
+        related_offset: RelatedOffset = 0,
     ) -> dict[str, Any]:
         """Get device information with pagination, including Zigbee (ZHA/Z2M) and Z-Wave JS devices.
 
@@ -744,8 +747,9 @@ class RegistryTools:
         - By device_id: ha_get_device(device_id="abc123")
         - By entity_id: ha_get_device(entity_id="light.living_room")
         Also returns `related` (what uses the device: automations, scripts,
-        scenes, areas...) and `device_automations` (its device triggers,
-        conditions and actions), as the device page shows them.
+        scenes, areas..., as full lists of IDs; related_type adds their names, from
+        Home Assistant 2027.1 with the ha_mcp_tools component) and `device_automations`
+        (its device triggers, conditions and actions), as the device page shows them.
 
         **Zigbee:** integration="zha" or "zigbee2mqtt". Returns ieee_address; a single
         lookup returns ZHA's record of the device (zha_device).
@@ -757,6 +761,7 @@ class RegistryTools:
         **Matter:** integration="matter". Returns node_diagnostics (network type,
         reachability, IPs, fabrics). For management use ha_manage_radio.
         """
+        related = (related_type, related_offset)
         try:
             # entity_id -> device_id is a single native entity read (no dump).
             if entity_id and not device_id:
@@ -771,7 +776,7 @@ class RegistryTools:
                 all_devices, device_to_entities = await _single_device_and_entities(
                     self._client, device_id, warnings
                 )
-                return await _get_single_device_result(
+                found = await _get_single_device_result(
                     self._client,
                     device_id,
                     entity_id,
@@ -781,6 +786,7 @@ class RegistryTools:
                     detail_level,
                     warnings,
                 )
+                return await add_related_items(self._client, found, device_id, *related)
 
             # List mode: the device rows come from the component's device_list (or
             # legacy list). The entity registry is read only for the full-detail
@@ -804,7 +810,8 @@ class RegistryTools:
                 offset,
                 detail_level,
             )
-            return listed | ({"warnings": unread} if unread else {})
+            listed |= {"warnings": unread} if unread else {}
+            return await add_related_items(self._client, listed, None, *related)
 
         except ToolError:
             raise

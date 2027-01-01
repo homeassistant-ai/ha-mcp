@@ -143,8 +143,12 @@ server uses them only when the component's version equals its own.
   their arguments and answers passed through. See ``core_tool.py``.
 * ``ha_mcp_tools/llm_tool_call`` — calls a tool of any LLM API registered in
   Core but ha-mcp's own, as the connection's user, and returns Core's
-  ``ToolResult`` whole. ``read_only`` refuses a tool Core does not annotate as
-  read-only. See ``core_tool.py``.
+  ``ToolResult`` whole. It refuses the tools that manage users and tokens, and
+  with ``read_only`` a tool Core does not annotate as read-only. See
+  ``core_tool.py``.
+* ``ha_mcp_tools/core_tools`` — several calls of the tools of Core's Home
+  Assistant LLM API, each with its own answer, refusal or word that the tool is
+  missing. It refuses the same user and token tools. See ``core_reads.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,
@@ -187,10 +191,6 @@ server uses them only when the component's version equals its own.
   frontend's own rules on Core's states, services and registries, without the
   entities an optional ``visibility`` wire hides. Read only. See
   ``overview_insights.py``.
-* ``ha_mcp_tools/statistics_issues`` — for Core's sensor statistics repairs,
-  the Statistics tab's issue text and the title, text and fixes of the
-  statistics dialog the Repairs page opens, from the installed build. Read
-  only. See ``statistics_issues.py``.
 * ``ha_mcp_tools/theme_values`` — Core's theme name for "no theme", which
   ``frontend.set_theme`` takes and no Core command names. Read only. See
   ``theme_values.py``.
@@ -375,6 +375,7 @@ from .. import (
     core_contract,
     core_log_records,
     core_log_window,
+    core_reads,
     core_tool,
     dashboard_cards_ws,
     dashboard_view,
@@ -394,7 +395,6 @@ from .. import (
     overview_insights,
     recorder_status,
     scene_editor,
-    statistics_issues,
     stored_config,
     supervisor_log,
     system_log_entries,
@@ -447,6 +447,7 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     core_contract,
     core_log_records,
     core_log_window,
+    core_reads,
     core_tool,
     dashboard_cards_ws,
     dashboard_view,
@@ -474,7 +475,6 @@ FEATURE_MODULES: tuple[ModuleType, ...] = (
     scene_editor,
     search,
     services,
-    statistics_issues,
     stored_config,
     supervisor_log,
     system,

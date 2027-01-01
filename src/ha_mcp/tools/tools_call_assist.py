@@ -1,8 +1,9 @@
-"""``ha_call_assist``: device control through Home Assistant's Assist tools.
+"""``ha_call_assist``: the tools Home Assistant gives assistants.
 
-The component runs the tool (``websocket_api/assist_control.py``): the tools,
-their fields, their targets and their errors are Core's. This module sends the
-call and words the reply.
+Without ``llm_api`` the component runs one of Assist's device control tools
+(``websocket_api/assist_control.py``): the tools, their fields, their targets
+and their errors are Core's, and this module sends the call and words the
+reply. With it, any tool of an LLM API runs through ``llm_api_tools``.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from ..client.rest_client import (
 )
 from ..errors import ErrorCode, create_error_response
 from ..read_only import require_write_access
+from ..strict_bps import BestPracticeKeyParam
 from .coercion import JSON_STRING_COERCION
 from .component_advice import raise_component_unusable
 from .component_api import (
@@ -40,7 +42,8 @@ from .helpers import (
     register_tool_methods,
 )
 from .integration_ws_commands import raise_unanswered
-from .response_helpers import compact_service_result
+from .llm_api_tools import call_llm_tool, describe_llm_api, name_llm_apis
+from .response_helpers import compact_service_result, warn_ignored
 from .tool_hints import write_hints
 from .tools_service import CONFIRMATION_TIMEOUT_S
 from .util_helpers import SERVICE_TO_STATE
@@ -178,7 +181,24 @@ class CallAssistTools:
         reply = await ask_component(
             self._client, hidden=sorted(matcher.hidden) if matcher else []
         )
-        return {"success": True, "tools": reply["described"]}
+        return {
+            "success": True,
+            "tools": reply["described"],
+            "llm_apis": await name_llm_apis(self._client),
+        }
+
+    async def _llm(
+        self,
+        api: str,
+        tool_name: str | None,
+        data: dict[str, Any] | None,
+        timeout: float | None,
+    ) -> dict[str, Any]:
+        """Call an LLM API's tool with its data; without data, describe."""
+        if data is None:
+            return await describe_llm_api(self._client, api, tool_name)
+        # Core refuses data without a tool as a tool it does not have.
+        return await call_llm_tool(self._client, api, tool_name or "", data, timeout)
 
     async def _call(
         self, tool_name: str, data: dict[str, Any], wait: bool
@@ -216,7 +236,11 @@ class CallAssistTools:
         name=_TOOL,
         tags={"Service & Device Control"},
         annotations=write_hints(
-            "Control Devices", destructive=True, idempotent=False, open_world=False
+            # open_world: an LLM API can hold the tools of a remote MCP server.
+            "Control Devices and Call Assistant Tools",
+            destructive=True,
+            idempotent=False,
+            open_world=True,
         ),
     )
     @log_tool_usage
@@ -227,8 +251,9 @@ class CallAssistTools:
             Field(
                 description=(
                     "The Assist tool to call, e.g. 'intent__HassTurnOn' or "
-                    "'light__HassLightSet'. Omit it to list the tools with "
-                    "their fields."
+                    "'light__HassLightSet', or with llm_api a tool of that "
+                    "API. Omit it to list the Assist tools with their fields "
+                    "and the LLM APIs."
                 ),
             ),
         ] = None,
@@ -240,7 +265,21 @@ class CallAssistTools:
                     "The tool's fields as the listing gives them. Most take a "
                     "target: 'name' (one entity's ID, preferred, or its name or "
                     "alias), 'area' or 'floor', narrowed by 'domain' (a list, "
-                    "e.g. ['light'])."
+                    "e.g. ['light']). With llm_api: the tool's arguments, {} "
+                    "for a tool without any."
+                ),
+            ),
+        ] = None,
+        llm_api: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "An LLM API registered in Home Assistant, by the id the "
+                    "listing gives it (Core's 'assist' and 'homeassistant', or "
+                    "an integration's own). Alone: the instructions the API "
+                    "gives a model (api_prompt) and its tools' names and "
+                    "titles. With tool: the tool's description, annotations "
+                    "and parameter schema. With tool and data: call the tool."
                 ),
             ),
         ] = None,
@@ -252,12 +291,26 @@ class CallAssistTools:
                     "Those that did not are listed in unconfirmed: read them "
                     "before repeating the call. The states show what was set. "
                     "With false, a device that fails after the reply is not "
-                    "reported either."
+                    "reported either. Not used with llm_api."
                 ),
             ),
         ] = True,
+        timeout: Annotated[
+            float | None,
+            Field(
+                description=(
+                    "Seconds to wait for an LLM API tool's answer (default 30). "
+                    "Used only with llm_api."
+                ),
+                ge=1,
+                le=600,
+            ),
+        ] = None,
+        # BestPracticeKey (#3517): consumed by StrictBpsMiddleware, never read
+        # here — see strict_bps.py for the declaration contract.
+        BestPracticeKey: BestPracticeKeyParam = None,
     ) -> dict[str, Any]:
-        """Call one of Home Assistant's own Assist tools to control devices: turn on or off, open or close, lock or unlock, press a button, set a position or stop, and set lights, climate, fans, humidifiers, media players, vacuums and lawn mowers.
+        """Call one of Home Assistant's own Assist tools to control devices: turn on or off, open or close, lock or unlock, press a button, set a position or stop, and set lights, climate, fans, humidifiers, media players, vacuums and lawn mowers. With llm_api, call any tool Home Assistant or an integration gives assistants.
 
         Not for running or changing automations, scripts and scenes
         (ha_config_set_automation, ha_config_set_script,
@@ -266,6 +319,7 @@ class CallAssistTools:
         one in an area out.
         Not for a service no Assist tool covers, or for an entity that is not
         exposed to Assist (ha_call_service).
+        Not for ha-mcp's own tools, which are called directly.
 
         Use it for everyday device control. Home Assistant matches the target,
         validates the fields and answers with its own result; states holds each
@@ -274,10 +328,19 @@ class CallAssistTools:
         Assistant, which offers a device type's tools while an entity of that
         type is exposed to Assist.
 
+        With llm_api it reaches the tools an LLM API hands a conversation
+        agent, with no agent set up, such as KNX's, a custom integration's
+        (Spook's) and those of MCP servers added to Home Assistant. Read the
+        API's api_prompt before its first call; the tool runs as this server's
+        Home Assistant user and its result comes back whole.
+        ha_list_services(catalog="llm_tools") searches the tools of every API.
+
         Caveats: without 'name', 'area' or 'floor' a call can act on every
         exposed entity of the tool's device type, or of the given 'domain', and
-        Home Assistant takes a blank field as one not given. Needs the
-        ha_mcp_tools component.
+        Home Assistant takes a blank field as one not given. In Read Only
+        Mode only the LLM API tools Home Assistant annotates read_only are
+        called. Tools that manage users, sessions or tokens are refused. Needs
+        the ha_mcp_tools component.
 
         Examples:
         - ha_call_assist()
@@ -285,17 +348,33 @@ class CallAssistTools:
         - ha_call_assist(tool="intent__HassTurnOff", data={"area": "Kitchen", "domain": ["light"]})
         - ha_call_assist(tool="light__HassLightSet", data={"name": "light.desk", "brightness": 40})
         - ha_call_assist(tool="climate__HassClimateSetTemperature", data={"name": "climate.hall", "temperature": 21})
+        - ha_call_assist(llm_api="homeassistant")
+        - ha_call_assist(llm_api="homeassistant", tool="homeassistant__render_template")
+        - ha_call_assist(llm_api="homeassistant", tool="homeassistant__render_template", data={"template": "{{ now() }}"})
         """
-        require_write_access(_TOOL)
         try:
+            if llm_api is not None:
+                out = await self._llm(llm_api, tool, data, timeout)
+                warn_ignored(out, [] if wait else ["wait"], "not used with llm_api")
+                return out
             if tool is None and data is None:
-                return await self._describe()
-            return await self._call(tool or "", data or {}, wait)
+                out = await self._describe()
+            else:
+                require_write_access(_TOOL)
+                out = await self._call(tool or "", data or {}, wait)
+            unused = [] if timeout is None else ["timeout"]
+            warn_ignored(out, unused, "used only with llm_api")
+            return out
         except ToolError:
             raise
         except HomeAssistantCommandNotSent as error:
             exception_to_structured_error(error, context={"tool": tool})
         except HomeAssistantConnectionError as lost:
+            if llm_api is not None:
+                # A call that may have run is answered where it is sent.
+                exception_to_structured_error(
+                    lost, context={"llm_api": llm_api, "tool": tool}
+                )
             raise_unanswered(
                 tool or _TOOL,
                 lost,

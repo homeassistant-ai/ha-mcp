@@ -169,6 +169,20 @@ async def test_one_target_calls_only_its_service(
     assert service in result["message"]
 
 
+async def test_a_reload_carries_the_context_core_ran_it_under(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """Core answers the call with its context, which finds the reload in the
+    logbook; the answer is passed on."""
+    async_mock_service(hass, "automation", "reload")
+    calls = _service_calls(hass)
+
+    result = await SystemTools(core_client).ha_reload_core(target="automation")
+
+    [call] = calls
+    assert result["context"]["id"] == call.context.id
+
+
 @pytest.mark.usefixtures("core_reloads")
 async def test_a_domain_core_cannot_reload_is_refused_with_the_ones_it_can(
     hass: HomeAssistant, core_client: HomeAssistantClient

@@ -156,7 +156,8 @@ _GATED_TOOL_MINIMAL_ARGS: dict[str, dict[str, Any]] = {
     "ha_config_set_dashboard": {"url_path": "x", "config": {"views": []}},
     "ha_config_set_yaml": {"yaml_path": "automations.yaml", "content": "[]"},
     "ha_call_service": {"domain": "automation", "service": "trigger"},
-    "ha_manage_pipeline": {"llm_api": "homeassistant"},
+    "ha_manage_pipeline": {"command": "assist_pipeline/pipeline/list"},
+    "ha_call_assist": {"llm_api": "homeassistant"},
 }
 
 

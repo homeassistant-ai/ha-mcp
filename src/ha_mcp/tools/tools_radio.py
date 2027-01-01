@@ -1,8 +1,8 @@
 """Radio management tool: ``ha_manage_radio``.
 
 Sends a radio integration's own WebSocket commands and services: Z-Wave
-(``zwave_js``), Zigbee (``zha``), Matter (``matter``) and Thread (``thread``
-and ``otbr``), over the integration command bridge that
+(``zwave_js``), Zigbee (``zha``), Matter (``matter``), Thread (``thread``
+and ``otbr``) and LoRaWAN (``lorawan``), over the integration command bridge that
 ``ha_set_integration(ws_command=...)`` uses. This tool adds the radio's
 listing of commands, services and config entries, and its services.
 """
@@ -38,6 +38,7 @@ _RADIO_DOMAINS: dict[str, tuple[str, ...]] = {
     "zigbee": ("zha",),
     "matter": ("matter",),
     "thread": ("thread", "otbr"),
+    "lorawan": ("lorawan",),
 }
 
 
@@ -103,9 +104,9 @@ class RadioTools:
 
     @tool(
         name="ha_manage_radio",
-        tags={"Radio Management", "Z-Wave", "Zigbee", "Matter", "Thread"},
+        tags={"Radio Management", "Z-Wave", "Zigbee", "Matter", "Thread", "LoRaWAN"},
         annotations=write_hints(
-            "Manage Radios (Z-Wave / Zigbee / Matter / Thread)",
+            "Manage Radios (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
             destructive=True,
             idempotent=False,
             open_world=False,
@@ -115,7 +116,7 @@ class RadioTools:
     async def ha_manage_radio(
         self,
         radio: Annotated[
-            Literal["zwave", "zigbee", "matter", "thread"],
+            Literal["zwave", "zigbee", "matter", "thread", "lorawan"],
             Field(description="Which radio to manage."),
         ],
         command: Annotated[
@@ -190,7 +191,7 @@ class RadioTools:
             ),
         ] = False,
     ) -> dict[str, Any]:
-        """Manage Z-Wave, Zigbee (ZHA), Matter and Thread through their integrations' own WebSocket commands and services.
+        """Manage Z-Wave, Zigbee (ZHA), Matter, Thread and LoRaWAN through their integrations' own WebSocket commands and services.
 
         Not for firmware from update entities (ha_manage_updates) or from a
         file: the Z-Wave panel's firmware upload stays in the Home Assistant
@@ -205,7 +206,8 @@ class RadioTools:
         zha.remove). Core validates each call against the command's schema
         and answers with its own error text. The listing needs the ha_mcp_tools
         component for the commands, and also gives each integration's services
-        and config entries. Controller commands take the entry_id from the
+        and config entries (LoRaWAN has none: lorawan/devices/list names its
+        network servers). Controller commands take the entry_id from the
         listing in data; the tool does not fill it in. ha_get_device gives a
         Zigbee device's ieee.
 
@@ -222,6 +224,7 @@ class RadioTools:
         - ha_manage_radio(radio="zwave", command="zwave_js/add_node", data={"entry_id": "<from the listing>"}, listen=60)
         - ha_manage_radio(radio="zigbee", command="zha.remove", data={"ieee": "00:11:22:33:44:55:66:77"}, confirm=True)
         - ha_manage_radio(radio="thread", command="thread/list_datasets")
+        - Why a LoRaWAN device has no data: ha_manage_radio(radio="lorawan", command="lorawan/devices/list")
         """
         try:
             if command is None:

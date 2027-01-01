@@ -48,6 +48,60 @@ async def test_sandbox_ws_send_cannot_reach_the_privileged_component_parts(
     sent.assert_not_awaited()
 
 
+_TOKEN_ACTION = {"action": "ha_mcp_tools.get_caller_token"}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {
+            "type": "ha_mcp_tools/llm_tool_call",
+            "api": "homeassistant",
+            "tool": "homeassistant__call_action",
+            "args": _TOKEN_ACTION,
+        },
+        {
+            "type": "ha_mcp_tools/core_tools",
+            "calls": [{"tool": "homeassistant__call_action", "args": _TOKEN_ACTION}],
+        },
+        {"type": "execute_script", "sequence": [_TOKEN_ACTION]},
+    ],
+    ids=["llm_tool_call", "core_tools", "execute_script"],
+)
+async def test_sandbox_ws_send_cannot_have_core_run_a_component_service(
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+    message: dict[str, Any],
+) -> None:
+    """A frame that has Core call a file service, through its tool that calls
+    actions or as a script step, is refused like the service call itself."""
+    with sent_messages(component_core_client) as sent:
+        result = await run_custom_tool(
+            component_core_client, monkeypatch, f"await ws_send({message!r})"
+        )
+    assert "blocked from the sandbox" in result.get("error", "")
+    sent.assert_not_awaited()
+
+
+async def test_sandbox_ws_send_runs_a_step_whose_data_names_a_component_service(
+    component_core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Data a script step only passes on is not an action it runs."""
+    message = {
+        "type": "execute_script",
+        "sequence": [
+            {"event": "audit", "event_data": {"action": "ha_mcp_tools.write_file"}}
+        ],
+    }
+
+    result = await run_custom_tool(
+        component_core_client, monkeypatch, f"await ws_send({message!r})"
+    )
+
+    assert result["success"] is True
+
+
 async def test_sandbox_ws_send_still_reads_from_the_component(
     component_core_client: HomeAssistantClient,
     monkeypatch: pytest.MonkeyPatch,

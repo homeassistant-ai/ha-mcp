@@ -37,7 +37,7 @@ const FEATURE_META = {
   },
   enable_strict_mandatory_bps: {
     label: "Strict best-practices mode",
-    help: "Strict mode: prevents the client from using the tool until it can prove that it read the best practices. While on, the tools it covers (automations, scripts, scenes, helpers, dashboards, raw YAML, service calls and Assist management, except the ones taken out below) are blocked and return an error directing the client to read the best-practices skill via ha_get_skill_guide and pass back the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool is locked enabled — it is the only publisher of the acknowledgment key. Child of the \"Attach best-practice skills on writes\" option above and inert while that parent is off. Requires restart to take effect.",
+    help: "Strict mode: prevents the client from using the tool until it can prove that it read the best practices. While on, the tools it covers (automations, scripts, scenes, helpers, dashboards, raw YAML, service calls, Assist management and the LLM API tools of ha_call_assist, except the ones taken out below) are blocked and return an error directing the client to read the best-practices skill via ha_get_skill_guide and pass back the acknowledgment key it obtains there. While on, the ha_get_skill_guide tool is locked enabled — it is the only publisher of the acknowledgment key. Child of the \"Attach best-practice skills on writes\" option above and inert while that parent is off. Requires restart to take effect.",
   },
   enable_beta_features: {
     label: "Enable beta features (master)",

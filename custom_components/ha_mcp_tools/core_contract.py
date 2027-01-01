@@ -196,10 +196,11 @@ async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
     ``api`` leaves only that API and adds the instructions it gives a model
     (``api_prompt``), and ``tool`` only that tool of it: an API or a tool Core
     does not know is Core's error. Without ``build`` the APIs are only named.
+    A tool ``llm_tool_call`` refuses for everyone carries the reason (``refused``).
     """
     from homeassistant.helpers import llm
 
-    from .core_tool import is_own_api, llm_context
+    from .core_tool import is_own_api, llm_context, manages_credentials
 
     context = llm_context(hass, msg["ha_mcp_context"])
     only = msg.get("api")
@@ -218,6 +219,7 @@ async def _llm_apis(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
             instance = await llm.async_get_api(hass, api_id, context)
             row["tools"] = [
                 tool_row(tool, instance.custom_serializer)
+                | ({"refused": "credentials"} if manages_credentials(tool) else {})
                 for tool in await _tools(instance, msg.get("tool"))
             ]
             if only is not None:

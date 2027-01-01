@@ -27,8 +27,6 @@ from ..errors import (
 from ..utils.registry_update_lock import registry_update_locks
 from .auto_backup import back_up_entities, with_auto_backup
 from .coercion import JSON_STRING_COERCION
-from .component_advice import component_unasked_warning
-from .component_api import ComponentDiscoveryError
 from .config_helpers.registry import (
     registry_refusal_hints,
     validate_registry_write_ids,
@@ -40,6 +38,7 @@ from .core_refusals import (
     raise_entity_refusal,
 )
 from .entity_bulk_update import bulk_update_entities
+from .entity_core_parts import CoreParts, IncludeParts, with_core_parts
 from .entity_expose_batch import (
     expose_failure_response,
     expose_update,
@@ -69,7 +68,7 @@ from .entity_param_parsing import (
 )
 from .entity_registry_reads import (
     NotInRegistry,
-    read_enrichment,
+    enrich_entries,
     resolve_by_unique_id,
 )
 from .entity_registry_wide import (
@@ -94,7 +93,9 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .related_items import RelatedOffset, RelatedType
 from .tool_hints import read_only_hints, write_hints
+from .vacuum_areas import VacuumAreas, write_vacuum_areas
 
 logger = logging.getLogger(__name__)
 
@@ -102,34 +103,10 @@ logger = logging.getLogger(__name__)
 # the cap the other bulk tools use (ha_get_state's _get_bulk_entity_states).
 _MAX_BULK_REMOVE = 100
 
-# What ha_get_entity's rows lack without the component's entity_enrich.
-_WITHOUT_ENRICHMENT = (
-    "the entries come without effective_area_id, area, floor, label_names, "
-    "full_name and has_entity_name"
-)
-
 _CLEAR_DEVICE_NAME_HINT = (
     "new_device_name cannot clear the device name; use ha_set_device(name='') "
     "instead, or name=' ' if your client cannot send an empty string"
 )
-
-
-def _merge_entity_enrichment(
-    record: dict[str, Any], enrichment: dict[str, Any] | None
-) -> None:
-    """Attach what the component adds without overwriting a base key.
-
-    The base record carries the entity's own ``area_id`` and its label ids;
-    ``area`` / ``floor`` / ``label_names`` are names. No enrichment is a no-op.
-    """
-    if not enrichment:
-        return
-    record["effective_area_id"] = enrichment["effective_area_id"]
-    record["area"] = enrichment.get("area")
-    record["floor"] = enrichment.get("floor")
-    record["label_names"] = enrichment.get("labels") or []
-    record["full_name"] = enrichment["full_name"]
-    record["has_entity_name"] = enrichment["has_entity_name"]
 
 
 def _single_entity_target(kw: dict[str, Any]) -> str:
@@ -406,7 +383,7 @@ class EntityTools:
             "name_by_user": new_device_name,
         }
         try:
-            await self._client.run_ws_command(device_msg)
+            device = await self._client.run_ws_command(device_msg)
         except (HomeAssistantCommandError, *NO_ANSWER_ERRORS) as failure:
             return {
                 "warnings": [
@@ -414,7 +391,8 @@ class EntityTools:
                 ],
                 "device_id": device_id,
             }, entity_entry
-        return {"success": True, "device_id": device_id}, entity_entry
+        renamed = {"success": True, "device_id": device_id, "device_entry": device}
+        return renamed, entity_entry
 
     def _build_expose_failure_context(
         self,
@@ -632,6 +610,7 @@ class EntityTools:
         use_entity_name_alias: bool | None = None,
         use_device_name: bool | None = None,
         include_entity_entry: bool = True,
+        vacuum_areas: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         """Update a single entity. Orchestrates the phase pipeline."""
         reject_name_with_use_device_name(name, use_device_name)
@@ -697,8 +676,9 @@ class EntityTools:
             # expose_to and device_name are appended to updates_made only after their
             # WS phases run (Phases 5-6), so the Phase-4 error context never claims
             # they were applied before they ran.
-            has_deferred_work = (
-                parsed_expose_to is not None or new_device_name is not None
+            has_deferred_work = any(
+                value is not None
+                for value in (parsed_expose_to, new_device_name, vacuum_areas)
             )
             if not updates_made and not parsed_options and not has_deferred_work:
                 if device_name_blank:
@@ -715,7 +695,7 @@ class EntityTools:
                         ErrorCode.VALIDATION_INVALID_PARAMETER,
                         "No updates specified",
                         suggestions=[
-                            "Provide at least one of: area_id, name, use_device_name, icon, device_class, enabled, hidden, aliases, use_entity_name_alias, categories, labels, options, expose_to, new_entity_id, or new_device_name"
+                            "Provide at least one of: area_id, name, use_device_name, icon, device_class, enabled, hidden, aliases, use_entity_name_alias, categories, labels, options, expose_to, vacuum_areas, new_entity_id, or new_device_name"
                         ],
                     )
                 )
@@ -739,9 +719,18 @@ class EntityTools:
                 parsed_categories,
             )
 
-            written, sensor_entry = await write_sensor_options(
-                self._client, entity_id, parsed_options, updates_made
+            vacuum, vacuum_entry = await write_vacuum_areas(
+                self._client,
+                entity_id,
+                vacuum_areas,
+                parsed_options,
+                updates_made,
+                notes,
             )
+            sensor, sensor_entry = await write_sensor_options(
+                self._client, entity_id, parsed_options, updates_made, vacuum
+            )
+            written = vacuum | sensor
             # Phase 3: Send entity registry update (covers all fields except expose_to)
             (
                 entity_id,
@@ -750,7 +739,7 @@ class EntityTools:
             ) = await self._execute_registry_update(
                 entity_id, message, updates_made, new_entity_id, written
             )
-            entity_entry = core_result.pop("entity_entry", sensor_entry)
+            entity_entry = core_result.pop("entity_entry", sensor_entry or vacuum_entry)
 
             # Phase 4: Per-domain options; Phases 3-6 run under one hold of the lock
             entity_entry, options_succeeded = await apply_options_updates(
@@ -1092,6 +1081,7 @@ class EntityTools:
                 default=True,
             ),
         ] = True,
+        vacuum_areas: VacuumAreas = None,
     ) -> dict[str, Any]:
         """Update entity registry entries, or without entity_id the registry-wide settings.
 
@@ -1102,7 +1092,7 @@ class EntityTools:
 
         BULK OPERATIONS:
         When entity_id is a list of two or more, only labels, categories, enabled, hidden, and expose_to are supported.
-        Other parameters (area_id, name, use_device_name, icon, device_class, options, aliases, use_entity_name_alias, new_entity_id, new_device_name) require single entity.
+        Other parameters (area_id, name, use_device_name, icon, device_class, options, aliases, use_entity_name_alias, new_entity_id, new_device_name, vacuum_areas) require single entity.
         A row whose registry update or exposure write failed has the code its single call would give; write_outcome_unknown=true marks a write sent without an answer, which may have been applied.
 
         SHOW AS / DEVICE CLASS: a device_class change applies instantly, no reload
@@ -1155,6 +1145,7 @@ class EntityTools:
                 "use_entity_name_alias": use_entity_name_alias,
                 "new_entity_id": new_entity_id,
                 "new_device_name": new_device_name,
+                "vacuum_areas": vacuum_areas,
             }
             if is_registry_wide_call(
                 entity_id,
@@ -1239,6 +1230,7 @@ class EntityTools:
                     use_entity_name_alias=use_entity_name_alias,
                     use_device_name=use_device_name,
                     include_entity_entry=include_entity_entry,
+                    vacuum_areas=vacuum_areas,
                 )
 
             # Bulk case
@@ -1330,6 +1322,9 @@ class EntityTools:
                 default=None,
             ),
         ] = None,
+        include: IncludeParts = None,
+        related_type: RelatedType = None,
+        related_offset: RelatedOffset = 0,
     ) -> dict[str, Any]:
         """Get entity registry entries, or without an entity the registry settings and exposed entities.
 
@@ -1368,13 +1363,21 @@ class EntityTools:
         under `labels`, and its state's `friendly_name`, which can differ from
         `full_name` and is the only name of an entity without a registry entry.
 
+        CORE'S OWN TOOLS: include and related_type add Home Assistant's own
+        answers for one entity, also for one without a registry entry; related_type
+        also finds what still uses a removed entity. They need Home Assistant
+        2027.1 and the ha_mcp_tools component; warnings name a part that is missing.
+
         RELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()
         for current state/attributes; ha_search() to find entities.
 
         EXAMPLES:
         - Resolve a unique_id: ha_get_entity(unique_id="00:11:22:33", domain="sensor")
         - Registry settings and all exposed entities: ha_get_entity()
+        - Why is it unavailable: ha_get_entity("light.porch", include=["details"])
+        - What uses it: ha_get_entity("light.porch", related_type="all")
         """
+        parts = CoreParts(include, related_type, related_offset)
         try:
             if exposed_to is not None and (
                 entity_id is not None or unique_id is not None
@@ -1403,13 +1406,8 @@ class EntityTools:
                             ],
                         )
                     )
-                logger.info(f"Resolving unique_id '{unique_id}' to entity_id(s)")
-                resolved = await resolve_by_unique_id(
-                    self._client, unique_id, domain, platform
-                )
-                if warning := await self._enrich_entries(resolved["entity_entries"]):
-                    resolved["warnings"] = [warning]
-                return resolved
+                read = self._get_by_unique_id(unique_id, domain, platform)
+                return await with_core_parts(self._client, read, None, parts)
 
             # domain/platform are resolver-only filters (unique_id is None here).
             if domain is not None or platform is not None:
@@ -1424,9 +1422,12 @@ class EntityTools:
                     )
                 )
 
-            if entity_id is None:
-                return await get_registry_wide(self._client, exposed_to)
-            return await self._get_by_entity_id(entity_id)
+            read = (
+                get_registry_wide(self._client, exposed_to)
+                if entity_id is None
+                else self._get_by_entity_id(entity_id)
+            )
+            return await with_core_parts(self._client, read, entity_id, parts)
 
         except ToolError:
             raise
@@ -1455,7 +1456,7 @@ class EntityTools:
                     create_entity_not_found_error(eid, STATE_ONLY if known else None)
                 )
             return {"success": True, **row}
-        warning = await self._enrich_entries([result])
+        warning = await enrich_entries(self._client, [result])
         response: dict[str, Any] = {
             "success": True,
             "entity_id": eid,
@@ -1493,7 +1494,7 @@ class EntityTools:
             else:
                 errors.append({"entity_id": eid, **error_map[eid]})
 
-        warning = await self._enrich_entries(entity_entries)
+        warning = await enrich_entries(self._client, entity_entries)
 
         response: dict[str, Any] = {
             "success": True,
@@ -1511,24 +1512,15 @@ class EntityTools:
             ]
         return response
 
-    async def _enrich_entries(self, entity_entries: list[dict[str, Any]]) -> str | None:
-        """Add the component's entity_enrich fields to the found entries.
-
-        Returns a warning when the entries come without them: no component
-        answered or it could not be asked, or, with ``legacy_component_fallback``
-        on, it is outdated or failed its command, which raises otherwise.
-        """
-        try:
-            enriched, warning = await read_enrichment(
-                self._client,
-                [e["entity_id"] for e in entity_entries],
-                _WITHOUT_ENRICHMENT,
-            )
-        except ComponentDiscoveryError as exc:
-            return component_unasked_warning(exc, _WITHOUT_ENRICHMENT)
-        for entry in entity_entries:
-            _merge_entity_enrichment(entry, enriched.get(entry["entity_id"]))
-        return warning
+    async def _get_by_unique_id(
+        self, unique_id: str, domain: str | None, platform: str | None
+    ) -> dict[str, Any]:
+        """Look up the entities with a unique_id."""
+        logger.info(f"Resolving unique_id '{unique_id}' to entity_id(s)")
+        resolved = await resolve_by_unique_id(self._client, unique_id, domain, platform)
+        if warning := await enrich_entries(self._client, resolved["entity_entries"]):
+            resolved["warnings"] = [warning]
+        return resolved
 
     async def _bulk_remove_entities(self, entity_ids: list[str]) -> dict[str, Any]:
         """Validate the id list, back up each entity (auto-backup on), then

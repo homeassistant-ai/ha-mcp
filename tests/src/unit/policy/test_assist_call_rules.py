@@ -108,6 +108,92 @@ def test_an_empty_domain_list_names_no_domain() -> None:
     assert _gated(_unlock(area="Hall", domain=[]), lock)
 
 
+LLM_CALL = {
+    "llm_api": "homeassistant",
+    "tool": "homeassistant__call_action",
+    "data": {"action": "lock.unlock", "name": LOCK},
+}
+
+
+def test_an_llm_api_call_is_never_approved_by_what_it_names() -> None:
+    """Its arguments are another tool's: a name there says nothing about what
+    it acts on."""
+    assert _gated(LLM_CALL, ON_THE_LOCK)
+    assert not _approved(LLM_CALL, ON_THE_LOCK)
+    describes = {**LLM_CALL, "data": None}
+    assert not _gated(describes, ON_THE_LOCK)
+
+
+def test_an_approval_of_device_control_does_not_cover_the_llm_apis() -> None:
+    """Such a rule was written when the tool only controlled exposed devices."""
+    this_api = Predicate(path="args.llm_api", op="eq", value="homeassistant")
+    assert _approved(_unlock(name=LOCK))
+    assert not _approved(LLM_CALL)
+    assert not _approved(
+        LLM_CALL, Predicate(path="args.tool", op="eq", value=LLM_CALL["tool"])
+    )
+    assert _approved(LLM_CALL, this_api)
+    assert _approved(LLM_CALL, Predicate(path="args", op="eq", value=LLM_CALL))
+    # Every call has arguments, so this reads none of them.
+    assert not _approved(LLM_CALL, Predicate(path="args", op="exists"))
+
+
+def test_a_gate_on_the_tool_that_made_these_calls_still_holds_them() -> None:
+    former = "ha_manage_pipeline"
+    action = Predicate(path="args.command", op="eq", value=LLM_CALL["tool"])
+    other = Predicate(path="args.command", op="eq", value="cloud/status")
+    as_it_took_them = {
+        "llm_api": LLM_CALL["llm_api"],
+        "command": LLM_CALL["tool"],
+        "data": LLM_CALL["data"],
+    }
+    whole = Predicate(path="args", op="eq", value=as_it_took_them)
+    assert _gated(LLM_CALL, tool=former)
+    assert _gated(LLM_CALL, action, tool=former)
+    assert _gated(LLM_CALL, whole, tool=former)
+    # ``wait`` is ha_call_assist's own: the former tool had none to write a rule on.
+    assert _gated({**LLM_CALL, "wait": False}, whole, tool=former)
+    assert not _gated(LLM_CALL, other, tool=former)
+    assert not _gated(_unlock(name=LOCK), tool=former)
+    assert not _allows(LLM_CALL, "allow", former)
+    # A call that names no tool had no ``command`` there either.
+    lists = {"llm_api": LLM_CALL["llm_api"]}
+    assert _gated(lists, Predicate(path="args", op="eq", value=lists), tool=former)
+    assert not _gated(lists, Predicate(path="args.command", op="exists"), tool=former)
+
+
+async def test_a_gate_on_the_former_tools_llm_api_holds_only_those_calls() -> None:
+    """A rule written while ha_manage_pipeline took ``llm_api`` holds the LLM
+    API calls ha_call_assist makes now, and no pipeline command."""
+    ran: list[str] = []
+    queue = ApprovalQueue()
+    server = FastMCP("former-llm-tool-test")
+
+    @server.tool(name="ha_manage_pipeline", annotations={"readOnlyHint": False})
+    async def pipeline(command: str | None = None) -> dict[str, bool]:
+        ran.append("ha_manage_pipeline")
+        return {"ran": True}
+
+    @server.tool(name=TOOL, annotations={"readOnlyHint": False})
+    async def assist(tool: str, data: dict[str, Any], llm_api: str) -> dict[str, bool]:
+        ran.append(TOOL)
+        return {"ran": True}
+
+    on_the_api = Rule(
+        tool_name="ha_manage_pipeline",
+        when=[Predicate(path="args.llm_api", op="eq", value=LLM_CALL["llm_api"])],
+    )
+    server.add_middleware(gate(Policy(rules=[on_the_api]), queue))
+    async with Client(server) as mcp:
+        await mcp.call_tool(TOOL, LLM_CALL, raise_on_error=False)
+        await mcp.call_tool(
+            "ha_manage_pipeline", {"command": "cloud/status"}, raise_on_error=False
+        )
+
+    assert ran == ["ha_manage_pipeline"]
+    assert [entry.args for entry in queue.list_pending()] == [LLM_CALL]
+
+
 async def _run_under(
     client: HomeAssistantClient, policy: Policy, *calls: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -148,6 +234,36 @@ async def test_a_blank_field_is_judged_as_home_assistant_reads_it(
     ran, _ = await _run_under(component_core_client, Policy(rules=[locks]), blank, fans)
 
     assert ran == [fans]
+
+
+@pytest.mark.usefixtures("_assist")
+async def test_an_llm_api_tools_blank_argument_is_judged_as_sent(
+    component_core_client: HomeAssistantClient,
+) -> None:
+    """Only Assist's own tools take a blank field as one not given."""
+    blank = {**LLM_CALL, "data": {"template": ""}}
+    on_blank = Rule(
+        tool_name=TOOL,
+        when=[Predicate(path="args.data.template", op="eq", value="")],
+    )
+    ran: list[dict[str, Any]] = []
+    queue = ApprovalQueue()
+    server = FastMCP("llm-blank-field-test")
+
+    @server.tool(name=TOOL, annotations={"readOnlyHint": False})
+    async def assist(tool: str, data: dict[str, Any], llm_api: str) -> dict[str, bool]:
+        ran.append(data)
+        return {"ran": True}
+
+    client = component_core_client
+    server.add_middleware(
+        gate(Policy(rules=[on_blank]), queue, get_client=lambda: client)
+    )
+    async with Client(server) as mcp:
+        await mcp.call_tool(TOOL, blank, raise_on_error=False)
+
+    assert ran == []
+    assert [entry.args for entry in queue.list_pending()] == [blank]
 
 
 @pytest.mark.usefixtures("_assist")

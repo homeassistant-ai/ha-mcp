@@ -1,4 +1,4 @@
-"""ha_manage_pipeline reaches another integration's LLM API: Core's KNX.
+"""ha_call_assist reaches another integration's LLM API: Core's KNX.
 
 Removing the KNX entry does not unload the integration: Home Assistant keeps
 ``knx`` and its services until Core restarts, which other tests notice (a
@@ -26,7 +26,7 @@ async def test_another_integrations_llm_api_is_listed_described_and_called(
     agent or Home Assistant's MCP server (#3405). Core's KNX integration
     registers one; in routing mode it sets up without a gateway, and its data
     point tools need no bus."""
-    describe_dpt = {"llm_api": "knx", "command": "describe_dpt"}
+    describe_dpt = {"llm_api": "knx", "tool": "describe_dpt"}
     flow = {"domain": "knx"}
     entry_id: str | None = None
     try:
@@ -51,30 +51,30 @@ async def test_another_integrations_llm_api_is_listed_described_and_called(
             )
             entry_id = created["entry_id"]
 
-            listing = await mcp.call_tool_success("ha_manage_pipeline", {})
+            listing = await mcp.call_tool_success("ha_call_assist", {})
             assert "knx" in listing["llm_apis"]
 
-            api = (
-                await mcp.call_tool_success("ha_manage_pipeline", {"llm_api": "knx"})
-            )["llm_api"]
+            api = (await mcp.call_tool_success("ha_call_assist", {"llm_api": "knx"}))[
+                "llm_api"
+            ]
             assert api["api_prompt"]
             # Core 2027.1 prefixes the tool names with the integration's domain:
             # name the tool once 2027.1 is released.
-            (describe_dpt["command"],) = (
+            (describe_dpt["tool"],) = (
                 name for name in api["tools"] if name.endswith("describe_dpt")
             )
 
-            described = await mcp.call_tool_success("ha_manage_pipeline", describe_dpt)
+            described = await mcp.call_tool_success("ha_call_assist", describe_dpt)
             (row,) = described["llm_api"]["tools"]
             assert "dpt" in row["schema"]["properties"]
 
             called = await mcp.call_tool_success(
-                "ha_manage_pipeline", {**describe_dpt, "data": {"dpt": "9.001"}}
+                "ha_call_assist", {**describe_dpt, "data": {"dpt": "9.001"}}
             )
             assert called["result"]["dpt"]["value_type"] == "temperature"
 
             refused = await mcp.call_tool_failure(
-                "ha_manage_pipeline", {**describe_dpt, "data": {"dtp": "9.001"}}
+                "ha_call_assist", {**describe_dpt, "data": {"dtp": "9.001"}}
             )
             # The tool's own refusal of the misspelled field, not a failure of
             # the component.

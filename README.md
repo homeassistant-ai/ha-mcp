@@ -255,7 +255,7 @@ Home Assistant has its own [MCP server](https://www.home-assistant.io/integratio
 
 HA-MCP brings the [Home Assistant Agent Skills](https://github.com/homeassistant-ai/skills) with it: guidance that teaches your assistant to prefer native options over templates, pick the right helper and choose the right automation mode. There is nothing to install.
 
-Your assistant reads them with the `ha_get_skill_guide` tool. By default, calling services and writing automations, scripts, scenes, helpers, dashboards, YAML or Assist pipelines stay blocked until it has done so. The settings page lists these tools under **Strict best-practices mode**. Apps that support MCP resources can also read the skills as `skill://` resources.
+Your assistant reads them with the `ha_get_skill_guide` tool. By default, calling services and writing automations, scripts, scenes, helpers, dashboards, YAML or Assist pipelines, and the LLM API tools of `ha_call_assist`, stay blocked until it has done so. The settings page lists these tools under **Strict best-practices mode**. Apps that support MCP resources can also read the skills as `skill://` resources.
 
 ---
 

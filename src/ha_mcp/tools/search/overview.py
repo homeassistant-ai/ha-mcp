@@ -27,6 +27,7 @@ from ..core_contract import overview_insights
 from ..helpers import exception_to_structured_error, read_or_warn
 from ..no_component import no_component_only
 from ..response_helpers import warn_ignored
+from ..system_health_sections import add_repair_data
 from ..util_helpers import (
     core_config,
     core_repairs,
@@ -260,10 +261,11 @@ class OverviewMixin(SearchToolsBase):
 
         With the component they are Core's own ``repairs__get_issues`` answer,
         whole: Core leaves the dismissed ("ignored") ones out unless asked for
-        and translates each title and description; a statistics repair also gets
-        the frontend's ``statistics_issue``. Without it, a frozen route,
-        they are Core's ``repairs/list_issues`` rows without the texts and a
-        warning says so; the dismissed ones are left out unless asked for, as
+        and translates each title and description; each also gets the ``data``
+        the Repairs page reads, among it a statistics repair's issue type and,
+        for a changed unit, both units. Without it, a frozen route, they are
+        Core's ``repairs/list_issues`` rows without the texts and a warning
+        says so; the dismissed ones are left out unless asked for, as
         on the Repairs page, and ``dismissed_repair_count`` counts them. A
         failed ``core_repairs`` call is the tool's error instead, as for the
         whole overview, so it stays outside the error handling.
@@ -278,8 +280,13 @@ class OverviewMixin(SearchToolsBase):
             else:
                 result["repairs"] = reply["issues"]
                 result["repair_count"] = len(result["repairs"])
-                if reply["warnings"]:
-                    result.setdefault("warnings", []).extend(reply["warnings"])
+                ws = await get_websocket_client(
+                    url=self._client.base_url,
+                    token=self._client.token,
+                    verify_ssl=getattr(self._client, "verify_ssl", None),
+                )
+                if unread := await add_repair_data(ws, result["repairs"]):
+                    result.setdefault("warnings", []).extend(unread)
             return
         try:
             listed = await self._client.run_ws_command({"type": "repairs/list_issues"})
@@ -368,8 +375,7 @@ class OverviewMixin(SearchToolsBase):
         ``None`` fetches the entity data from Core. System info (REST
         ``/api/config``, also the summary's version) and notifications are read
         from Core either way, the repairs through ``core_repairs``. The URLs in
-        use (``core_config``), the repairs' ``statistics_issue``
-        (``statistics_issues``), ``ai_insights`` and ``home_summaries``
+        use (``core_config``), ``ai_insights`` and ``home_summaries``
         (``overview_insights``) need the component. Each is read only when
         ``fields=`` asks for its keys.
         """

@@ -1,7 +1,9 @@
 """How ha_set_entity checks, writes and reads back per-domain entity options."""
 
+import json
 from typing import Any
 
+from .._vendor.fastmcp.exceptions import ToolError
 from ..client.exceptions import (
     NO_ANSWER_ERRORS,
     HomeAssistantCommandError,
@@ -16,7 +18,11 @@ from .component_api import (
     write_through_component,
 )
 from .core_refusals import failure_warning, raise_entity_refusal
-from .helpers import exception_to_structured_error, raise_tool_error
+from .helpers import (
+    exception_to_structured_error,
+    raise_tool_error,
+    tool_error_from_response,
+)
 
 
 async def check_options(
@@ -60,14 +66,27 @@ async def write_sensor_options(
     entity_id: str,
     options: dict[str, dict[str, Any]] | None,
     updates_made: list[str],
+    written: dict[str, dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """The sensor options Core's own settings tool wrote, which the component
     calls, and the registry entry then; what that tool refuses raises before
-    anything is written. Both empty when there are none, or no component to call
-    it."""
+    it writes anything, naming the options ``written`` before it. Both empty
+    when there are none, or no component to call it."""
     sensor = (options or {}).get("sensor")
     if not sensor:
         return {}, {}
+    try:
+        return await _write_sensor_options(client, entity_id, sensor, updates_made)
+    except ToolError as refused:
+        if not written:
+            raise
+        saved = {"partial": True, "options_succeeded": written}
+        raise tool_error_from_response(json.loads(str(refused)) | saved) from refused
+
+
+async def _write_sensor_options(
+    client: Any, entity_id: str, sensor: dict[str, Any], updates_made: list[str]
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     reply = await write_through_component(
         client,
         "sensor_options",

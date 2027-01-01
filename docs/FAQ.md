@@ -871,6 +871,19 @@ entities are disabled or absent. The first reads the Z-Wave JS cache; the
 second asks the device for one full root parameter.
 See [parameter reads, freshness, and examples](zwave-parameter-reads.md).
 
+`ha_manage_radio(radio="lorawan", command="lorawan/devices/list")` lists the
+LoRaWAN devices the connected network servers report, with their latest radio
+data, also those Home Assistant has no device for.
+
+### Devices on the network, serial ports and the web server
+
+From Home Assistant 2027.1 and with `ha_mcp_tools`, `ha_get_system_health` also
+reads what Home Assistant's own tools say about these. Ask for a section in
+`include`: `dhcp_devices`, `ssdp_devices` and `zeroconf_services` (what Home
+Assistant has seen on the local network, set up or not), `serial_ports`,
+`network_adapters`, `http_config`, `ip_bans` and `webhooks` (without their
+secret IDs).
+
 ### Entity visibility filter (opt-in)
 
 By default the agent sees every entity. If auto-generated diagnostic or helper
@@ -1195,6 +1208,15 @@ Assistant takes it. A rule on `args.data.area` or `args.data.floor` therefore
 judges only an area or floor the call gives: `area` equals `Hall` does not hold a
 call that reaches the hall with a blank area, or with none.
 
+With `llm_api`, `ha_call_assist` runs any tool Home Assistant or an integration
+gives assistants, not only device control. A rule on one entity holds every such
+call and approves none. An allow rule on `ha_call_assist` approves these calls
+only when it has a condition on `args.llm_api`, or gives the whole of `args` to
+equal. `ha_manage_pipeline` made them before, and a require-approval rule on it
+still holds them, with `args.command` as the tool's name. A disabled
+`ha_manage_pipeline` no longer turns them off: hold them with a rule on
+`ha_call_assist` that has a condition on `args.llm_api`, or disable that tool.
+
 ### Getting notified when a tool call is waiting for approval
 
 A held call waits up to `wait_seconds` for your decision. **You approve or
@@ -1286,9 +1308,9 @@ that is replaced by a new one is announced again, with the new token; the
 token from the previous event is dead by then.
 
 A `ha_call_service` request whose target Home Assistant works out while it
-runs or that holds a template, a `ha_call_assist` request that runs a tool
-without naming an entity ID, and a `ha_config_set_scene` request with
-`capture_devices`, is announced with `single_use: true` and
+runs or that holds a template, a `ha_call_assist` request that runs an Assist
+tool (no `llm_api`) without naming an entity ID, and a `ha_config_set_scene`
+request with `capture_devices`, is announced with `single_use: true` and
 **no** `expires_at`. It is bound to the one call that created it
 and is gone once that call stops waiting, which is well before the policy's
 TTL. Approving it later does nothing, and the agent has to call the tool

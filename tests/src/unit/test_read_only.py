@@ -197,12 +197,28 @@ class TestExemptionRules:
             ({"command": "assist_pipeline/device/capture"}, False),
             ({"command": "conversation/process", "data": {"text": "x"}}, False),
             ({"command": "timer_list.create_timer"}, False),
-            # An LLM API tool is judged in the call, by Core's annotation of it.
-            ({"llm_api": "knx", "command": "send_group_value_write"}, True),
         ],
     )
     def test_manage_pipeline(self, args, allowed):
         rule = READ_ONLY_EXEMPT_TOOLS["ha_manage_pipeline"].blocked_write
+        assert (rule(args) is None) is allowed
+
+    @pytest.mark.parametrize(
+        ("args", "allowed"),
+        [
+            ({}, True),
+            ({"llm_api": "knx"}, True),
+            # An LLM API tool is judged in the call, by Core's annotation of it.
+            ({"llm_api": "knx", "tool": "send_group_value_write", "data": {}}, True),
+            ({"tool": "intent__HassTurnOn", "data": {"name": "light.a"}}, False),
+            ({"tool": "vacuum__HassVacuumStart"}, False),
+            ({"tool": ""}, False),
+            ({"data": {"name": "light.a"}}, False),
+            ({"llm_api": None, "tool": "intent__HassTurnOn"}, False),
+        ],
+    )
+    def test_call_assist(self, args, allowed):
+        rule = READ_ONLY_EXEMPT_TOOLS["ha_call_assist"].blocked_write
         assert (rule(args) is None) is allowed
 
     @pytest.mark.parametrize(
@@ -648,6 +664,7 @@ class TestExemptTableContract:
             "ha_manage_app",
             "ha_manage_energy_prefs",
             "ha_manage_pipeline",
+            "ha_call_assist",
             "ha_manage_custom_tool",
             "ha_manage_radio",
             "ha_manage_updates",

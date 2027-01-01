@@ -29,6 +29,7 @@ from ha_mcp.config import Settings, get_global_settings
 from ha_mcp.tools.tools_service import ServiceTools
 
 from ._code_mode import run_custom_tool
+from ._core_llm_tools import since_2027_1
 from ._supervisor_core import load_supervisor_api, supervisor_requests
 from ._tool_errors import error_of
 
@@ -405,6 +406,105 @@ class TestCodeModeBridges:
 
         sent.ws.assert_awaited_once_with({"type": "backup/info"})
         assert result["success"] is True
+
+    @since_2027_1
+    async def test_ws_send_holds_cores_backup_tools_to_the_controls(
+        self,
+        hass: HomeAssistant,
+        settings: Settings,
+        component_core_client: HomeAssistantClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A raw frame that calls one of Core's backup tools gets the limits the
+        settings give, whatever limits it came with."""
+        for domain in ("llm", "homeassistant", "backup"):
+            assert await async_setup_component(hass, domain, {})
+        monkeypatch.setattr(settings, "backup_read_only", True)
+        frame = {
+            "type": "ha_mcp_tools/core_tools",
+            "calls": [{"tool": "backup__create_backup"}],
+            "read_only_tools_of": [],
+        }
+
+        result = await run_custom_tool(
+            component_core_client, monkeypatch, f"await ws_send({frame!r})"
+        )
+
+        assert result["result"] == {"answers": [{"refused": "integration_read_only"}]}
+
+    @pytest.mark.parametrize(
+        "frame",
+        [
+            {
+                "type": "ha_mcp_tools/llm_tool_call",
+                "api": "homeassistant",
+                "tool": "homeassistant__call_action",
+                "args": {"action": "backup.create"},
+            },
+            {
+                "type": "ha_mcp_tools/core_tools",
+                "calls": [
+                    {
+                        "tool": "homeassistant__call_action",
+                        "args": {"action": "backup.create"},
+                    }
+                ],
+            },
+            {"type": "execute_script", "sequence": [{"action": "backup.create"}]},
+            {
+                "type": "execute_script",
+                "sequence": [{"service_template": "backup.create"}],
+            },
+            {"type": "execute_script", "sequence": ({"action": "backup.create"},)},
+        ],
+        ids=[
+            "llm_tool_call",
+            "core_tools",
+            "execute_script",
+            "service_template",
+            "steps-in-a-tuple",
+        ],
+    )
+    async def test_ws_send_holds_an_action_cores_tool_would_run_to_the_controls(
+        self,
+        settings: Settings,
+        core_client: HomeAssistantClient,
+        sent: Spies,
+        monkeypatch: pytest.MonkeyPatch,
+        frame: dict[str, Any],
+    ) -> None:
+        """A raw frame that has Core run a backup action, through its tool that
+        calls actions or as a script step, is not sent."""
+        monkeypatch.setattr(settings, "backup_read_only", True)
+
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await ws_send({frame!r})"
+        )
+
+        assert "backup_read_only=true" in result["error"]
+        sent.assert_no_command()
+
+    async def test_ws_send_refuses_a_script_step_with_a_templated_action_name(
+        self,
+        settings: Settings,
+        core_client: HomeAssistantClient,
+        sent: Spies,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Home Assistant resolves the name when the step runs, after the
+        controls looked at it, so a template could name a backup action."""
+        monkeypatch.setattr(settings, "backup_read_only", True)
+        frame = {
+            "type": "execute_script",
+            "sequence": [{"action": "{{ 'backup' ~ '.create' }}"}],
+        }
+
+        result = await run_custom_tool(
+            core_client, monkeypatch, f"await ws_send({frame!r})"
+        )
+
+        assert "literal action name" in result["error"]
+        sent.assert_no_command()
 
     @pytest.mark.parametrize(
         "endpoint",

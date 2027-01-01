@@ -431,11 +431,26 @@ _NAMES_ONLY_TOOLS: dict[str, dict[str, type | tuple[type, ...]]] = {
     "ha_manage_pipeline": {
         "command": str,
         "integration": str,
-        "llm_api": str,
         "listen": (int, float),
         "timeout": (int, float),
-    }
+    },
+    "ha_call_assist": {
+        "tool": str,
+        "llm_api": str,
+        "wait": bool,
+        "timeout": (int, float),
+    },
 }
+
+
+def _names_only_for(
+    tool_name: str, parameters: dict[str, Any]
+) -> dict[str, type | tuple[type, ...]] | None:
+    """The parameters logged by value where the others are logged by name only;
+    ``None`` for a call logged whole, as Assist's device control is."""
+    if tool_name == "ha_call_assist" and parameters.get("llm_api") is None:
+        return None
+    return _NAMES_ONLY_TOOLS.get(tool_name)
 
 
 def _names_only(
@@ -657,7 +672,7 @@ class UsageLogger:
             # caller's live kwargs dict.
             redacted_parameters = _redact_parameters(parameters)
             error_message = error_message and _masked_error(error_message)
-            if shown := _NAMES_ONLY_TOOLS.get(tool_name):
+            if shown := _names_only_for(tool_name, redacted_parameters):
                 # After the masking, which parses an object sent as a JSON string.
                 redacted_parameters = _names_only(redacted_parameters, shown)
                 error_message = error_message and _error_codes(error_message)
