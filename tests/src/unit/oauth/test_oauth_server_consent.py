@@ -231,9 +231,9 @@ async def test_a_client_that_sends_no_state_can_sign_in(
 
     assert page.status_code == 200
     assert submitted.status_code == 303
-    answer = query(submitted.headers["location"])
-    assert "code" in answer
-    assert "state" not in answer
+    location = submitted.headers["location"]
+    assert "code" in query(location)
+    assert "state=" not in location  # query() would drop an empty one
 
 
 async def test_an_app_with_its_own_callback_scheme_can_sign_in(
