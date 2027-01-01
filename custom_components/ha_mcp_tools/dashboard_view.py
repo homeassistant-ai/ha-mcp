@@ -8,6 +8,7 @@ overwrites the view.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +19,7 @@ from homeassistant.util.json import SerializationError
 
 from .component_command import ComponentCommand
 from .core_tool import call_core_tool, llm_context
-from .dashboard_edit import _card_warnings, async_read_back
+from .dashboard_edit import _card_warnings, async_read_back, unverified_warnings
 
 if TYPE_CHECKING:
     from homeassistant.core import Context, HomeAssistant
@@ -66,11 +67,14 @@ async def _dashboard_view_edit(
         config, config_hash = await async_read_back(hass, args["url_path"])
     except Exception:
         _LOGGER.warning("Unable to read the saved dashboard back", exc_info=True)
+        view = args.get("view_config")
+        known = {"views": [json.loads(view)] if view else []}
         return {
             **saved,
             "config": None,
             "config_hash": None,
             "post_write_verified": False,
+            **await unverified_warnings(hass, known, msg),
         }
     return {
         **saved,

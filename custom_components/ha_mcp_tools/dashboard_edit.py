@@ -244,13 +244,7 @@ async def async_edit_dashboard(
             "previous_config_size": previous_config_size,
             "write_committed": True,
             "post_write_verified": False,
-            "warnings": [
-                (
-                    "Dashboard save completed, but its current config could not be verified. "
-                    "Read the dashboard before editing it again."
-                ),
-                *(await _card_warnings(hass, fallback, msg)).get("warnings", []),
-            ],
+            **await unverified_warnings(hass, fallback, msg),
         }
     return {
         "success": True,
@@ -278,6 +272,22 @@ async def async_read_back(
     if _resolve_dashboard(hass, url_path) is not dashboard:
         raise _EditError("conflict", "Dashboard changed during verification")
     return config, _config_hash(config)
+
+
+async def unverified_warnings(
+    hass: HomeAssistant, fallback: dict[str, Any], msg: dict[str, Any]
+) -> dict[str, list[str]]:
+    """What a save that could not be read back warns of, with the card problems
+    of ``fallback``: the part of the dashboard the save is known to hold."""
+    return {
+        "warnings": [
+            (
+                "Dashboard save completed, but its current config could not be verified. "
+                "Read the dashboard before editing it again."
+            ),
+            *(await _card_warnings(hass, fallback, msg)).get("warnings", []),
+        ]
+    }
 
 
 async def _card_warnings(
