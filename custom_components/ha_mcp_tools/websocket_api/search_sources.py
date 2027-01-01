@@ -52,8 +52,10 @@ async def _search_items(
     hass: HomeAssistant, view: _RegistryView, entity_ids: Collection[str]
 ) -> list[tuple[str, tuple[str | None, ...]]]:
     """Each of these entities that has a state, with the texts the quick bar
-    searches of it, in the order of ``quick_bar_search.WEIGHTS``."""
-    states = [state for i in entity_ids if (state := hass.states.get(i))]
+    searches of it, in the order of ``quick_bar_search.WEIGHTS``. The entities
+    come in Core's own order, which the quick bar leaves equal matches in."""
+    wanted = set(entity_ids)
+    states = [state for state in hass.states.async_all() if state.entity_id in wanted]
     titles = await async_get_translations(
         hass, hass.config.language, "title", {state.domain for state in states}
     )
