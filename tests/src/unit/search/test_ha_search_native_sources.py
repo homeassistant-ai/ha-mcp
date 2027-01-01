@@ -543,9 +543,7 @@ async def test_a_stopped_filter_lists_no_entity_and_names_the_timeouts(
     monkeypatch.setattr(search_sources.asyncio, "timeout_at", late)
     before = hass.loop.time()
 
-    result = await search(
-        query="lamp", search_timeout=100, status_filter="available"
-    )
+    result = await search(query="lamp", search_timeout=100, status_filter="available")
 
     assert _ids(result) == []
     assert result["partial"] is True

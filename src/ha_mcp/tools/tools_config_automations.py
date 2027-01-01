@@ -775,11 +775,8 @@ class AutomationConfigTools:
         # The caller need not supply a hash (unlike python_transform, whose
         # expression is written against a config the caller already read), so
         # this read's own hash is returned for the write to lock against.
-        (
-            current_config,
-            fetched_hash,
-            target,
-        ) = await self._get_automation_config_internal(entity_id)
+        stored = await self._get_automation_config_internal(entity_id)
+        current_config, fetched_hash, target = stored
 
         taken, blueprint_path = await take_control_config(
             self._client, "automation", target.config_id, current_config

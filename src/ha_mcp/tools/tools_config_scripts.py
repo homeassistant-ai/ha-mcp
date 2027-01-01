@@ -573,9 +573,8 @@ class ConfigScriptTools:
         Assistant can still count the script as a user of the blueprint, and
         refuse to delete that one, while its config runs exactly as the
         blueprint's did: until it is edited or removed or Home Assistant restarts.
-        ha_manage_blueprints(action="substitute", domain="script", path=..., input=...)
-        previews the blueprint's own rendering without writing; what the script
-        sets itself is not in it.
+        ha_manage_blueprints(action="substitute", domain="script", path=..., input=...) previews
+        the blueprint's own rendering without writing; what the script sets itself is not in it.
         """
         bp_warnings: BestPracticeCheckResult = BestPracticeCheckResult()
         try:

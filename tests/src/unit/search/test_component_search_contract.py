@@ -530,7 +530,9 @@ async def test_a_state_names_its_members_under_entity_id(
 ) -> None:
     """A single id there is the entity's own reference, not a member."""
     hass.states.async_set(
-        "light.marker", "on", {"friendly_name": "Membership marker", "entity_id": listed}
+        "light.marker",
+        "on",
+        {"friendly_name": "Membership marker", "entity_id": listed},
     )
 
     assert await _members_of(component_ws, "membership marker") == expected
@@ -542,9 +544,9 @@ class _HelperGroup(LightEntity):
 
     _attr_name = "Helper group"
     _attr_color_mode = ColorMode.ONOFF
-    _attr_supported_color_modes = {ColorMode.ONOFF}
 
     def __init__(self) -> None:
+        self._attr_supported_color_modes = {ColorMode.ONOFF}
         self.group = GenericGroup(self, ["light.one", "light.two"])
 
 
