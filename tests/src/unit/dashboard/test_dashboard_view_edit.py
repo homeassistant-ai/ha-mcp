@@ -25,6 +25,7 @@ from ._dashboard_edit_routing_core import (
     SAVE,
     URL,
     advice,
+    failing,
     live_dashboard,
     lovelace,
     refused,
@@ -232,6 +233,29 @@ async def test_a_view_shown_but_not_written_to_disk_is_not_reported_as_refused(
     assert body["reason"] == "write_outcome_unknown"
     assert body["write_committed"] is None
     assert "disk full" in body["error"]["message"]
+
+
+@CORE_HAS_VIEW_TOOLS
+async def test_a_view_edit_core_cannot_read_back_says_so_and_checks_the_saved_view(
+    hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Core saved the view; when the dashboard cannot be read back, no render
+    paths are claimed for a config nobody read."""
+    monkeypatch.setattr(get_global_settings(), "dashboard_card_check", False)
+    view = {**LAB, "cards": [{"type": "tile"}]}
+
+    with failing(hass, "async_load", from_call=2):
+        result = await set_dashboard(
+            client, view_action="save", config=view, card_check_hold_minutes=0
+        )
+
+    assert (result["write_committed"], result["post_write_verified"]) == (True, False)
+    assert result["config_hash"] is None
+    assert "render_paths" not in result
+    said = " ".join(result["warnings"])
+    assert "could not be verified" in said
+    assert "turned off in the HA-MCP settings" in said
+    assert (await stored(client))["views"] == [HOME, OFFICE, view]
 
 
 @pytest.mark.skipif(_SERVED, reason="this Core has the tools")
