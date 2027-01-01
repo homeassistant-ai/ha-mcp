@@ -82,13 +82,26 @@ async def resolve_post_write_entity(
     entity_id: str | None,
     wait: bool,
     response: dict[str, Any],
+    category: str | None = None,
 ) -> str | None:
-    """Resolve a config id's entity after a write when registration may lag."""
+    """Resolve a config id's entity after a write when registration may lag.
+
+    A ``category`` needs the entity also without ``wait``: it is looked up unless
+    the write did, and ``entity_not_verified`` says that none was found."""
     # Why the write's own check got no answer (upsert_automation_config).
     lost = response.pop("entity_check_error", None)
-    if wait and not entity_id and config_id and not config_id.startswith("automation."):
+    needed = category is not None and not response.get("entity_not_verified")
+    if (
+        (wait or needed)
+        and not entity_id
+        and config_id
+        and not config_id.startswith("automation.")
+    ):
         try:
-            return await wait_for_automation_entity_by_unique_id(client, config_id)
+            found = await wait_for_automation_entity_by_unique_id(client, config_id)
+            if found is None and category is not None:
+                response["entity_not_verified"] = True
+            return found
         except HomeAssistantError as e:
             lost = e
     if lost:
