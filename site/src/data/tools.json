@@ -2414,7 +2414,7 @@
       "Helper Entities",
       "Integrations"
     ],
-    "source_file": "tools_integrations.py"
+    "source_file": "tools_integrations_remove.py"
   },
   {
     "name": "ha_get_automation_traces",
