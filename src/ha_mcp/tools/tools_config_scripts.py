@@ -464,8 +464,8 @@ class ConfigScriptTools:
                 description="Convert a blueprint-backed script into an editable "
                 'standalone one -- the UI\'s "Take control". Renders the blueprint '
                 "with its current inputs and saves the result over the same script, "
-                "which keeps its script_id, alias and description and then has its "
-                "own sequence and no 'use_blueprint'. Mutually exclusive with config "
+                "which keeps its script_id and what it sets itself (such as alias) and has "
+                "its own sequence and no 'use_blueprint'. Mutually exclusive with config "
                 "and python_transform.",
                 default=False,
             ),

@@ -3,10 +3,9 @@
 ``blueprint/substitute`` is the single core command behind two user-facing
 shapes: ``ha_manage_blueprints(action="substitute")``, which returns the
 rendered config and writes nothing, and ``take_control_of_blueprint=True`` of
-``ha_config_set_automation`` and ``ha_config_set_script``, which has the
-installed frontend's editor take control of an existing one with its rendering
-and saves the result over it. Both go through here so the frame and the failure
-classification stay identical.
+``ha_config_set_automation`` and ``ha_config_set_script``, which saves Core's
+rendering of an existing one over it. Both go through here so the frame and the
+failure classification stay identical.
 """
 
 from __future__ import annotations
@@ -161,18 +160,15 @@ async def take_control_config(
     the config no longer references, so it is read here rather than by each
     tool re-deriving it.
 
-    What it keeps of its own is the UI's to say: the component runs the
-    installed editor's own "Take control" on Core's rendering.
+    What it keeps of its own is Core's to say: the component has Core render
+    the stored config as it does when it loads the item. ``blueprint/substitute``
+    is asked first, for its refusal of a config that cannot be rendered.
     """
     path, blueprint_input = _blueprint_reference(current_config)
-    substituted = await substitute_blueprint(client, domain, path, blueprint_input)
+    await substitute_blueprint(client, domain, path, blueprint_input)
 
     taken = await ask_component(
-        client,
-        "blueprint_take_control",
-        domain=domain,
-        config=current_config,
-        substituted_config=substituted,
+        client, "blueprint_take_control", domain=domain, config=current_config
     )
     if taken is None:
         raise_component_unusable(
