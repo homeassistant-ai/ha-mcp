@@ -1,10 +1,10 @@
 name: Renovate
 
 on:
-  schedule:
-    # Refresh the dashboard hourly. Ordinary updates retain their Tuesday
-    # window; Core, Supervisor, and HAOS can open PRs on every scan.
-    - cron: '17 * * * *'
+  # From hourly-tick.yml, hourly. Ordinary updates retain their Tuesday
+  # window; Core, Supervisor, and HAOS can open PRs on every scan.
+  repository_dispatch:
+    types: [renovate]
   issues:
     types: [edited]
   pull_request_target:
@@ -34,7 +34,7 @@ jobs:
     # Forks do not have the upstream Renovate app credentials.
     if: >-
       github.event.repository.fork == false && (
-      github.event_name == 'schedule' ||
+      github.event_name == 'repository_dispatch' ||
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'issues' &&
        github.event.issue.title == 'Dependency Dashboard' &&

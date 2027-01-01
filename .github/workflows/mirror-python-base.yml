@@ -13,8 +13,9 @@ on:
     paths:
       - '**/Dockerfile'
       - '.github/workflows/mirror-python-base.yml'
-  schedule:
-    - cron: '41 4 * * 1'
+  # From hourly-tick.yml, weekly.
+  repository_dispatch:
+    types: [mirror-python-base]
   workflow_dispatch:
 
 permissions: {}

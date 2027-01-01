@@ -1,7 +1,7 @@
 """Run semver-release.yml's own steps for a release on a new monthly Core.
 
-The workflow runs on a schedule, on a push to ``master`` that changes the Core
-pin, or on a dispatch, so a pull request cannot run it.
+The workflow runs when the hourly tick or a maintainer dispatches it, or on a
+push to ``master`` that changes the Core pin, so a pull request cannot run it.
 """
 
 from __future__ import annotations
@@ -10,33 +10,24 @@ import json
 import os
 import re
 import subprocess
+from functools import partial
 from pathlib import Path
 from typing import Any
 
 import pytest
-import yaml
 
 from ._ratchet_repo import commit
+from ._workflows import load_workflow, workflow_step
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
-_WORKFLOW_DIR = _REPO_ROOT / ".github" / "workflows"
 _CONSTANTS = _REPO_ROOT / "tests" / "test_constants.py"
 
 # ``gh api`` prints the file its ``ref`` names.
 _GH_STUB = 'gh() { for last; do :; done; cat "${last##*ref=}"; }\n'
 
 
-def _workflow(name: str) -> dict[Any, Any]:
-    loaded: dict[Any, Any] = yaml.safe_load(
-        (_WORKFLOW_DIR / name).read_text(encoding="utf-8")
-    )
-    return loaded
-
-
-def _resolve_step(step_id: str) -> dict[str, Any]:
-    steps = _workflow("semver-release.yml")["jobs"]["resolve"]["steps"]
-    (step,) = (step for step in steps if step.get("id") == step_id)
-    return step
+_resolve_step = partial(workflow_step, "semver-release.yml", "resolve")
+_released_step = partial(workflow_step, "release-publish.yml", "prepare", "released")
 
 
 def _constants_with_core(version: str) -> str:
@@ -96,7 +87,7 @@ def test_only_a_new_monthly_core_starts_a_stable_release(
 def test_a_push_that_is_not_a_new_monthly_core_starts_no_release_job() -> None:
     """Every push that changes the constants file starts a run; only the pin
     check keeps a Core patch from being released on the spot."""
-    workflow = _workflow("semver-release.yml")
+    workflow = load_workflow("semver-release.yml")
     step = _resolve_step("core")
     gated = [
         job["if"] for job in workflow["jobs"].values() if job.get("needs") == "resolve"
@@ -117,7 +108,7 @@ def test_a_pushed_pin_is_read_at_the_head_the_run_releases() -> None:
     """A run can wait behind another master writer while a later push reverts
     the pin; the run releases the branch head, so that is where the month
     has to be new."""
-    steps = _workflow("semver-release.yml")["jobs"]["resolve"]["steps"]
+    steps = load_workflow("semver-release.yml")["jobs"]["resolve"]["steps"]
     ids = [step.get("id") for step in steps]
 
     assert ids.index("head") < ids.index("core")
@@ -130,7 +121,7 @@ def test_a_scheduled_or_manual_run_does_not_read_the_pin() -> None:
 
 
 def _release_job_steps() -> dict[str, list[dict[str, Any]]]:
-    jobs = _workflow("semver-release.yml")["jobs"]
+    jobs = load_workflow("semver-release.yml")["jobs"]
     return {job_id: job.get("steps", []) for job_id, job in jobs.items()}
 
 
@@ -207,7 +198,7 @@ def test_the_run_resolves_the_branch_head_not_the_commit_that_started_it(
     """A run that queued behind another master writer starts on a commit the
     branch has left; the release must be the branch head."""
     started, head = _commits(tmp_path, 2)
-    resolve = _workflow("semver-release.yml")["jobs"]["resolve"]
+    resolve = load_workflow("semver-release.yml")["jobs"]["resolve"]
     step = _resolve_step("head")
     output = tmp_path.with_suffix(".output")
 
@@ -357,17 +348,11 @@ def test_an_unreadable_core_pin_fails_the_run(tmp_path: Path) -> None:
         _run_core_step(tmp_path, "", _constants_with_core("2026.12.0"))
 
 
-def _released_step() -> dict[str, Any]:
-    steps = _workflow("release-publish.yml")["jobs"]["prepare"]["steps"]
-    (step,) = (step for step in steps if step.get("id") == "released")
-    return step
-
-
 @pytest.mark.parametrize(
     ("jobs", "publishes"),
     [
         ([{"name": "Semantic Release", "conclusion": "success"}], True),
-        # A pushed Core patch, or a schedule with nothing to release.
+        # A pushed Core patch, or a scheduled run with nothing to release.
         ([{"name": "Semantic Release", "conclusion": "skipped"}], False),
         ([{"name": "Resolve the revision to release", "conclusion": "success"}], False),
     ],
@@ -431,10 +416,10 @@ def test_an_unreadable_job_list_fails_the_publish_run(tmp_path: Path) -> None:
 def test_the_publish_gate_follows_the_job_that_releases() -> None:
     """The gate finds the release job by its display name; a rename on one
     side would stop every stable release from reaching PyPI and Docker."""
-    prepare = _workflow("release-publish.yml")["jobs"]["prepare"]
+    prepare = load_workflow("release-publish.yml")["jobs"]["prepare"]
     version = next(step for step in prepare["steps"] if step.get("id") == "version")
     (name,) = re.findall(r'\.name == "([^"]+)"', _released_step()["run"])
-    release_jobs = _workflow("semver-release.yml")["jobs"]
+    release_jobs = load_workflow("semver-release.yml")["jobs"]
 
     assert name == release_jobs["semantic-release"]["name"]
     # The rerun check in the release workflow finds the job the same way.

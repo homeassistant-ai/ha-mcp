@@ -3,11 +3,12 @@ name: '🤖 Stale PR Reminders'
 # Implements the "Abandoned PRs" policy from CONTRIBUTING.md: when a maintainer
 # requests changes or an update on a contributor PR and the author goes silent,
 # post reminders after 4 and 6 days, then mark the PR takeover-eligible at 7 days.
-# Manual dispatch defaults to dry-run (logs only); scheduled runs are live.
+# Manual dispatch defaults to dry-run (logs only); daily runs are live.
 
 on:
-  schedule:
-    - cron: '30 8 * * *'  # Daily at 08:30 UTC
+  # From hourly-tick.yml, daily.
+  repository_dispatch:
+    types: [stale-pr-takeover]
   workflow_dispatch:
     inputs:
       dry_run:
@@ -50,7 +51,7 @@ jobs:
             const REQUEST_REVIEW_STATES = ['CHANGES_REQUESTED', 'COMMENTED'];
 
             // workflow_dispatch inputs arrive as strings in the event payload;
-            // scheduled runs have no inputs and are always live.
+            // daily runs have no inputs and are always live.
             const dryRun = context.eventName === 'workflow_dispatch' &&
               String(context.payload.inputs?.dry_run ?? 'true') !== 'false';
             if (dryRun) core.notice('Dry run — no comments or labels will be written');

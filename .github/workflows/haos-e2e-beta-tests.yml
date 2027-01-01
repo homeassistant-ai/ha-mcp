@@ -9,8 +9,8 @@ name: HAOS E2E Tests (beta)
 # ``ha-image-*`` Home Assistant container images that keep the e2e lanes off the
 # registry. No pull request waits on these lanes, so they pay the build instead.
 #
-# Both lanes run for every user-originated master push, the nightly schedule,
-# and manual dispatch, and they run in parallel.
+# Both lanes run for every user-originated master push, nightly,
+# and on manual dispatch, and they run in parallel.
 
 on:
   # Test committed ha-mcp code against upcoming beta OS, Supervisor, and Core
@@ -22,9 +22,9 @@ on:
   # while maintainers own beta compatibility fixes after changes land.
   push:
     branches: [master]
-  schedule:
-    # 03:17 UTC is 11:17 PM EDT.
-    - cron: '17 3 * * *'
+  # From hourly-tick.yml, nightly.
+  repository_dispatch:
+    types: [haos-e2e-beta-tests]
   workflow_dispatch:
     inputs:
       pytest_args:
@@ -41,7 +41,7 @@ on:
 permissions:
   contents: read
 
-# Push and scheduled runs are full compatibility checks, so a newer one
+# Push and nightly runs are full compatibility checks, so a newer one
 # supersedes an older one. Manual dispatches may target only part of the suite;
 # give each one a unique group so it cannot cancel or replace a full run.
 concurrency:
@@ -60,7 +60,7 @@ jobs:
   # Renovate-managed stable pins; keyed on the bake inputs, so it is rebaked
   # whenever those change and
   # otherwise lives until cache eviction) is taken to cover it, and
-  # both lanes below are skipped on push and schedule; a manual dispatch
+  # both lanes below are skipped on push and nightly; a manual dispatch
   # always runs. Each lane still resolves the versions itself for its build
   # inputs.
   resolve-beta:

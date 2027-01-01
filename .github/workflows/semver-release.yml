@@ -4,9 +4,9 @@ name: SemVer Release
 # manual urgent releases from master
 # Normal commits to master only create dev releases (via publish-dev.yml)
 on:
-  schedule:
-    # The 1st and 15th of each month at 10:00 UTC
-    - cron: '0 10 1,15 * *'
+  # From hourly-tick.yml, on the 1st and 15th of each month from 10:00 UTC.
+  repository_dispatch:
+    types: [semver-release]
   # A push that changes the pinned Core; the resolve job releases only for a
   # new monthly Core (2026.11 -> 2026.12, 2026.12 -> 2027.1), not for a patch.
   # The pin moves only after CI passes on that Core, so master then holds the
@@ -242,9 +242,9 @@ jobs:
   semantic-release:
     needs: [resolve, check-changes, validate-docker]
     if: needs.check-changes.outputs.has_changes == 'true'
-    # This display name is load-bearing: sync-integration-mirror.yml's gate
-    # and release-publish.yml match the triggering run's jobs by this exact
-    # name to decide whether a release happened. Rename it together with both.
+    # This display name is load-bearing: sync-integration-mirror.yml's gate,
+    # release-publish.yml and hourly-tick.yml match a run's jobs by this exact
+    # name to decide whether a release happened. Rename it together with them.
     name: Semantic Release
     runs-on: ubuntu-latest
     outputs:

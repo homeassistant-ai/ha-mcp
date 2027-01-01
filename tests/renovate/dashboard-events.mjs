@@ -33,9 +33,9 @@ const cases = [
   ['unchanged body', (g) => { delete g.event.changes.body; }, false],
   ['unchecked body', (g) => { g.event.issue.body = '- [ ] request'; }, false],
   ['manual dispatch', (g) => { g.event_name = 'workflow_dispatch'; g.event = { repository: { fork: false } }; }, true],
-  ['hourly schedule', (g) => { g.event_name = 'schedule'; g.event = { repository: { fork: false } }; }, true],
+  ['hourly run', (g) => { g.event_name = 'repository_dispatch'; g.event = { repository: { fork: false } }; }, true],
   ['manual dispatch in a fork', (g) => { g.event_name = 'workflow_dispatch'; g.event = { repository: { fork: true } }; }, false],
-  ['hourly schedule in a fork', (g) => { g.event_name = 'schedule'; g.event = { repository: { fork: true } }; }, false],
+  ['hourly run in a fork', (g) => { g.event_name = 'repository_dispatch'; g.event = { repository: { fork: true } }; }, false],
 ];
 const pr = {
   event_name: 'pull_request_target',

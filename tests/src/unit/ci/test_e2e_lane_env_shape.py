@@ -713,26 +713,3 @@ def test_an_excluded_job_does_not_exempt_its_neighbours(tmp_path: Path) -> None:
     assert (workflow, excluded_job) not in discovered, (
         "the excluded job itself must still be excluded"
     )
-
-
-def test_beta_schedule_runs_every_lane_without_cron_gates() -> None:
-    """The single shared beta cron must not be restricted to one lane."""
-    workflow = yaml.safe_load(
-        (_WORKFLOW_DIR / "haos-e2e-beta-tests.yml").read_text(encoding="utf-8")
-    )
-    triggers = workflow.get("on") or workflow.get(True) or {}
-    declared = [entry["cron"] for entry in triggers.get("schedule", [])]
-    assert len(declared) == 1, "the beta workflow must keep one nightly schedule"
-
-    lanes = {
-        job_id: job
-        for job_id, job in (workflow.get("jobs") or {}).items()
-        if isinstance(job, dict) and job_id != "changes"
-    }
-    assert lanes, "the beta workflow must retain its E2E lanes"
-    for job_id, job in lanes.items():
-        condition = str(job.get("if") or "")
-        assert "github.event.schedule" not in condition, (
-            f"{job_id} must run on the shared nightly schedule, not claim a "
-            "lane-specific cron"
-        )

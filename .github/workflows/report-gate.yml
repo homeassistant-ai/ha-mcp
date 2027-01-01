@@ -4,8 +4,9 @@ name: Close issues still missing a report
 # A maintainer override gets 24 hours from its request notice. If the label
 # event was missed, the sweep sends that notice before starting the clock.
 on:
-  schedule:
-    - cron: "47 * * * *"
+  # From hourly-tick.yml, hourly.
+  repository_dispatch:
+    types: [report-gate]
   workflow_dispatch:
 
 permissions:
@@ -27,7 +28,7 @@ jobs:
       - name: Checkout trusted gate code
         timeout-minutes: 2
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        # Scheduled runs check out the default branch.
+        # Hourly runs check out the default branch.
         with:
           persist-credentials: false
           sparse-checkout: .github

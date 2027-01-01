@@ -42,7 +42,7 @@ name: Locale Sync
 # so the gap stays visible. One exception, added with the verify_partial
 # step below: a partial tree whose literal parity went red is held back
 # whole, because the key it would land is one no later run re-queues. Re-running this workflow (or just waiting for
-# tomorrow's cron) is the recovery procedure. The fallback when the engine
+# tomorrow's run) is the recovery procedure. The fallback when the engine
 # is down is a human: hand-translate, run generate_locales.py +
 # update_locale_baseline.py, and open an ordinary PR — hand-edits always win.
 #
@@ -65,18 +65,18 @@ name: Locale Sync
 # A partial run's push reaches the dev channel with only per-string
 # validation behind it; accepted — validated-partial beats untranslated,
 # and the next run completes it. There is no retrigger loop — this workflow
-# runs on cron, not on push.
+# runs daily, not on push.
 
 on:
-  schedule:
-    # Daily, off the hour to dodge GitHub's cron rush.
-    - cron: '26 5 * * *'
+  # From hourly-tick.yml, daily.
+  repository_dispatch:
+    types: [locale-sync]
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Self-overlap only (a dispatch during the cron run): the shared
+# Self-overlap only (a dispatch during the daily run): the shared
 # master-write group lives on the push job, not here — holding it through
 # dependency install and up to 40 minutes of translation would make a
 # stable release queue behind work that never touches master.
@@ -105,7 +105,6 @@ jobs:
       # tree and push the result to master. A visible failure, not a silent
       # job-level skip — an all-skipped run reports green, which reads as
       # "synced" to the maintainer who dispatched it.
-      if: github.event_name != 'schedule'
       # The FULL ref, not ref_name: a tag named after the default branch
       # would pass a short-name compare and push its older tree to master.
       # Values reach the script through env / ambient vars, never expanded
@@ -310,7 +309,7 @@ jobs:
          steps.staleness.outcome == 'failure')
       run: |
         if [ "${{ steps.translate.outcome }}" != "success" ]; then
-          echo "::error::scripts/translate_locales.py did not finish cleanly; any finished strings are exported for the push job (see its result for whether they landed) and the remainder is recorded in the progress file. Re-run this workflow — or let tomorrow's cron — continue from it, or hand-translate per src/ha_mcp/settings_ui/locales/README.md#english-changes-and-retranslation."
+          echo "::error::scripts/translate_locales.py did not finish cleanly; any finished strings are exported for the push job (see its result for whether they landed) and the remainder is recorded in the progress file. Re-run this workflow — or let tomorrow's run — continue from it, or hand-translate per src/ha_mcp/settings_ui/locales/README.md#english-changes-and-retranslation."
         fi
         if [ "${{ steps.verify.outcome }}" = "failure" ]; then
           echo "::error::content-completeness verification failed after a clean translate run, so nothing will be pushed — the output may be corrupt (English pasted back, parity broken). The pytest output above names exactly what is off."
