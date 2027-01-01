@@ -147,10 +147,11 @@ _GRAPH_CALENDAR_ID_RE = re.compile(r"(/me/calendars/)[^/?#\s'\"]+", re.IGNORECAS
 # at the scheme made every character of a long unbroken word a candidate start,
 # quadratic in its length (about a minute for a 200 kB base64 blob).
 # The username may be empty (``redis://:password@host``), and a password may
-# hold unescaped "@"s anywhere: the last one before the host ends it.
+# hold unescaped "@"s anywhere: the last one before the host ends it. Without a
+# username it ends at a quote, so ``"http://:5000","mail":"me@..."`` is kept.
 _URL_USERINFO_RE = re.compile(
     r"(://)([^:/?#\s@]*):"
-    r"(?:[^@/\s]+|@+[^@/?#\s'\",]+)(?:@+[^@/?#\s'\",]+)*@*@"
+    r"(?:(?<!//:)[^@/\s]+|[^@/\s'\"]+|@+[^@/?#\s'\",]+)(?:@+[^@/?#\s'\",]+)*@*@"
 )
 
 

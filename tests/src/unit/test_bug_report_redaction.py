@@ -164,6 +164,9 @@ class TestSanitizeLogText:
         # A later "@" in the same unspaced text is not part of the password.
         text = '{"url":"mqtt://user:hunter2@broker:1883","mail":"me@example.com"}'
         assert sanitize_log_text(text) == text.replace("hunter2", "[REDACTED]")
+        # Nor does a port without a host count as a password.
+        text = '{"url":"http://:5000","mail":"me@example.com"}'
+        assert sanitize_log_text(text) == text
 
     @pytest.mark.timeout(10)
     def test_a_long_unbroken_word_is_scrubbed_in_linear_time(self) -> None:
