@@ -233,9 +233,9 @@ def validate_write_modes(
                         "a second call"
                     ),
                     (
-                        "Preview the rendering with ha_manage_blueprints"
+                        "Preview the rendering of the blueprint alone with ha_manage_blueprints"
                         f'(action="substitute", domain="{domain}", path=..., input=...) if you only '
-                        "want to see it"
+                        f"want to see it; what the {domain} sets itself is not in it"
                     ),
                 ],
                 context={"action": "take_control", id_param: id_value},
