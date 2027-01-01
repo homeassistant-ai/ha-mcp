@@ -392,18 +392,17 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         blindly appending ours would produce an ambiguous double-``iss``
         response — and common parsers take the FIRST value, which is precisely
         the issuer mix-up RFC 9207 exists to prevent. Any pre-existing ``iss``
-        is dropped so the one this server stamps is authoritative, and a client
-        of several authorization servers is not fed another one's code.
+        or ``added`` name is dropped so this server's value is authoritative, and a
+        client of several authorization servers is not fed another one's code.
 
         Nothing before the query changes: ``urlunparse`` drops a hostless ``//``.
         """
         rest, hash_mark, fragment = url.partition("#")
         base, _, query = rest.partition("?")
-        params = [
-            (k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k != "iss"
-        ]
-        params.extend((k, v) for k, v in added.items() if v is not None)
-        params.append(("iss", self._issuer()))
+        ours = {k: v for k, v in added.items() if v is not None}
+        ours["iss"] = self._issuer()
+        registered = parse_qsl(query, keep_blank_values=True)
+        params = [(k, v) for k, v in registered if k not in ours] + list(ours.items())
         return f"{base}?{urlencode(params)}{hash_mark}{fragment}"
 
     def _wrap_authorize_with_iss(self, endpoint: ASGIApp) -> ASGIApp:
