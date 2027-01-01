@@ -940,9 +940,9 @@ class ConfigScriptTools:
         best-practice checks and skill-content attachment as every other
         script write.
         """
-        stored, _ = await self._read_script(script_id)
+        stored, key = await self._read_script(script_id)
         taken, blueprint_path = await take_control_config(
-            self._client, "script", script_id, stored.config
+            self._client, "script", key, stored.config
         )
         return TakenControl(taken, blueprint_path, stored.version)
 
