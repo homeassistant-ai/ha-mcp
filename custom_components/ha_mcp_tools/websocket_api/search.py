@@ -150,7 +150,7 @@ async def do_search(  # noqa: PLR0915
     entity_has_more = False
     filter_warnings: list[str] = []
     if SEARCH_TYPE_ENTITY in search_types:
-        # One deadline for every run of the frontend's code.
+        # When the Entities page's filters are stopped.
         deadline = hass.loop.time() + params.get("search_timeout", SEARCH_SECONDS)
         candidates = await _entities_passing_filters(
             hass, view, params, location, hidden, deadline, partial_reasons

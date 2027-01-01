@@ -509,12 +509,24 @@ async def test_an_exact_entity_id_needs_no_close_spellings(
 async def test_a_text_search_needs_no_frontend(
     hass: HomeAssistant, search: Search, card_index: CardIndex
 ) -> None:
-    """Close spellings came from the frontend's code, which an entity search
-    then waited for after a start and failed without."""
-    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    """Close spellings and a group's members came from the frontend's code,
+    which an entity search then waited for after a start and failed without."""
+    hass.states.async_set(
+        "light.lamp", "on", {"friendly_name": "Lamp", "entity_id": ["light.bulb"]}
+    )
     card_index.frontend.unreadable()
 
-    assert _ids(await search(query="lampp")) == ["light.lamp"]
+    result = await search(
+        query="lampp", result_fields=["entity_id", "member_entity_ids"]
+    )
+
+    assert result["entities"] == [
+        {
+            "entity_id": "light.lamp",
+            "is_group": True,
+            "member_entity_ids": ["light.bulb"],
+        }
+    ]
 
 
 async def test_a_stopped_filter_lists_no_entity_and_names_the_timeouts(
@@ -532,10 +544,7 @@ async def test_a_stopped_filter_lists_no_entity_and_names_the_timeouts(
     before = hass.loop.time()
 
     result = await search(
-        query="lamp",
-        result_fields=["entity_id", "is_group"],
-        search_timeout=100,
-        status_filter="available",
+        query="lamp", search_timeout=100, status_filter="available"
     )
 
     assert _ids(result) == []

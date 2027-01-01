@@ -36,24 +36,23 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from homeassistant.components.light import ColorMode, LightEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import floor_registry as fr
 from homeassistant.helpers import label_registry as lr
-from homeassistant.util.json import json_loads
-from pytest_homeassistant.common import MockConfigEntry
+from homeassistant.helpers.group import GenericGroup
+from pytest_homeassistant.common import MockConfigEntry, setup_test_component_platform
 from pytest_homeassistant.typing import MockHAClientWebSocket
 
-from custom_components.ha_mcp_tools.page_host import HostedPage
 from custom_components.ha_mcp_tools.websocket_api.constants import ALL_SEARCH_TYPES
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.client.websocket_client import get_websocket_client
 from ha_mcp.utils.entity_membership import normalize_member_entity_ids
 
-from .._card_definitions_core import cd
 from .._component_core import ws_result
 from .._core_setup import add_test_entry, set_up_domain
 from .._search_tool import _build_ha_search, _setup_visibility_disabled
@@ -313,8 +312,8 @@ def enrich_marker(
     label_registry: lr.LabelRegistry,
 ) -> Callable[[Any], None]:
     """``light.enrichmarker`` in the Office upstairs, labeled, with an alias;
-    the returned setter gives its state the ``group_entities`` it is passed
-    (``None``: none)."""
+    the returned setter gives its state the members it is passed (``None``:
+    none)."""
     upstairs = floor_registry.async_create("Upstairs")
     office = area_registry.async_create("Office", floor_id=upstairs.floor_id)
     label = label_registry.async_create("Favorites")
@@ -328,7 +327,7 @@ def enrich_marker(
     def set_members(members: Any) -> None:
         attributes: dict[str, Any] = {"friendly_name": "Enrichmarker"}
         if members is not None:
-            attributes["group_entities"] = members
+            attributes["entity_id"] = members
         hass.states.async_set("light.enrichmarker", "on", attributes)
 
     set_members(["light.two", "light.one"])
@@ -497,135 +496,94 @@ def test_the_servers_membership_normalizer(
     assert normalize_member_entity_ids(state.attributes) == expected
 
 
-@pytest.mark.parametrize(
-    ("attributes", "capabilities", "expected"),
-    [
-        (
-            {"group_entities": ["light.two", "light.one"], "entity_id": ["light.old"]},
-            None,
-            ["light.two", "light.one"],
-        ),
-        ({"entity_id": ("light.two", "light.one")}, None, ["light.two", "light.one"]),
-        ({"group_entities": []}, None, []),
-        ({"entity_id": "light.reference"}, None, None),
-        ({}, {"group_entities": ["light.one"]}, ["light.one"]),
-        ({}, None, None),
-        # Core sends the frontend no state that has no JSON form.
-        ({"entity_id": b"light.reference"}, None, None),
-    ],
-)
-async def test_the_component_gives_the_members_the_frontend_lists(
-    hass: HomeAssistant,
-    component_ws: MockHAClientWebSocket,
-    entity_registry: er.EntityRegistry,
-    attributes: dict[str, Any],
-    capabilities: dict[str, Any] | None,
-    expected: list[str] | None,
-) -> None:
-    entity_registry.async_get_or_create(
-        "light",
-        "test",
-        "marker",
-        suggested_object_id="marker",
-        original_name="Membership marker",
-        capabilities=capabilities,
-    )
-    hass.states.async_set(
-        "light.marker", "on", {"friendly_name": "Membership marker", **attributes}
-    )
-
+async def _members_of(
+    component_ws: MockHAClientWebSocket, name: str
+) -> list[str] | None:
+    """The members the component gives the one entity ``name`` finds."""
     result = await ws_result(
         component_ws,
         "ha_mcp_tools/search",
-        query="membership marker",
+        query=name,
         search_types=["entity"],
+        include_disabled=True,
         result_fields=["is_group", "member_entity_ids"],
     )
-
     (record,) = result["entities"]
-    assert record.get("member_entity_ids") == expected
-    assert record["is_group"] is (expected is not None)
+    assert record["is_group"] is ("member_entity_ids" in record)
+    members: list[str] | None = record.get("member_entity_ids")
+    return members
 
 
-_GROUP_SOURCE = "src/data/group.ts"
-_MEMBERS_JS = r"""
-// The rule for a group's members: of what its module exports, the one that reads
-// them from a registry entry before the state.
-function __members(p) {
-  var rule = __export(p.module, function (rule) {
-    return String(rule({ attributes: { entity_id: ['a.b'] } },
-      { capabilities: { group_entities: ['c.d'] } })) === 'c.d' && rule({ attributes: {} }) === undefined;
-  });
-  return p.items.map(function (item) {
-    var ids = rule(item[0], item[1]);
-    return ids === undefined ? null : ids;
-  });
-}
-"""
-
-
-async def test_a_groups_members_are_those_the_frontend_reads(
+@pytest.mark.parametrize(
+    ("listed", "expected"),
+    [
+        # What a template's set() gives.
+        ({"light.one"}, ["light.one"]),
+        ("light.reference", None),
+    ],
+)
+async def test_a_state_names_its_members_under_entity_id(
     hass: HomeAssistant,
     component_ws: MockHAClientWebSocket,
-    search_definitions: cd.CardDefinitions,
+    listed: Any,
+    expected: list[str] | None,
+) -> None:
+    """A single id there is the entity's own reference, not a member."""
+    hass.states.async_set(
+        "light.marker", "on", {"friendly_name": "Membership marker", "entity_id": listed}
+    )
+
+    assert await _members_of(component_ws, "membership marker") == expected
+
+
+class _HelperGroup(LightEntity):
+    """A group only Core's group helper lists: no registry entry, and no
+    ``entity_id`` in its state."""
+
+    _attr_name = "Helper group"
+    _attr_color_mode = ColorMode.ONOFF
+    _attr_supported_color_modes = {ColorMode.ONOFF}
+
+    def __init__(self) -> None:
+        self.group = GenericGroup(self, ["light.one", "light.two"])
+
+
+async def test_a_loaded_groups_members_are_those_of_cores_group_helper(
+    hass: HomeAssistant, component_ws: MockHAClientWebSocket
+) -> None:
+    setup_test_component_platform(hass, "light", [_HelperGroup()])
+    await set_up_domain(hass, "light", {"platform": "test"})
+
+    assert await _members_of(component_ws, "helper group") == ["light.one", "light.two"]
+
+
+async def test_a_disabled_groups_members_are_those_its_registry_entry_keeps(
+    hass: HomeAssistant,
+    component_ws: MockHAClientWebSocket,
     entity_registry: er.EntityRegistry,
 ) -> None:
-    """Core keeps the members and the component reads them there; the frontend's
-    own rule for them, on the same states and registry entries, agrees."""
-    kept = entity_registry.async_get_or_create(
-        "light", "test", "kept", capabilities={"group_entities": ["light.one"]}
+    """Core unloads a disabled group, so its helper and its state no longer
+    list the members."""
+    entry = MockConfigEntry(
+        domain="group",
+        title="Doors",
+        options={
+            "group_type": "lock",
+            "name": "Doors",
+            "entities": ["lock.front", "lock.back"],
+            "hide_members": False,
+        },
     )
-    hass.states.async_set(kept.entity_id, "on", {"entity_id": ["light.old"]})
-    hass.states.async_set(
-        "light.modern", "on", {"group_entities": [], "entity_id": ["light.old"]}
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entity_registry.async_update_entity(
+        "lock.doors", disabled_by=er.RegistryEntryDisabler.USER
     )
-    hass.states.async_set("group.legacy", "on", {"entity_id": ["light.a", "light.b"]})
-    hass.states.async_set("light.single", "on", {"entity_id": "light.reference"})
-    hass.states.async_set("light.leaf", "on")
-    states = sorted(hass.states.async_all(), key=lambda state: state.entity_id)
-    items = [
-        [
-            json_loads(state.as_dict_json),
-            {
-                "capabilities": getattr(
-                    entity_registry.async_get(state.entity_id), "capabilities", None
-                )
-            },
-        ]
-        for state in states
-    ]
+    await hass.async_block_till_done()
+    assert hass.states.get("lock.doors") is None
 
-    def read() -> list[list[str] | None]:
-        page = HostedPage(search_definitions, _GROUP_SOURCE)
-        try:
-            page.load(_MEMBERS_JS)
-            found: list[list[str] | None] = page.call(
-                "__members", {"module": page.module(_GROUP_SOURCE), "items": items}
-            )
-            return found
-        finally:
-            page.close()
-
-    shown = dict(
-        zip(
-            (state.entity_id for state in states),
-            await hass.async_add_executor_job(read),
-            strict=True,
-        )
-    )
-    assert shown[kept.entity_id] == ["light.one"]
-    assert shown["light.leaf"] is None
-    for entity_id, members in shown.items():
-        result = await ws_result(
-            component_ws,
-            "ha_mcp_tools/search",
-            query=entity_id,
-            search_types=["entity"],
-            result_fields=["is_group", "member_entity_ids"],
-        )
-        (record,) = result["entities"]
-        assert record.get("member_entity_ids") == members, entity_id
-        assert record["is_group"] is (members is not None), entity_id
+    assert await _members_of(component_ws, "doors") == ["lock.front", "lock.back"]
 
 
 @pytest.mark.parametrize(
@@ -658,7 +616,7 @@ async def test_a_group_withholds_members_it_may_not_show(
         "on",
         {
             "friendly_name": "Membership marker",
-            "group_entities": ["light.visible", "light.denied"],
+            "entity_id": ["light.visible", "light.denied"],
         },
     )
     extra = {"visibility": visibility} if visibility else {}

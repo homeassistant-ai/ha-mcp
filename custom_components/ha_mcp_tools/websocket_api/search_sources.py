@@ -21,6 +21,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
+from homeassistant.helpers.group import get_group_entities
 from homeassistant.helpers.translation import async_get_translations
 
 from .. import card_definitions as cd
@@ -111,22 +112,24 @@ def group_members(
 ) -> dict[str, list[str] | None]:
     """The members Core lists for each entity, None for no group.
 
-    Core keeps a group's members under ``group_entities``, in the capabilities
-    of its registry entry and in its state, and a legacy group's under
-    ``entity_id``.
+    Core's group helper holds the groups it has loaded. One it has not loaded,
+    such as a disabled one, keeps its members in its registry entry. A group
+    the helper does not hold lists them in its state under ``entity_id``, where
+    Core's ``get_entity_ids`` reads them; a scene lists its entities there too.
     """
+    loaded = get_group_entities(hass)
     found: dict[str, list[str] | None] = {}
     for entity_id in entity_ids:
-        state = hass.states.get(entity_id)
-        attributes = state.attributes if state else {}
+        entity = loaded.get(entity_id)
+        if entity is not None and entity.group is not None:
+            found[entity_id] = list(entity.group.member_entity_ids)
+            continue
         kept = getattr(view.entity.async_get(entity_id), "capabilities", None) or {}
         ids = kept.get(ATTR_GROUP_ENTITIES)
-        if ids is None:
-            ids = attributes.get(ATTR_GROUP_ENTITIES)
-        if ids is None:
-            ids = attributes.get(ATTR_ENTITY_ID)
+        if ids is None and (state := hass.states.get(entity_id)):
+            ids = state.attributes.get(ATTR_ENTITY_ID)
         # Other entities keep a single id of their own under ``entity_id``.
-        found[entity_id] = list(ids) if isinstance(ids, (list, tuple)) else None
+        found[entity_id] = None if ids is None or isinstance(ids, str) else list(ids)
     return found
 
 
