@@ -15,9 +15,9 @@ from ha_mcp._vendor.websockets.exceptions import ConnectionClosed
 from ..client.rest_client import HomeAssistantCommandError, HomeAssistantError
 from ..errors import ErrorCode
 
-# The names other modules import from here.
+# The names other modules import from here, except ``ApplyStatus``: CodeQL does
+# not read a ``type`` statement as a definition and reports the export as undefined.
 __all__ = [
-    "ApplyStatus",
     "BackupCaptureSkipped",
     "BackupReadError",
     "BackupRestoreError",
