@@ -804,7 +804,7 @@ The add-on provides 85+ MCP tools for controlling Home Assistant:
 - `ha_set_area_or_floor` — Create, update or reorder Home Assistant areas or floors.
 
 ### Assist
-- `ha_manage_pipeline` — Manage Assist through its integrations' own WebSocket commands and services, and call the tools of the LLM APIs registered in Home Assistant: pipelines, conversation agents, speech engines, satellites, timer lists, and the tools integrations give assistants.
+- `ha_manage_pipeline` — Manage Assist through its integrations' own WebSocket commands and services: pipelines, conversation agents, speech engines, satellites and timer lists.
 
 ### Automations
 - `ha_config_get_automation` — Get a Home Assistant automation's configuration.
@@ -888,8 +888,8 @@ The add-on provides 85+ MCP tools for controlling Home Assistant:
 - `ha_config_set_category` — Create or update a Home Assistant category.
 - `ha_config_set_label` — Create or update a Home Assistant label.
 
-### Matter
-- `ha_manage_radio` — Manage Z-Wave, Zigbee (ZHA), Matter and Thread through their integrations' own WebSocket commands and services.
+### LoRaWAN
+- `ha_manage_radio` — Manage Z-Wave, Zigbee (ZHA), Matter, Thread and LoRaWAN through their integrations' own WebSocket commands and services.
 
 ### Scenes
 - `ha_config_get_scene` — Get a scene's complete configuration, or list and search scenes without scene_id.
@@ -907,7 +907,7 @@ The add-on provides 85+ MCP tools for controlling Home Assistant:
 - `ha_search` — Search for entities (lights, sensors, switches, climate, etc.) by name, domain, or area — AND inside automation/script/scene/helper/dashboard configurations — in one call.
 
 ### Service & Device Control
-- `ha_call_assist` — Call one of Home Assistant's own Assist tools to control devices: turn on or off, open or close, lock or unlock, press a button, set a position or stop, and set lights, climate, fans, humidifiers, media players, vacuums and lawn mowers.
+- `ha_call_assist` — Call one of Home Assistant's own Assist tools to control devices: turn on or off, open or close, lock or unlock, press a button, set a position or stop, and set lights, climate, fans, humidifiers, media players, vacuums and lawn mowers. With llm_api, call any tool Home Assistant or an integration gives assistants.
 - `ha_call_event` — Execute a custom event on the Home Assistant event bus.
 - `ha_call_service` — Call any Home Assistant service or WebSocket command: the catch-all escape hatch.
 - `ha_list_services` — List available Home Assistant services, WebSocket commands or LLM API tools.
