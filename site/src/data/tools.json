@@ -457,7 +457,7 @@
   {
     "name": "ha_config_remove_automation",
     "title": "Remove Automation",
-    "description": "Delete a Home Assistant automation permanently.\n\nA disabled automation is removed too. The returned `automation_id` is\nthe resolved entity_id, falling back to the input.\n\nEXAMPLES:\n- Delete automation: ha_config_remove_automation(\"automation.old_automation\")\n- Delete by config id: ha_config_remove_automation(\"1712345678901\")",
+    "description": "Delete a Home Assistant automation permanently.\n\nA disabled automation is removed too. The returned `automation_id` is\nthe resolved entity_id, falling back to the input; `deleted_config` is\nthe config that was stored (from Home Assistant 2027.1 on, with the\nha_mcp_tools component).\n\nEXAMPLES:\n- Delete automation: ha_config_remove_automation(\"automation.old_automation\")\n- Delete by config id: ha_config_remove_automation(\"1712345678901\")",
     "inputSchema": {
       "properties": {
         "entity_id": {
@@ -468,6 +468,10 @@
           "type": "bool",
           "description": "Wait for automation to be fully removed before returning.",
           "default": true
+        },
+        "config_hash": {
+          "type": "DeleteHashParam",
+          "default": null
         }
       },
       "required": [
@@ -3442,7 +3446,7 @@
   {
     "name": "ha_config_remove_scene",
     "title": "Remove Scene",
-    "description": "Delete a Home Assistant scene.\n\nEXAMPLE: ha_config_remove_scene(\"old_scene\")\n\nDeletes a scene from Home Assistant's editable scene storage\n(``scenes.yaml`` entries with an ``id``, as the UI and\nha_config_set_scene write them) or one made by ``scene.create``\n(through Core's ``scene.delete``); a scene defined elsewhere in YAML or\nby an integration is CONFIG_NOT_FOUND.\n\nThe scene is deleted even when automations or scripts reference it;\nthey are listed in ``referenced_by``. Without the\nha_mcp_tools component the result carries Home Assistant's whole\n``related`` set instead.",
+    "description": "Delete a Home Assistant scene.\n\nEXAMPLE: ha_config_remove_scene(\"old_scene\")\n\nDeletes a scene from Home Assistant's editable scene storage\n(``scenes.yaml`` entries with an ``id``, as the UI and\nha_config_set_scene write them) or one made by ``scene.create``\n(through Core's ``scene.delete``); a scene defined elsewhere in YAML or\nby an integration is CONFIG_NOT_FOUND. ``deleted_config`` is the config\nthat was stored (from Home Assistant 2027.1 on, with the ha_mcp_tools\ncomponent).\n\nThe scene is deleted even when automations or scripts reference it;\nthey are listed in ``referenced_by``. Without the\nha_mcp_tools component the result carries Home Assistant's whole\n``related`` set instead.",
     "inputSchema": {
       "properties": {
         "scene_id": {
@@ -3453,6 +3457,10 @@
           "type": "bool",
           "description": "Wait for scene to be fully removed before returning.",
           "default": true
+        },
+        "config_hash": {
+          "type": "DeleteHashParam",
+          "default": null
         }
       },
       "required": [
@@ -3497,7 +3505,7 @@
         },
         "capture_devices": {
           "type": "list[str] | None",
-          "description": "Device IDs captured as the scene editor saves a picked device: each entity of the device that has a state, is not hidden, has no entity category and is outside the domains the editor leaves out (sensors, buttons, scripts, zone, ...), without entity_only unless also in capture_entities. captured_devices in the result lists what each gave; the scene is saved even when that is nothing. Needs the ha_mcp_tools component. Requires config.",
+          "description": "Device IDs whose entities are captured: each entity Home Assistant reaches when an action targets the device (its child devices' included; not hidden, no entity category) that has a state and is of a domain a scene restores (lights, switches, covers, climate, ...; not sensors or buttons), without entity_only unless also in capture_entities. captured_devices in the result lists what each gave; the scene is saved even when that is nothing. Needs the ha_mcp_tools component. Requires config.",
           "default": null
         },
         "config_hash": {
@@ -3577,7 +3585,7 @@
   {
     "name": "ha_config_remove_script",
     "title": "Remove Script",
-    "description": "Delete a Home Assistant script.\n\nEXAMPLE: ha_config_remove_script(\"old_script\")\n\nDeletes a script from Home Assistant's editable script storage\n(``scripts.yaml``, as the UI and ha_config_set_script write it); a\nscript defined elsewhere in YAML is refused, naming its file.\n\nWARNING: Deleting a script that is used by automations may cause those automations to fail.",
+    "description": "Delete a Home Assistant script.\n\nEXAMPLE: ha_config_remove_script(\"old_script\")\n\nDeletes a script from Home Assistant's editable script storage\n(``scripts.yaml``, as the UI and ha_config_set_script write it); a\nscript defined elsewhere in YAML is refused, naming its file.\n``deleted_config`` is the config that was stored (from Home Assistant\n2027.1 on, with the ha_mcp_tools component).\n\nWARNING: Deleting a script that is used by automations may cause those automations to fail.",
     "inputSchema": {
       "properties": {
         "script_id": {
@@ -3588,6 +3596,10 @@
           "type": "bool",
           "description": "Wait for script to be fully removed before returning.",
           "default": true
+        },
+        "config_hash": {
+          "type": "DeleteHashParam",
+          "default": null
         }
       },
       "required": [
