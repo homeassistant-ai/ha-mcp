@@ -3,6 +3,127 @@
 <!-- version list -->
 
 
+## v10.1.0 (2027-01-01)
+
+### Added
+
+- Stop the dashboard card check from crashing Home Assistant and holding memory
+  ([#3580](https://github.com/homeassistant-ai/ha-mcp/pull/3580))
+
+### Changed
+
+- Split backup_manager, rest_client, server and tools_integrations
+  ([#3591](https://github.com/homeassistant-ai/ha-mcp/pull/3591))
+- Hide redundant install parts of the README in the Marketplace
+  ([#3560](https://github.com/homeassistant-ai/ha-mcp/pull/3560))
+- Replace the demo video
+  ([#3543](https://github.com/homeassistant-ai/ha-mcp/pull/3543))
+
+### Fixed
+
+- Report a slow call as running and restore disabled devices
+  ([#3594](https://github.com/homeassistant-ai/ha-mcp/pull/3594))
+- **i18n**: Say "one minute" in the card check help so Korean can translate it
+  ([#3603](https://github.com/homeassistant-ai/ha-mcp/pull/3603))
+- Save and clear categories, and keep a saved scene edit a success
+  ([#3595](https://github.com/homeassistant-ai/ha-mcp/pull/3595))
+- Restore deleted automations and refuse blank backup filters
+  ([#3592](https://github.com/homeassistant-ai/ha-mcp/pull/3592))
+- Keep entities when restoring a changed config subentry
+  ([#3587](https://github.com/homeassistant-ai/ha-mcp/pull/3587))
+- Support Home Assistant 2027.1
+  ([#3554](https://github.com/homeassistant-ai/ha-mcp/pull/3554))
+- Refuse python_transform attributes that are not allowed methods
+  ([#3578](https://github.com/homeassistant-ai/ha-mcp/pull/3578))
+- Keep dashboard card checks working, restart without the 30-second wait, and use WebSocket instead of REST for service calls and shared reads
+  ([#3574](https://github.com/homeassistant-ai/ha-mcp/pull/3574))
+- **redaction**: Never return the backup encryption key
+  ([#3576](https://github.com/homeassistant-ai/ha-mcp/pull/3576))
+- **redaction**: Let the redaction list hide text by pattern
+  ([#3572](https://github.com/homeassistant-ai/ha-mcp/pull/3572))
+- Tell ChatGPT users how to refresh a stale tool list in the strict best-practices error
+  ([#3563](https://github.com/homeassistant-ai/ha-mcp/pull/3563))
+- **oauth**: Answer ha_auth token requests without a redirect
+  ([#3562](https://github.com/homeassistant-ai/ha-mcp/pull/3562))
+
+---
+<details>
+<summary>Internal Changes</summary>
+
+
+### Fixed
+
+- **i18n**: Accept a Hebrew prefix joined to a file name in locale sync
+  ([#3579](https://github.com/homeassistant-ai/ha-mcp/pull/3579))
+
+### Chores
+
+- Machine-translate locale updates
+  ([`f68d70f`](https://github.com/homeassistant-ai/ha-mcp/commit/f68d70fad2c600e79ebdaed22fa8062ae0dc96e6))
+- Machine-translate locale updates
+  ([`5e27180`](https://github.com/homeassistant-ai/ha-mcp/commit/5e27180a23692971aa54158c73d7eac502168d75))
+- Sync ratchet baselines after merge [skip ci]
+  ([`9b134e9`](https://github.com/homeassistant-ai/ha-mcp/commit/9b134e92ac6a727b326fd7683df3e5500853c7b3))
+- Sync tool docs after merge [skip ci]
+  ([`f78cc98`](https://github.com/homeassistant-ai/ha-mcp/commit/f78cc981341b97713ba232bb058447786c7b7b5d))
+- Sync ratchet baselines after merge [skip ci]
+  ([`8f4cbb8`](https://github.com/homeassistant-ai/ha-mcp/commit/8f4cbb832fdcc54fb3d09bcdbb356c1c4fff24b2))
+- Sync tool docs after merge [skip ci]
+  ([`6d61ba1`](https://github.com/homeassistant-ai/ha-mcp/commit/6d61ba1394d13d616f128a7b58e80fbf24e84921))
+- Sync ratchet baselines after merge [skip ci]
+  ([`88a942e`](https://github.com/homeassistant-ai/ha-mcp/commit/88a942e8539f940ef0beba13bc57cedde9391fc8))
+- Sync tool docs after merge [skip ci]
+  ([`f6690d8`](https://github.com/homeassistant-ai/ha-mcp/commit/f6690d82ab96ce566ecd35bb8dba63a710fc551e))
+- **deps**: Update dependency home-assistant/operating-system to v19
+  ([#3588](https://github.com/homeassistant-ai/ha-mcp/pull/3588))
+- Sync ratchet baselines after merge [skip ci]
+  ([`bc708d3`](https://github.com/homeassistant-ai/ha-mcp/commit/bc708d3dd9df4bb07b84e3d3b5e99c26e004a025))
+- Sync tool docs after merge [skip ci]
+  ([`bf09e67`](https://github.com/homeassistant-ai/ha-mcp/commit/bf09e67115c10108b5655e50427de1992d81c390))
+- Machine-translate locale updates
+  ([`9a84158`](https://github.com/homeassistant-ai/ha-mcp/commit/9a8415883b57cd125a21bc45cb22864523a38f41))
+- **deps**: Update dependency linkedom to v0.18.15
+  ([#3570](https://github.com/homeassistant-ai/ha-mcp/pull/3570))
+- Sync ratchet baselines after merge [skip ci]
+  ([`fb59a74`](https://github.com/homeassistant-ai/ha-mcp/commit/fb59a74e9289f751b7ce786ebcdd9f50628ad1e9))
+- Machine-translate locale updates
+  ([`f9ec59e`](https://github.com/homeassistant-ai/ha-mcp/commit/f9ec59e71220191d9455a22824046e0a0708aad0))
+- **deps**: Update dependency opentelemetry_api to v1.46.2
+  ([#3571](https://github.com/homeassistant-ai/ha-mcp/pull/3571))
+- **deps**: Update public.ecr.aws/docker/library/python:3.14-slim docker digest to 6d1ef73
+  ([#3565](https://github.com/homeassistant-ai/ha-mcp/pull/3565))
+- **deps**: Update src/ha_mcp/resources/skills-vendor digest to 50a5a0a
+  ([#3566](https://github.com/homeassistant-ai/ha-mcp/pull/3566))
+- Machine-translate locale updates
+  ([`fd0deca`](https://github.com/homeassistant-ai/ha-mcp/commit/fd0deca07862144fa66ab3b4dbb6bf6b5fc38a82))
+- Sync ratchet baselines after merge [skip ci]
+  ([`aa40a14`](https://github.com/homeassistant-ai/ha-mcp/commit/aa40a142ac85be549cb2efa087537da34966e623))
+- Sync ratchet baselines after merge [skip ci]
+  ([`0bb6c6d`](https://github.com/homeassistant-ai/ha-mcp/commit/0bb6c6dbf3fb7dba36e065894c21278e303ab2a1))
+- **addon**: Promote webhook-proxy dev -> stable 3.0.7
+  ([#3557](https://github.com/homeassistant-ai/ha-mcp/pull/3557))
+- **deps**: Update ghcr.io/home-assistant/home-assistant docker tag to v2026.12.4
+  ([#3559](https://github.com/homeassistant-ai/ha-mcp/pull/3559))
+- **skills**: Hide the maintainer skills from the skills CLI
+  ([#3558](https://github.com/homeassistant-ai/ha-mcp/pull/3558))
+- **addon**: Publish version 10.0.1 [skip ci]
+  ([`2646711`](https://github.com/homeassistant-ai/ha-mcp/commit/2646711e005cdbed2bd2bfc49679b6dffc492ac6))
+
+### Continuous Integration
+
+- **deps-dev**: Bump ws from 8.21.0 to 8.23.4 in /site
+  ([#3585](https://github.com/homeassistant-ai/ha-mcp/pull/3585))
+- **deps**: Bump ws from 8.23.0 to 8.23.4 in /tests/zwave_mock
+  ([#3583](https://github.com/homeassistant-ai/ha-mcp/pull/3583))
+- **deps-dev**: Bump js-yaml from 4.3.2 to 4.3.3 in /site
+  ([#3584](https://github.com/homeassistant-ai/ha-mcp/pull/3584))
+- **deps**: Bump minimatch from 11.0.10 to 11.0.31 in /tests/zwave_mock
+  ([#3577](https://github.com/homeassistant-ai/ha-mcp/pull/3577))
+- **addon**: Install the webhook proxy workflows' dependencies from the lock
+  ([#3556](https://github.com/homeassistant-ai/ha-mcp/pull/3556))
+</details>
+
+
 ## v10.0.1 (2026-12-28)
 
 ### Changed

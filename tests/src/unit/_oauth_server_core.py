@@ -80,7 +80,8 @@ class Connector:
     redirect_uri: str = CALLBACK
     verifier: str = field(default_factory=lambda: secrets.token_urlsafe(48))
 
-    async def authorize(self, **params: str) -> httpx.Response:
+    async def authorize(self, **params: str | None) -> httpx.Response:
+        """Open ``/authorize`` with ``params`` on top; None leaves one out."""
         digest = hashlib.sha256(self.verifier.encode()).digest()
         query_params = {
             "response_type": "code",
@@ -91,11 +92,12 @@ class Connector:
             "state": "st-1",
             "scope": "homeassistant",
         }
-        return await self.http.get("/authorize", params=query_params | params)
+        sent = {k: v for k, v in (query_params | params).items() if v is not None}
+        return await self.http.get("/authorize", params=sent)
 
-    async def open_consent(self) -> str:
+    async def open_consent(self, **params: str | None) -> str:
         """Start a sign-in; the transaction id of the consent form it opens."""
-        resp = await self.authorize()
+        resp = await self.authorize(**params)
         assert resp.status_code == 302, resp.text
         return query(resp.headers["location"])["txn_id"][0]
 

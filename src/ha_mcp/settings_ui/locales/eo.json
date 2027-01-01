@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Malakcepti registrilajn kuriojn, kiuj superas konservativajn entajn kaj tempintervalajn buĝetojn. Malŝaltite defaŭlte.",
     "advanced.hacs_refresh_after_update.label": "Ĝisdatigi la komponanton en la Marketplace post ĝisdatigo",
     "advanced.hacs_refresh_after_update.help": "Dum pravalorizado post servila ĝisdatigo, peti al Marketplace re-kontroli la HA-MCP-deponejon, por ke ĝia kongrua ĝisdatigo aperu tuj anstataŭ atendi la sekvan fonan kontrolon. Malŝaltita defaŭlte; instalaĵoj kiuj jam faris tion tenas ĝin ŝaltita.",
+    "advanced.dashboard_card_check.label": "Kontroli instrumentpanelajn kartojn post konservo",
+    "advanced.dashboard_card_check.help": "Post kiam AI-asistanto konservas instrumentpanelon, kreu ties kartojn kiel la fasado de Home Assistant faras kaj raportu tiujn, kiuj montras eraron. Ĉi tio povas konsumi ĝis 256 MB da memoro dum ĉirkaŭ minuto. Malŝaltu ĝin en maŝino kun malgranda memoro; konsorvoj tiam asertas, ke la kartoj ne estis kontrolitaj. Ŝaltita defaŭlte. Aplikiĝas tuj.",
     "advanced.ha_tool_concurrency.label": "Konkureco de hejmaŭtomatigaj iloj de Home Assistant",
     "advanced.ha_tool_concurrency.help": "Laŭvola limo pri eksteraj Home Assistant ilvokoj tra ĉiuj seancoj. Interna REST, WebSocket, kaj samtempeco de disbranĉigo po ilo estas senŝanĝaj. 0 konservas senliman konduton. Voko atendanta kapaciton malsukcesas post 60 sekundoj.",
     "advanced.dashboard_screenshot_engine_url.label": "URL de panelo-ekrankopiga motoro",

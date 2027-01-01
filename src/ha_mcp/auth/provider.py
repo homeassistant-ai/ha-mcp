@@ -18,9 +18,9 @@ import time
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode
 
-from pydantic import AnyHttpUrl, Field, ValidationError
+from pydantic import AnyHttpUrl, AnyUrl, Field, ValidationError
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
@@ -38,7 +38,6 @@ from ha_mcp._vendor.mcp.server.auth.provider import (
     AuthorizeError,
     RefreshToken,
     TokenError,
-    construct_redirect_uri,
 )
 from ha_mcp._vendor.mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
@@ -386,21 +385,25 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         """
         return str(AnyHttpUrl(str(self.base_url).rstrip("/")))
 
-    def _ensure_single_iss(self, url: str) -> str:
-        """Return ``url`` carrying the RFC 9207 ``iss`` parameter exactly once.
+    def _ensure_single_iss(self, url: str, **added: str | None) -> str:
+        """Return ``url`` with ``added`` and the RFC 9207 ``iss`` parameter once.
 
         A registered redirect URI may itself carry an ``iss`` query parameter;
         blindly appending ours would produce an ambiguous double-``iss``
         response — and common parsers take the FIRST value, which is precisely
         the issuer mix-up RFC 9207 exists to prevent. Any pre-existing ``iss``
-        is dropped so the one this server stamps is authoritative.
+        or ``added`` name is dropped so this server's value is authoritative, and a
+        client of several authorization servers is not fed another one's code.
+
+        Nothing before the query changes: ``urlunparse`` drops a hostless ``//``.
         """
-        parsed = urlparse(url)
-        params = [
-            (k, v) for k, vs in parse_qs(parsed.query).items() for v in vs if k != "iss"
-        ]
-        params.append(("iss", self._issuer()))
-        return urlunparse(parsed._replace(query=urlencode(params)))
+        rest, hash_mark, fragment = url.partition("#")
+        base, _, query = rest.partition("?")
+        ours = {k: v for k, v in added.items() if v is not None}
+        ours["iss"] = self._issuer()
+        registered = parse_qsl(query, keep_blank_values=True)
+        params = [(k, v) for k, v in registered if k not in ours] + list(ours.items())
+        return f"{base}?{urlencode(params)}{hash_mark}{fragment}"
 
     def _wrap_authorize_with_iss(self, endpoint: ASGIApp) -> ASGIApp:
         """Wrap the SDK's ``/authorize`` app to stamp ``iss`` on its error redirects.
@@ -544,7 +547,12 @@ class HomeAssistantOAuthProvider(OAuthProvider):
 
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         """Retrieve client information by ID."""
-        return self.clients.get(client_id)
+        client = self.clients.get(client_id)
+        if client is None or not client.redirect_uris:
+            return client
+        # /authorize reads ``http://host`` as ``http://host/``, registration does not.
+        uris = [AnyUrl(str(uri)) for uri in client.redirect_uris]
+        return client.model_copy(update={"redirect_uris": uris})
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         """Register a new OAuth client."""
@@ -710,7 +718,7 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         consent_html = create_consent_html(
             client_id=pending["client_id"],
             redirect_uri=redirect_uri,
-            state=pending.get("state", ""),
+            state=pending.get("state") or "",
             txn_id=txn_id,
             error_message=error_message,
         )
@@ -782,7 +790,7 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         auth_code = HomeAssistantAuthorizationCode(
             code=auth_code_value,
             client_id=client_id,
-            redirect_uri=AnyHttpUrl(pending["redirect_uri"]),
+            redirect_uri=AnyUrl(pending["redirect_uri"]),
             redirect_uri_provided_explicitly=pending.get(
                 "redirect_uri_provided_explicitly", True
             ),
@@ -796,19 +804,10 @@ class HomeAssistantOAuthProvider(OAuthProvider):
         # Clean up pending authorization
         del self.pending_authorizations[txn_id]
 
-        # Redirect back to client with auth code. RFC 9207: the authorization
-        # response carries the issuer that produced it, so a client registered
-        # with several authorization servers cannot be fed a code minted by a
-        # different one. _ensure_single_iss (rather than an ``iss=`` kwarg
-        # here) collapses any ``iss`` baked into the registered redirect URI —
-        # construct_redirect_uri appends blindly, and a double ``iss`` is
-        # ambiguous to strict clients.
         redirect_uri = self._ensure_single_iss(
-            construct_redirect_uri(
-                pending["redirect_uri"],
-                code=auth_code_value,
-                state=pending.get("state"),
-            )
+            pending["redirect_uri"],
+            code=auth_code_value,
+            state=pending.get("state"),
         )
 
         logger.info(f"Authorization successful for client {client_id}")

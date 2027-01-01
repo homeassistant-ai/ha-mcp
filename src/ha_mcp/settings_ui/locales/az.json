@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Obyekt sayı və vaxt aralığı üzrə ehtiyatlı limitləri aşan qeydiyyatçı sorğularını rədd edir. Standart olaraq deaktivdir.",
     "advanced.hacs_refresh_after_update.label": "Yeniləmədən sonra Marketplace-də komponenti yeniləyin",
     "advanced.hacs_refresh_after_update.help": "Server yeniləməsindən sonra işə salınarkən Marketplace-dən HA-MCP repentoriyasını yenidən yoxlamağı xahiş edin ki, növbəti fond yoxlamasını gözləmədən uyğun yeniləmə dərhal göstərilsin. Varsayılan olaraq söndürüb; bunu artıq etmiş qurulumlar onu açıq saxlayır.",
+    "advanced.dashboard_card_check.label": "Yadda saxladıqdan sonra idarəetmə paneli kartlarını yoxlayın",
+    "advanced.dashboard_card_check.help": "AI köməkçisi idarəetmə panelini yadda saxladıqdan sonra onun kartlarını Home Assistant interfeysinin etdiyi kimi yaradın və xəta göstərənləri bildirin. Bu, təxminən bir dəqiqə ərzində 256 MB-a qədər yaddaş tələb edə bilər. Yaddaşı az olan cihazda bunu söndürün; bu halda yadda saxlamalar kartların yoxlanılmadığını bildirəcək. Varsayılan olaraq aktivdir. Dərhal tətbiq olunur.",
     "advanced.ha_tool_concurrency.label": "Home Assistant alətlərinin paralel icrası",
     "advanced.ha_tool_concurrency.help": "Bütün sessiyalar üzrə xarici Home Assistant alət çağırışlarında əlavə məhdudiyyət. Daxili REST, WebSocket və hər alət üzrə paylanma eynizmətliliyi (concurrency) dəyişməz qalır. 0 məhdudiyyətsiz davranışı qoruyur. Tutum üçün gözləyən çağırış 60 saniyədən sonra uğursuz olur.",
     "advanced.dashboard_screenshot_engine_url.label": "İdarə panelinin ekran görüntüsü mühərrikinin URL-i",

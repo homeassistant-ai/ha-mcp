@@ -9,6 +9,7 @@ import json
 import logging
 import re
 from dataclasses import asdict, dataclass, field, fields, replace
+from functools import partial
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NoReturn, cast
 
 from pydantic import Field
@@ -82,6 +83,7 @@ from .config_write_helpers import (
 )
 from .core_refusals import failure_warning, raise_core_refusal
 from .dashboard_card_describe import describe_card_response
+from .dashboard_card_split import CardSplit, split_badge, split_card_node
 from .dashboard_edit_errors import (
     raise_dashboard_edit_error,
     raise_dashboard_edit_fetch_error,
@@ -103,6 +105,18 @@ from .dashboard_read_errors import (
     no_stored_config,
     raise_delete_refusal,
     read_failure_code,
+)
+from .dashboard_view_edit import (
+    ConfigVersionParam,
+    ReadViewIndexParam,
+    ViewActionParam,
+    ViewEdit,
+    ViewIndexParam,
+    edit_dashboard_view,
+    note_view_index_ignored,
+    read_dashboard_view,
+    view_path_hints,
+    view_read_result,
 )
 from .helpers import (
     exception_to_structured_error,
@@ -264,18 +278,6 @@ def _entity_matches(pattern: str, candidate: object) -> bool:
     return re.fullmatch(regex, candidate) is not None
 
 
-# Card slots (issue #1599) are a discovery heuristic, not an HA contract: HA has
-# no nested-card map, and each card decides what its keys mean. These are the
-# keys HA's stack/conditional/entity-filter cards and common custom cards use,
-# recognised at any depth (``groups[].cards[].card``; #2694): ``cards`` (list),
-# ``card`` (dict or list), and ``custom_fields`` / ``states`` (name -> card
-# map). A typed dict in a slot is walked as a card; anything else, a typed dict
-# elsewhere or a slot key in another shape, is the owning card's option:
-# ``query`` reads its text, but entity_id/card_type/heading do not match it.
-_NESTED_CARDS_KEY = "cards"
-_NESTED_CARD_KEY = "card"
-_NESTED_CUSTOM_FIELDS_KEY = "custom_fields"
-_NESTED_STATES_KEY = "states"
 # Keys holding non-card children (picture-elements ``elements``). Their text is
 # read by ``query``, but entity_id/card_type/heading match cards only, so a card
 # carrying one is disclosed by its *presence*, not by the absence of matches
@@ -286,47 +288,6 @@ _BADGE_CARD_TYPE = "badge"
 # Bound on card nesting levels against pathological configs; real dashboards
 # nest a handful. Public so tests can build a config at the boundary.
 MAX_CARD_DEPTH = 50
-# Bound on non-card nesting inside one card, which keeps the recursive split far
-# below Python's recursion limit even at the card bound.
-_MAX_NODE_DEPTH = 100
-
-
-def _py_key(name: str) -> str:
-    """Render a mapping key as a Python subscript segment (``['name']``).
-
-    ``repr`` quotes and escapes the key, so a name containing a quote (e.g.
-    ``o'brien``) yields a valid literal; a raw ``['{name}']`` interpolation would
-    splice an unterminated string into ``python_transform``.
-    """
-    return f"[{name!r}]"
-
-
-def _jq_key(name: str) -> str:
-    """Render a mapping key as a jq path segment.
-
-    Identifier-safe keys use dot notation (``.name``); any other key (a dot, a
-    space, a quote) is emitted as a bracketed JSON string (``["weird.key"]``) so
-    jq does not read an embedded dot as further nesting.
-    """
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
-        return f".{name}"
-    return f"[{json.dumps(name)}]"
-
-
-def _log_non_str_key(container_key: str, name: object, jq_prefix: str) -> None:
-    """Breadcrumb a non-string mapping key under a card-bearing container.
-
-    Dashboard config arrives as JSON, so keys are normally strings; a non-string
-    key (from a corrupted or hand-edited config) cannot form a valid path, so the
-    entry is skipped rather than crashing the walk via ``_jq_key`` / ``_py_key``.
-    """
-    logger.debug(
-        "Card-search skipping non-string %s key at %s (%r, %s)",
-        container_key,
-        jq_prefix,
-        name,
-        type(name).__name__,
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,92 +387,6 @@ class _CardWalkFrame:
         return replace(self, depth=self.depth + 1)
 
 
-@dataclass(slots=True)
-class _CardSplit:
-    """A card's own string leaves, the cards below it, and where descent stopped."""
-
-    leaves: list[tuple[str, str]] = field(default_factory=list)
-    cards: list[tuple[str, str, dict[str, Any]]] = field(default_factory=list)
-    cut: list[str] = field(default_factory=list)
-
-
-def _split_card_node(
-    node: Any, path: tuple[str, str], key: str, out: _CardSplit, depth: int = 0
-) -> None:
-    """Split a card's subtree into its own leaves and the cards below it.
-
-    ``path`` is the (jq, python) suffix of ``node``. Every dict and list is
-    descended, down to ``_MAX_NODE_DEPTH`` levels (deeper subtrees are recorded
-    in ``out.cut``); a typed dict in a card slot goes to ``out.cards`` with its
-    paths instead of contributing leaves. Leaves are strings (scalars as ``str()``)
-    and carry their nearest dict key
-    (a ``custom_fields`` / ``states`` value carries its name).
-    """
-    jq, py = path
-    if isinstance(node, str):
-        if node:
-            out.leaves.append((key, node))
-        return
-    if isinstance(node, (bool, int, float)):
-        out.leaves.append((key, str(node)))
-        return
-    if not isinstance(node, (list, dict)):
-        return
-    if depth > _MAX_NODE_DEPTH:
-        out.cut.append(jq)
-        return
-    if isinstance(node, list):
-        for i, item in enumerate(node):
-            _split_card_node(item, (f"{jq}[{i}]", f"{py}[{i}]"), key, out, depth + 1)
-        return
-    for k, v in node.items():
-        if isinstance(k, str):
-            _split_card_entry(k, v, path, out, depth + 1)
-        else:
-            _log_non_str_key("card", k, jq)
-
-
-def _split_card_entry(
-    key: str, value: Any, path: tuple[str, str], out: _CardSplit, depth: int
-) -> None:
-    """``_split_card_node`` for one ``key: value`` entry of a dict at ``path``."""
-    child_jq, child_py = f"{path[0]}{_jq_key(key)}", f"{path[1]}{_py_key(key)}"
-    slots = _card_slots(key, value, child_jq)
-    if slots is None:
-        _split_card_node(value, (child_jq, child_py), key, out, depth)
-        return
-    for jq_seg, py_seg, leaf_key, item in slots:
-        item_path = (f"{child_jq}{jq_seg}", f"{child_py}{py_seg}")
-        if isinstance(item, dict) and "type" in item:
-            out.cards.append((*item_path, item))
-        else:
-            _split_card_node(item, item_path, leaf_key, out, depth)
-
-
-def _card_slots(
-    key: str, value: Any, jq: str
-) -> list[tuple[str, str, str, Any]] | None:
-    """``(jq segment, python segment, leaf key, item)`` per slot.
-
-    ``None`` when ``key: value`` holds no card slots.
-    """
-    if key in (_NESTED_CARDS_KEY, _NESTED_CARD_KEY) and isinstance(value, list):
-        return [(f"[{i}]", f"[{i}]", key, item) for i, item in enumerate(value)]
-    if key == _NESTED_CARD_KEY and isinstance(value, dict):
-        return [("", "", key, value)]
-    if key in (_NESTED_CUSTOM_FIELDS_KEY, _NESTED_STATES_KEY) and isinstance(
-        value, dict
-    ):
-        slots: list[tuple[str, str, str, Any]] = []
-        for name, item in value.items():
-            if isinstance(name, str):
-                slots.append((_jq_key(name), _py_key(name), name, item))
-            else:
-                _log_non_str_key(key, name, jq)
-        return slots
-    return None
-
-
 def _walk_card(
     card: Any,
     *,
@@ -524,7 +399,7 @@ def _walk_card(
     ``jq_prefix`` / ``python_prefix`` locate ``card`` itself — the former in jq
     dot-notation, the latter as a Python subscript chain usable (appended after
     ``config``) directly in ``ha_config_set_dashboard(python_transform=...)``.
-    Nested cards (every card slot at any depth, see ``_split_card_node``)
+    Nested cards (every card slot at any depth, see ``split_card_node``)
     extend both prefixes, so the paths are the authoritative locator; the flat
     ``view_index`` / ``section_index`` / ``card_index`` identify the top-level
     container only.
@@ -546,8 +421,8 @@ def _walk_card(
         frame.gaps.truncation.append(jq_prefix)
         return []
 
-    split = _CardSplit()
-    _split_card_node(card, ("", ""), "", split)
+    split = CardSplit()
+    split_card_node(card, ("", ""), "", split)
     frame.gaps.truncation.extend(jq_prefix + cut for cut in split.cut)
     matches: list[dict[str, Any]] = []
     if "type" in card:
@@ -616,17 +491,6 @@ def _query_hits(
     return [{"field": f, "value": v} for f, v in leaves if query_lower in v.lower()]
 
 
-def _split_badge(badge: Any, out: _CardSplit) -> None:
-    """``_split_card_node`` for a badge, folding any card nested in it into its leaves.
-
-    A badge is one match, so text under a card it holds is the badge's own.
-    """
-    _split_card_node(badge, ("", ""), "badges", out)
-    while out.cards:
-        jq, py, card = out.cards.pop()
-        _split_card_node(card, (jq, py), "", out)
-
-
 def _find_badge_matches_in_view(
     view: dict[str, Any], frame: _CardWalkFrame
 ) -> list[dict[str, Any]]:
@@ -656,9 +520,9 @@ def _find_badge_matches_in_view(
         ):
             continue
         badge_jq = f".views[{view_idx}].badges[{badge_idx}]"
-        split = _CardSplit()
+        split = CardSplit()
         if criteria.query is not None:
-            _split_badge(badge, split)
+            split_badge(badge, split)
             frame.gaps.truncation.extend(badge_jq + cut for cut in split.cut)
         hits = _query_hits(split.leaves, criteria.query_lower)
         if hits == []:
@@ -791,7 +655,7 @@ def _find_cards_matching(
     ``query`` (case-insensitive) requires a string the card itself holds to
     contain it, and each such match lists the hits under ``matched``. Cards
     are searched in a view's ``cards`` and its sections, in every card slot
-    nested at any depth (see ``_split_card_node``), plus view-level badges and
+    nested at any depth (see ``split_card_node``), plus view-level badges and
     sections-view header cards.
 
     Each match carries ``jq_path``, and ``python_path`` (appended after
@@ -1161,8 +1025,9 @@ def note_screenshot_ignored(
     options: DashboardScreenshotOptions | None = None,
     mode: str,
 ) -> None:
-    """Name the get-mode-only options a list or search was given: ``view_path``
-    scopes the get mode and merely travels inside the options dataclass."""
+    """Name the get-mode-only options a list, a search or a view_index read was
+    given: ``view_path`` scopes the get mode and merely travels inside the
+    options dataclass."""
     given = {
         "include_screenshot": include_screenshot,
         "view_path": options and options.view_path,
@@ -1570,6 +1435,7 @@ class DashboardConfigTools:
             bool,
             Field(description="Return card_type's editor form from HA's frontend"),
         ] = False,
+        view_index: ReadViewIndexParam = None,
     ) -> dict[str, Any] | ToolResult:
         """Get Lovelace dashboards: list them, read one config, or search their cards.
 
@@ -1592,6 +1458,8 @@ class DashboardConfigTools:
           f'config{m["python_path"]}["icon"] = "mdi:x"'. Each match carries its
           dashboard's url_path and config_hash; a one-dashboard search also
           returns the config_hash at the top level.
+        - view_index: read a view before editing it alone with
+          ha_config_set_dashboard(view_index=...).
         - Otherwise the full config of url_path (the default dashboard when
           omitted) is returned; with view_path only that view, while config_hash
           still covers the full config. stored_config is false (config null)
@@ -1632,10 +1500,11 @@ class DashboardConfigTools:
         resolved_url_path: list[str | None] = [url_path]
         try:
             if list_only and not search_mode:
-                return await self._get_dashboard_list_mode(
+                listed = await self._get_dashboard_list_mode(
                     include_screenshot=include_screenshot,
                     screenshot_options=screenshot_options,
                 )
+                return note_view_index_ignored(listed, view_index)
 
             # ``url_path`` is optional in this tool (omitted with
             # ``list_only=True`` lists all dashboards — handled above; omitted
@@ -1657,7 +1526,7 @@ class DashboardConfigTools:
                 )
 
             if search_mode:
-                return await self._get_dashboard_search_mode(
+                found = await self._get_dashboard_search_mode(
                     url_path,
                     resolved_url_path=resolved_url_path,
                     criteria=criteria,
@@ -1666,6 +1535,24 @@ class DashboardConfigTools:
                     include_screenshot=include_screenshot,
                     screenshot_options=screenshot_options,
                 )
+                return note_view_index_ignored(found, view_index)
+
+            if view_index is not None:
+                resolved_from = None
+                if url_path is not None:
+                    resolved = await self._resolve_set_dashboard_url_path(
+                        url_path, action="get"
+                    )
+                    url_path, resolved_from = resolved[:2]
+                view = await read_dashboard_view(self._client, url_path, view_index)
+                view_result = view_read_result(view, resolved_from, force_reload)
+                note_screenshot_ignored(
+                    view_result,
+                    include_screenshot=include_screenshot,
+                    options=screenshot_options,
+                    mode="view_index",
+                )
+                return view_result
 
             return await self._get_dashboard_get_mode(
                 url_path,
@@ -2356,7 +2243,7 @@ class DashboardConfigTools:
             Field(
                 description="Python expression to transform existing dashboard config. "
                 "Mutually exclusive with config and patch. "
-                "Requires config_hash for validation. "
+                "Requires config_hash, or for one view its config_version. "
                 "See PYTHON TRANSFORM SECURITY below for allowed operations. "
                 "Examples: "
                 "Simple: python_transform=\"config['views'][0]['cards'][0]['icon'] = 'mdi:lamp'\" "
@@ -2371,7 +2258,8 @@ class DashboardConfigTools:
                 description="Config hash from ha_config_get_dashboard for optimistic locking. "
                 "REQUIRED for python_transform and patch, and for config "
                 "replacing an existing dashboard's saved config unless "
-                "force_replace (validates dashboard unchanged)."
+                "force_replace (validates dashboard unchanged). Not used with "
+                "view_index."
             ),
         ] = None,
         force_replace: ForceReplaceParam = False,
@@ -2455,6 +2343,9 @@ class DashboardConfigTools:
             ),
         ] = None,
         card_check_hold_minutes: CardCheckHoldParam = None,
+        view_action: ViewActionParam = None,
+        view_index: ViewIndexParam = None,
+        config_version: ConfigVersionParam = None,
     ) -> dict[str, Any] | ToolResult:
         """Create or update a Home Assistant dashboard.
 
@@ -2474,6 +2365,9 @@ class DashboardConfigTools:
           expression where possible; a later call needs a fresh config_hash from
           ha_config_get_dashboard().
         - config: new dashboards only, or a full restructure. Replaces everything.
+        - one view: view_index and config_version with config, python_transform or
+          view_action='delete'; view_action='save' with config and no view_index
+          adds a view. The reply's `views` has every view's new config_version.
 
         Use ha_config_get_dashboard(entity_id=...) to get the path of any card,
         and ha_search / ha_get_overview to find entity IDs — never guess them.
@@ -2482,9 +2376,11 @@ class DashboardConfigTools:
 
         title/icon/require_admin/show_in_sidebar/set_default can be sent in a
         metadata-only call or alongside a full config replacement, never with
-        python_transform or patch. Built-in dashboards have no config. Their
-        settings, overview_preferences and the default dashboard are not in the
-        edit backups; `previous` in the reply holds what the call replaced.
+        python_transform or patch; an edit of one view saves the view and warns
+        that it ignored them. Built-in dashboards have
+        no config. Their settings, overview_preferences and the default dashboard
+        are not in the edit backups; `previous` in the reply holds what the call
+        replaced.
 
         EXAMPLE:
         ha_config_set_dashboard(url_path="home-dashboard", title="Home Overview",
@@ -2541,15 +2437,42 @@ class DashboardConfigTools:
                     )
                 )
 
+            view_edit = ViewEdit(view_action, view_index, config_version)
+            if view_edit.asked:
+                return await self._run_dashboard_view_edit(
+                    url_path,
+                    view_edit,
+                    config,
+                    python_transform,
+                    {
+                        "patch": patch,
+                        "config_hash": config_hash,
+                        "force_replace": force_replace or None,
+                        "title": title,
+                        "icon": icon,
+                        "require_admin": require_admin,
+                        "show_in_sidebar": show_in_sidebar,
+                        "allow_single_word": allow_single_word,
+                        "set_default": set_default or None,
+                        "take_control": take_control or None,
+                        "overview_preferences": overview_preferences,
+                    },
+                    pre_resolved_from,
+                    MandatoryBPS,
+                    DashboardEditOptions(
+                        card_check_hold_minutes=card_check_hold_minutes
+                    ),
+                    return_screenshot=return_screenshot,
+                    screenshot_options=screenshot_options,
+                )
+
             reject_force_without_config(
                 force_replace=force_replace, has_config=config is not None
             )
             writes_config = (config, python_transform, patch) != (None, None, None)
             if overview_preferences is not None:
                 registry.check_overview_call(url_path, writes_config)
-            if url_path == "lovelace" and writes_config:
-                _, listed = await self._lookup_existing_dashboards(url_path, None)
-                await registry.refuse_unshown_default_write(self._client, listed)
+            await self._check_default_dashboard_write(url_path, writes_config)
 
             if action != "set" and (
                 set_default
@@ -2633,6 +2556,14 @@ class DashboardConfigTools:
             augment_error_dict_with_skill_content(error, bp_warnings=None)
             raise_tool_error(error)
             return None
+
+    async def _check_default_dashboard_write(
+        self, url_path: str, writes_config: bool
+    ) -> None:
+        """Refuse a config for the default dashboard where none would show it."""
+        if url_path == "lovelace" and writes_config:
+            _, listed = await self._lookup_existing_dashboards(url_path, None)
+            await registry.refuse_unshown_default_write(self._client, listed)
 
     async def _resolve_set_dashboard_url_path(
         self, url_path: str, *, action: str = "set", literal: bool = False
@@ -2721,9 +2652,13 @@ class DashboardConfigTools:
 
     @staticmethod
     def _apply_dashboard_python_transform(
-        url_path: str, python_transform: str, current_config: dict[str, Any]
+        url_path: str,
+        python_transform: str,
+        current_config: dict[str, Any],
+        path_hints: tuple[str, ...] = (),
     ) -> dict[str, Any]:
-        """Run ``python_transform`` against ``current_config`` in the sandbox."""
+        """Run ``python_transform`` against ``current_config`` in the sandbox;
+        ``path_hints`` follow the advice for a path that is not there."""
         try:
             transformed_config = safe_execute(python_transform, current_config)
         except PythonSandboxError as e:
@@ -2739,6 +2674,7 @@ class DashboardConfigTools:
                     "entity_id=..., or heading=... to get the verified "
                     "python_path for the target card, then build "
                     "python_transform from that path",
+                    *path_hints,
                     *suggestions,
                 ]
             raise_tool_error(
@@ -2958,6 +2894,66 @@ class DashboardConfigTools:
             MandatoryBPS,
             return_screenshot=return_screenshot,
             screenshot_options=screenshot_options,
+        )
+
+    async def _run_dashboard_view_edit(
+        self,
+        url_path: str,
+        edit: ViewEdit,
+        config: dict[str, Any] | None,
+        python_transform: str | None,
+        other: dict[str, Any],
+        pre_resolved_from: str | None,
+        MandatoryBPS: bool,
+        options: DashboardEditOptions,
+        *,
+        return_screenshot: bool,
+        screenshot_options: DashboardScreenshotOptions,
+    ) -> dict[str, Any] | ToolResult:
+        """Edit one view; ``other`` holds the parameters such an edit does not use."""
+        if edit.action == "delete":
+            other |= {"config": config, "python_transform": python_transform}
+        unused = [name for name, value in other.items() if value is not None]
+        saved = await edit_dashboard_view(
+            self._client,
+            url_path,
+            edit,
+            config,
+            None
+            if python_transform is None
+            else partial(
+                self._apply_dashboard_python_transform,
+                url_path,
+                python_transform,
+                path_hints=view_path_hints(edit.index),
+            ),
+            options,
+        )
+        result: dict[str, Any] = {
+            "success": True,
+            "action": f"{edit.action or 'save'}_view",
+            **saved["answer"],
+            "config_hash": saved["config_hash"],
+            "write_committed": saved["write_committed"],
+            "post_write_verified": saved["post_write_verified"],
+        }
+        if python_transform is not None and edit.action != "delete":
+            result["python_expression"] = python_transform
+        if pre_resolved_from is not None:
+            result["resolved_from"] = pre_resolved_from
+        if saved.get("warnings"):
+            result["warnings"] = list(saved["warnings"])
+        warn_ignored(result, unused, "not used in an edit of one view")
+        if saved["post_write_verified"]:
+            _attach_dashboard_render_paths(result, url_path, saved["config"])
+        await _attach_dashboard_skill(result, MandatoryBPS, self._client)
+        return await maybe_attach_screenshot(
+            result,
+            url_path,
+            return_screenshot,
+            client=self._client,
+            config=saved["config"],
+            options=screenshot_options,
         )
 
     async def _finish_dashboard_edit(

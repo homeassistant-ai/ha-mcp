@@ -14,6 +14,7 @@ from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ..client.rest_client import HomeAssistantCommandError, HomeAssistantCommandNotSent
 from ..client.websocket_client import get_websocket_client
 from ..config import get_global_settings
+from .component_advice import raise_component_unusable
 from .component_api import (
     component_failed,
     component_supports,
@@ -27,6 +28,7 @@ from .dashboard_edit_errors import (
 )
 
 WS_DASHBOARD_EDIT = "ha_mcp_tools/dashboard_edit"
+WS_DASHBOARD_VIEW_EDIT = "ha_mcp_tools/dashboard_view_edit"
 _LOGGER = logging.getLogger(__name__)
 
 TakeControlParam = Annotated[
@@ -179,10 +181,70 @@ async def edit_dashboard_via_component(
 ) -> dict[str, Any] | None:
     """Return an authoritative edit result, or None when no component answers.
 
+    ``action`` labels local error responses only; it is not a command argument.
+    """
+    kwargs: dict[str, Any] = {"url_path": url_path, **options.fields()}
+    if expected_hash is not None:
+        kwargs["expected_hash"] = expected_hash
+    if config is not None:
+        kwargs["config"] = config
+    if patch is not None:
+        kwargs["patch"] = patch
+    raw = await _send_write(client, WS_DASHBOARD_EDIT, kwargs, url_path, action)
+    if raw is None:
+        return None
+    return _validate_edit_result(
+        raw, url_path, action, hash_supplied=expected_hash is not None
+    )
+
+
+async def edit_view_via_component(
+    client: Any,
+    url_path: str,
+    action: str,
+    args: dict[str, Any],
+    options: DashboardEditOptions = DashboardEditOptions(),
+) -> dict[str, Any]:
+    """Core's answer to a view ``save`` or ``delete`` with the saved dashboard
+    read back beside it. Core's refusal is raised in its own words."""
+    label = f"{action}_view"
+    raw = await _send_write(
+        client,
+        WS_DASHBOARD_VIEW_EDIT,
+        {"action": action, "args": args, **options.fields()},
+        url_path,
+        label,
+    )
+    if raw is None:
+        raise_component_unusable(
+            await get_component_caps(client), "one view cannot be edited on its own"
+        )
+    result = raw.get("result") if isinstance(raw, dict) else None
+    if not isinstance(result, dict) or not isinstance(result.get("ok"), bool):
+        _raise_malformed_reply(url_path, label, ["result"])
+    if not result["ok"]:
+        error, committed = result["error"], result["write_committed"]
+        if committed is None:
+            reason = "write_outcome_unknown"
+        else:
+            reason = "core_refused" if result["offered"] else "view_tools_missing"
+        said = error.get("error_text") or error["error"]
+        raise_dashboard_edit_error(url_path, reason, said, committed, label)
+    return result
+
+
+async def _send_write(
+    client: Any,
+    command: str,
+    kwargs: dict[str, Any],
+    url_path: str | None,
+    action: str,
+) -> Any:
+    """The raw reply to one write command, or None when no component answers.
+
     An outdated component or HA's definitive unknown_command is the tool's error
     (``component_failed``), and None only with ``legacy_component_fallback`` on.
     Never use the REST client's retrying WebSocket bridge for a native write.
-    ``action`` labels local error responses only; it is not a command argument.
     """
     # Clients without connection credentials cannot probe the component.
     if not getattr(client, "base_url", None) or not getattr(client, "token", None):
@@ -204,21 +266,11 @@ async def edit_dashboard_via_component(
         )
         raise_dashboard_edit_unsent(exc, url_path, action, "load_failed")
 
-    kwargs: dict[str, Any] = {"url_path": url_path, **options.fields()}
-    if expected_hash is not None:
-        kwargs["expected_hash"] = expected_hash
-    if config is not None:
-        kwargs["config"] = config
-    if patch is not None:
-        kwargs["patch"] = patch
     try:
-        raw = await ws.send_command(WS_DASHBOARD_EDIT, **kwargs)
+        return await ws.send_command(command, **kwargs)
     except (asyncio.CancelledError, Exception) as exc:  # noqa: BLE001
         # Pre-dispatch cancellation still propagates; after dispatch it cannot
         # establish whether Core saved unless an explicit rejection says so.
         _handle_command_failure(exc, client, url_path, action)
-        component_failed(WS_DASHBOARD_EDIT, f"refused: {exc!r}", exc)
+        component_failed(command, f"refused: {exc!r}", exc)
         return None
-    return _validate_edit_result(
-        raw, url_path, action, hash_supplied=expected_hash is not None
-    )

@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Zamítat dotazy do záznamu (recorder), které překračují konzervativní limity entit a časového rozsahu. Ve výchozím nastavení vypnuto.",
     "advanced.hacs_refresh_after_update.label": "Aktualizovat komponentu v Marketplace po aktualizaci",
     "advanced.hacs_refresh_after_update.help": "Při spuštění po aktualizaci serveru požádejte Marketplace o opětovnou kontrolu repozitáře HA-MCP, aby se odpovídající aktualizace zobrazila ihned namísto čekání na další kontroly na pozadí. Ve výchozím nastavení je vypnuto; instalace, které to již prováděly, si to ponechají zapnuté.",
+    "advanced.dashboard_card_check.label": "Zkontrolovat karty nástěnky po uložení",
+    "advanced.dashboard_card_check.help": "Poté, co AI asistent uloží nástěnku, vytvoří její karty stejným způsobem jako frontend Home Assistant a nahlásí ty, které vykazují chybu. To může zabrat až 256 MB paměti po dobu asi jedné minuty. Vypněte na zařízení s malým množstvím paměti; uložení pak hlásí, že karty nebyly zkontrolovány. Ve výchozím nastavení zapnuto. Projeví se okamžitě.",
     "advanced.ha_tool_concurrency.label": "Souběžnost nástrojů Home Assistant",
     "advanced.ha_tool_concurrency.help": "Volitelný limit pro vnější volání nástrojů Home Assistant napříč všemi relacemi. Vnitřní souběh pro REST, WebSocket a rozbočení pro jednotlivé nástroje zůstává nezměněn. 0 zachovává neomezené chování. Volání čekající na kapacitu selže po 60 sekundách.",
     "advanced.dashboard_screenshot_engine_url.label": "URL adresa enginu pro snímky obrazovky panelu",

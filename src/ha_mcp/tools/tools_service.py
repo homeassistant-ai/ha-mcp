@@ -474,18 +474,17 @@ class ServiceTools(EventCallMixin):
     ) -> dict[str, Any]:
         """Handle a HomeAssistantConnectionError raised while calling a service.
 
-        Timeouts are treated as partial success (the service was dispatched but
-        Home Assistant did not respond in time) and return a partial-success
-        response. Non-timeout connection errors raise a structured ToolError.
+        A timeout while awaiting the answer is a partial success: the service was
+        dispatched and is likely still running (update.install, long automations).
+        A call that was not sent, and any other connection error, raises.
         """
-        # Check if this is a timeout - for service calls, timeouts typically
-        # mean the service was dispatched but HA didn't respond in time.
-        # The operation is likely still running (e.g., update.install, long automations).
-        if isinstance(error.__cause__, httpx.TimeoutException):
+        not_sent = isinstance(error, HomeAssistantCommandNotSent) or isinstance(
+            error.__cause__, (httpx.ConnectTimeout, httpx.PoolTimeout)
+        )
+        if error.timed_out and not not_sent:
             return self._build_timeout_response(
                 domain, service, entity_id, data, return_response=return_response
             )
-        # Non-timeout connection errors are real failures
         exception_to_structured_error(
             error,
             context={

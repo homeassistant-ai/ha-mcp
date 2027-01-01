@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Odrzucaj zapytania rejestratora przekraczające zachowawcze limity encji i zakresu czasu. Domyślnie wyłączone.",
     "advanced.hacs_refresh_after_update.label": "Odśwież komponent w Marketplace po aktualizacji",
     "advanced.hacs_refresh_after_update.help": "Podczas uruchamiania po aktualizacji serwera poproś Marketplace o ponowne sprawdzenie repozytorium HA-MCP, aby pasująca aktualizacja pojawiła się od razu zamiast czekać na następne sprawdzenie w tle. Domyślnie wyłączone; instalacje, które już to zrobiły, zachowają to ustawienie włączone.",
+    "advanced.dashboard_card_check.label": "Sprawdź karty kokpitu po zapisaniu",
+    "advanced.dashboard_card_check.help": "Po zapisaniu kokpitu przez asystenta AI utwórz jego karty w taki sam sposób, jak robi to interfejs Home Assistant, i zgłoś te, które wykazują błąd. Może to zająć do 256 MB pamięci przez około minutę. Wyłącz tę opcję na maszynie o małej ilości pamięci; zapisy będą wtedy informować, że karty nie zostały sprawdzone. Włączone domyślnie. Stosowane natychmiast.",
     "advanced.ha_tool_concurrency.label": "Współbieżność narzędzi Home Assistant",
     "advanced.ha_tool_concurrency.help": "Opcjonalny limit zewnętrznych wywołań narzędzi Home Assistant we wszystkich sesjach. Współbieżność wewnętrznych żądań REST, WebSocket oraz rozgałęzień na narzędzie pozostaje bez zmian. Wartość 0 oznacza brak limitu. Wywołanie oczekujące na wolne zasoby zakończy się niepowodzeniem po 60 sekundach.",
     "advanced.dashboard_screenshot_engine_url.label": "Adres URL silnika zrzutów ekranu pulpitu nawigacyjnego",

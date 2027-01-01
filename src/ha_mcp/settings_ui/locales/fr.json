@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "Rejette les requêtes d'historique qui dépassent les budgets prudents d'entités et de plages horaires. Désactivé par défaut.",
     "advanced.hacs_refresh_after_update.label": "Rafraîchir le composant dans le Marketplace après une mise à jour",
     "advanced.hacs_refresh_after_update.help": "Au démarrage après une mise à jour du serveur, demander au Marketplace de revérifier le dépôt HA-MCP pour que sa mise à jour correspondante s'affiche immédiatement au lieu d'attendre la prochaine vérification en arrière-plan. Désactivé par défaut ; les installations qui l'utilisaient déjà le gardent actif.",
+    "advanced.dashboard_card_check.label": "Vérifier les cartes du tableau de bord après un enregistrement",
+    "advanced.dashboard_card_check.help": "Une fois qu'un assistant IA enregistre un tableau de bord, créez ses cartes de la même manière que le frontend de Home Assistant et signalez celles qui affichent une erreur. Cela peut consommer jusqu'à 256 Mo de mémoire pendant environ une minute. Désactivez cette option sur une machine disposant de peu de mémoire ; les enregistrements indiqueront alors que les cartes n'ont pas été vérifiées. Activé par défaut. S'applique immédiatement.",
     "advanced.ha_tool_concurrency.label": "Concurrence des outils Home Assistant",
     "advanced.ha_tool_concurrency.help": "Limite facultative sur les appels d'outils Home Assistant externes pour toutes les sessions. La concurrence interne pour REST, WebSocket et la répartition par outil reste inchangée. 0 conserve un comportement illimité. Un appel en attente de capacité échoue après 60 secondes.",
     "advanced.dashboard_screenshot_engine_url.label": "URL du moteur de capture d'écran du tableau de bord",

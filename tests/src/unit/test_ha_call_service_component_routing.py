@@ -19,7 +19,10 @@ from contextlib import ExitStack, contextmanager
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
+from homeassistant.auth.const import GROUP_ID_USER
+from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import label_registry as lr
@@ -622,6 +625,59 @@ async def test_a_call_that_outlasts_the_wait_for_its_answer_is_partial(
     # The response, if the action has one, is lost with the answer.
     assert resp["service_response"] is None
     assert "response" in resp["warnings"][-1]
+
+
+async def test_a_non_admins_call_that_outlasts_the_wait_is_partial(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    devices: Devices,
+    hass_admin_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without the component a non-admin's call goes over the WebSocket. Its
+    timeout read as a failed connection, so a retry ran the service twice."""
+    assert await async_setup_component(hass, "auth", {})
+    await hass.auth.async_update_user(hass_admin_user, group_ids=[GROUP_ID_USER])
+    assert await core_client.token_is_admin() is False
+    monkeypatch.setattr(core_client, "timeout", 0.2)
+    release = asyncio.Event()
+
+    async def slow(*_: Any) -> None:
+        await release.wait()
+
+    with patch.object(devices.by_id["light.a"], "receive", slow):
+        try:
+            resp = await _tools(core_client).ha_call_service(
+                domain="light", service="turn_on", entity_id="light.a"
+            )
+        finally:
+            release.set()
+            await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert (resp["success"], resp["partial"]) == (True, True)
+
+
+@pytest.mark.usefixtures("devices")
+async def test_a_call_that_never_connected_is_not_reported_as_sent(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A connection that timed out carried no call, so nothing is running."""
+    assert await async_setup_component(hass, "auth", {})
+    assert await core_client.token_is_admin() is True
+    monkeypatch.setattr(
+        core_client.httpx_client,
+        "request",
+        AsyncMock(side_effect=httpx.ConnectTimeout("no route")),
+    )
+
+    with pytest.raises(ToolError) as exc:
+        await _tools(core_client).ha_call_service(
+            domain="light", service="turn_on", entity_id="light.a", wait=False
+        )
+
+    assert error_of(exc)["code"] == "CONNECTION_TIMEOUT"
 
 
 # --- the REST path's own checks around the POST ---------------------------------------

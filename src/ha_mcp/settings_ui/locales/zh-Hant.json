@@ -538,6 +538,8 @@
     "advanced.enable_history_query_guardrails.help": "拒絕超出保守實體與時間範圍預算的記錄器查詢。預設為停用。",
     "advanced.hacs_refresh_after_update.label": "更新後在市集中重新整理元件",
     "advanced.hacs_refresh_after_update.help": "在伺服器更新後的啟動時，要求市集重新檢查 HA-MCP 套件庫，以便立即顯示對應的更新，而無需等待下一次背景檢查。預設為關閉；先前已啟用此功能的安裝將保持開啟狀態。",
+    "advanced.dashboard_card_check.label": "儲存後檢查儀表板卡片",
+    "advanced.dashboard_card_check.help": "當 AI 助理儲存儀表板後，按照 Home Assistant 前端的方式建立其卡片，並回報顯示錯誤的卡片。這可能會在大約一分鐘內佔用高達 256 MB 的記憶體。如果在記憶體較少的機器上，請將其關閉；這樣儲存時會顯示未檢查卡片。預設為開啟。立即生效。",
     "advanced.ha_tool_concurrency.label": "Home Assistant 工具並行數",
     "advanced.ha_tool_concurrency.help": "跨所有會話的外層 Home Assistant 工具呼叫的選用限制。內部 REST、WebSocket 及每個工具的分支（fan-out）並行性保持不變。0 表示維持無限制行為。等待容量的呼叫將在 60 秒後失敗。",
     "advanced.dashboard_screenshot_engine_url.label": "儀表板截圖引擎 URL",

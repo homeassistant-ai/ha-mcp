@@ -16,12 +16,13 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import anyio.lowlevel
+
 from ..client.exceptions import NO_ANSWER_ERRORS
 from ..client.rest_client import (
     HomeAssistantAPIError,
     HomeAssistantAuthError,
     HomeAssistantCommandError,
-    HomeAssistantCommandTimeout,
     HomeAssistantConnectionError,
 )
 from .frontend_text import frontend_text_after_write
@@ -80,22 +81,9 @@ async def _ws_cleanup(
     for et in attached_handlers:
         ws_client.remove_event_handler(et, handler)
     for sub_id in sub_ids:
-        try:
-            await ws_client.unsubscribe_events(sub_id)
-        except (HomeAssistantConnectionError, OSError, TimeoutError) as e:
-            logger.warning(
-                "unsubscribe_events(%s) cleanup failed (subscription "
-                "may leak until WS pool reconnects): %s",
-                sub_id,
-                e,
-            )
-        except HomeAssistantCommandTimeout:
-            logger.warning(
-                "unsubscribe_events(%s) cleanup timed out on WS "
-                "round-trip; subscription may leak until WS pool "
-                "reconnects",
-                sub_id,
-            )
+        await ws_client.release_subscription(sub_id)
+    # The release holds back a cancellation that arrives during it.
+    await anyio.lowlevel.checkpoint()
 
 
 async def _ws_wait_for_condition(

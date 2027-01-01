@@ -138,6 +138,7 @@ BLOCKED_WS_WRITE_COMMANDS: dict[str, str] = {
     # remove the dashboard itself.
     "lovelace/config/delete": "ha_config_set_dashboard",
     "ha_mcp_tools/dashboard_edit": "ha_config_set_dashboard",
+    "ha_mcp_tools/dashboard_view_edit": "ha_config_set_dashboard",
     "lovelace/dashboards/create": "ha_config_set_dashboard",
     "lovelace/dashboards/delete": "ha_config_delete_dashboard",
     "lovelace/dashboards/update": "ha_config_set_dashboard",
