@@ -455,8 +455,15 @@ class TestCodeModeBridges:
                 "type": "execute_script",
                 "sequence": [{"service_template": "backup.create"}],
             },
+            {"type": "execute_script", "sequence": ({"action": "backup.create"},)},
         ],
-        ids=["llm_tool_call", "core_tools", "execute_script", "service_template"],
+        ids=[
+            "llm_tool_call",
+            "core_tools",
+            "execute_script",
+            "service_template",
+            "steps-in-a-tuple",
+        ],
     )
     async def test_ws_send_holds_an_action_cores_tool_would_run_to_the_controls(
         self,
