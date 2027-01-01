@@ -58,7 +58,7 @@
   "src/ha_mcp/tools/backup_snapshot_restore.py": [
     {
       "expr": "await ws_client.send_command('backup/restore', _wait_timeout=BACKUP_MAX_WAIT_S, **params)",
-      "line": 137,
+      "line": 138,
       "rule": "discarded-reply",
       "symbol": "_send_restore"
     }
@@ -101,14 +101,6 @@
       "line": 157,
       "rule": "discarded-reply",
       "symbol": "_aborted_unfinished"
-    }
-  ],
-  "src/ha_mcp/tools/config_write_helpers.py": [
-    {
-      "expr": "await client.run_ws_command({'type': 'config/entity_registry/update', 'entity_id': entity_id, 'categories': {scope: category or None}})",
-      "line": 231,
-      "rule": "discarded-reply",
-      "symbol": "apply_entity_category"
     }
   ],
   "src/ha_mcp/tools/dashboard_legacy_save.py": [
@@ -432,7 +424,7 @@
   "src/ha_mcp/tools/tools_calendar.py": [
     {
       "expr": "await self._client.run_ws_command({'type': f'calendar/event/{action}', **target, **_set_fields(**fields)})",
-      "line": 348,
+      "line": 384,
       "rule": "discarded-reply",
       "symbol": "CalendarTools._send_event_command"
     }
@@ -443,14 +435,6 @@
       "line": 381,
       "rule": "discarded-reply",
       "symbol": "CategoryTools.ha_config_remove_category"
-    }
-  ],
-  "src/ha_mcp/tools/tools_config_automations.py": [
-    {
-      "expr": "await self._client.call_service('automation', 'reload', {'id': result['unique_id']})",
-      "line": 804,
-      "rule": "discarded-reply",
-      "symbol": "AutomationConfigTools._write_and_reload"
     }
   ],
   "src/ha_mcp/tools/tools_config_dashboards.py": [
@@ -469,34 +453,16 @@
   ],
   "src/ha_mcp/tools/tools_config_scenes.py": [
     {
-      "expr": "await self._client.call_service('scene', 'reload')",
-      "line": 735,
-      "rule": "discarded-reply",
-      "symbol": "ConfigSceneTools._reloaded_for"
-    },
-    {
       "expr": "await self._client.get_scene_config(scene_id, resolution=resolution)",
-      "line": 963,
+      "line": 891,
       "rule": "discarded-reply",
       "symbol": "ConfigSceneTools._run_scene_config_replace"
-    },
-    {
-      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'scene', 'service': 'delete', 'target': {'entity_id': scene_id}}, expected_error_codes=frozenset({'service_validation_error'}))",
-      "line": 1198,
-      "rule": "discarded-reply",
-      "symbol": "ConfigSceneTools._delete_scene"
     }
   ],
   "src/ha_mcp/tools/tools_config_scripts.py": [
     {
       "expr": "await self._client.get_entity_state(entity_id)",
-      "line": 840,
-      "rule": "discarded-reply",
-      "symbol": "ConfigScriptTools._run_script_control"
-    },
-    {
-      "expr": "await self._client.call_service('script', service, data)",
-      "line": 850,
+      "line": 802,
       "rule": "discarded-reply",
       "symbol": "ConfigScriptTools._run_script_control"
     }
@@ -507,14 +473,6 @@
       "line": 255,
       "rule": "discarded-reply",
       "symbol": "schedule_deferred_entry_reload._reload"
-    }
-  ],
-  "src/ha_mcp/tools/tools_entities.py": [
-    {
-      "expr": "await self._client.run_ws_command(device_msg)",
-      "line": 409,
-      "rule": "discarded-reply",
-      "symbol": "EntityTools._apply_device_rename"
     }
   ],
   "src/ha_mcp/tools/tools_groups.py": [
@@ -556,7 +514,7 @@
   "src/ha_mcp/tools/tools_registry.py": [
     {
       "expr": "await self._client.run_ws_command({'type': 'config/device_registry/remove', 'device_id': device_id})",
-      "line": 957,
+      "line": 964,
       "rule": "discarded-reply",
       "symbol": "RegistryTools.ha_remove_device"
     }
@@ -585,14 +543,6 @@
       "symbol": "ServiceTools._verify_state_change"
     }
   ],
-  "src/ha_mcp/tools/tools_system.py": [
-    {
-      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': domain, 'service': service, '_wait_timeout': wait})",
-      "line": 329,
-      "rule": "discarded-reply",
-      "symbol": "SystemTools._call_reload"
-    }
-  ],
   "src/ha_mcp/tools/tools_themes.py": [
     {
       "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'frontend', 'service': 'set_theme', 'service_data': service_data}, expected_error_codes=frozenset({'invalid_format'}))",
@@ -607,20 +557,6 @@
       "line": 141,
       "rule": "discarded-reply",
       "symbol": "TodoTools._write"
-    }
-  ],
-  "src/ha_mcp/tools/tools_updates.py": [
-    {
-      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'update', 'service': action, 'target': target, 'service_data': data, '_wait_timeout': self._client.timeout}, expected_error_codes=_CORE_REFUSALS)",
-      "line": 433,
-      "rule": "discarded-reply",
-      "symbol": "UpdateTools._send_update_call"
-    },
-    {
-      "expr": "await self._client.run_ws_command({'type': 'call_service', 'domain': 'homeassistant', 'service': 'update_entity', 'target': {'entity_id': entity_ids}, '_wait_timeout': self._client.timeout}, expected_error_codes=_CORE_REFUSALS)",
-      "line": 635,
-      "rule": "discarded-reply",
-      "symbol": "UpdateTools._refresh_updates"
     }
   ],
   "src/ha_mcp/tools/update_categories.py": [
