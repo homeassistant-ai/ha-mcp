@@ -334,8 +334,29 @@ class TestSettingsMatrix:
             action="reset", setting="log_level"
         )
         assert result["data"]["removed_override"] is True
+        assert result["data"]["restart_required"] is True
         assert "log_level" not in stored_overrides()
         assert get_global_settings().log_level == "INFO"
+
+    async def test_a_setting_the_server_follows_at_once_asks_for_no_restart(
+        self, dev_tools: DevTools
+    ) -> None:
+        """An agent told to restart after switching the dashboard card check
+        restarts the server for nothing: the next save already follows it."""
+        saved = await dev_tools.ha_dev_manage_mcp_server(
+            action="set", setting="dashboard_card_check", value=False
+        )
+        assert get_global_settings().dashboard_card_check is False
+        reset = await dev_tools.ha_dev_manage_mcp_server(
+            action="reset", setting="dashboard_card_check"
+        )
+
+        rows = await settings_rows(dev_tools)
+        assert rows["dashboard_card_check"]["restart_required"] is False
+        assert saved["data"]["restart_required"] is False
+        assert reset["data"]["removed_override"] is True
+        assert reset["data"]["restart_required"] is False
+        assert get_global_settings().dashboard_card_check is True
 
     async def test_reset_of_a_setting_never_saved_changes_nothing(
         self, dev_tools: DevTools
