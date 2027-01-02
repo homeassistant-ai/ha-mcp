@@ -114,7 +114,7 @@ from .yaml_find import SERVICE_FIND_YAML_KEY, register_find_yaml_key
 from .yaml_rt import (
     apply_seq_indent,
     detect_seq_indent,
-    drop_key,
+    keep_comments_below,
     make_yaml,
     yaml_dumps,
     yaml_jsonify,
@@ -1625,7 +1625,7 @@ def _apply_lovelace_dashboard_action(
         if url_path in dashboards:
             existing = dashboards[url_path]
             if isinstance(existing, dict) and isinstance(parsed_content, dict):
-                existing.update(parsed_content)
+                yaml_rt.add_items(dashboards, url_path, parsed_content)
             else:
                 return {
                     "success": False,
@@ -1646,7 +1646,7 @@ def _apply_lovelace_dashboard_action(
                     f"Dashboard '{url_path}' not found under lovelace.dashboards."
                 ),
             }
-        drop_key(dashboards, url_path)
+        del dashboards[url_path]
         if not dashboards:
             del lovelace["dashboards"]
         if not lovelace:
@@ -1685,10 +1685,9 @@ def _apply_single_key_edit(
         if yaml_key in data:
             existing = data[yaml_key]
             # Merge: list extends list, dict merges dict
-            if isinstance(existing, list) and isinstance(parsed_content, list):
-                data[yaml_key] = existing + parsed_content
-            elif isinstance(existing, dict) and isinstance(parsed_content, dict):
-                existing.update(parsed_content)
+            shape = list if isinstance(existing, list) else dict
+            if isinstance(existing, shape) and isinstance(parsed_content, shape):
+                yaml_rt.add_items(data, yaml_key, parsed_content)
             else:
                 return {
                     "success": False,
@@ -1709,7 +1708,7 @@ def _apply_single_key_edit(
                 "success": False,
                 "error": f"{label} '{yaml_key}' not found in '{rel_path}'.",
             }
-        drop_key(data, yaml_key)
+        del data[yaml_key]
     return None
 
 
@@ -1722,14 +1721,14 @@ def _apply_edit_action(
     rel_path: str,
 ) -> dict[str, Any] | None:
     """Apply the requested edit action to ``data`` in place, returning an error or None."""
-    if kind == "lovelace_dashboard":
-        return _apply_lovelace_dashboard_edit(
-            data, action, path_parts[2], parsed_content
-        )
     label = "Theme" if kind == "theme" else "Key"
-    return _apply_single_key_edit(
-        data, action, path_parts[0], label, parsed_content, rel_path
-    )
+    with keep_comments_below(data, path_parts, adding=action == "add"):
+        if kind == "lovelace_dashboard":
+            name = path_parts[2]
+            return _apply_lovelace_dashboard_edit(data, action, name, parsed_content)
+        return _apply_single_key_edit(
+            data, action, path_parts[0], label, parsed_content, rel_path
+        )
 
 
 async def _serialize_and_validate_edit(

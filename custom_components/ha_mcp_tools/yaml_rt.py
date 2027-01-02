@@ -6,7 +6,8 @@ import math
 import os
 import re
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, datetime
 from io import StringIO
 from typing import Any
@@ -28,6 +29,10 @@ try:
     from custom_components.ha_mcp_tools._bundled.ruamel.yaml.error import CommentMark
     from custom_components.ha_mcp_tools._bundled.ruamel.yaml.scalarbool import (
         ScalarBoolean,
+    )
+    from custom_components.ha_mcp_tools._bundled.ruamel.yaml.scalarstring import (
+        FoldedScalarString,
+        LiteralScalarString,
     )
     from custom_components.ha_mcp_tools._bundled.ruamel.yaml.tokens import CommentToken
 except ImportError as err:
@@ -199,53 +204,157 @@ def yaml_dumps(ry: ruamel_yaml.YAML, data: Any) -> str:
     return buf.getvalue()
 
 
-def _comment_block_ending(data: Any, key: str, column: int) -> list[CommentToken]:
-    """The comment lines at ``column`` that close the value of ``key``, with
-    the blank lines between and after them."""
-    token: Any = None
-    node: Any = data
-    last: Any = key
-    while True:
-        slot = node.ca.items.get(last) if hasattr(node, "ca") else None
-        # A mapping keeps the comment after a value in slot 2, a list in slot 0.
-        found = slot and slot[0 if isinstance(node, CommentedSeq) else 2]
-        token = found or token
-        node = node[last]
-        if isinstance(node, CommentedMap) and node:
-            last = list(node)[-1]
-        elif isinstance(node, CommentedSeq) and node:
-            last = len(node) - 1
-        else:
-            break
-    # The token starts with the rest of the value's own line.
-    lines = token.value.split("\n")[1:-1] if token else []
-    # A comment indented deeper than the next key belongs to the removed value.
-    own = [
-        i
-        for i, line in enumerate(lines)
-        if line.strip() and len(line) - len(line.lstrip()) != column
-    ]
-    kept = lines[own[-1] + 1 :] if own else lines
-    while kept and not kept[0].strip():
-        kept = kept[1:]
-    return [CommentToken(line.strip() + "\n", CommentMark(column)) for line in kept]
+def _token_lines(tokens: list[CommentToken] | None) -> list[str]:
+    text = "".join(" " * t.start_mark.column + t.value for t in tokens or [])
+    return text.removesuffix("\n").split("\n") if text else []
 
 
-def drop_key(data: Any, key: str) -> None:
-    """Delete ``key`` from a loaded mapping, keeping the comments above the next key.
+class _Ending:
+    """The comment lines that end the value of a key, where ruamel keeps them."""
 
-    ruamel keeps the comment lines above a key at the end of the value before
-    it, so deleting that value alone would delete them too.
+    def __init__(self, data: Any, key: str, start: int = 0) -> None:
+        self._slot: list[Any] = [None]
+        self._index = 0
+        self._list: Any = None
+        node: Any = data
+        last: Any = key
+        while isinstance(node, (CommentedMap, CommentedSeq)) and node:
+            # A mapping keeps the comment after a value in slot 2, a list in slot 0.
+            index = 0 if isinstance(node, CommentedSeq) else 2
+            slot = node.ca.items.get(last)
+            # An alias shares the comment below its anchor, further up in the file.
+            if slot and slot[index] and slot[index].start_mark.line >= start:
+                self._slot, self._index = slot, index
+            node = node[last]
+            if isinstance(node, CommentedMap) and node:
+                own = [k for k in node if k in (node.lc.data or node)]
+                if not own:  # Only merged keys are left, which are kept elsewhere.
+                    break
+                last = own[-1]
+            elif isinstance(node, CommentedSeq) and node:
+                last = len(node) - 1
+                # After a last value in flow style, a list keeps them instead.
+                if node.ca.end and node.ca.end[0].start_mark.line >= start:
+                    self._list = node.ca
+        token = self._slot[self._index]
+        self.lines = _token_lines(self._list.end if self._list else token and [token])
+        # A token starts with the rest of the value's line, except after a block scalar.
+        block_scalar = isinstance(node, (FoldedScalarString, LiteralScalarString))
+        self.own = 0 if self._list or block_scalar else 1
+
+    def keep(self, count: int) -> None:
+        """Leave only the first ``count`` lines there."""
+        kept = "".join(f"{line}\n" for line in self.lines[:count])
+        if kept:
+            token = self._list.end[0] if self._list else self._slot[self._index]
+            token.value = kept[token.start_mark.column :]
+        if self._list:
+            self._list.end = self._list.end[:1] if kept else []
+        elif not kept:
+            self._slot[self._index] = None
+
+
+def _comments(lines: list[str]) -> list[str]:
+    return [line.rstrip() for line in lines if line.strip()]
+
+
+def _cut_lines_below(data: CommentedMap, key: str) -> list[str]:
+    """Take the lines from the first comment at the column of ``key`` on, with the
+    blank lines above it, out of the end of its value."""
+    line, column = data.lc.key(key)
+    ending = _Ending(data, key, line)
+    cut = None
+    for i, text in enumerate(ending.lines[ending.own :], ending.own):
+        if not text.strip():
+            cut = i if cut is None else cut
+        elif len(text) - len(text.lstrip()) <= column:
+            ending.keep(cut := i if cut is None else cut)
+            return ending.lines[cut:]
+        else:  # A comment further in belongs to the value.
+            cut = None
+    return []
+
+
+@contextmanager
+def keep_comments_below(
+    data: Any, path: tuple[str, ...], adding: bool = False
+) -> Iterator[None]:
+    """Edit the value at ``path`` and keep the comment lines below it.
+
+    ruamel keeps the lines above a key, and those that end a file, at the end
+    of the value before them. There they would go with a value that is replaced
+    or deleted, and an addition would land below them. A replacement read from
+    the file ends with them already, items that are ``adding`` to it never do.
     """
-    keys = list(data)
-    following = keys[keys.index(key) + 1 : keys.index(key) + 2]
-    block: list[CommentToken] = []
-    if following and isinstance(data, CommentedMap) and following[0] in data.lc.data:
-        block = _comment_block_ending(data, key, data.lc.key(following[0])[1])
-    del data[key]
-    if block:
-        before = data.ca.items.setdefault(following[0], [None, [], None, None])
-        before[1] = [*block, *(before[1] or [])]
+    taken = []
+    node = data
+    for key in path:
+        if not isinstance(node, CommentedMap) or key not in (node.lc.data or ()):
+            break
+        lines = _cut_lines_below(node, key)
+        later = list(node)[list(node).index(key) + 1 :]
+        following = next((k for k in later if k in node.lc.data), None)
+        # Below an empty or flow value, ruamel keeps them at the key they are above.
+        above = _token_lines((node.ca.items.get(key) or [None, None])[1])
+        taken.append((node, key, following, above, lines))
+        node = node[key]
+    yield
+    below: list[str] = []
+    while taken:
+        node, key, following, above, lines = taken.pop()
+        lines = below + lines
+        if key not in node:
+            while lines and not above and not lines[0].strip():
+                del lines[0]
+            lines = above + lines
+        # A mapping emptied by the edit is gone, its lines go below its own key.
+        below = lines if taken and taken[-1][0].get(taken[-1][1]) is not node else []
+        if below or not lines:
+            continue
+        if key in node and not adding:
+            comments, ending = _comments(lines), _comments(_Ending(node, key).lines)
+            if ending[-len(comments) :] == comments:
+                continue
+        block = [
+            CommentToken(f"{text}\n", CommentMark(len(line) - len(text)))
+            for line in lines
+            for text in [line.lstrip()]
+        ]
+        if following is None:
+            node.ca.comment = node.ca.comment or [None, None]
+            node.ca.end = [*block, *node.ca.end]
+        else:
+            before = node.ca.items.setdefault(following, [None, [], None, None])
+            before[1] = [*block, *(before[1] or [])]
+
+
+def add_items(parent: Any, key: str, addition: Any) -> None:
+    """Add the items of ``addition`` to the value of ``key``, with the comments of
+    both, which a plain ``+`` or ``update`` does not keep."""
+    existing = parent[key]
+    if isinstance(existing, CommentedSeq):
+        result = parent[key] = CommentedSeq([*existing, *addition])
+        # An alias repeats the items of its anchor, not the comments there.
+        own = (parent.lc.data or {}).get(key)
+        if own and existing.lc.line >= own[0]:
+            existing.copy_attributes(result, memo={})
+        result.fa.set_block_style()
+        new = {i: len(existing) + i for i in range(len(addition))}
+    else:
+        result = existing
+        new = {name: name for name in addition if name not in existing}
+        for name, value in addition.items():
+            with keep_comments_below(existing, (name,)):
+                existing[name] = value
+    above = addition.ca.comment and addition.ca.comment[1]
+    for i, (source, added) in enumerate(new.items()):
+        slot = addition.ca.items.get(source) or [None] * 4
+        if above and i == 0:
+            slot[1] = above
+        result.ca.items[added] = slot
+    if new and addition.ca.end:
+        result.ca.comment = result.ca.comment or [None, None]
+        result.ca.end = [*result.ca.end, *addition.ca.end]
 
 
 def _jsonify_float(node: float) -> float | str:
