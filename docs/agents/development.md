@@ -79,6 +79,12 @@ archives. Run it again after changing `src/ha_mcp` or `wheels.json`: a unit
 test that uses the bundled server from an older build fails at teardown and
 names the command (`tests/stale_bundle_guard.py`).
 
+While the `hacs.json` minimum is a beta newer than the pinned Core, the unit
+tests and mypy need that beta. After `uv sync`, run
+`uv run --no-sync python scripts/install_test_core.py`, then use
+`uv run --no-sync` for both, as CI does; a plain `uv run` puts the pinned Core
+back.
+
 Locally, `-n2` limits the number of simultaneous Home Assistant containers;
 more workers usually add memory pressure without proportional speed. CI uses
 `-n3`, a value tuned for CI's 2-vCPU, 15 GB runners. The unit

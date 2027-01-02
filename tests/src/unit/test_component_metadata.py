@@ -38,9 +38,14 @@ def test_hacs_requires_supported_home_assistant_version() -> None:
     # older install does not get a server that relies on a newer Core.
     # A Docker or pip server warns below the same minimum.
     assert metadata["homeassistant"] == MIN_HOME_ASSISTANT_VERSION
-    for app in ("homeassistant-addon", "homeassistant-addon-dev"):
-        config = yaml.safe_load((_REPO_ROOT / app / "config.yaml").read_text())
-        assert config["homeassistant"] == metadata["homeassistant"], app
+    dev, stable = (
+        yaml.safe_load((_REPO_ROOT / app / "config.yaml").read_text())["homeassistant"]
+        for app in ("homeassistant-addon-dev", "homeassistant-addon")
+    )
+    assert dev == metadata["homeassistant"]
+    # Supervisor reads the stable app's from master too, so a raised minimum
+    # waits there for the release that needs it.
+    assert AwesomeVersion(stable) <= AwesomeVersion(dev)
 
     assert AwesomeVersion(metadata["homeassistant"]) >= AwesomeVersion("2027.1.0b0")
 

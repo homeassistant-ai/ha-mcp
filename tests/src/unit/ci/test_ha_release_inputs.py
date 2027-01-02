@@ -2,13 +2,19 @@
 
 import json
 import os
+import re
 import runpy
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+
+from tests.test_constants import core_to_test
+
+from ._workflows import load_workflow
 
 _ROOT = Path(__file__).resolve().parents[4]
 _BUILDER = _ROOT / "tests/haos_image_build/build_image.py"
@@ -48,8 +54,55 @@ def test_image_builder_uses_stable_defaults_or_explicit_beta(
         "2026.09.0" if beta else builder["STABLE_SUPERVISOR_VERSION"]
     )
     assert builder["CORE_VERSION"] == (
-        "2026.10.0b1" if beta else builder["STABLE_CORE_VERSION"]
+        "2026.10.0b1" if beta else core_to_test(builder["STABLE_CORE_VERSION"])
     )
+
+
+@pytest.mark.parametrize(
+    ("pin", "minimum", "tested"),
+    [
+        # Master needs a beta that Renovate's pin has not reached.
+        ("2026.12.4", "2027.1.0b0", "2027.1.0b0"),
+        ("2026.9.4", "2026.10.0b0", "2026.10.0b0"),
+        # Core released and Renovate moved the pin.
+        ("2027.1.0", "2027.1.0b0", "2027.1.0"),
+        ("2026.12.4", "2026.12.1", "2026.12.4"),
+    ],
+)
+def test_the_lanes_test_a_core_that_ha_mcp_installs_on(
+    tmp_path: Path, pin: str, minimum: str, tested: str
+) -> None:
+    (tmp_path / "tests").mkdir()
+    constants = shutil.copy(_ROOT / "tests/test_constants.py", tmp_path / "tests")
+    (tmp_path / "hacs.json").write_text(json.dumps({"homeassistant": minimum}))
+
+    assert runpy.run_path(constants)["core_to_test"](pin) == tested
+
+
+def test_a_release_raises_the_minimum_of_the_app_it_publishes(tmp_path: Path) -> None:
+    """Supervisor reads the stable app's minimum from master: raised before the
+    release, it blocks an install of the version that is still out."""
+    job = load_workflow("_update-addon-config.yml")["jobs"]["update-addon-config"]
+    script = next(s["run"] for s in job["steps"] if "config.yaml" in s["name"])
+    script = script.replace("${{ inputs.version }}", "9.9.9")
+    script = script.replace("${{ inputs.config_path }}", "config.yaml")
+    script = re.sub(r"\$\{\{.*?\}\}", "", script)
+    (tmp_path / "hacs.json").write_text(json.dumps({"homeassistant": "2099.1.0b0"}))
+    config = tmp_path / "config.yaml"
+    config.write_text('version: "9.9.8"\nhomeassistant: "2026.12.1"\n')
+    # yq -i '.key = "value"' file; only the runner has the real one. git would
+    # commit and push.
+    stubs = """
+    git() { :; }
+    yq() { local key=${2%% = *}; sed -i "s/^${key#.}: .*/${key#.}: ${2#* = }/" "$3"; }
+    """
+
+    subprocess.run(["bash", "-ec", stubs + script], cwd=tmp_path, check=True)
+
+    assert yaml.safe_load(config.read_text()) == {
+        "version": "9.9.9",
+        "homeassistant": "2099.1.0b0",
+    }
 
 
 @pytest.mark.parametrize("version", ["", "../../other", "18.3; echo bad", "None"])

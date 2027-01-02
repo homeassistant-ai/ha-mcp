@@ -5,7 +5,6 @@ version, and writing them there.
 (``sync-tool-docs.yml``), so nobody types either number there by hand.
 """
 
-import json
 import re
 from pathlib import Path
 
@@ -27,7 +26,7 @@ COUNT_SITES: dict[str, tuple[str, ...]] = {
 }
 
 # The same for the minimum version, which can be a beta (``2026.12.0b0``). The
-# site reads ``hacs.json`` itself.
+# site, built from the stable tag, reads ``hacs.json`` itself.
 MINIMUM_SITES: dict[str, tuple[str, ...]] = {
     "README.md": (
         r"(?<=You need \*\*Home Assistant )[\w.]+(?= or newer)",
@@ -41,9 +40,11 @@ MINIMUM_SITES: dict[str, tuple[str, ...]] = {
 
 
 def minimum_home_assistant() -> str:
-    """The oldest Home Assistant the integration installs on."""
-    hacs = json.loads((REPO_ROOT / "hacs.json").read_text(encoding="utf-8"))
-    return str(hacs["homeassistant"])
+    """The oldest Home Assistant the stable release installs on. ``hacs.json``
+    can already hold the next release's."""
+    config = (REPO_ROOT / "homeassistant-addon/config.yaml").read_text(encoding="utf-8")
+    (minimum,) = re.findall(r'^homeassistant: "?([\w.]+)"?$', config, re.MULTILINE)
+    return str(minimum)
 
 
 def update_counts(count: int, relative: str, *, content: str | None = None) -> str:

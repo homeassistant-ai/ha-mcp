@@ -833,8 +833,7 @@ def test_pr_unit_beta_lane_runs_the_suites_on_the_beta_core() -> None:
     install = next(step for step in later if step.get("id") == "install")
     assert install["if"] == skip_guard
     assert install["env"]["BETA_CORE"] == "${{ steps.beta.outputs.version }}"
-    for package in ("homeassistant", "pytest-homeassistant"):
-        assert f'"{package}==$BETA_CORE"' in install["run"], package
+    assert 'scripts/install_test_core.py "$BETA_CORE"' in install["run"]
 
     suites = [step for step in later if "pytest tests/" in str(step.get("run", ""))]
     assert {step["run"].split()[4] for step in suites} == {

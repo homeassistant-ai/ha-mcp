@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import runpy
 import shutil
 import socket
 import subprocess
@@ -66,7 +67,7 @@ STABLE_HAOS_VERSION = "19.0"
 # renovate: datasource=custom.ha-supervisor-stable depName=home-assistant/supervisor
 STABLE_SUPERVISOR_VERSION = "2026.12.4"
 # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-STABLE_CORE_VERSION = "2027.1.0b0"
+STABLE_CORE_VERSION = "2026.12.4"
 
 HAOS_VERSION = os.environ.get("HAOS_BUILD_OS_VERSION", STABLE_HAOS_VERSION)
 if re.fullmatch(r"[0-9]+\.[0-9]+(?:\.rc[0-9]+)?", HAOS_VERSION) is None:
@@ -109,11 +110,17 @@ OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE_4M
 
 # Stable uses the tracked Supervisor minimum and exact Core pin. Supervisor
 # may self-update past that minimum; beta lanes supply their channel's values.
+# A newer hacs.json minimum takes the place of the Core pin (core_to_test).
 SUPERVISOR_CHANNEL = os.environ.get("HAOS_BUILD_SUPERVISOR_CHANNEL", "stable")
 SUPERVISOR_MIN_VERSION = os.environ.get(
     "HAOS_BUILD_SUPERVISOR_MIN_VERSION", STABLE_SUPERVISOR_VERSION
 )
-CORE_VERSION = os.environ.get("HAOS_BUILD_CORE_VERSION", STABLE_CORE_VERSION)
+_TEST_CONSTANTS = runpy.run_path(
+    str(Path(__file__).resolve().parents[1] / "test_constants.py")
+)
+CORE_VERSION = os.environ.get(
+    "HAOS_BUILD_CORE_VERSION", _TEST_CONSTANTS["core_to_test"](STABLE_CORE_VERSION)
+)
 
 
 @dataclass(frozen=True)

@@ -105,6 +105,10 @@ jobs:
 
           CONFIG_PATH="${{ inputs.config_path }}"
           yq -i ".version = \"$VERSION\"" "$CONFIG_PATH"
+          # Supervisor reads the minimum from master, for the version installed
+          # from there: the stable app takes a raised one with its release.
+          MINIMUM=$(jq -er .homeassistant hacs.json)
+          yq -i ".homeassistant = \"$MINIMUM\"" "$CONFIG_PATH"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

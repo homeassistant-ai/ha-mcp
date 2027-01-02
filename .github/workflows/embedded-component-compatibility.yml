@@ -69,11 +69,14 @@ jobs:
       - name: Boot the integration and check the image packages
         env:
           COMPONENT: ${{ matrix.component }}
+          IMAGE: ${{ matrix.image }}
         run: |
           if [ "$COMPONENT" = release ]; then
             export HA_MCP_TEST_COMPONENT="$GITHUB_WORKSPACE/released/custom_components/ha_mcp_tools"
           else
             export HA_MCP_TEST_COMPONENT="$GITHUB_WORKSPACE/custom_components/ha_mcp_tools"
+            # The pinned stable Core, or a newer minimum master already needs.
+            if [ "$IMAGE" = stable ]; then unset HA_TEST_IMAGE; fi
           fi
           cd tests
           uv run --locked pytest src/e2e/workflows/embedded/test_embedded_no_stomp.py -v

@@ -23,7 +23,7 @@ env:
   PYTHON_VERSION: "3.14"
   UV_CACHE_DIR: /tmp/.uv-cache
   # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
-  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2027.1.0b0"
+  HA_IMAGE_GHCR: "ghcr.io/home-assistant/home-assistant:2026.12.4"
   # Disable Testcontainers' Ryuk reaper: it has been reported to leave
   # zombie containers on GHA runners (see #366, Ilya0527 2026-05-18).
   # The E2E fixture in tests/src/e2e/conftest.py relies instead on the
@@ -399,6 +399,10 @@ jobs:
         fi
         uv run --locked python scripts/bundle_component.py --check "${inspect[@]}" --archives build
 
+    - name: Install the Core the types are checked against
+      if: success() || failure()
+      run: uv run --no-sync python scripts/install_test_core.py
+
     - name: Run ruff check
       if: success() || failure()
       run: uv run ruff check src/ tests/ custom_components/ homeassistant-addon/ homeassistant-addon-webhook-proxy/ homeassistant-addon-webhook-proxy-dev/ scripts/
@@ -591,6 +595,7 @@ jobs:
         # The checkout belongs to the host runner; the unit job runs in a container.
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         uv run --no-sync python scripts/bundle_component.py --check --archives build
+        uv run --no-sync python scripts/install_test_core.py
 
     - name: Install Chromium for viewport regression tests
       env:
@@ -765,20 +770,7 @@ jobs:
         BETA_CORE: ${{ steps.beta.outputs.version }}
       run: |
         uv sync --all-extras --dev
-        # The lock holds the stable Core. Core's test plugin is built from the
-        # same Core release, so both move to the beta together.
-        if ! uv pip install "homeassistant==$BETA_CORE" "pytest-homeassistant==$BETA_CORE"; then
-          echo "::error::PyPI has no installable homeassistant and pytest-homeassistant $BETA_CORE"
-          exit 1
-        fi
-        # The integrations the unit tests run, at the beta's manifest pins; the
-        # script reads them from the beta just installed, and restating Core's
-        # pins keeps -r from moving it.
-        uv run --no-sync python scripts/sync_dev_integration_pins.py --installed-requirements > "$RUNNER_TEMP/beta-requirements.txt"
-        if ! uv pip install "homeassistant==$BETA_CORE" "pytest-homeassistant==$BETA_CORE" -r "$RUNNER_TEMP/beta-requirements.txt"; then
-          echo "::error::Core $BETA_CORE's integration requirements do not install over the locked environment"
-          exit 1
-        fi
+        uv run --no-sync python scripts/install_test_core.py "$BETA_CORE"
         uv run --no-sync python -c \
           'import os; from homeassistant.const import __version__ as v; assert v == os.environ["BETA_CORE"], v'
 
@@ -1179,7 +1171,9 @@ jobs:
       run: uv python install ${{ env.PYTHON_VERSION }}
 
     - name: Install test dependencies
-      run: uv sync --dev
+      run: |
+        uv sync --dev
+        uv run --no-sync python scripts/install_test_core.py
 
     # ECR Public's and Docker Hub's anonymous limits are shared by every
     # GitHub runner, so the pinned digest comes from the project's GHCR mirror

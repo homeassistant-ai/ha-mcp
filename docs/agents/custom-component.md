@@ -174,6 +174,15 @@ a supported or tested version: support, fallbacks and tests follow the
 [repository's Home Assistant version policy](../../AGENTS.md#testing-and-verification).
 A user who keeps an older Home Assistant can install an older HA-MCP release.
 
+Master, and so the development channel, can need a beta before Core releases it:
+raise `hacs.json`, the dev app's `homeassistant:`, `const.py` and
+`core_floor.py`, and leave the Core pins to Renovate. Until its update reaches
+the pins, the stable lanes test the minimum instead (`core_to_test` in
+`tests/test_constants.py`). Supervisor reads the stable app's minimum from
+`master` as well, so that one is raised by the stable release
+(`_update-addon-config.yml`), which Renovate's update to the new monthly Core
+starts.
+
 ## Two entries, one command surface
 
 The integration has two config-entry types:
