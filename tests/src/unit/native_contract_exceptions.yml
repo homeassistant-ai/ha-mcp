@@ -1644,7 +1644,7 @@ exceptions:
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal
   symbol: _reject_inapplicable_params
-  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f"{', '.join(given)} {('applies' if len(given) == 1 else 'apply')} only to {applies_to}", context=_simple_helper_error_context(helper_type, inapplicable_params=given), suggestions=[*hints, f"Drop {', '.join(given)}"])
+  expr: create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, ' '.join(reasons), context=_simple_helper_error_context(helper_type, inapplicable_params=given), suggestions=[*hints, f"Drop {', '.join(given)}"])
   reason: 'The tool''s own parameter interface: which of its parameters combine, are required, or how they are written; Home Assistant never sees them.'
 - path: src/ha_mcp/tools/config_helpers/validation.py
   rule: refusal

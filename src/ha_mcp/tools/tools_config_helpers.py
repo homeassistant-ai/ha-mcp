@@ -501,15 +501,17 @@ class HelperConfigTools:
             if helper_type == "config_subentry":
                 _reject_inapplicable_params(
                     helper_type,
-                    {
-                        "helper_id": helper_id,
-                        "icon": icon,
-                        "area_id": area_id,
-                        "labels": labels,
-                        "category": category,
-                    },
-                    "helpers, not to config subentries.",
-                    "Name an existing subentry with subentry_id",
+                    (
+                        {
+                            "helper_id": helper_id,
+                            "icon": icon,
+                            "area_id": area_id,
+                            "labels": labels,
+                            "category": category,
+                        },
+                        "helpers, not to config subentries.",
+                        "Name an existing subentry with subentry_id",
+                    ),
                 )
                 return await _handle_set_config_subentry(
                     self._client,
@@ -526,25 +528,30 @@ class HelperConfigTools:
                 )
 
             await require_helper_type(self._client, helper_type)
+            has_flow = helper_type not in await storage_helper_types(self._client)
+            flow_args = {"flow_id": flow_id, "menu_choice": menu_choice, "abort": abort}
             _reject_inapplicable_params(
                 helper_type,
-                {
-                    "entry_id": entry_id,
-                    "subentry_type": subentry_type,
-                    "subentry_id": subentry_id,
-                },
-                "helper_type='config_subentry'.",
-                "Name an existing helper with helper_id; a flow helper's config "
-                "entry id goes there too",
+                (
+                    {
+                        "entry_id": entry_id,
+                        "subentry_type": subentry_type,
+                        "subentry_id": subentry_id,
+                    },
+                    "helper_type='config_subentry'.",
+                    "Name an existing helper with helper_id; a flow helper's config "
+                    "entry id goes there too",
+                ),
+                (
+                    {} if has_flow else flow_args,
+                    "flow helpers and config subentries; "
+                    f"helper_type='{helper_type}' is written in one call.",
+                    None,
+                ),
             )
             action = _validate_set_helper_action(action, helper_id, helper_type)  # type: ignore[assignment]
-            flow_args = {
-                "flow_id": flow_id,
-                "menu_choice": menu_choice,
-                "abort": abort or None,
-            }
             async with _core_schema_context(self._client, helper_type, action):
-                if helper_type not in await storage_helper_types(self._client):
+                if has_flow:
                     return await _handle_flow_helper(
                         self._client,
                         helper_type,
@@ -563,12 +570,6 @@ class HelperConfigTools:
                         abort=abort,
                     )
 
-                _reject_inapplicable_params(
-                    helper_type,
-                    flow_args,
-                    "flow helpers and config subentries; "
-                    f"helper_type='{helper_type}' is written in one call.",
-                )
                 # Home Assistant validates the fields itself (#2632).
                 name, icon, fields = storage_fields(helper_type, config, name, icon)
                 # Looked up before the create, which would match itself.

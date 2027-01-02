@@ -15,27 +15,34 @@ from .schemas import _simple_helper_error_context
 
 
 def _reject_inapplicable_params(
-    helper_type: str, params: dict[str, Any], applies_to: str, *hints: str
+    helper_type: str, *rules: tuple[dict[str, Any], str, str | None]
 ) -> None:
-    """Refuse the given ones of ``params``, which this helper_type does not use.
+    """Refuse the given parameters that this helper_type does not use, all at once.
 
-    Left out without a word, a parameter that names an existing helper would
-    turn the update the caller asked for into a create.
+    A rule is the parameters, what they apply to, and a hint. Left out without a
+    word, a parameter that names an existing helper would turn the update the
+    caller asked for into a create.
     """
-    given = sorted(name for name, value in params.items() if value)
-    if not given:
-        return
-    raise_tool_error(
-        create_error_response(
-            ErrorCode.VALIDATION_INVALID_PARAMETER,
-            f"{', '.join(given)} {'applies' if len(given) == 1 else 'apply'} "
-            f"only to {applies_to}",
-            context=_simple_helper_error_context(
-                helper_type, inapplicable_params=given
-            ),
-            suggestions=[*hints, f"Drop {', '.join(given)}"],
+    given: list[str] = []
+    reasons: list[str] = []
+    hints: list[str] = []
+    for params, applies_to, hint in rules:
+        if names := sorted(name for name, value in params.items() if value):
+            verb = "applies" if len(names) == 1 else "apply"
+            reasons.append(f"{', '.join(names)} {verb} only to {applies_to}")
+            given += names
+            hints += [hint] if hint else []
+    if given:
+        raise_tool_error(
+            create_error_response(
+                ErrorCode.VALIDATION_INVALID_PARAMETER,
+                " ".join(reasons),
+                context=_simple_helper_error_context(
+                    helper_type, inapplicable_params=given
+                ),
+                suggestions=[*hints, f"Drop {', '.join(given)}"],
+            )
         )
-    )
 
 
 def _validate_set_helper_action(

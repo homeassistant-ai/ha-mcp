@@ -212,13 +212,17 @@ async def test_a_flow_helper_named_by_entry_id_is_not_created_a_second_time(
     assert len(_snapshots(backup_settings)) == 1
 
 
-@pytest.mark.parametrize("param", ["entry_id", "subentry_type", "subentry_id"])
-async def test_a_storage_helper_refuses_the_ids_of_a_config_subentry(
-    core_client: HomeAssistantClient, param: str
+async def test_a_storage_helper_names_every_parameter_it_cannot_use_at_once(
+    core_client: HomeAssistantClient,
 ) -> None:
-    error = await _refusal(core_client, name=fresh_name(), **{param: "abc123"})
+    """Those of a config subentry and those of a helper flow, in one answer."""
+    misplaced = ["entry_id", "subentry_id", "subentry_type", "flow_id", "menu_choice"]
 
-    assert error["message"].startswith(f"{param} applies only to")
+    body = await rejected_call_body(
+        _set(core_client, name=fresh_name(), **dict.fromkeys(misplaced, "abc123"))
+    )
+
+    assert body["inapplicable_params"] == misplaced
     assert await _stored(core_client) == []
 
 

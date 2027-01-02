@@ -266,10 +266,12 @@ async def test_a_created_subentry_is_named_by_its_id_beside_an_existing_one(
 
 
 @pytest.mark.parametrize(
-    "param", ["helper_id", "icon", "area_id", "labels", "category"]
+    "params",
+    [["helper_id"], ["area_id", "category", "helper_id", "icon", "labels"]],
+    ids=["helper_id", "all"],
 )
 async def test_the_parameters_of_a_helper_create_no_second_subentry(
-    parent: MockConfigEntry, client: HomeAssistantClient, param: str
+    parent: MockConfigEntry, client: HomeAssistantClient, params: list[str]
 ) -> None:
     """Named by helper_id, an existing subentry used to get a second one beside
     it; the registry settings were left out without a word."""
@@ -279,12 +281,11 @@ async def test_the_parameters_of_a_helper_create_no_second_subentry(
             parent,
             "model",
             config={"name": "Existing", "max_tokens": 8},
-            **{param: _EXISTING},
+            **dict.fromkeys(params, _EXISTING),
         )
     )
 
-    message = body["error"]["message"]
-    assert message == f"{param} applies only to helpers, not to config subentries."
+    assert body["inapplicable_params"] == params
     assert "subentry_id" in body["error"]["suggestions"][0]
     assert list(parent.subentries) == [_EXISTING]
 
