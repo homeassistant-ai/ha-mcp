@@ -250,7 +250,7 @@ async def test_system_log_level_and_search_keep_only_matching_entries(
     ids=["quotes", "backslash", "line-break"],
 )
 async def test_system_log_search_finds_a_message_by_the_text_it_shows(
-    hass: HomeAssistant, core_client: HomeAssistantClient, search: str
+    hass: HomeAssistant, component_core_client: HomeAssistantClient, search: str
 ) -> None:
     """Core sends the messages of an entry as a list. A phrase copied from one
     finds it, whatever quotes, backslashes or line breaks the message holds."""
@@ -262,7 +262,7 @@ async def test_system_log_search_finds_a_message_by_the_text_it_shows(
     )
     log_record("other_probe", "another 'message' with \"quotes\"")
 
-    result = await get_logs(core_client, source="system", search=search)
+    result = await get_logs(component_core_client, source="system", search=search)
 
     (entry,) = result["entries"]
     assert search in entry["message"][0]
