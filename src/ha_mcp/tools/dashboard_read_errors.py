@@ -48,9 +48,12 @@ def no_stored_config(refusal: HomeAssistantCommandError) -> bool:
     return config_not_found(refusal) and dashboard_has_no_config(str(refusal))
 
 
-def is_no_stored_config_error(exc: ToolError) -> bool:
-    """Whether ``_get_dashboard_config_internal``'s ToolError means no config."""
-    if tool_error_ha_code(exc) != CONFIG_NOT_FOUND_CODE:
+def is_no_stored_config_error(exc: Exception) -> bool:
+    """Whether ``_get_dashboard_config_internal``'s failure means no config."""
+    if (
+        not isinstance(exc, ToolError)
+        or tool_error_ha_code(exc) != CONFIG_NOT_FOUND_CODE
+    ):
         return False
     message = extract_tool_error_message(exc)
     return dashboard_has_no_config(message.removeprefix(f"{DASHBOARD_FETCH_FAILED}: "))

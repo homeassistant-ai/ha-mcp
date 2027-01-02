@@ -988,9 +988,8 @@ async def attach_dashboard_render_paths_after_write(
 ) -> dict[str, Any] | None:
     """Attach authoritative post-write routes without masking a committed write.
 
-    Home Assistant may normalize the submitted dashboard config. Always read it
-    back before claiming canonical render paths. The submitted config remains a
-    screenshot-targeting fallback only when that readback fails.
+    Home Assistant may normalize the submitted config (``fallback_config``), so
+    it is read back; a failed readback leaves it as a screenshot target only.
     """
     result.update(config_hash=None, write_committed=True, post_write_verified=False)
     if fallback_config is not None:
@@ -1000,9 +999,10 @@ async def attach_dashboard_render_paths_after_write(
             client, url_path, expected_error_codes=_NO_CONFIG_CODES
         )
     except Exception as exc:
-        # The dashboard write already committed. Metadata enrichment must not
-        # turn a successful mutation into a reported failure when the follow-up
-        # read hits a raw transport or parsing exception.
+        if fallback_config is None and is_no_stored_config_error(exc):
+            result.update(post_write_verified=True, stored_config=False)
+            return None
+        # The write already committed: a failed follow-up read is no failure of it.
         logger.warning(
             "Could not fetch canonical render paths after writing %s: %s",
             url_path,
