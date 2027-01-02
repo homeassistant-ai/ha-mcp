@@ -183,6 +183,59 @@ async def test_config_id_without_entity_id_is_refused_as_a_duplicate(
 
 
 @pytest.mark.parametrize(
+    "replaces",
+    [("config_hash",), ("force_replace",), ("config_hash", "force_replace")],
+    ids=["hash", "force", "both"],
+)
+async def test_a_replacement_without_entity_id_creates_no_second_automation(
+    hass: HomeAssistant,
+    tools: AutomationConfigTools,
+    core_client: HomeAssistantClient,
+    replaces: tuple[str, ...],
+) -> None:
+    """The caller read the automation and edits it, but forgot its entity_id:
+    both would run from then on."""
+    config = {"alias": "Morning", "triggers": [], "actions": []}
+    created = await tools.ha_config_set_automation(config=config, MandatoryBPS=False)
+    values = {"config_hash": created["config_hash"], "force_replace": True}
+    edit = {
+        "config": {**config, "description": "edited"},
+        **{name: values[name] for name in replaces},
+    }
+
+    error = error_of(await _rejected(tools, **edit))
+
+    given = " and ".join(replaces)
+    assert error["message"].startswith(f"{given} given without an entity_id")
+    assert f"leave out {given}" in json.dumps(error)
+    assert hass.states.async_entity_ids("automation") == [created["entity_id"]]
+
+    await tools.ha_config_set_automation(
+        entity_id=created["entity_id"], MandatoryBPS=False, **edit
+    )
+
+    assert hass.states.async_entity_ids("automation") == [created["entity_id"]]
+    stored = await core_client.get_automation_config(created["entity_id"])
+    assert stored["description"] == "edited"
+
+
+@pytest.mark.parametrize("with_component", [False, True])
+async def test_an_empty_hash_does_not_block_a_create(
+    hass: HomeAssistant, tools: AutomationConfigTools, with_component: bool
+) -> None:
+    """It counts as not given; Core 2027.1's editor, which the component serves,
+    would refuse it as the hash of a changed automation."""
+    if with_component:
+        websocket_api.async_register_commands(hass)
+
+    result = await tools.ha_config_set_automation(
+        config={"triggers": [], "actions": []}, config_hash="", MandatoryBPS=False
+    )
+
+    assert result["operation"] == "created"
+
+
+@pytest.mark.parametrize(
     "action",
     [
         {"action": "light.turn_on", "target": {"entity_id": "light.x"}},

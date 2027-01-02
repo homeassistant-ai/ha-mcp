@@ -1666,6 +1666,16 @@ exceptions:
   symbol: replace_hash_problems
   expr: 'create_error_response(ErrorCode.VALIDATION_INVALID_PARAMETER, f''{kind.capitalize()} {identifier!r} already exists. {detail}Replacing it with config requires its current config_hash. Nothing was written.'', suggestions=[*([create_instead] if create_instead else []), f''Read the full config with {read}, apply your change to that config, and submit it with its config_hash'', f''For a targeted edit, use {edit_modes} instead of resending the whole config'', ''Set force_replace=true only to overwrite it deliberately''], context={id_key: identifier, ''action'': ''set'', ''parameter'': ''config_hash'', ''write_committed'': False})'
   reason: 'HA-MCP optimistic lock (config_hash): a stale or missing hash never replaces an item (native-core-contracts.md).'
+- path: src/ha_mcp/tools/config_replace_guard.py
+  rule: refusal
+  symbol: reject_second_copy
+  expr: create_validation_error(f"Config contains 'id' field ('{existing_id}') but no entity_id was provided. This would create a duplicate automation instead of updating the existing one.", parameter='entity_id', details=f"To update, pass entity_id='{existing_id}' (or the automation's entity_id). To create a genuinely new automation, remove the 'id' field from the config.")
+  reason: 'HA-MCP config-id guard (native-core-contracts.md): a write never lands on another item than the one named.'
+- path: src/ha_mcp/tools/config_replace_guard.py
+  rule: refusal
+  symbol: reject_second_copy
+  expr: create_validation_error(f'{given} given without an entity_id. This would create a second automation beside the one to replace.', parameter='entity_id', details=f'To replace an automation, pass its entity_id. To create a new one, leave out {given}.')
+  reason: 'HA-MCP config-id guard (native-core-contracts.md): a write never lands on another item than the one named.'
 - path: src/ha_mcp/tools/config_write_helpers.py
   rule: refusal
   symbol: refuse_write_by_bare_id_of_another_key
@@ -3756,11 +3766,6 @@ exceptions:
   symbol: <module>
   expr: _BLOCKED_TOOLS = frozenset({'ha_manage_custom_tool', 'ha_search_tools', 'ha_call_read_tool', 'ha_call_write_tool', 'ha_call_delete_tool'})
   reason: HA-MCP Code Mode safeguard.
-- path: src/ha_mcp/tools/tools_config_automations.py
-  rule: refusal
-  symbol: AutomationConfigTools._check_input_guards
-  expr: create_validation_error(f"Config contains 'id' field ('{existing_id}') but no entity_id was provided. This would create a duplicate automation instead of updating the existing one.", parameter='entity_id', details=f"To update, pass entity_id='{existing_id}' (or the automation's entity_id). To create a genuinely new automation, remove the 'id' field from the config.")
-  reason: 'HA-MCP config-id guard (native-core-contracts.md): a write never lands on another item than the one named.'
 - path: src/ha_mcp/tools/tools_config_automations.py
   rule: refusal
   symbol: AutomationConfigTools._maybe_set_runtime_only

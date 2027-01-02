@@ -10,7 +10,7 @@ from typing import Annotated, Any
 
 from pydantic import Field
 
-from ..errors import ErrorCode, create_error_response
+from ..errors import ErrorCode, create_error_response, create_validation_error
 from .helpers import raise_tool_error
 
 ForceReplaceParam = Annotated[
@@ -35,6 +35,44 @@ def reject_force_without_config(*, force_replace: bool, has_config: bool) -> Non
                 "force_replace applies only to a full config replacement",
                 suggestions=["Pass config with force_replace, or omit force_replace"],
                 context={"parameter": "force_replace"},
+            )
+        )
+
+
+def reject_second_copy(
+    config: dict[str, Any],
+    entity_id: str | None,
+    config_hash: str | None,
+    *,
+    force_replace: bool,
+) -> None:
+    """Refuse to create an automation with what belongs to an existing one.
+
+    Without an entity_id the write creates, whatever the rest of the call says
+    about the automation it was read from.
+    """
+    if entity_id is not None:
+        return
+    if "id" in config:
+        existing_id = config["id"]
+        raise_tool_error(
+            create_validation_error(
+                f"Config contains 'id' field ('{existing_id}') but no entity_id was provided. "
+                "This would create a duplicate automation instead of updating the existing one.",
+                parameter="entity_id",
+                details=f"To update, pass entity_id='{existing_id}' (or the automation's entity_id). "
+                "To create a genuinely new automation, remove the 'id' field from the config.",
+            )
+        )
+    replaces = {"config_hash": config_hash, "force_replace": force_replace}
+    if given := " and ".join(name for name, value in replaces.items() if value):
+        raise_tool_error(
+            create_validation_error(
+                f"{given} given without an entity_id. This would create a second "
+                "automation beside the one to replace.",
+                parameter="entity_id",
+                details="To replace an automation, pass its entity_id. "
+                f"To create a new one, leave out {given}.",
             )
         )
 
