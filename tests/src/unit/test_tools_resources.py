@@ -416,6 +416,7 @@ class TestSetInlineResource:
         assert result["action"] == "created"
         assert result["resource_id"] == row["id"]
         assert result["resource_type"] == row["type"] == "module"
+        assert result["resource"] == {**row, "url": "[inline]"}
         assert result["size"] == len(content.encode("utf-8"))
         assert row["url"].startswith("data:text/javascript;base64,")
         assert _stored_content(row["url"]) == content
@@ -679,6 +680,7 @@ class TestSetUrlResource:
         assert result["action"] == "created"
         assert result["resource_id"] == row["id"]
         assert result["url"] == row["url"] == "/local/my-card.js"
+        assert result["resource"] == row
         assert row["type"] == "module"
 
     async def test_url_update_changes_the_stored_url(
@@ -714,6 +716,7 @@ class TestSetUrlResource:
         (row,) = await _rows(ws)
         assert row["url"] == "/local/theme-v2.css"
         assert result["resource_type"] == row["type"] == stored
+        assert result["resource"] == row
 
     async def test_legacy_js_type_is_accepted_for_url_resources(
         self, tools: ResourceTools, ws: MockHAClientWebSocket

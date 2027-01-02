@@ -380,7 +380,9 @@ class ResourceTools:
         - Update: ha_config_set_dashboard_resource(url="/local/my-card-v2.js", resource_type="module", resource_id="abc123")
         - Patch: ha_config_set_dashboard_resource(resource_id="abc123", edits=[{"old": "color: red", "new": "color: blue"}], config_hash="<_config_hash from the list>")
 
-        Inline writes return the stored content's config_hash.
+        `resource` is the resource as Home Assistant stored it, with the url of
+        an inline one shown as "[inline]". Inline writes also return the stored
+        content's config_hash.
 
         After adding a resource, a browser cache clear or hard refresh
         (Ctrl+Shift+R) is needed to load it.
@@ -573,7 +575,8 @@ class ResourceTools:
                 "success": True,
                 "action": action,
                 "resource_id": new_resource_id,
-                "resource_type": resource_type,
+                "resource_type": result.get("type"),
+                "resource": {**result, "url": "[inline]"},
                 "size": content_size,
                 "config_hash": _stored_content_hash(result),
                 "note": "Clear browser cache or hard refresh to load changes",
@@ -752,7 +755,8 @@ class ResourceTools:
                 "action": action,
                 "resource_id": new_resource_id,
                 "resource_type": result.get("type"),
-                "url": url,
+                "url": result.get("url"),
+                "resource": result,
                 "note": "Clear browser cache or hard refresh to load changes",
             }
         except ToolError:
