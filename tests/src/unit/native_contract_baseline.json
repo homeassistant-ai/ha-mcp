@@ -424,7 +424,7 @@
   "src/ha_mcp/tools/tools_calendar.py": [
     {
       "expr": "await self._client.run_ws_command({'type': f'calendar/event/{action}', **target, **_set_fields(**fields)})",
-      "line": 384,
+      "line": 388,
       "rule": "discarded-reply",
       "symbol": "CalendarTools._send_event_command"
     }
