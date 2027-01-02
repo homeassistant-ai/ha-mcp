@@ -130,7 +130,8 @@ def write_keeping_newlines(target_file: Path, content: str) -> None:
     stored = ""
     if target_file.exists():
         stored = target_file.read_text(encoding="utf-8", newline="")
-    crlf = _line_endings(stored) == "crlf"
+    lone_cr = "\r" in stored.replace("\r\n", "")
+    crlf = _line_endings(stored) == "crlf" and not lone_cr
     write_text_atomic(target_file, _with_file_newlines(content, crlf))
 
 
@@ -184,8 +185,8 @@ def _with_file_newlines(text: str, crlf: bool) -> str:
 def _line_endings(content: str) -> str:
     """``crlf``, ``lf`` or ``mixed``: how the lines of ``content`` end."""
     has_crlf = "\r\n" in content
-    rest = content.replace("\r\n", "")
-    if has_crlf and ("\n" in rest or "\r" in rest):
+    has_lf = "\n" in content.replace("\r\n", "")
+    if has_crlf and has_lf:
         return "mixed"
     return "crlf" if has_crlf else "lf"
 

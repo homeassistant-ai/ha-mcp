@@ -161,7 +161,10 @@ class TestUntouchedContentPreserved:
         result = await edit_yaml(ADD_UTILITY_METER)
 
         assert result["success"] is True, result
-        assert b"\r" not in cfg.read_bytes()
+        expected = "# saved by hand\ndefault_config:\nutility_meter:\n" + indent(
+            UTILITY_METER_CONTENT, "  "
+        )
+        assert cfg.read_bytes() == expected.encode()
 
 
 class TestRoundTripGuard:
