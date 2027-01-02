@@ -101,12 +101,18 @@
         "offset": {
           "type": "int",
           "description": "Proxy mode only. HTTP: skip this many items in a JSON array response.",
-          "default": 0
+          "default": 0,
+          "constraints": {
+            "ge": 0
+          }
         },
         "limit": {
           "type": "int | None",
           "description": "Proxy mode only. HTTP: return at most this many items from a JSON array response.",
-          "default": null
+          "default": null,
+          "constraints": {
+            "ge": 0
+          }
         },
         "websocket": {
           "type": "bool",
@@ -658,8 +664,11 @@
         },
         "max_results": {
           "type": "int",
-          "description": "Maximum number of events to return",
-          "default": 20
+          "description": "Maximum number of events to return; 0 returns no events",
+          "default": 20,
+          "constraints": {
+            "ge": 0
+          }
         }
       },
       "required": [
@@ -3758,6 +3767,9 @@
         "max_entities_per_domain": {
           "type": "int | None",
           "default": null,
+          "constraints": {
+            "ge": 0
+          },
           "description": "Override default entity cap per domain (minimal=10, standard/full=unlimited). 0 = no limit on entities or states. Also caps each home_summaries entry's entity_ids; its count stays complete."
         },
         "include_state": {
@@ -3944,7 +3956,10 @@
         "per_domain_limit": {
           "type": "int | None",
           "default": null,
-          "description": "When `group_by_domain=True`, cap entity-registry results per domain to this number. Ignored otherwise."
+          "constraints": {
+            "ge": 0
+          },
+          "description": "When `group_by_domain=True`, cap entity-registry results per domain to this number. Leave it out for no cap; 0 returns empty `by_domain` lists. Ignored otherwise."
         },
         "state_filter": {
           "type": "str | None",
