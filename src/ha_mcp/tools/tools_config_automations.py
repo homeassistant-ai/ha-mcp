@@ -678,7 +678,7 @@ class AutomationConfigTools:
                 config_dict,
                 entity_id,
                 target,
-                config_hash or None,
+                config_hash if entity_id is not None else None,
                 operation,
                 effective_category,
                 wait,
