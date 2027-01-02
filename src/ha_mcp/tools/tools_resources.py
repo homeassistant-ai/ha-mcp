@@ -315,7 +315,8 @@ class ResourceTools:
                 description="Resource type, validated by Home Assistant: 'module' for ES6 "
                 "modules (modern cards), 'js' for legacy JavaScript (older custom cards), "
                 "'css' for stylesheets (themes, global styles), 'html' for HTML imports. "
-                "Omitted, a new resource is a 'module' and an update keeps the stored type"
+                "Omitted, a new resource is a 'module' and an update keeps the stored type, "
+                "except that content= turns a stored 'js' or 'html' into a 'module'"
             ),
         ] = None,
         resource_id: Annotated[
