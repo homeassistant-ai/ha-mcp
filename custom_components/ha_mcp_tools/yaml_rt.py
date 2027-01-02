@@ -227,11 +227,15 @@ class _Ending:
                 self._slot, self._index = slot, index
             node = node[last]
             if isinstance(node, CommentedMap) and node:
-                last = [k for k in node if k in (node.lc.data or node)][-1]
+                own = [k for k in node if k in (node.lc.data or node)]
+                if not own:  # Only merged keys are left, which are kept elsewhere.
+                    break
+                last = own[-1]
             elif isinstance(node, CommentedSeq) and node:
                 last = len(node) - 1
                 # After a last value in flow style, a list keeps them instead.
-                self._list = node.ca if node.ca.end else self._list
+                if node.ca.end and node.ca.end[0].start_mark.line >= start:
+                    self._list = node.ca
         token = self._slot[self._index]
         self.lines = _token_lines(self._list.end if self._list else token and [token])
         # A token starts with the rest of the value's line, except after a block scalar.
@@ -241,17 +245,17 @@ class _Ending:
     def keep(self, count: int) -> None:
         """Leave only the first ``count`` lines there."""
         kept = "".join(f"{line}\n" for line in self.lines[:count])
-        if self._list:
-            self._list.end = [CommentToken(kept, CommentMark(0))] if kept else []
-        elif kept:
-            token = self._slot[self._index]
+        if kept:
+            token = self._list.end[0] if self._list else self._slot[self._index]
             token.value = kept[token.start_mark.column :]
-        else:
+        if self._list:
+            self._list.end = self._list.end[:1] if kept else []
+        elif not kept:
             self._slot[self._index] = None
 
 
 def _comments(lines: list[str]) -> list[str]:
-    return [line.strip() for line in lines if line.strip()]
+    return [line.rstrip() for line in lines if line.strip()]
 
 
 def _cut_lines_below(data: CommentedMap, key: str) -> list[str]:
@@ -321,30 +325,33 @@ def keep_comments_below(data: Any, path: tuple[str, ...]) -> Iterator[None]:
             before[1] = [*block, *(before[1] or [])]
 
 
-def add_items(existing: Any, addition: Any) -> Any:
-    """``existing`` with the items of ``addition``, and the comments of both, which
-    a plain ``+`` or ``update`` does not keep."""
+def add_items(parent: Any, key: str, addition: Any) -> None:
+    """Add the items of ``addition`` to the value of ``key``, with the comments of
+    both, which a plain ``+`` or ``update`` does not keep."""
+    existing = parent[key]
     if isinstance(existing, CommentedSeq):
-        result = CommentedSeq([*existing, *addition])
-        existing.copy_attributes(result, memo={})
+        result = parent[key] = CommentedSeq([*existing, *addition])
+        # An alias repeats the items of its anchor, not the comments there.
+        own = (parent.lc.data or {}).get(key)
+        if own and existing.lc.line >= own[0]:
+            existing.copy_attributes(result, memo={})
         result.fa.set_block_style()
         new = {i: len(existing) + i for i in range(len(addition))}
     else:
         result = existing
-        new = {key: key for key in addition if key not in existing}
-        for key, value in addition.items():
-            with keep_comments_below(existing, (key,)):
-                existing[key] = value
+        new = {name: name for name in addition if name not in existing}
+        for name, value in addition.items():
+            with keep_comments_below(existing, (name,)):
+                existing[name] = value
     above = addition.ca.comment and addition.ca.comment[1]
-    for i, (key, added) in enumerate(new.items()):
-        slot = addition.ca.items.get(key) or [None] * 4
+    for i, (source, added) in enumerate(new.items()):
+        slot = addition.ca.items.get(source) or [None] * 4
         if above and i == 0:
             slot[1] = above
         result.ca.items[added] = slot
     if new and addition.ca.end:
         result.ca.comment = result.ca.comment or [None, None]
         result.ca.end = [*result.ca.end, *addition.ca.end]
-    return result
 
 
 def _jsonify_float(node: float) -> float | str:

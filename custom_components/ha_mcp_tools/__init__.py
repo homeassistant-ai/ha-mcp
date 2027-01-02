@@ -1625,7 +1625,7 @@ def _apply_lovelace_dashboard_action(
         if url_path in dashboards:
             existing = dashboards[url_path]
             if isinstance(existing, dict) and isinstance(parsed_content, dict):
-                yaml_rt.add_items(existing, parsed_content)
+                yaml_rt.add_items(dashboards, url_path, parsed_content)
             else:
                 return {
                     "success": False,
@@ -1686,9 +1686,9 @@ def _apply_single_key_edit(
             existing = data[yaml_key]
             # Merge: list extends list, dict merges dict
             if isinstance(existing, list) and isinstance(parsed_content, list):
-                data[yaml_key] = yaml_rt.add_items(existing, parsed_content)
+                yaml_rt.add_items(data, yaml_key, parsed_content)
             elif isinstance(existing, dict) and isinstance(parsed_content, dict):
-                yaml_rt.add_items(existing, parsed_content)
+                yaml_rt.add_items(data, yaml_key, parsed_content)
             else:
                 return {
                     "success": False,

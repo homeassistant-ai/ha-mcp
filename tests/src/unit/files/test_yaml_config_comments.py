@@ -94,7 +94,9 @@ async def test_remove_keeps_the_comments_above_a_key_that_follows_a_flow_value(
 
 
 @pytest.mark.parametrize(
-    "sibling", ["", "  resource_mode: yaml\n"], ids=["alone", "sibling"]
+    "sibling",
+    ["", "  resource_mode: yaml\n", "  <<: {resource_mode: yaml}\n"],
+    ids=["alone", "sibling", "merged-sibling"],
 )
 async def test_remove_of_the_only_dashboard_keeps_the_comments_below_it(
     hass: HomeAssistant, tool: YamlConfigTools, sibling: str
@@ -232,6 +234,56 @@ async def test_add_below_an_alias_or_a_merge_key_moves_no_comment(
 
     written = HEAD + before + indent(new, "  ") + OLD
     assert await _read(hass, "configuration.yaml") == written
+
+
+@pytest.mark.parametrize(
+    ("edit", "saved", "written"),
+    [
+        pytest.param(
+            {"action": "replace", "content": "- binary_sensor: []\n"},
+            "- sensor: []\n",
+            "template:\n- binary_sensor: []\n",
+            id="replace",
+        ),
+        pytest.param(
+            {"action": "add", "content": "- binary_sensor: []\n"},
+            "- &id001\n  sensor: []\n",
+            "template:\n- *id001\n- binary_sensor: []\n",
+            id="add",
+        ),
+        pytest.param({"action": "remove"}, "- sensor: []\n", "", id="remove"),
+    ],
+)
+async def test_edit_of_an_alias_keeps_the_comment_below_its_anchor(
+    hass: HomeAssistant,
+    tool: YamlConfigTools,
+    edit: dict[str, Any],
+    saved: str,
+    written: str,
+) -> None:
+    key, comment, below = "template saved:", "# keep with saved\n", NOTES + NOTIFY
+    anchor = f"{key} &items\n- sensor: []\n{comment}"
+    await write_config_files(
+        hass, {"configuration.yaml": f"{HEAD}{anchor}template: *items\n{below}"}
+    )
+
+    await tool.ha_config_set_yaml(yaml_path="template", **edit)
+
+    edited = f"{HEAD}{key}\n{saved}{comment}{written}{below}"
+    assert await _read(hass, "configuration.yaml") == edited
+
+
+async def test_an_added_item_may_end_with_the_text_of_the_next_heading(
+    hass: HomeAssistant, tool: YamlConfigTools
+) -> None:
+    items = "template:\n- sensor: []\n"
+    new = "- sensor:\n  - name: B\n    state: '2'\n  # Notifications\n"
+    below = "# Notifications\n" + NOTIFY
+    await write_config_files(hass, {"configuration.yaml": HEAD + items + below})
+
+    await tool.ha_config_set_yaml(yaml_path="template", action="add", content=new)
+
+    assert await _read(hass, "configuration.yaml") == HEAD + items + new + below
 
 
 async def test_text_read_from_the_file_does_not_double_the_comments(
