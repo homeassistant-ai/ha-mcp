@@ -32,7 +32,7 @@ DOMAIN = "ha_mcp_tools"
 # with ``manifest.json``'s ``version`` by semantic-release
 # (``version_variables`` in pyproject.toml). ``ha_mcp_tools/info`` reports it,
 # and the server uses the component only when it equals the server's own.
-COMPONENT_VERSION = "10.1.0"
+COMPONENT_VERSION = "10.2.0.dev4390"
 # The version of the server wheel shipped beside this file. A dev snapshot's
 # stamp writes its ``.devN`` build here; the loader refuses a wheel that differs.
 BUNDLED_SERVER_VERSION = COMPONENT_VERSION
