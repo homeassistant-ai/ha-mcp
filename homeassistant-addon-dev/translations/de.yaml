@@ -173,25 +173,26 @@ configuration:
     name: Strikter Best-Practices-Modus
     description: 'Strikter Modus: Verhindert, dass der Client das Tool verwendet,
       bis er nachweisen kann, dass er die Best Practices gelesen hat. Solange dieser
-      Modus aktiv ist, sind die abgedeckten Tools (Automatisierungen, Skripte, Szenen,
-      Helfer, Dashboards, rohes YAML, Dienstaufrufe und Assist-Verwaltung, mit Ausnahme
-      der unten ausgenommenen) gesperrt und geben einen Fehler zurück, der den Client
-      auffordert, die Best-Practice-Fähigkeit über ha_get_skill_guide zu lesen und
-      den dort erhaltenen Bestätigungsschlüssel zurückzugeben. Während dieser Modus
-      aktiv ist, ist das Tool ha_get_skill_guide dauerhaft aktiviert – es ist der
-      einzige Aussteller des Bestätigungsschlüssels. Untergeordnetes Element der Option
-      "Best-Practice-Skills bei Schreibvorgängen anhängen" oben und wirkungslos, solange
-      diese übergeordnete Option deaktiviert ist. Erfordert einen Neustart, um wirksam
-      zu werden.'
+      Modus aktiv ist, sind die betroffenen Tools (Automatisierungen, Skripte, Szenen,
+      Helfer, Dashboards, rohes YAML, Dienstaufrufe, Assist-Verwaltung und die LLM-API-Tools
+      von ha_call_assist, mit Ausnahme der unten ausgenommenen) gesperrt und geben
+      einen Fehler zurück, der den Client anweist, den Best-Practices-Leitfaden über
+      ha_get_skill_guide zu lesen und den dort erhaltenen Bestätigungsschlüssel zurückzugeben.
+      Solange dieser Modus aktiv ist, ist das Tool ha_get_skill_guide erzwungen aktiviert
+      – es ist der einzige Aussteller des Bestätigungsschlüssels. Unterelement der
+      Option "Best-Practice-Skills bei Schreibvorgängen anhängen" oben und wirkungslos,
+      solange diese übergeordnete Option deaktiviert ist. Erfordert einen Neustart,
+      um wirksam zu werden.'
   strict_bps_ungated_tools:
     name: Best-Practices-Schlüssel pro Tool
     description: Welche der vom strikten Modus abgedeckten Tools den Bestätigungsschlüssel
       benötigen. Deaktiviere auf der Einstellungsseite ein Tool, damit Clients es
-      ohne den Schlüssel aufrufen können. Die App-Option (Add-on) enthält nur die
-      herausgenommenen Tools als kommagetrennte Namen (z. B. ha_call_service); leer
-      bedeutet, dass jedes abgedeckte Tool den Schlüssel benötigt. ha_call_service
-      und ha_manage_pipeline können Automatisierungen ausführen und ändern, sodass
-      das Herausnehmen Clients einen Weg um den Schlüssel bei den anderen Tools eröffnet.
+      ohne den Schlüssel aufrufen können. Die Add-on-Option enthält nur die ausgenommenen
+      Tools als kommagetrennte Namen (z. B. ha_call_service); leer bedeutet, dass
+      jedes abgedeckte Tool den Schlüssel benötigt. ha_call_service, ha_manage_pipeline
+      und die LLM-API-Aufrufe von ha_call_assist können ausgeführt werden und Automatisierungen
+      ändern, sodass das Herausnehmen dieser Tools Clients einen Weg um den Schlüssel
+      bei den anderen Tools eröffnet.
   enable_yaml_config_editing:
     name: YAML-Konfigurations-Bearbeitung aktivieren (Beta)
     description: Beta-Funktion. Ermöglicht KI-Assistenten das Hinzufügen, Ersetzen

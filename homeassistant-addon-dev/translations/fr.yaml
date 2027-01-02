@@ -184,24 +184,24 @@ configuration:
     description: 'Mode strict : empêche le client d''utiliser l''outil jusqu''à ce
       qu''il puisse prouver qu''il a lu les bonnes pratiques. Lorsqu''il est activé,
       les outils qu''il couvre (automatisations, scripts, scènes, assistants, tableaux
-      de bord, YAML brut, appels de service et gestion d''Assist, à l''exception de
-      ceux exclus ci-dessous) sont bloqués et renvoient une erreur indiquant au client
-      de lire la compétence des bonnes pratiques via ha_get_skill_guide et de renvoyer
-      la clé d''accusé de réception obtenue. Lorsqu''il est activé, l''outil ha_get_skill_guide
-      est verrouillé et activé — c''est le seul émetteur de la clé d''accusé de réception.
-      Enfant de l''option "Attacher les compétences de bonnes pratiques aux écritures"
-      ci-dessus et inactif tant que ce parent est désactivé. Nécessite un redémarrage
-      pour prendre effet.'
+      de bord, YAML brut, appels de service, gestion d''Assist et les outils d''API
+      LLM de ha_call_assist, à l''exception de ceux exclus ci-dessous) sont bloqués
+      et renvoient une erreur indiquant au client de lire la compétence des bonnes
+      pratiques via ha_get_skill_guide et de renvoyer la clé d''acquisation obtenue.
+      Lorsqu''il est activé, l''outil ha_get_skill_guide est verrouillé et activé
+      — c''est le seul émetteur de la clé d''acquisation. Enfant de l''option "Attacher
+      les compétences de bonnes pratiques aux écritures" ci-dessus et inactif tant
+      que ce parent est désactivé. Nécessite un redémarrage pour prendre effet.'
   strict_bps_ungated_tools:
     name: Clé de bonnes pratiques par outil
-    description: Quels sont les outils couverts par le mode strict qui nécessitent
-      la clé d'accusé de réception. Sur la page des paramètres, décochez un outil
-      pour permettre aux clients de l'appeler sans la clé. L'option de l'application
-      (add-on) ne contient que les outils exclus, sous forme de noms séparés par des
-      virgules (par ex. ha_call_service) ; un champ vide signifie que chaque outil
-      couvert nécessite la clé. ha_call_service et ha_manage_pipeline peuvent s'exécuter
-      et modifier des automatisations, de sorte que les exclure donne aux clients
-      un moyen de contourner la clé sur les autres outils.
+    description: Quels outils couverts par le mode strict nécessitent la clé d'acquisation.
+      Sur la page des paramètres, décochez un outil pour permettre aux clients de
+      l'appeler sans la clé. L'option de l'application (add-on) ne contient que les
+      outils exclus, sous forme de noms séparés par des virgules (par ex. ha_call_service)
+      ; vide signifie que chaque outil couvert nécessite la clé. ha_call_service,
+      ha_manage_pipeline et les appels d'API LLM de ha_call_assist peuvent s'exécuter
+      et modifier des automatisations, donc exclure ces outils donne aux clients un
+      moyen de contourner la clé pour les autres outils.
   enable_yaml_config_editing:
     name: Activer l'édition de configuration YAML (bêta)
     description: Fonctionnalité bêta. Permet aux assistants IA d'ajouter, de remplacer

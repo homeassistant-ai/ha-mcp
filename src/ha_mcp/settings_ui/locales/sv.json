@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "Bifoga bästa praxis-färdigheter vid skrivningar",
     "features.enable_mandatory_bps.help": "Huvudbrytare för funktionen för leverans av skrivverktygsfärdighetsinnehåll (ärende #1182). När aktiverat (standard), bifogar de sex konfigurationsskrivverktygen (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML) de kanoniska Home Assistant bästa praxis-referensfilerna under `skill_content` vid varje lyckad skrivning, plus att de automatiskt bäddar in alla referenssektioner som citeras av bästa praxis-varningar. Varje verktyg exponerar också en per-anrop `MandatoryBPS`-parameter som agenten kan sätta till false vid efterföljande anrop när den har innehållet. När denna huvudbrytare är avstängd, skickas INGET skill_content ut oavsett per-anrop-parametern eller BP-varningar. Rekommenderas PÅ som första val; inaktivera endast för modeller med mycket små kontextfönster. Att stänga av detta kan försämra skrivnoggrannheten. Kräver omstart för att träda i kraft.",
     "features.enable_strict_mandatory_bps.label": "Strikt bästa praxis-läge",
-    "features.enable_strict_mandatory_bps.help": "Strikt läge: förhindrar klienten från att använda verktyget tills den kan bevisa att den har läst best practice. Medan detta är aktiverat blockeras verktygen som täcks (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML, tjänstanrop och Assist-hantering, förutom de som undantas nedan) och returnerar ett fel som instruerar klienten att läsa best practice-guiden via ha_get_skill_guide och skicka tillbaka bekräftelsenyckeln som erhålls där. Medan detta är aktiverat är verktyget ha_get_skill_guide låst som aktiverat – det är den enda utfärdaren av bekräftelsenyckeln. Underordnat alternativet \"[%key:features.enable_mandatory_bps.label%]\" ovan och inaktivt när föräldern är avstängd. Kräver omstart för att träda i kraft.",
+    "features.enable_strict_mandatory_bps.help": "Strikt läge: förhindrar att klienten använder verktyget tills den kan bevisa att den har läst bästa praxis. När det är aktiverat blockeras verktygen som det omfattar (automatiseringar, skript, scener, hjälpare, instrumentpaneler, rå YAML, tjänstanrop, Assist-hantering och LLM API-verktygen för ha_call_assist, förutom de som undantas nedan) och returnerar ett fel som instruerar klienten att läsa kunskapen om bästa praxis via ha_get_skill_guide och skicka tillbaka erkännandenyckeln som erhålls där. När det är aktiverat är verktyget ha_get_skill_guide tvångsaktiverat – det är den enda utfärdaren av erkännandenyckeln. Underordnat till alternativet \"[%key:features.enable_mandatory_bps.label%]\" ovan och inaktivt när föräldern är avstängd. Kräver omstart för att träda i kraft.",
     "features.enable_beta_features.label": "Aktivera beta-funktioner (huvud)",
     "features.enable_beta_features.help": "⚠ FARA — dessa verktyg kan PERMANENT SKADA din Home Assistant-installation. De skriver till din YAML-konfiguration, ditt filsystem, installerar anpassade komponenter, kör godtycklig sandlådad Python och redigerar verktygsdokumentsträngar som AI:n ser. Det finns ingen garanti och ingen supportgaranti — du aktiverar dem på EGEN RISK. Ta en Home Assistant-säkerhetskopia innan du aktiverar detta, och aktivera aldrig i produktion utan en. Huvudgrind för de experimentella underflaggorna nedan; underflaggor ignoreras vid körning när denna huvudgrind är avstängd, även när de uttryckligen är inställda på sant. Samma växling visas också i webbinställningsgränssnittet under \"[%key:server.sections.beta%]\" — båda ytorna återspeglar den andra vid omstart.",
     "features.enable_yaml_config_editing.label": "Aktivera redigering av YAML-konfiguration (beta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "Extra YAML-skrivnycklar",
     "advanced.extra_yaml_write_keys.help": "Extra nycklar på toppnivå som ha_config_set_yaml kan skriva utöver de inbyggda, för YAML-först-integrationer på denna installation (t.ex. alert2). Ange en nyckel per rad eller separera nycklar med kommatecken. Nycklar som omdefinierar Home Assistants egna förtroendegräns kan aldrig läggas till och ignoreras.",
     "advanced.strict_bps_ungated_tools.label": "Bekräftelsenyckel för best practice per verktyg",
-    "advanced.strict_bps_ungated_tools.help": "Vilka av verktygen som täcks av det strikta läget som behöver bekräftelsenyckeln. Avmarkera ett verktyg på inställningssidan för att låta klienter anropa det utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg som har undantagits, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder att varje täckt verktyg behöver nyckeln. ha_call_service och ha_manage_pipeline kan köra och ändra automatiseringar, så att undanta dem ger klienter ett sätt att kringgå nyckeln på de andra verktygen.",
+    "advanced.strict_bps_ungated_tools.help": "Vilka av de verktyg som omfattas av det strikta läget som behöver erkännandenyckeln. Avmarkera ett verktyg på inställningssidan för att låta klienter anropa det utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg som tagits bort, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder att varje omfattat verktyg behöver nyckeln. ha_call_service, ha_manage_pipeline och LLM API-anropen för ha_call_assist kan köra och ändra automatiseringar, så att ta bort dessa verktyg ger klienter en väg runt nyckeln på de andra verktygen.",
     "advanced.redact_app_option_keys.label": "Extra namn att dölja",
     "advanced.redact_app_option_keys.help": "Namn som ska döljas, separerade med kommatecken eller nya rader. Ett namn är ett tilläggsalternativ som ska döljas som ett lösenordsfält, för tillägg vars schema lagrar en hemlighet som klartext (till exempel backup_password), och även ett fält i ett verktygssvar (till exempel access_token). Skriv app:name endast för tilläggsalternativ, app_slug:name för ett tillägg, eller entity_id:name (till exempel camera.front_door:access_token) för en entitet: det gäller där ett svar innehåller fältet i entitetens eget register, och ett svar som innehåller det i en annan form behåller det. Endast det listade fältet ersätts: samma värde i ett annat fält, såsom token i en kameras entity_picture, förblir läsbart om inte det fältet också finns med på listan. Ett fält inuti text, som innehållet i en YAML-fil, matchas inte. För att dölja text var som helst, inklusive loggar, skriv ett mönster: viss text, följt av en * för den del som ska döljas. ://*@ döljer användarnamnet och lösenordet eller token i en URL, såvida de inte innehåller ett mellanslag, ett dubbelt citattecken eller ett snedstreck som inte är procentkodat. Medan listan namnger ett fält eller innehåller ett mönster nekas en skrivning som skickar tillbaka en döljningsmarkering, så att ett dolt värde aldrig sparas över det verkliga; för att skriva värdet, ta bort posten från listan och läs den igen. Att namnge en alternativgrupp täcker varje alternativ i den. Denna lista lägger bara till de inbyggda döljningarna, som inte kan stängas av här. Döljer endast medan [%key:features.redact_secrets.label%] är på; vägran av en sådan skrivning gäller när ett fält eller ett mönster finns med på listan. Tom som standard.",
     "advanced.sidecar_pin_port.label": "Inställnings-UI sidovagnsport",
@@ -621,8 +621,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "Styr enheter",
-      "description": "Anropa ett av Home Assistants egna Assist-verktyg för att styra enheter: slå på eller av, öppna eller stäng, lås eller lås upp, tryck på en knapp, ställ in ett läge eller stoppa, och ställ in belysning, klimatanläggning, fläktar, luftfuktare, mediaspelare, robotdammsugare och gräsklippare."
+      "title": "Styr enheter och anropa assistentverktyg",
+      "description": "Anropa ett av Home Assistants egna Assist-verktyg för att styra enheter: slå på eller av, öppna eller stänga, låsa eller låsa upp, trycka på en knapp, ställa in en position eller stoppa, samt ställa in lampor, klimat, fläktar, luftfuktare, mediaspelare, robotdammsugare och gräsklippare. Med llm_api kan du anropa valfritt verktyg som Home Assistant eller en integration tillhandahåller assistenter."
     },
     "ha_call_event": {
       "title": "Anropa Händelse",
@@ -870,11 +870,11 @@
     },
     "ha_manage_pipeline": {
       "title": "Hantera Assist",
-      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster, samt anropa verktygen för LLM-API:er som är registrerade i Home Assistant: pipelines, konversationsagenter, talmotorer, satelliter, timerlistor och de verktyg som integrationer ger till assistenter."
+      "description": "Hantera Assist genom dess integrationers egna WebSocket-kommandon och tjänster: pipelinear, konversationsagenter, talmotorer, satelliter och timerlistor."
     },
     "ha_manage_radio": {
-      "title": "Hantera radioenheter (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Hantera Z-Wave, Zigbee (ZHA), Matter och Thread via integrationernas egna WebSocket-kommandon och tjänster."
+      "title": "Hantera radioenheter (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "Hantera Z-Wave, Zigbee (ZHA), Matter, Thread och LoRaWAN genom deras integrationers egna WebSocket-kommandon och tjänster."
     },
     "ha_manage_security_policy": {
       "title": "Hantera säkerhetspolicy",
@@ -982,7 +982,7 @@
     "History & Statistics": "Historik & Statistik",
     "Integrations": "Integrationer",
     "Labels & Categories": "Etiketter & Kategorier",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "Scener",
     "Scripts": "Skript",
     "Search & Discovery": "Sök & Upptäckt",

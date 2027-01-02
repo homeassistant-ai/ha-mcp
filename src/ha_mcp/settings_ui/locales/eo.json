@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "Aligi plejbonajn praktikajn kapablojn ĉe skriboj",
     "features.enable_mandatory_bps.help": "Majstra ŝaltilo por la funkcio de liverado de enhavo de skrib-ila kapablo (problemo #1182). Kiam ebligita (defaŭlte), la ses agordaj skrib-iloj (aŭtomatigoj, skriptoj, scenoj, helpiloj, paneloj, kruda YAML) aligas la kanonikajn Home Assistant plejbonajn praktikajn referencajn dosierojn sub `skill_content` ĉe ĉiu sukcesa skribo, plus aŭtomate enigas iujn ajn referencajn sekciojn cititajn de plejbonaj praktikaj avertoj. Ĉiu ilo ankaŭ eksponas por-vokan `MandatoryBPS` parametron, kiun la agento povas agordi al false ĉe postaj vokoj post kiam ĝi havas la enhavon. Kiam ĉi tiu majstra ŝaltilo estas malŝaltita, NENIU skill_content eliras sendepende de la por-voka parametro aŭ BP-avertoj. Rekomendita ŜALTITA kiel la unua elekto; malŝaltu nur por modeloj kun tre malgrandaj kuntekstaj fenestroj. Malŝalti ĉi tion povas malbonigi skriban precizecon. Postulas restartigon por ekvalidi.",
     "features.enable_strict_mandatory_bps.label": "Strikta plejbonaj-praktikoj reĝimo",
-    "features.enable_strict_mandatory_bps.help": "Strikta reĝimo: malhelpas la klienton uzi la ilon ĝis ĝi povas pruvi, ke ĝi legis la plej bonajn praktikojn. Dum ĉi tiu reĝimo estas ŝaltita, la kovritaj iloj (aŭtomatigoj, skriptoj, scenoj, helpantoj, paneloj, kruda YAML, servaj vokoj kaj assist-administrado, krom tiuj esceptitaj malsupre) estas blokitaj kaj redonas eraron direktantan la klienton al legi la lertecon pri plej bonaj praktikoj per ha_get_skill_guide kaj resendi la agnoskan ŝlosilon akiritan tie. Dum ĝi estas ŝaltita, la ilo ha_get_skill_guide estas ŝlosita kiel ebligita — ĝi estas la sola eldonanto de la agnoska ŝlosilo. Ĉefido de la opcio \"[%key:features.enable_mandatory_bps.label%]\" supre kaj senefika kiam tiu gepatro estas malŝaltita. Postulas restartigon por ekvalidi.",
+    "features.enable_strict_mandatory_bps.help": "Strikta reĝimo: malhelpas la klienton uzi la ilon ĝis ĝi povas pruvi, ke ĝi legis la bonajn praktikojn. Dum ĝi estas ŝaltita, la kovritaj iloj (aŭtomatigoj, skriptoj, scenoj, helpantoj, paneloj, kruda YAML, servaj vokoj, administrado de Assist kaj la LLM API-iloj de ha_call_assist, krom tiuj esceptitaj malsupre) estas blokitaj kaj redonas eraron direktantan la klienton legi la lertecon pri bonaj praktikoj per ha_get_skill_guide kaj resendi la agnoskan ŝlosilon tie akiritan. Dum ĝi estas ŝaltita, la ilo ha_get_skill_guide estas ŝlosita kiel ebligita — ĝi estas la sola eldonisto de la agnoska ŝlosilo. Ido de la supra opcio \"[%key:features.enable_mandatory_bps.label%]\" kaj senefika kiam tiu gepatro estas malŝaltita. Postulas restartigon por ekvalidi.",
     "features.enable_beta_features.label": "Ebligi beta-funkciojn (majstra)",
     "features.enable_beta_features.help": "⚠ DANĜERO — ĉi tiuj iloj povas PERMANENTE DAMAĜI vian Home Assistant-instalaĵon. Ili skribas al via YAML-agordo, via dosiersistemo, instalas kutimajn komponantojn, rulas arbitran sandbokseitan Python-kodon, kaj redaktas ilajn dokumentŝnurojn, kiujn la AI vidas. Ne ekzistas garantio kaj neniu subtena promeso — vi ebligas ilin je via PROPRIA RISKO. Faru sekurkopion de Home Assistant antaŭ ol ŝalti ĉi tion, kaj neniam ebligu en produktado sen unu. Ĉefa pordo por la eksperimentaj sub-flagoj sube; sub-flagoj estas ignoritaj dum rultempo dum ĉi tiu ĉefa estas malŝaltita, eĉ kiam eksplicite agordita al true. La sama ŝaltilo ankaŭ aperas en la retaj agordoj sub \"[%key:server.sections.beta%]\" — ambaŭ surfacoj reflektas unu la alian post restartigo.",
     "features.enable_yaml_config_editing.label": "Ebligi redaktadon de YAML-agordo (beta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "Ekstraj YAML-skribaj ŝlosiloj",
     "advanced.extra_yaml_write_keys.help": "Kromaj ĉefnivelaj ŝlosiloj, kiujn ha_config_set_yaml rajtas skribi krom la enkonstruitaj, por YAML-unuarangaj integriĝoj en ĉi tiu instalo (ekz. alert2). Enigu unu ŝlosilon po linio aŭ disigu ŝlosilojn per komoj. Ŝlosiloj, kiuj redifinas la propran fidlimon de Home Assistant, neniam povas esti aldonitaj kaj estas ignorataj.",
     "advanced.strict_bps_ungated_tools.label": "Ŝlosilo de plej bonaj praktikoj por ĉiu ilo",
-    "advanced.strict_bps_ungated_tools.help": "Kiuj el la iloj kovritaj de la strikta reĝimo bezonas la agnoskan ŝlosilon. Sur la agorda paĝo, malelektu ilon por lasi klientojn voki ĝin sen la ŝlosilo. La opcio de la aplikaĵo (aldonaĵo) enhavas nur la esceptitajn ilojn, kiel komo-dividitajn nomojn (ekz. ha_call_service); malplena signifas, ke ĉiu kovrita ilo bezonas la ŝlosilon. ha_call_service kaj ha_manage_pipeline povas ruliĝi kaj ŝanĝi aŭtomatigojn, do ilia esceptado donas al klientoj manieron preterpasi la ŝlosilon ĉe la aliaj iloj.",
+    "advanced.strict_bps_ungated_tools.help": "Kiuj el la iloj kovritaj de la strikta reĝimo bezonas la agnoskan ŝlosilon. En la agorda paĝo, malmarku ilon por permesi al klientoj voki ĝin sen la ŝlosilo. La opcio de la aplikaĵo (aldonaĵo) enhavas nur la esceptitajn ilojn, kiel per komoj separitaj nomoj (ekz. ha_call_service); malplena signifas, ke ĉiu kovrita ilo bezonas la ŝlosilon. ha_call_service, ha_manage_pipeline kaj la LLM API-vokoj de ha_call_assist povas ruliĝi kaj ŝanĝi aŭtomatigojn, do preni ĉi tiujn ilojn eksteren donas al klientoj manieron ĉirkaŭiri la ŝlosilon ĉe la aliaj iloj.",
     "advanced.redact_app_option_keys.label": "Kromaĵaj nomoj por redakti",
     "advanced.redact_app_option_keys.help": "Nomoj por kaŝi, apartigitaj per komoj aŭ novaj linioj. Nomo estas aplikaĵa (aldonaĵa) opcio por kaŝi kiel pasvortan kampon, por aplikaĵoj kies skemo konservas sekreton kiel plata teksto (ekzemple backup_password), kaj ankaŭ kampo de iu ila respondo (ekzemple access_token). Skribu app:name nur por aplikaĵaj opcioj, app_slug:name por unu aplikaĵo, aŭ entity_id:name (ekzemple camera.front_door:access_token) por unu enteco: tio aplikiĝas tie, kie respondo tenas la kampon ene de la propra rikordo de tiu enteco, kaj respondo kiu tenas ĝin en alia formo konservas ĝin. Nur la listigita kampo estas anstataŭigita: la sama valoro en alia kampo, kiel la valuto en la entity_picture de fotilo, restas legebla krom se tiu kampo estas listigita same. Kampo ene de teksto, kiel enhavo de YAML-dosiero, ne estas kongruigita. Por kaŝi tekston ie ajn, inkluzive de protokoloj, skribu ŝablonon: iom da teksto, tiam * por la kaŝenda parto. ://*@ kaŝas la uzantnomon kaj pasvorton aŭ signon en URL, krom se ili tenas spacon, duoblan citilon aŭ oblikvon kiu ne estas procent-kodita. Dum la listo nomas kampon aŭ tenas ŝablonon, skribo kiu sendas kaŝan markilon reen estas rifuzita, do kaŝita valoro neniam estas konservita super la reala; por skribi la valoron, deprenu la enskribaĵon de la listo kaj legu ĝin denove. Nomi opcian grupon kovras ĉiun opcion en ĝi. Ĉi tiu listo nur aldonas al la enkonstruitaj kaŝadoj, kiuj ne povas esti malŝaltitaj ĉi tie. Kaŝas nur dum [%key:features.redact_secrets.label%] estas ŝaltita; la rifuzo de tia skribo aplikiĝas kiam ajn kampo aŭ ŝablonoj estas listigitaj. Malplena defaŭlte.",
     "advanced.sidecar_pin_port.label": "Flankveturila pordo de Agorda UI",
@@ -621,8 +621,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "Regi Aparatojn",
-      "description": "Voki unu el la propraj Asistilaj iloj de Home Assistant por regi aparatojn: ŝalti aŭ malŝalti, malfermi aŭ fermi, ŝlosi aŭ malŝlosi, premi butonon, agordi pozicion aŭ haltigi, kaj agordi lumojn, klimaton, ventolilojn, humidigilojn, aŭdvidajn ludilojn, polvosuĉilojn kaj razentondumilojn."
+      "title": "Regi Aparatojn kaj Voki Asistantajn Ilojn",
+      "description": "Voku unu el la propraj Assist-iloj de Home Assistant por regi aparatojn: ŝalti aŭ malŝalti, malfermi aŭ fermi, ŝlosi aŭ malŝlosi, premi butonon, agordi pozicion aŭ ĉesigi, kaj agordi lumojn, klimaton, ventolilojn, humidigilojn, medialudilojn, polvosuĉilojn kaj razentondilojn. Kun llm_api, voku ajnan ilon, kiun Home Assistant aŭ integriĝo donas al asistantoj."
     },
     "ha_call_event": {
       "title": "Voki Eventon",
@@ -870,11 +870,11 @@
     },
     "ha_manage_pipeline": {
       "title": "Administri Assist",
-      "description": "Administri Assist per la propraj WebSocket-komandoj kaj servoj de ĝiaj integriĝoj, kaj voki la ilojn de la LLM API-oj registritaj en Home Assistant: duktojn, konversaciajn agentojn, parolajn motorojn, satelitojn, tempigilajn listojn, kaj la ilojn kiujn integriĝoj donas al asistantoj."
+      "description": "Administri Assist per la propraj WebSocket-komandoj kaj servoj de ĝiaj integriĝoj: duktoj, konversaciaj agentoj, parol-motoroj, satelitoj kaj tempigilaj listoj."
     },
     "ha_manage_radio": {
-      "title": "Administri Radiojn (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Administri Z-Wave, Zigbee (ZHA), Matter kaj Thread per la propraj WebSocket-komandoj kaj servoj de iliaj integriĝoj."
+      "title": "Administri Radiojn (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "Administri Z-Wave, Zigbee (ZHA), Matter, Thread kaj LoRaWAN per la propraj WebSocket-komandoj kaj servoj de iliaj integriĝoj."
     },
     "ha_manage_security_policy": {
       "title": "Administri Sekurecan Politikon",
@@ -982,7 +982,7 @@
     "History & Statistics": "Historio kaj Statistikoj",
     "Integrations": "Integroj",
     "Labels & Categories": "Etikedoj kaj Kategorioj",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "Scenoj",
     "Scripts": "Skriptoj",
     "Search & Discovery": "Serĉo kaj Malkovro",

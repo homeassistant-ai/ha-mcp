@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "Dołącz umiejętności najlepszych praktyk przy zapisach",
     "features.enable_mandatory_bps.help": "Główny przełącznik funkcji dostarczania treści umiejętności narzędzi do zapisu (problem #1182). Gdy włączone (domyślnie), sześć narzędzi do zapisu konfiguracji (automatyzacje, skrypty, sceny, pomocnicy, panele, surowy YAML) dołącza kanoniczne pliki referencyjne najlepszych praktyk Home Assistant w sekcji `skill_content` przy każdym udanym zapisie, plus automatycznie osadza wszelkie sekcje referencyjne cytowane w ostrzeżeniach dotyczących najlepszych praktyk. Każde narzędzie udostępnia również parametr `MandatoryBPS` dla każdego wywołania, który agent może ustawić na „fałsz” w kolejnych wywołaniach, gdy już posiada treść. Gdy ten główny przełącznik jest wyłączony, ŻADNA treść `skill_content` nie jest wysyłana, niezależnie od parametru dla każdego wywołania lub ostrzeżeń BP. Zalecane WŁĄCZONE jako pierwszy wybór; wyłącz tylko dla modeli z bardzo małymi oknami kontekstowymi. Wyłączenie tej opcji może obniżyć dokładność zapisu. Wymaga ponownego uruchomienia, aby zmiany weszły w życie.",
     "features.enable_strict_mandatory_bps.label": "Tryb ścisłych najlepszych praktyk",
-    "features.enable_strict_mandatory_bps.help": "Tryb ścisły: uniemożliwia klientowi korzystanie z narzędzia, dopóki nie udowodni ono, że zapoznało się z najlepszymi praktykami. Gdy jest włączony, objęte nim narzędzia (automatyzacje, skrypty, sceny, elementy pomocnicze, pulpity, surowy YAML, wywołania usług i zarządzanie Assist, z wyjątkiem wykluczonych poniżej) są blokowane i zwracają błąd kierujący klienta do odczytania umiejętności najlepszych praktyk za pomocą ha_get_skill_guide i przekazania uzyskanego tam klucza potwierdzenia. Gdy jest włączony, narzędzie ha_get_skill_guide jest zablokowane jako włączone — jest ono jedynym wystawcą klucza potwierdzenia. Podrzędny element opcji „[%key:features.enable_mandatory_bps.label%]” powyżej i nieaktywny, gdy ten element nadrzędny jest wyłączony. Wymaga ponownego uruchomienia, aby zacząć obowiązywać.",
+    "features.enable_strict_mandatory_bps.help": "Tryb ścisły: uniemożliwia klientowi korzystanie z narzędzia, dopóki nie udowodni on, że zapoznał się z dobrymi praktykami. Gdy jest włączony, objęte nim narzędzia (automatyzacje, skrypty, sceny, pomocniki, pulpity, surowy YAML, wywołania usług, zarządzanie Assist oraz narzędzia API LLM ha_call_assist, z wyjątkiem wykluczonych poniżej) są blokowane i zwracają błąd kierujący klienta do zapoznania się ze skryptem dobrych praktyk poprzez ha_get_skill_guide i przekazania uzyskanego tam klucza potwierdzenia. Gdy jest włączony, narzędzie ha_get_skill_guide jest na stałe włączone — jest ono jedynym wystawcą klucza potwierdzenia. Podrzędna opcja \"[%key:features.enable_mandatory_bps.label%]\" powyżej, nieaktywna, gdy opcja nadrzędna jest wyłączona. Wymaga ponownego uruchomienia, aby zaczęła obowiązywać.",
     "features.enable_beta_features.label": "Włącz funkcje beta (główne)",
     "features.enable_beta_features.help": "⚠ NIEBEZPIECZEŃSTWO — te narzędzia mogą TRWALE USZKODZIĆ Twoją instalację Home Assistant. Zapisują one do Twojej konfiguracji YAML, Twojego systemu plików, instalują niestandardowe komponenty, uruchamiają dowolny piaskownicowany Python i edytują docstringi narzędzi, które widzi AI. Nie ma gwarancji ani zapewnienia wsparcia — włączasz je na WŁASNE RYZYKO. Wykonaj kopię zapasową Home Assistant przed włączeniem tej opcji i nigdy nie włączaj jej w środowisku produkcyjnym bez kopii. Główna brama dla poniższych eksperymentalnych pod-flag; pod-flagi są ignorowane w czasie działania, gdy ta główna brama jest wyłączona, nawet jeśli są jawnie ustawione na true. Ten sam przełącznik jest również dostępny w interfejsie ustawień sieciowych pod nazwą \"[%key:server.sections.beta%]\" — każda z tych powierzchni odzwierciedla drugą po ponownym uruchomieniu.",
     "features.enable_yaml_config_editing.label": "Włącz edycję konfiguracji YAML (beta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "Dodatkowe klucze zapisu YAML",
     "advanced.extra_yaml_write_keys.help": "Dodatkowe klucze najwyższego poziomu, które ha_config_set_yaml może zapisywać oprócz wbudowanych, dla integracji opartych na YAML w tej instalacji (np. alert2). Wprowadź jeden klucz w linii lub oddziel klucze przecinkami. Klucze, które redefiniują własną granicę zaufania Home Assistant, nigdy nie mogą zostać dodane i są ignorowane.",
     "advanced.strict_bps_ungated_tools.label": "Klucz najlepszych praktyk dla każdego narzędzia",
-    "advanced.strict_bps_ungated_tools.help": "Które z narzędzi objętych trybem ścisłym wymagają klucza potwierdzenia. Na stronie ustawień odznacz narzędzie, aby zezwolić klientom na wywoływanie go bez klucza. Opcja aplikacji (dodatku) zawiera tylko wykluczone narzędzia w postaci nazw oddzielonych przecinkami (np. ha_call_service); puste pole oznacza, że każde objęte narzędzie wymaga klucza. ha_call_service i ha_manage_pipeline mogą uruchamiać i zmieniać automatyzacje, więc ich wykluczenie daje klientom sposób na obejście klucza w przypadku pozostałych narzędzi.",
+    "advanced.strict_bps_ungated_tools.help": "Które z narzędzi objętych trybem ścisłym wymagają klucza potwierdzenia. Na stronie ustawień odznacz narzędzie, aby pozwolić klientom wywoływać je bez klucza. Opcja aplikacji (dodatku) zawiera tylko wykluczone narzędzia jako nazwy rozdzielone przecinkami (np. ha_call_service); puste pole oznacza, że każde objęte narzędzie wymaga klucza. ha_call_service, ha_manage_pipeline oraz wywołania API LLM w ha_call_assist mogą uruchamiać i zmieniać automatyzacje, więc wykluczenie tych narzędzi daje klientom sposób na ominięcie klucza w pozostałych narzędziach.",
     "advanced.redact_app_option_keys.label": "Dodatkowe nazwy do ukrycia",
     "advanced.redact_app_option_keys.help": "Nazwy do ukrycia, oddzielone przecinkami lub nowymi liniami. Nazwa to opcja aplikacji (dodatku) do ukrycia jak pole hasła (w przypadku aplikacji, których schemat przechowuje poufne dane jako zwykły tekst, na przykład backup_password), a także pole dowolnej odpowiedzi narzędzia (na przykład access_token). Wpisz app:name tylko dla opcji aplikacji, app_slug:name dla jednej aplikacji lub entity_id:name (na przykład camera.front_door:access_token) dla jednej encji: dotyczy to sytuacji, gdy odpowiedź zawiera pole wewnątrz rekordu danej encji, natomiast odpowiedź zawierająca je w innej strukturze zachowuje je bez zmian. Zastępowane jest tylko wymienione pole: ta sama wartość w innym polu, na przykład token w entity_picture kamery, pozostaje czytelna, chyba że to pole również zostanie wymienione. Pole wewnątrz tekstu, takie jak zawartość pliku YAML, nie jest dopasowywane. Aby ukryć tekst w dowolnym miejscu, w tym dzienniki, napisz wzorzec: jakiś tekst, a następnie * dla części do ukrycia. ://*@ ukrywa nazwę użytkownika i hasło lub token w adresie URL, chyba że zawierają one spację, cudzysłów lub ukośnik, który nie jest zakodowany w procentach. Dopóki lista zawiera nazwę pola lub wzorzec, zapis wysyłający z powrotem znacznik ukrycia jest odrzucany, dzięki czemu ukryta wartość nigdy nie nadpisze prawdziwej; aby zapisać wartość, usuń wpis z listy i odczytaj go ponownie. Wskazanie grupy opcji obejmuje każdą opcję w niej zawartą. Ta lista jedynie uzupełnia wbudowane ukrycia, których nie można tutaj wyłączyć. Ukrywa dane tylko wtedy, gdy opcja [%key:features.redact_secrets.label%] jest włączona; odrzucenie takiego zapisu obowiązuje zawsze, gdy podane jest pole lub wzorzec. Domyślnie puste.",
     "advanced.sidecar_pin_port.label": "Port sidecar interfejsu ustawień",
@@ -621,8 +621,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "Steruj urządzeniami",
-      "description": "Wywołaj jedno z własnych narzędzi Asystenta Home Assistant, aby sterować urządzeniami: włączać lub wyłączać, otwierać lub zamykać, blokować lub odblokowywać, naciskać przycisk, ustawiać pozycję lub zatrzymywać, a także sterować oświetleniem, klimatyzacją, wentylatorami, nawilżaczami, odtwarzaczami multimedialnymi, odkurzaczami i kosiarkami."
+      "title": "Sterowanie urządzeniami i wywoływanie narzędzi Assist",
+      "description": "Wywołaj jedno z własnych narzędzi Assist w Home Assistant, aby sterować urządzeniami: włączać lub wyłączać, otwierać lub zamykać, blokować lub odblokowywać, naciskać przycisk, ustawiać pozycję lub zatrzymywać, a także sterować oświetleniem, klimatyzacją, wentylatorami, nawilżaczami, odtwarzaczami multimedialnymi, odkurzaczami i kosiarkami. Za pomocą llm_api wywołaj dowolne narzędzie, które Home Assistant lub integracja udostępnia asystentom."
     },
     "ha_call_event": {
       "title": "Wywołaj zdarzenie",
@@ -870,11 +870,11 @@
     },
     "ha_manage_pipeline": {
       "title": "Zarządzaj Asystentem",
-      "description": "Zarządzanie Assist za pomocą własnych poleceń i usług WebSocket jego integracji oraz wywoływanie narzędzi interfejsów API LLM zarejestrowanych w Home Assistant: potoków, agentów konwersacji, silników mowy, satelitów, list timerów i narzędzi udostępnianych przez integracje asystentom."
+      "description": "Zarządzaj Assist za pomocą poleceń WebSocket i usług samych integracji: potoków, agentów konwersacji, silników mowy, satelitów i list minutników."
     },
     "ha_manage_radio": {
-      "title": "Zarządzaj radiami (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Zarządzaj Z-Wave, Zigbee (ZHA), Matter i Thread za pomocą dedykowanych poleceń WebSocket i usług ich integracji."
+      "title": "Zarządzaj radiami (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "Zarządzaj Z-Wave, Zigbee (ZHA), Matter, Thread i LoRaWAN za pomocą poleceń WebSocket i usług samych integracji."
     },
     "ha_manage_security_policy": {
       "title": "Zarządzaj polityką bezpieczeństwa",
@@ -982,7 +982,7 @@
     "History & Statistics": "Historia i statystyki",
     "Integrations": "Integracje",
     "Labels & Categories": "Etykiety i kategorie",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "Sceny",
     "Scripts": "Skrypty",
     "Search & Discovery": "Wyszukiwanie i odkrywanie",

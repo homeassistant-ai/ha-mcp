@@ -171,25 +171,25 @@ configuration:
   enable_strict_mandatory_bps:
     name: Tryb ścisłych najlepszych praktyk
     description: 'Tryb ścisły: uniemożliwia klientowi korzystanie z narzędzia, dopóki
-      nie udowodni ono, że zapoznało się z najlepszymi praktykami. Gdy jest włączony,
-      objęte nim narzędzia (automatyzacje, skrypty, sceny, elementy pomocnicze, pulpity,
-      surowy YAML, wywołania usług i zarządzanie Assist, z wyjątkiem wykluczonych
-      poniżej) są blokowane i zwracają błąd kierujący klienta do odczytania umiejętności
-      najlepszych praktyk za pomocą ha_get_skill_guide i przekazania uzyskanego tam
-      klucza potwierdzenia. Gdy jest włączony, narzędzie ha_get_skill_guide jest zablokowane
-      jako włączone — jest ono jedynym wystawcą klucza potwierdzenia. Podrzędny element
-      opcji „Dołącz umiejętności najlepszych praktyk przy zapisach” powyżej i nieaktywny,
-      gdy ten element nadrzędny jest wyłączony. Wymaga ponownego uruchomienia, aby
-      zacząć obowiązywać.'
+      nie udowodni on, że zapoznał się z dobrymi praktykami. Gdy jest włączony, objęte
+      nim narzędzia (automatyzacje, skrypty, sceny, pomocniki, pulpity, surowy YAML,
+      wywołania usług, zarządzanie Assist oraz narzędzia API LLM ha_call_assist, z
+      wyjątkiem wykluczonych poniżej) są blokowane i zwracają błąd kierujący klienta
+      do zapoznania się ze skryptem dobrych praktyk poprzez ha_get_skill_guide i przekazania
+      uzyskanego tam klucza potwierdzenia. Gdy jest włączony, narzędzie ha_get_skill_guide
+      jest na stałe włączone — jest ono jedynym wystawcą klucza potwierdzenia. Podrzędna
+      opcja "Dołącz umiejętności najlepszych praktyk przy zapisach" powyżej, nieaktywna,
+      gdy opcja nadrzędna jest wyłączona. Wymaga ponownego uruchomienia, aby zaczęła
+      obowiązywać.'
   strict_bps_ungated_tools:
     name: Klucz najlepszych praktyk dla każdego narzędzia
     description: Które z narzędzi objętych trybem ścisłym wymagają klucza potwierdzenia.
-      Na stronie ustawień odznacz narzędzie, aby zezwolić klientom na wywoływanie
-      go bez klucza. Opcja aplikacji (dodatku) zawiera tylko wykluczone narzędzia
-      w postaci nazw oddzielonych przecinkami (np. ha_call_service); puste pole oznacza,
-      że każde objęte narzędzie wymaga klucza. ha_call_service i ha_manage_pipeline
-      mogą uruchamiać i zmieniać automatyzacje, więc ich wykluczenie daje klientom
-      sposób na obejście klucza w przypadku pozostałych narzędzi.
+      Na stronie ustawień odznacz narzędzie, aby pozwolić klientom wywoływać je bez
+      klucza. Opcja aplikacji (dodatku) zawiera tylko wykluczone narzędzia jako nazwy
+      rozdzielone przecinkami (np. ha_call_service); puste pole oznacza, że każde
+      objęte narzędzie wymaga klucza. ha_call_service, ha_manage_pipeline oraz wywołania
+      API LLM w ha_call_assist mogą uruchamiać i zmieniać automatyzacje, więc wykluczenie
+      tych narzędzi daje klientom sposób na ominięcie klucza w pozostałych narzędziach.
   enable_yaml_config_editing:
     name: Włącz edycję konfiguracji YAML (beta)
     description: Funkcja w fazie beta. Umożliwia asystentom AI dodawanie, zastępowanie

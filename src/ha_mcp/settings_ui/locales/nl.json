@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "Koppel best-practice vaardigheden aan schrijfbewerkingen",
     "features.enable_mandatory_bps.help": "Hoofdschakelaar voor de functie voor het leveren van vaardigheidsinhoud voor schrijftools (issue #1182). Wanneer ingeschakeld (standaard), koppelen de zes configuratie-schrijftools (automatiseringen, scripts, scènes, helpers, dashboards, ruwe YAML) de canonieke Home Assistant best-practice referentiebestanden onder `skill_content` bij elke succesvolle schrijfbewerking, plus automatisch ingebedde referentiesecties die worden genoemd in best-practice waarschuwingen. Elke tool exposeert ook een per-aanroep `MandatoryBPS`-parameter die de agent op 'false' kan zetten bij volgende aanroepen zodra deze de inhoud heeft. Wanneer deze hoofdschakelaar uit staat, wordt GEEN `skill_content` verzonden, ongeacht de per-aanroep parameter of BP-waarschuwingen. Aanbevolen AAN als eerste keuze; alleen uitschakelen voor modellen met zeer kleine contextvensters. Het uitschakelen hiervan kan de schijfnauwkeurigheid verminderen. Vereist een herstart om van kracht te worden.",
     "features.enable_strict_mandatory_bps.label": "Strikte best-practices modus",
-    "features.enable_strict_mandatory_bps.help": "Strikte modus: voorkomt dat de client de tool gebruikt totdat deze kan bewijzen dat de best practices zijn gelezen. Wanneer ingeschakeld, worden de gedekte tools (automatiseringen, scripts, scènes, helpers, dashboards, ruime YAML, service-aanroepen en Assist-beheer, met uitzondering van de hieronder uitgeschakelde) geblokkeerd en geven ze een foutmelding terug die de client opdraagt om de best-practices-vaardigheid te lezen via ha_get_skill_guide en de daar verkregen bevestigingssleutel terug te sturen. Wanneer ingeschakeld, blijft de tool ha_get_skill_guide vergrendeld en ingeschakeld — dit is de enige uitgever van de bevestigingssleutel. Onderdeel van de optie \"[%key:features.enable_mandatory_bps.label%]\" hierboven en inactief zolang die ouder is uitgeschakeld. Vereist een herstart om te worden toegepast.",
+    "features.enable_strict_mandatory_bps.help": "Strict mode: voorkomt dat de client de tool gebruikt totdat deze kan bewijzen dat hij de best practices heeft gelezen. Indien ingeschakeld, worden de gedekte tools (automatiseringen, scripts, scènes, helpers, dashboards, ruime YAML, serviceaanroepen, Assist-beheer en de LLM API-tools van ha_call_assist, met uitzondering van de hieronder uitgesloten tools) geblokkeerd en retourneren ze een fout die de client opdraagt om de best-practices-vaardigheid te lezen via ha_get_skill_guide en de daar verkregen bevestigingssleutel door te geven. Indien ingeschakeld, is de tool ha_get_skill_guide vergrendeld en ingeschakeld — dit is de enige uitgever van de bevestigingssleutel. Onderdeel van de optie \"[%key:features.enable_mandatory_bps.label%]\" hierboven en inactief zolang die ouder is uitgeschakeld. Vereist een herstart om te worden toegepast.",
     "features.enable_beta_features.label": "Schakel bètafuncties in (hoofd)",
     "features.enable_beta_features.help": "⚠ GEVAAR — deze tools kunnen je Home Assistant installatie PERMANENT BESCHADIGEN. Ze schrijven naar je YAML-configuratie, je bestandssysteem, installeren aangepaste componenten, voeren willekeurige gesandboxte Python uit en bewerken tool-docstrings die de AI ziet. Er is geen garantie en geen ondersteuningsgarantie — je schakelt ze in op EIGEN RISICO. Maak een Home Assistant-back-up voordat je dit inschakelt, en schakel het nooit in productie in zonder een back-up. Hoofdschakelaar voor de experimentele sub-vlaggen hieronder; sub-vlaggen worden tijdens runtime genegeerd wanneer deze hoofdschakelaar uit staat, zelfs als ze expliciet op 'true' zijn ingesteld. Dezelfde schakelaar verschijnt ook in de webinstellingen-UI onder \"[%key:server.sections.beta%]\" — beide weergaven weerspiegelen elkaar na een herstart.",
     "features.enable_yaml_config_editing.label": "YAML-configuratie bewerken inschakelen (bèta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "Extra YAML-schrijfsleutels",
     "advanced.extra_yaml_write_keys.help": "Extra sleutels op het topniveau die ha_config_set_yaml kan wegschrijven naast de ingebouwde, voor YAML-gerichte integraties op deze installatie (bijv. alert2). Voer één sleutel per regel in of scheid sleutels met komma's. Sleutels die de eigen vertrouwensgrens van Home Assistant herdefiniëren, kunnen nooit worden toegevoegd en worden genegeerd.",
     "advanced.strict_bps_ungated_tools.label": "Best-practices-sleutel per tool",
-    "advanced.strict_bps_ungated_tools.help": "Welke van de door de strikte modus gedekte tools de bevestigingssleutel nodig hebben. Vink op de instellingenpagina een tool uit om clients deze te laten aanroepen zonder de sleutel. De app-optie (add-on) bevat alleen de uitgeschakelde tools als door komma's gescheiden namen (bijv. ha_call_service); leeg betekent dat elke gedekte tool de sleutel nodig heeft. ha_call_service en ha_manage_pipeline kunnen automatiseringen uitvoeren en wijzigen, dus door deze uit te schakelen geef je clients een manier om de sleutel te omzeilen voor de andere tools.",
+    "advanced.strict_bps_ungated_tools.help": "Welke van de door de strikte modus gedekte tools hebben de bevestigingssleutel nodig. Vink op de instellingenpagina een tool uit om clients deze te laten aanroepen zonder de sleutel. De app-optie (add-on) bevat alleen de uitgesloten tools als door komma's gescheiden namen (bijv. ha_call_service); leeg betekent dat elke gedekte tool de sleutel nodig heeft. ha_call_service, ha_manage_pipeline en de LLM API-aanroepen van ha_call_assist kunnen worden uitgevoerd en automatiseringen wijzigen, dus het uitsluiten van deze tools geeft clients een manier om de sleutel voor de andere tools te omzeilen.",
     "advanced.redact_app_option_keys.label": "Extra te verbergen namen",
     "advanced.redact_app_option_keys.help": "Namen om te anonimiseren, gescheiden door komma's of nieuwe regels. Een naam is een app (add-on)-optie om te anonimiseren als een wachtwoordveld, voor apps waarvan het schema een geheim opslaat als platte tekst (bijvoorbeeld backup_password), en tevens een veld van elke toolrespons (bijvoorbeeld access_token). Schrijf app:name alleen voor app-opties, app_slug:name voor één app, of entity_id:name (bijvoorbeeld camera.front_door:access_token) voor één entiteit: dat is van toepassing waar een respons het veld bevat binnen het eigen record van die entiteit, en een respons die het in een andere vorm bevat behoudt het. Alleen het vermelde veld wordt vervangen: dezelfde waarde in een ander veld, zoals de token in een entity_picture van een camera, blijft leesbaar tenzij dat veld ook wordt vermeld. Een veld in tekst, zoals de inhoud van een YAML-bestand, wordt niet gematcht. Om tekst ergens te verbergen, inclusief logboeken, schrijf je een patroon: enige tekst, dan een * voor het te verbergen deel. ://*@ verbergt de gebruikersnaam en het wachtwoord of de token in een URL, tenzij deze een spatie, een dubbele aanhalingsteken of een slash bevatten die niet als percent-encoded is. Terwijl de lijst een veld benoemt of een patroon bevat, wordt een schrijfactie die een anonimiseringsmarker terugstuurt geweigerd, zodat een geanonimiseerde waarde nooit over de echte heen wordt opgeslagen; om de waarde te schrijven, haal je het item van de lijst en leest u het opnieuw. Het benoemen van een optiegroep dekt elke optie daarin. Deze lijst voegt alleen toe aan de ingebouwde anonimiseringen, die hier niet kunnen worden uitgeschakeld. Anonimiseert alleen terwijl [%key:features.redact_secrets.label%] aan staat; de weigering van een dergelijke schrijfactie is van toepassing wanneer een veld of een patroon op de lijst staat. Standaard leeg.",
     "advanced.sidecar_pin_port.label": "Instellingen UI sidecar-poort",
@@ -621,8 +621,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "Apparaten bedienen",
-      "description": "Roep een van de eigen Assist-hulpmiddelen van Home Assistant aan om apparaten te bedienen: in- of uitschakelen, openen of sluiten, vergrendelen of ontgrendelen, op een knop drukken, een positie instellen of stoppen, en verlichting, klimaat, ventilatoren, luchtbevochtigers, mediaspelers, stofzuigers en robotmaaiers instellen."
+      "title": "Apparaten bedienen en assistenttools aanroepen",
+      "description": "Roep een van Home Assistant's eigen Assist-tools aan om apparaten te bedienen: in- of uitschakelen, openen of sluiten, vergrendelen of ontgrendelen, op een knop drukken, een positie instellen of stoppen, en verlichting, klimaat, ventilatoren, luchtbevochtigers, mediaspelers, stofzuigers en robotmaaiers instellen. Roep met llm_api elke tool aan die Home Assistant of een integratie aan assistenten geeft."
     },
     "ha_call_event": {
       "title": "Roep Gebeurtenis aan",
@@ -870,11 +870,11 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist beheren",
-      "description": "Beheer Assist via de eigen WebSocket-commando's en -services van de integraties, en roep de tools aan van de LLM-API's die zijn geregistreerd in Home Assistant: pijplijnen, conversatie-agenten, spraakengines, satellieten, timerlijsten en de tools die integraties aan assistenten geven."
+      "description": "Beheer Assist via de eigen WebSocket-commando's en services van de integraties: pipelines, conversatie-agenten, spraakengines, satellieten en timerlijsten."
     },
     "ha_manage_radio": {
-      "title": "Radio's Beheren (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Beheer Z-Wave, Zigbee (ZHA), Matter en Thread via de eigen WebSocket-commando's en services van hun integraties."
+      "title": "Radio's beheren (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "Beheer Z-Wave, Zigbee (ZHA), Matter, Thread en LoRaWAN via de eigen WebSocket-commando's en services van hun integraties."
     },
     "ha_manage_security_policy": {
       "title": "Beveiligingsbeleid Beheren",
@@ -982,7 +982,7 @@
     "History & Statistics": "Geschiedenis & Statistieken",
     "Integrations": "Integraties",
     "Labels & Categories": "Labels & Categorieën",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "Scènes",
     "Scripts": "Scripts",
     "Search & Discovery": "Zoeken & Ontdekken",

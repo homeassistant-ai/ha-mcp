@@ -178,26 +178,28 @@ configuration:
   enable_strict_mandatory_bps:
     name: Modo estricto de buenas prácticas
     description: 'Modo estricto: evita que el cliente use la herramienta hasta que
-      pueda demostrar que ha leído las buenas prácticas. Mientras esté activo, las
-      herramientas que cubre (automatizaciones, scripts, escenas, helpers, paneles,
-      YAML sin procesar, llamadas a servicios y gestión de Assist, excepto las excluidas
-      a continuación) se bloquean y devuelven un error que indica al cliente que lea
-      la guía de buenas prácticas mediante ha_get_skill_guide y devuelva la clave
-      de reconocimiento que obtenga allí. Mientras esté activo, la herramienta ha_get_skill_guide
-      se bloquea como habilitada; es la única emisora de la clave de reconocimiento.
-      Dependiente de la opción "Adjuntar skills de buenas prácticas en las escrituras"
-      de arriba e inactivo mientras su opción superior esté desactivada. Requiere
-      reiniciar para aplicar los cambios.'
+      pueda demostrar que ha leído las mejores prácticas. Mientras está activado,
+      las herramientas que cubre (automatizaciones, scripts, escenas, helpers, paneles,
+      YAML bruto, llamadas a servicios, gestión de Assist y las herramientas de la
+      API de LLM de ha_call_assist, excepto las excluidas a continuación) se bloquean
+      y devuelven un error que indica al cliente que lea la habilidad de mejores prácticas
+      mediante ha_get_skill_guide y devuelva la clave de reconocimiento que obtiene
+      allí. Mientras está activado, la herramienta ha_get_skill_guide está bloqueada
+      como habilitada; es la única emisora de la clave de reconocimiento. Dependiente
+      de la opción "Adjuntar skills de buenas prácticas en las escrituras"] anterior
+      e inactiva mientras ese elemento superior esté desactivado. Requiere reinicio
+      para tener efecto.'
   strict_bps_ungated_tools:
     name: Clave de buenas prácticas por herramienta
     description: Cuáles de las herramientas cubiertas por el modo estricto necesitan
       la clave de reconocimiento. En la página de configuración, desmarca una herramienta
       para permitir que los clientes la llamen sin la clave. La opción de la aplicación
       (complemento) contiene solo las herramientas excluidas, como nombres separados
-      por comas (p. ej., ha_call_service); si está vacía, significa que todas las
-      herramientas cubiertas necesitan la clave. ha_call_service y ha_manage_pipeline
-      pueden ejecutarse y modificar automatizaciones, por lo que excluirlas ofrece
-      a los clientes una forma de sortear la clave en las demás herramientas.
+      por comas (por ejemplo, ha_call_service); si está vacía, significa que todas
+      las herramientas cubiertas necesitan la clave. ha_call_service, ha_manage_pipeline
+      y las llamadas a la API de LLM de ha_call_assist pueden ejecutarse y cambiar
+      automatizaciones, por lo que excluir estas herramientas ofrece a los clientes
+      una forma de saltarse la clave en las demás herramientas.
   enable_yaml_config_editing:
     name: Activar la edición de la configuración YAML (beta)
     description: Función beta. Permite a los asistentes de IA agregar, reemplazar

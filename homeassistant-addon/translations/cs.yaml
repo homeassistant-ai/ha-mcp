@@ -151,24 +151,25 @@ configuration:
       snížit přesnost zápisu. Vyžaduje restart, aby se projevilo.'
   enable_strict_mandatory_bps:
     name: Přísný režim osvědčených postupů
-    description: 'Strict mód: zabrání klientovi používat nástroj, dokud neprokáže,
+    description: 'Přísný režim: brání klientovi používat nástroj, dokud neprokáže,
       že si přečetl osvědčené postupy. Když je zapnutý, nástroje, které pokrývá (automatizace,
-      skripty, scény, pomocníci, nástěnky, surové YAML, volání služeb a správa Assist,
-      kromě těch vyjmenovaných níže), jsou zablokovány a vrací chybu instruující klienta,
-      aby si přečetl návod na osvědčené postupy pomocí ha_get_skill_guide a předal
-      zpět potvrzovací klíč, který tam získá. Během zapnutí je nástroj ha_get_skill_guide
-      uzamčen jako povolený – je jediným poskytovatelem potvrzovacího klíče. Podřízená
-      položka volby "Připojit dovednosti osvědčených postupů při zápisu" výše a neaktivní,
-      pokud je nadřazená položka vypnutá. Aby se projevila, vyžaduje restart.'
+      skripty, scény, pomocníci, nástěnky, surové YAML, volání služeb, správa Assist
+      a nástroje API LLM ha_call_assist, kromě těch níže vyjmutých), jsou zablokované
+      a vracejí chybu, která klienta navádí k přečtení příručky osvědčených postupů
+      pomocí ha_get_skill_guide a vrácení potvrzovacího klíče, který tam získá. Když
+      je zapnutý, nástroj ha_get_skill_guide je trvale povolen – je jediným vydavatelem
+      potvrzovacího klíče. Podřízená položka volby "Připojit dovednosti osvědčených
+      postupů při zápisu" výše a neaktivní, pokud je nadřazená položka vypnutá. Aby
+      se projevil, vyžaduje restart.'
   strict_bps_ungated_tools:
     name: Klíč osvědčených postupů podle nástroje
-    description: Které z nástrojů pokrytých přísným módem vyžadují potvrzovací klíč.
-      Na stránce nastavení zrušte zaškrtnutí nástroje, abyste klientům umožnili jej
-      volat bez klíče. Možnost aplikace (doplňku) obsahuje pouze vyjmuté nástroje
-      jako názvy oddělené čárkami (např. ha_call_service); prázdná hodnota znamená
-      klíč vyžaduje každý pokrytý nástroj. ha_call_service a ha_manage_pipeline mohou
-      spouštět a měnit automatizace, takže jejich vyjmutí dává klientům způsob, jak
-      obejít klíč u ostatních nástrojů.
+    description: Které z nástrojů pokrytých přísným režimem vyžadují potvrzovací klíč.
+      Na stránce nastavení zrušte zaškrtnutí nástroje, abyste umožnili klientům jej
+      volat bez klíče. Volba aplikace (doplňku) obsahuje pouze vyjmuté nástroje jako
+      názvy oddělené čárkami (např. ha_call_service); prázdná hodnota znamená, že
+      každý pokrytý nástroj klíč vyžaduje. ha_call_service, ha_manage_pipeline a volání
+      API LLM ha_call_assist mohou spouštět a měnit automatizace, takže vyjmutí těchto
+      nástrojů dává klientům způsob, jak obejít klíč u ostatních nástrojů.
   enable_auto_backup:
     name: Automatické zálohování úprav
     description: Uložit snímek entity před každým voláním nástroje pro zápis nebo

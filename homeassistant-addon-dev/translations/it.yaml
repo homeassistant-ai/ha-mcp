@@ -178,23 +178,25 @@ configuration:
     name: Modalità rigorosa per le buone pratiche
     description: 'Modalità rigorosa: impedisce al client di utilizzare lo strumento
       finché non dimostra di aver letto le best practice. Quando è attiva, gli strumenti
-      coperti (automazioni, script, scene, helper, dashboard, YAML grezzo, chiamate
-      di servizio e gestione di Assist, ad eccezione di quelli esclusi di seguito)
-      vengono bloccati e restituiscono un errore che indirizza il client a leggere
-      la skill delle best practice tramite ha_get_skill_guide e a restituire la chiave
-      di riconoscimento ottenuta. Quando è attiva, lo strumento ha_get_skill_guide
-      è bloccato su abilitato: è l''unico emittente della chiave di riconoscimento.
-      Sotto-opzione di "Allega le skill di buone pratiche alle scritture"; è inattiva
-      se tale opzione è disattivata. Richiede il riavvio per avere effetto.'
+      che copre (automazioni, script, scene, helper, dashboard, YAML grezzo, chiamate
+      ai servizi, gestione di Assist e gli strumenti dell''API LLM di ha_call_assist,
+      ad eccezione di quelli esclusi di seguito) vengono bloccati e restituiscono
+      un errore che invita il client a leggere la guida sulle best practice tramite
+      ha_get_skill_guide e a restituire la chiave di riconoscimento ottenuta. Quando
+      è attiva, lo strumento ha_get_skill_guide è bloccato e abilitato: è l''unico
+      emittente della chiave di riconoscimento. Sotto-opzione di "Allega le skill
+      di buone pratiche alle scritture" sopra e inattiva quando tale opzione principale
+      è disattivata. Richiede il riavvio per avere effetto.'
   strict_bps_ungated_tools:
     name: Chiave delle best practice per strumento
-    description: Quali tra gli strumenti coperti dalla modalità rigorosa richiedono
+    description: Quali degli strumenti coperti dalla modalità rigorosa richiedono
       la chiave di riconoscimento. Nella pagina delle impostazioni, deseleziona uno
       strumento per consentire ai client di chiamarlo senza la chiave. L'opzione dell'app
-      (add-on) contiene solo gli strumenti esclusi, separati da virgola (es. ha_call_service);
-      se vuota, significa che ogni strumento coperto richiede la chiave. ha_call_service
-      e ha_manage_pipeline possono eseguire e modificare le automazioni, quindi escluderli
-      offre ai client un modo per aggirare la chiave sugli altri strumenti.
+      (add-on) contiene solo gli strumenti esclusi, come nomi separati da virgole
+      (ad es. ha_call_service); se vuoto, ogni strumento coperto richiede la chiave.
+      ha_call_service, ha_manage_pipeline e le chiamate API LLM di ha_call_assist
+      possono essere eseguite e modificare le automazioni, quindi escludere questi
+      strumenti offre ai client un modo per aggirare la chiave sugli altri strumenti.
   enable_yaml_config_editing:
     name: Attiva la modifica della configurazione YAML (beta)
     description: Funzione beta. Consente agli assistenti IA di aggiungere, sostituire

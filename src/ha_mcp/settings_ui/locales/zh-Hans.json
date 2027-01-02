@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "写入时附加最佳实践技能",
     "features.enable_mandatory_bps.help": "写入工具技能内容投递功能（issue #1182）的主开关。启用时（默认），六个配置写入工具（自动化、脚本、场景、辅助元素、仪表盘、原始 YAML）会在每次成功写入时于 `skill_content` 下附加规范的 Home Assistant 最佳实践参考文件，并自动嵌入最佳实践警告引用的任何参考章节。每个工具还暴露一个逐调用 `MandatoryBPS` 参数，智能体在获得内容后的后续调用中可将其设为 false。当此主开关关闭时，无论逐调用参数或 BP 警告如何，都不会输出 skill_content。建议默认开启；仅在上下文窗口极小的模型上才禁用。关闭可能降低写入准确性。需要重启才能生效。",
     "features.enable_strict_mandatory_bps.label": "严格最佳实践模式",
-    "features.enable_strict_mandatory_bps.help": "严格模式：防止客户端在证明已阅读最佳实践之前使用该工具。开启时，它所涵盖的工具（自动化、脚本、场景、辅助元素、仪表盘、原始 YAML、服务调用和 Assist 管理，下方排除的除外）将被阻止并返回一个错误，引导客户端通过 ha_get_skill_guide 读取最佳实践技能并传回其中获取的确认密钥。开启时，ha_get_skill_guide 工具被锁定为启用状态——它是确认密钥的唯一发布者。它是上方“[%key:features.enable_mandatory_bps.label%]”选项的子选项，当父选项关闭时处于不活跃状态。需要重启才能生效。",
+    "features.enable_strict_mandatory_bps.help": "严格模式：阻止客户端使用该工具，直到其证明已阅读最佳实践。开启时，它所涵盖的工具（自动化、脚本、场景、辅助元素、仪表盘、原始 YAML、服务调用、Assist 管理以及 ha_call_assist 的 LLM API 工具，下方排除的除外）将被阻止并返回错误，指导客户端通过 ha_get_skill_guide 读取最佳实践技能并传回其中获取的确认密钥。开启时，ha_get_skill_guide 工具将被锁定启用——它是确认密钥的唯一发布者。上方“[%key:features.enable_mandatory_bps.label%]”选项的子选项，当父选项关闭时无效。需要重启才能生效。",
     "features.enable_beta_features.label": "启用测试版功能（主开关）",
     "features.enable_beta_features.help": "⚠ 危险 — 这些工具可能会永久损坏您的 Home Assistant 安装。它们会写入您的 YAML 配置、文件系统，安装自定义组件，运行任意沙盒 Python 代码，并编辑 AI 可见的工具文档字符串。不提供任何担保和支持保证 — 您需自行承担启用它们的风险。在开启此功能前请务必备份 Home Assistant，切勿在没有备份的情况下在生产环境中启用。这是下方实验性子标志的主开关；当此主开关关闭时，即使子标志被明确设置为 true，它们在运行时也会被忽略。相同的开关也会在网页设置 UI 的“[%key:server.sections.beta%]”下显示 — 任何一处的更改都会在重启后反映到另一处。",
     "features.enable_yaml_config_editing.label": "启用 YAML 配置编辑（测试版）",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "额外的 YAML 可写键",
     "advanced.extra_yaml_write_keys.help": "此安装中适用于 YAML 优先集成（例如 alert2）的、ha_config_set_yaml 除了内置键之外还可以写入的额外顶级键。每行输入一个键或用逗号分隔键。重新定义 Home Assistant 自身信任边界的键永远无法添加，并将被忽略。",
     "advanced.strict_bps_ungated_tools.label": "每个工具的最佳实践密钥",
-    "advanced.strict_bps_ungated_tools.help": "受严格模式涵盖的工具中，哪些需要确认密钥。在设置页面上，取消勾选某个工具可允许客户端在没有密钥的情况下调用它。应用（加载项）选项仅保存被排除的工具，以逗号分隔的名称形式（例如 ha_call_service）；留空表示每个涵盖的工具都需要密钥。ha_call_service 和 ha_manage_pipeline 可以运行并更改自动化，因此排除它们会为客户端提供绕过其他工具密钥的方法。",
+    "advanced.strict_bps_ungated_tools.help": "严格模式涵盖的工具中哪些需要确认密钥。在设置页面上，取消勾选某个工具即可允许客户端在没有密钥的情况下调用它。应用（加载项）选项仅包含排除的工具，以逗号分隔的名称形式（例如 ha_call_service）；留空表示每个涵盖的工具都需要密钥。ha_call_service、ha_manage_pipeline 和 ha_call_assist 的 LLM API 调用可以运行并更改自动化，因此排除这些工具可为客户端提供绕过其他工具密钥的方法。",
     "advanced.redact_app_option_keys.label": "要脱敏的额外名称",
     "advanced.redact_app_option_keys.help": "要脱敏的名称，用逗号或新行分隔。名称是指需要像密码字段一样进行脱敏的应用（add-on）选项（适用于在其架构中将机密存储为纯文本的应用，例如 backup_password），也指任何工具响应的字段（例如 access_token）。仅针对应用选项时可写入 app:name，针对某个应用时写入 app_slug:name，或者针对某个实体时写入 entity_id:name（例如 camera.front_door:access_token）：这适用于响应将该字段保存在实体自身记录内部的情况，而以其他形态保存该字段的响应则会保留它。仅替换列出的字段：其他字段中的相同值（例如相机 entity_picture 中的 token）保持可读，除非该字段也被列出。文本内部的字段（例如 YAML 文件的内容）不会被匹配。若要隐藏任何地方的文本（包括日志），请编写一个模式：一些文本，然后用 * 表示要隐藏的部分。://*@ 会隐藏 URL 中的用户名和密码或 token，除非它们包含空格、双引号或未经百分号编码的斜杠。当列表指定了字段或包含模式时，将拒绝发送回脱敏标记的写入操作，因此脱敏后的值永远不会覆盖真实值；若要写入该值，请将条目从列表中移除并重新读取。命名一个选项组将涵盖其中的每个选项。此列表仅对内置脱敏项进行补充，内置脱敏项在此处无法关闭。仅在 [%key:features.redact_secrets.label%] 开启时进行脱敏；只要列出了字段或模式，就会拒绝此类写入操作。默认留空。",
     "advanced.sidecar_pin_port.label": "设置界面旁路服务端口",
@@ -640,7 +640,7 @@
     "History & Statistics": "历史与统计",
     "Integrations": "集成",
     "Labels & Categories": "标签与类别",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "场景",
     "Scripts": "脚本",
     "Search & Discovery": "搜索与发现",
@@ -652,8 +652,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "控制设备",
-      "description": "调用 Home Assistant 自身的 Assist 工具来控制设备：打开或关闭、开启或闭合、锁定或解锁、按按钮、设置位置或停止，以及设置灯光、空调、风扇、加湿器、媒体播放器、扫地机器人和割草机。"
+      "title": "控制设备和调用助手工具",
+      "description": "调用 Home Assistant 自己的 Assist 工具之一来控制设备：打开或关闭、开起或关闭、锁定或解锁、按按钮、设置位置或停止，以及设置灯光、空调、风扇、加湿器、媒体播放器、扫地机器人和割草机。使用 llm_api 可以调用 Home Assistant 或集成提供给助手的任何工具。"
     },
     "ha_call_event": {
       "title": "调用事件",
@@ -901,11 +901,11 @@
     },
     "ha_manage_pipeline": {
       "title": "管理语音助手",
-      "description": "通过集成自身的 WebSocket 命令和服务来管理 Assist，并调用在 Home Assistant 中注册的 LLM API 的工具：管道、对话智能体、语音引擎、卫星、计时器列表以及集成赋予智能体的工具。"
+      "description": "通过集成自己的 WebSocket 命令和服务管理 Assist：管道、对话代理、语音引擎、卫星和计时器列表。"
     },
     "ha_manage_radio": {
-      "title": "管理无线电（Z-Wave / Zigbee / Matter / Thread）",
-      "description": "通过 Z-Wave、Zigbee (ZHA)、Matter 和 Thread 各自集成专属的 WebSocket 命令与服务来对其进行管理。"
+      "title": "管理无线网络 (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "通过集成自己的 WebSocket 命令和服务管理 Z-Wave、Zigbee (ZHA)、Matter、Thread 和 LoRaWAN。"
     },
     "ha_manage_security_policy": {
       "title": "管理安全策略",

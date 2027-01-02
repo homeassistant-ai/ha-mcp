@@ -150,25 +150,25 @@ configuration:
       träda i kraft.'
   enable_strict_mandatory_bps:
     name: Strikt bästa praxis-läge
-    description: 'Strikt läge: förhindrar klienten från att använda verktyget tills
-      den kan bevisa att den har läst best practice. Medan detta är aktiverat blockeras
-      verktygen som täcks (automatiseringar, skript, scener, hjälpare, instrumentpaneler,
-      rå YAML, tjänstanrop och Assist-hantering, förutom de som undantas nedan) och
-      returnerar ett fel som instruerar klienten att läsa best practice-guiden via
-      ha_get_skill_guide och skicka tillbaka bekräftelsenyckeln som erhålls där. Medan
-      detta är aktiverat är verktyget ha_get_skill_guide låst som aktiverat – det
-      är den enda utfärdaren av bekräftelsenyckeln. Underordnat alternativet "Bifoga
-      bästa praxis-färdigheter vid skrivningar" ovan och inaktivt när föräldern är
-      avstängd. Kräver omstart för att träda i kraft.'
+    description: 'Strikt läge: förhindrar att klienten använder verktyget tills den
+      kan bevisa att den har läst bästa praxis. När det är aktiverat blockeras verktygen
+      som det omfattar (automatiseringar, skript, scener, hjälpare, instrumentpaneler,
+      rå YAML, tjänstanrop, Assist-hantering och LLM API-verktygen för ha_call_assist,
+      förutom de som undantas nedan) och returnerar ett fel som instruerar klienten
+      att läsa kunskapen om bästa praxis via ha_get_skill_guide och skicka tillbaka
+      erkännandenyckeln som erhålls där. När det är aktiverat är verktyget ha_get_skill_guide
+      tvångsaktiverat – det är den enda utfärdaren av erkännandenyckeln. Underordnat
+      till alternativet "Bifoga bästa praxis-färdigheter vid skrivningar" ovan och
+      inaktivt när föräldern är avstängd. Kräver omstart för att träda i kraft.'
   strict_bps_ungated_tools:
     name: Bekräftelsenyckel för best practice per verktyg
-    description: Vilka av verktygen som täcks av det strikta läget som behöver bekräftelsenyckeln.
-      Avmarkera ett verktyg på inställningssidan för att låta klienter anropa det
-      utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg som har
-      undantagits, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder
-      att varje täckt verktyg behöver nyckeln. ha_call_service och ha_manage_pipeline
-      kan köra och ändra automatiseringar, så att undanta dem ger klienter ett sätt
-      att kringgå nyckeln på de andra verktygen.
+    description: Vilka av de verktyg som omfattas av det strikta läget som behöver
+      erkännandenyckeln. Avmarkera ett verktyg på inställningssidan för att låta klienter
+      anropa det utan nyckeln. Appalternativet (tillägget) innehåller endast de verktyg
+      som tagits bort, som kommaseparerade namn (t.ex. ha_call_service); tomt betyder
+      att varje omfattat verktyg behöver nyckeln. ha_call_service, ha_manage_pipeline
+      och LLM API-anropen för ha_call_assist kan köra och ändra automatiseringar,
+      så att ta bort dessa verktyg ger klienter en väg runt nyckeln på de andra verktygen.
   enable_auto_backup:
     name: Automatisk säkerhetskopiering av redigeringar
     description: Spara en ögonblicksbild av en entitet innan varje skriv- eller ta

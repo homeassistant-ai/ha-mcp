@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "Yazma zamanı ən yaxşı təcrübələr üzrə bacarıq təlimatlarını əlavə et",
     "features.enable_mandatory_bps.help": "Yazma alətlərinin bacarıq məzmunu təqdim etməsi funksiyası üçün əsas seçim (problem #1182). Aktiv olduqda (standart vəziyyət) altı konfiqurasiya yazma aləti (avtomatlaşdırmalar, skriptlər, səhnələr, köməkçilər, idarə panelləri, xam YAML) hər uğurlu yazmada Home Assistant üzrə ən yaxşı təcrübələrin əsas istinad fayllarını `skill_content` daxilində əlavə edir, həmçinin ən yaxşı təcrübə xəbərdarlıqlarında istinad edilən bölmələri avtomatik daxil edir. Hər alət həmçinin hər çağırış üçün `MandatoryBPS` parametri təqdim edir; agent məzmunu əldə etdikdən sonra sonrakı çağırışlarda bunu false edə bilər. Bu əsas seçim deaktiv olduqda çağırış parametrindən və ya BP xəbərdarlıqlarından asılı olmayaraq HEÇ BİR skill_content göndərilmir. İlk seçim kimi aktiv saxlanması tövsiyə olunur; yalnız çox kiçik kontekst pəncərələri olan modellər üçün söndürün. Bunun söndürülməsi yazma dəqiqliyini azalda bilər. Qüvvəyə minməsi üçün yenidən başlatma tələb olunur.",
     "features.enable_strict_mandatory_bps.label": "Ən yaxşı təcrübələrə ciddi riayət rejimi",
-    "features.enable_strict_mandatory_bps.help": "Strict rejim: klient ən yaxşı təcrübələri oxuduğunu sübut edənə qədər onun alətdən istifadəsinin qarşısını alır. Aktiv olduqda, əhatə etdiyi alətlər (avtomatlaşdırmalar, skriptlər, səhnələr, köməkçilər, idarəetmə panelləri, xam YAML, xidmət çağırışları və Assist idarəetməsi, aşağıda istisna edilənlər istisna olmaqla) bloklanır və klienta ha_get_skill_guide vasitəsilə best-practices bacarığını oxumağı və orada əldə etdiyi təsdiq açarını geri göndərməyi tapşıran xəta qaytarır. Aktiv olduqda, ha_get_skill_guide aləti kilidlənərək aktivləşdirilir — o, təsdiq açarının yeganə təminatçısıdır. Yuxarıdakı \"[%key:features.enable_mandatory_bps.label%]\" seçiminin alt elementidir və həmin valideyn söndürüldükdə qeyri-aktivdir. Qüvvəyə minməsi üçün yenidən başladıl tələb olunur.",
+    "features.enable_strict_mandatory_bps.help": "Ciddi rejim: müştəri ən yaxşı təcrübələri oxuduğunu sübut edənə qədər alətdən istifadə etməsinin qarşısını alır. Açıq olduqda, əhatə etdiyi alətlər (avtomatlaşdırmalar, skriptlər, səhnələr, köməkçilər, idarəetmə panelləri, xam YAML, xidmət çağırışları, Assist idarəetməsi və ha_call_assist-in LLM API alətləri, aşağıda çıxarılanlar istisna olmaqla) bloklanır və müştəriyə ha_get_skill_guide vasitəsilə ən yaxşı təcrübələr bələdçisini oxumağı və orada əldə etdiyi təsdiq açarını geri ötürməyi əmr edən xəta qaytarır. Açıq olduqda, ha_get_skill_guide aləti aktiv olaraq kilidlənir — o, təsdiq açarının yeganə yayımlanıcısıdır. Yuxarıdakı \"[%key:features.enable_mandatory_bps.label%]\" parametrinin alt elementidir və valideyn söndürüldükdə qeyri-aktivdir. Qüvvəyə minməsi üçün yenidən başlamaq tələb olunur.",
     "features.enable_beta_features.label": "Beta funksiyaları aktivləşdir (əsas seçim)",
     "features.enable_beta_features.help": "⚠ TƏHLÜKƏ — bu alətlər Home Assistant qurulumunuza BƏRPAOLUNMAZ ZƏRƏR VURA BİLƏR. Onlar YAML konfiqurasiyanıza və fayl sisteminizə yazır, fərdi komponentlər quraşdırır, təcrid olunmuş mühitdə ixtiyari Python kodunu işə salır və AI-nin gördüyü alət sənədləşmə mətnlərini redaktə edir. Heç bir zəmanət və dəstək təminatı yoxdur — onları aktivləşdirməyin RİSKİNİ ÖZÜNÜZ DAŞIYIRSINIZ. Bunu aktivləşdirməzdən əvvəl Home Assistant-ın ehtiyat nüsxəsini yaradın və ehtiyat nüsxə olmadan işlək sistemdə heç vaxt aktivləşdirməyin. Aşağıdakı sınaq alt seçimləri üçün əsas idarəetmə seçimidir; bu əsas seçim deaktiv olduqda, alt seçimlər açıq şəkildə true dəyərinə təyin edilsə belə, icra zamanı nəzərə alınmır. Eyni seçim veb parametrlər interfeysində də \"[%key:server.sections.beta%]\" altında göstərilir — yenidən başlatmada hər iki interfeys digərinin vəziyyətini əks etdirir.",
     "features.enable_yaml_config_editing.label": "YAML konfiqurasiyasının redaktəsini aktivləşdir (beta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "Yazmağa icazə verilən əlavə YAML açarları",
     "advanced.extra_yaml_write_keys.help": "Bu quraşdırmada YAML-first inteqrasiyaları üçün (məsələn, alert2) daxili açarlardan əlavə ha_config_set_yaml tərəfindən yazıla bilən əlavə əsas səviyyəli açarlar. Hər sətirə bir açar daxil edin və ya açarları vergüllə ayırın. Home Assistant-ın öz etibar sərhədini yenidən müəyyən edən açarlar heç vaxt əlavə edilə bilməz və nəzərə alınmır.",
     "advanced.strict_bps_ungated_tools.label": "Hər alət üçün best-practices açarı",
-    "advanced.strict_bps_ungated_tools.help": "Strict rejiminin əhatə etdiyi alətlərdən hansıların təsdiq açarına ehtiyacı var. Parametrlər səhifəsində klientlərin açarsız zəng etməsinə icazə vermək üçün alətdəki işarəni ləğv edin. Tətbiq (add-on) seçimi vergüllə ayrılmış adlar olaraq yalnız çıxarılan alətləri saxlayır (məs. ha_call_service); boş buraxılması hər bir əhatə olunan alətin açara ehtiyacı olduğunu bildirir. ha_call_service və ha_manage_pipeline işləyə və avtomatlaşdırmaları dəyişə bilər, ona görə də onların çıxarılması klientlərə digər alətlərdə açardan yan keçmək yolu verir.",
+    "advanced.strict_bps_ungated_tools.help": "Ciddi rejimin əhatə etdiyi alətlərdən hansıların təsdiq açarına ehtiyacı var. Parametrlər səhifəsində müştərilərin açar olmadan zəng etməsinə icazə vermək üçün alətdəki işarəni ləğv edin. Tətbiq (əlavə) seçimi yalnız vergüllə ayrılmış adlar kimi (məsələn, ha_call_service) çıxarılan alətləri saxlayır; boş o deməkdir ki, əhatə olunan hər bir alətin açara ehtiyacı var. ha_call_service, ha_manage_pipeline və ha_call_assist-in LLM API zəngləri işləyə və avtomatlaşdırmaları dəyişə bilər, ona görə də bu alətləri çıxarmaq müştərilərə digər alətlərdə açardan yan keçmək yolu verir.",
     "advanced.redact_app_option_keys.label": "Gizlədiləcək əlavə adlar",
     "advanced.redact_app_option_keys.help": "Vergüllər və ya yeni sətirlərlə ayrılmış gizlədiləcək adlar. Ad şemanın sirri düz mətn kimi saxladığı tətbiqlər üçün (məsələn, backup_password) şifrə sahəsi kimi gizlədiləcək tətbiq (əlavə) seçimidir, həmçinin istənilən alət cavabının sahəsidir (məsələn, access_token). Yalnız tətbiq seçimləri üçün app:name, bir tətbiq üçün app_slug:name və ya bir obyekt üçün entity_id:name (məsələn, camera.front_door:access_token) yazın: bu, cavab sahəni həmin obyektin öz qeydinin içində saxladıqda tətbiq olunur və onu başqa formada saxlayan cavab onu qoruyub saxlayır. Yalnız sadalanan sahə əvəz olunur: kameranın entity_picture-indəki token kimi başqa sahədəki eyni qiymət həmin sahə də sadalanmasa, oxunaqlı qalır. YAML faylının məzmunu kimi mətn daxilindəki sahə uyğun gəlmir. Mətni istənilən yerdə, o cümlədən loglarda gizlətmək üçün naxış yazın: bəzi mətn, sonra gizlədiləcək hissə üçün *. ://*@ boşluq, qoşa dırnaq və ya faiz kodlaşdırılmamış sleş ehtiva etməsə, URL-də istifadəçi adını və parolu və ya tokeni gizlədir. Siyahı sahəni adlandırdıqda və ya naxış saxladıqda, gizlətmə işarəsini geri göndərən yazılma rədd edilir, beləliklə, gizlədilmiş qiymət heç vaxt real olanın üzərinə yazılmır; qiyməti yazmaq üçün girişi siyahıdan çıxarın və yenidən oxuyun. Seçim qrupunun adlandırılması onda olan hər bir seçimi əhatə edir. Bu siyahı yalnız burada söndürülə bilməyən daxili gizlətmələrə əlavə olunur. Yalnız [%key:features.redact_secrets.label%] aktiv olduqda gizlədir; belə yazmanın rədd edilməsi sahə və ya naxış siyahıya alındıqda tətbiq olunur. Defolt olaraq boşdur.",
     "advanced.sidecar_pin_port.label": "Parametrlər interfeysinin köməkçi proses portu",
@@ -640,7 +640,7 @@
     "History & Statistics": "Tarixçə və statistika",
     "Integrations": "İnteqrasiyalar",
     "Labels & Categories": "Etiketlər və kateqoriyalar",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "Səhnələr",
     "Scripts": "Skriptlər",
     "Search & Discovery": "Axtarış və aşkarlama",
@@ -652,8 +652,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "Cihazları İdarə Et",
-      "description": "Cihazları idarə etmək üçün Home Assistant-ın öz Assist alətlərindən birin zəng edin: yandırın və ya söndürün, açın və ya bağlayın, kilidləyin və ya kiliddən çıxarın, düyməni basın, mövqe təyin edin və ya dayandırın, işıqları, iqlimi, ventilyatorları, nəmləndiriciləri, media pleyerləri, tozsoranları və qazon biçənləri tənzimləyin."
+      "title": "Cihazları İdarə Edin və Köməkçi Alətlərini Çağırın",
+      "description": "Cihazları idarə etmək üçün Home Assistant-ın öz Assist alətlərindən birini çağırın: yandırın və ya söndürün, açın və ya bağlayın, kilidləyin və ya kiliddən çıxarın, düyməni basın, mövqe təyin edin və ya dayandırın, işıqları, iqlimi, fanatları, nəmləndiriciləri, media pleyerləri, tozsoranları və qazon biçənləri tənzimləyin. llm_api ilə Home Assistant-ın və ya inteqrasiyanın köməkçilərə verdiyi istənilən aləti çağırın."
     },
     "ha_call_event": {
       "title": "Hadisəni çağır",
@@ -901,11 +901,11 @@
     },
     "ha_manage_pipeline": {
       "title": "Assist-i İdarə Edin",
-      "description": "Assist-i inteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə idarə edin və Home Assistant-da qeydiyyatdan keçmiş LLM API-lərinin alətlərini çağırın: konveyerlər, söhbət agentləri, nitq mühərrikləri, peyklər, taymer siyahıları və inteqrasiyaların köməkçilərə verdiyi alətlər."
+      "description": "İnteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə Assist-i idarə edin: boru kəmərləri, söhbət agentləri, nitq mühərrikləri, peyklər və taymer siyahıları."
     },
     "ha_manage_radio": {
-      "title": "Radio qurğularını idarə et (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Z-Wave, Zigbee (ZHA), Matter və Thread-i onların inteqrasiyalarının öz WebSocket əmrləri və xidmətləri vasitəsilə idarə edin."
+      "title": "Radioqurğuları İdarə Edin (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "Z-Wave, Zigbee (ZHA), Matter, Thread və LoRaWAN-ı inteqrasiyaların öz WebSocket əmrləri və xidmətləri vasitəsilə idarə edin."
     },
     "ha_manage_security_policy": {
       "title": "Təhlükəsizlik siyasətini idarə et",

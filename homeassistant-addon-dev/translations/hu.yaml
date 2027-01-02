@@ -176,25 +176,27 @@ configuration:
   enable_strict_mandatory_bps:
     name: Szigorú legjobb gyakorlatok mód
     description: 'Szigorú mód: megakadályozza, hogy a kliens használja az eszközt,
-      amíg nem tudja bizonyítani, hogy elolvasta a legjobb gyakorlatokat. Bekapcsolt
+      amíg nem tudja igazolni, hogy elolvasta a legjobb gyakorlatokat. Bekapcsolt
       állapotban az általa lefedett eszközök (automatizálások, szkriptek, jelenetek,
-      segítők, vezérlőpultok, nyers YAML, szolgáltatáshívások és Assist-kezelés, kivéve
-      az alább kivetteket) le vannak tiltva, és egy hibát adnak vissza, amely arra
-      utasítja a klienset, hogy olvassa el a legjobb gyakorlatok készséget a ha_get_skill_guide
-      segítségével, és adja vissza az ott kapott nyugtázási kulcsot. Bekapcsolt állapotban
-      a ha_get_skill_guide eszköz zároltan engedélyezve van – ez a nyugtázási kulcs
-      egyetlen kiadója. A fenti „Legjobb gyakorlatokon alapuló útmutatók csatolása
-      íráskor” opció gyermeke, és inaktív, amíg a szülő ki van kapcsolva. Érvénybe
-      lépéséhez újraindítás szükséges.'
+      segítők, vezérlőpultok, nyers YAML, szolgáltatáshívások, Assist-kezelés és a
+      ha_call_assist LLM API eszközei, kivéve az alább kiveszetteket) blokkolásra
+      kerülnek, és egy olyan hibaüzenetet adnak vissza, amely arra utasítja a klienset,
+      hogy olvassa el a legjobb gyakorlatok útmutatóját a ha_get_skill_guide segítségével,
+      és küldje vissza az ott kapott jóváhagyási kulcsot. Bekapcsolt állapotban a
+      ha_get_skill_guide eszköz zároltan engedélyezve van — ez a jóváhagyási kulcs
+      kizárólagos kiadója. A fenti „Legjobb gyakorlatokon alapuló útmutatók csatolása
+      íráskor” opció alárendeltje, és inaktív, ha a szülő ki van kapcsolva. Az érvénybelépéshez
+      újraindítás szükséges.'
   strict_bps_ungated_tools:
     name: Legjobb gyakorlatok kulcs eszközönként
     description: A szigorú mód által lefedett eszközök közül melyekhez szükséges a
-      nyugtázási kulcs. A beállítások oldalon törölje az eszköz jelölését, hogy a
-      kliensek kulcs nélkül hívhassák meg. Az alkalmazás (bővítmény) opció csak a
-      kivett eszközöket tartalmazza vesszővel elválasztva (pl. ha_call_service); az
-      üres azt jelenti, hogy minden lefedett eszközhöz szükséges a kulcs. A ha_call_service
-      és a ha_manage_pipeline futtathatja és módosíthatja az automatizálásokat, így
-      a kivételükkel a kliensek megkerülhetik a kulcsot a többi eszköznél.
+      jóváhagyási kulcs. A beállítások oldalon törölje egy eszköz jelölését, hogy
+      a kliensek kulcs nélkül hívhassák meg. Az alkalmazás (bővítmény) opció csak
+      a kiveszett eszközöket tartalmazza vesszővel elválasztva (pl. ha_call_service);
+      az üres mező azt jelenti, hogy minden lefedett eszközhöz szükséges a kulcs.
+      A ha_call_service, ha_manage_pipeline és a ha_call_assist LLM API hívásai futtathatók
+      és módosíthatják az automatizálásokat, így ezen eszközök kiveszése lehetőséget
+      ad a klienseknek a kulcs megkerülésére a többi eszköz esetében.
   enable_yaml_config_editing:
     name: YAML-konfiguráció szerkesztésének engedélyezése (béta)
     description: Béta funkció. Lehetővé teszi az AI-asszisztensek számára, hogy felső

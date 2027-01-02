@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "Anexar habilidades de melhores práticas em escritas",
     "features.enable_mandatory_bps.help": "Interruptor mestre para o recurso de entrega de conteúdo de habilidades de ferramentas de escrita (issue #1182). Quando ativado (padrão), as seis ferramentas de escrita de configuração (automações, scripts, cenas, auxiliares, painéis, YAML bruto) anexam os arquivos de referência canônicos de melhores práticas do Home Assistant em `skill_content` em cada escrita bem-sucedida, além de incorporar automaticamente quaisquer seções de referência citadas por avisos de melhores práticas. Cada ferramenta também expõe um parâmetro `MandatoryBPS` por chamada que o agente pode definir como falso em chamadas subsequentes, uma vez que tenha o conteúdo. Quando este interruptor mestre está desativado, NENHUM `skill_content` é enviado, independentemente do parâmetro por chamada ou dos avisos de BP. Recomendado LIGADO como primeira escolha; desative apenas para modelos com janelas de contexto muito pequenas. Desativar isso pode degradar a precisão da escrita. Requer reinício para ter efeito.",
     "features.enable_strict_mandatory_bps.label": "Modo de melhores práticas estritas",
-    "features.enable_strict_mandatory_bps.help": "Modo estrito: impede que o cliente use a ferramenta até que possa provar que leu as melhores práticas. Enquanto ativado, as ferramentas cobertas por ele (automações, scripts, cenas, helpers, dashboards, YAML bruto, chamadas de serviço e gerenciamento do Assist, exceto as desmarcadas abaixo) são bloqueadas e retornam um erro direcionando o cliente a ler a skill de melhores práticas via ha_get_skill_guide e passar de volta a chave de reconhecimento obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide permanece habilitada — ela é a única emissora da chave de reconhecimento. Subordinado à opção \"[%key:features.enable_mandatory_bps.label%]\" acima e inativo enquanto o pai estiver desativado. Requer reinicialização para fazer efeito.",
+    "features.enable_strict_mandatory_bps.help": "Modo restrito: impede que o cliente use a ferramenta até que possa provar que leu as melhores práticas. Enquanto ativado, as ferramentas abrangidas por ele (automações, scripts, cenas, helpers, dashboards, YAML bruto, chamadas de serviço, gerenciamento do Assist e as ferramentas de API de LLM do ha_call_assist, exceto as desmarcadas abaixo) são bloqueadas e retornam um erro direcionando o cliente a ler a skill de melhores práticas via ha_get_skill_guide e a repassar a chave de confirmação obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide permanece habilitada — ela é a única emissora da chave de confirmação. Subordinado à opção \"[%key:features.enable_mandatory_bps.label%]\" acima e inativo enquanto o item pai estiver desligado. Requer reinicialização para fazer efeito.",
     "features.enable_beta_features.label": "Ativar recursos beta (mestre)",
     "features.enable_beta_features.help": "⚠ PERIGO — estas ferramentas podem DANIFICAR PERMANENTEMENTE sua instalação do Home Assistant. Elas escrevem em sua configuração YAML, seu sistema de arquivos, instalam componentes personalizados, executam Python arbitrário em sandbox e editam as docstrings das ferramentas que a IA vê. Não há garantia nem suporte — você as ativa por sua CONTA E RISCO. Faça um backup do Home Assistant antes de ativar isso e nunca ative em produção sem um. Portão mestre para as sub-flags experimentais abaixo; as sub-flags são ignoradas em tempo de execução enquanto este mestre estiver desativado, mesmo quando explicitamente definidas como true. A mesma alternância também é exibida na interface de configurações web em \"[%key:server.sections.beta%]\" — qualquer uma das interfaces reflete a outra no reinício.",
     "features.enable_yaml_config_editing.label": "Ativar edição de configuração YAML (beta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "Chaves extras de escrita YAML",
     "advanced.extra_yaml_write_keys.help": "Chaves de nível superior extras que ha_config_set_yaml pode escrever além das integradas, para integrações YAML-first nesta instalação (ex: alert2). Insira uma chave por linha ou separe as chaves com vírgulas. Chaves que redefinem o limite de confiança do próprio Home Assistant nunca podem ser adicionadas e são ignoradas.",
     "advanced.strict_bps_ungated_tools.label": "Chave de melhores práticas por ferramenta",
-    "advanced.strict_bps_ungated_tools.help": "Quais das ferramentas cobertas pelo modo estrito precisam da chave de reconhecimento. Na página de configurações, desmarque uma ferramenta para permitir que os clientes a chamem sem a chave. A opção do aplicativo (add-on) armazena apenas as ferramentas removidas, como nomes separados por vírgula (ex: ha_call_service); vazio significa que todas as ferramentas cobertas precisam da chave. ha_call_service e ha_manage_pipeline podem executar e alterar automações, portanto, removê-las oferece aos clientes uma forma de contornar a chave nas outras ferramentas.",
+    "advanced.strict_bps_ungated_tools.help": "Quais das ferramentas abrangidas pelo modo restrito precisam da chave de confirmação. Na página de configurações, desmarque uma ferramenta para permitir que os clientes a chamem sem a chave. A opção do aplicativo (add-on) armazena apenas as ferramentas retiradas, como nomes separados por vírgula (ex: ha_call_service); vazio significa que todas as ferramentas abrangidas precisam da chave. ha_call_service, ha_manage_pipeline e as chamadas de API de LLM do ha_call_assist podem executar e alterar automações, portanto, retirar essas ferramentas dá aos clientes uma forma de contornar a chave nas outras ferramentas.",
     "advanced.redact_app_option_keys.label": "Nomes extras para ocultar",
     "advanced.redact_app_option_keys.help": "Nomes a ocultar, separados por vírgulas ou novas linhas. Um nome é uma opção de app (add-on) a ser ocultada como um campo de senha, para apps cujo esquema armazena um segredo como texto simples (por exemplo, backup_password), e também um campo de qualquer resposta de ferramenta (por exemplo, access_token). Escreva app:name apenas para opções de app, app_slug:name para um app, ou entity_id:name (por exemplo, camera.front_door:access_token) para uma entidade: isso se aplica quando uma resposta contém o campo dentro do próprio registro dessa entidade, e uma resposta que o contém em outro formato o mantém. Apenas o campo listado é substituído: o mesmo valor em outro campo, como o token no entity_picture de uma câmera, permanece legível, a menos que esse campo também esteja listado. Um campo dentro de texto, como o conteúdo de um arquivo YAML, não é correspondido. Para ocultar texto em qualquer lugar, incluindo logs, escreva um padrão: algum texto, seguido por um * para a parte a ser ocultada. ://*@ oculta o nome de usuário e a senha ou token em uma URL, a menos que contenham um espaço, uma aspa dupla ou uma barra que não esteja codificada em porcentagem. Enquanto a lista nomear um campo ou contiver um padrão, uma gravação que envie um marcador de ocultação de volta será recusada, de modo que um valor ocultado nunca seja salvo por cima do real; para gravar o valor, remova a entrada da lista e leia-a novamente. Nomear um grupo de opções abrange todas as opções nele contidas. Esta lista apenas adiciona às ocultações internas, que não podem ser desativadas aqui. Oculta apenas enquanto [%key:features.redact_secrets.label%] estiver ativado; a recusa de tal gravação se aplica sempre que um campo ou padrão estiver listado. Vazio por padrão.",
     "advanced.sidecar_pin_port.label": "Porta sidecar da interface de configurações",
@@ -640,7 +640,7 @@
     "History & Statistics": "Histórico e Estatísticas",
     "Integrations": "Integrações",
     "Labels & Categories": "Etiquetas e Categorias",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "Cenas",
     "Scripts": "Scripts",
     "Search & Discovery": "Pesquisa e Descoberta",
@@ -652,8 +652,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "Controlar Dispositivos",
-      "description": "Chame uma das ferramentas de Assist do próprio Home Assistant para controlar dispositivos: ligar ou desligar, abrir ou fechar, trancar ou destrancar, pressionar um botão, definir uma posição ou parar, e ajustar luzes, climatização, ventiladores, umidificadores, reprodutores de mídia, aspiradores e cortadores de grama."
+      "title": "Controlar Dispositivos e Chamar Ferramentas do Assistente",
+      "description": "Chame uma das ferramentas de Assist do próprio Home Assistant para controlar dispositivos: ligar ou desligar, abrir ou fechar, trancar ou destrancar, pressionar um botão, definir uma posição ou parar, e configurar luzes, climatização, ventiladores, umidificadores, reprodutores de mídia, aspiradores e cortadores de grama. Com llm_api, chame qualquer ferramenta que o Home Assistant ou uma integração disponibilize para assistentes."
     },
     "ha_call_event": {
       "title": "Chamar Evento",
@@ -901,11 +901,11 @@
     },
     "ha_manage_pipeline": {
       "title": "Gerenciar o Assist",
-      "description": "Gerenciar o Assist por meio dos comandos e serviços de WebSocket próprios de suas integrações e chamar as ferramentas das APIs de LLM registradas no Home Assistant: pipelines, agentes de conversação, mecanismos de fala, satélites, listas de temporizadores e as ferramentas que as integrações fornecem aos assistentes."
+      "description": "Gerencie o Assist por meio dos comandos de WebSocket e serviços próprios de suas integrações: pipelines, agentes de conversação, motores de fala, satélites e listas de temporizadores."
     },
     "ha_manage_radio": {
-      "title": "Gerenciar Rádios (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "Gerencie Z-Wave, Zigbee (ZHA), Matter e Thread através dos comandos WebSocket e serviços próprios de suas integrações."
+      "title": "Gerenciar Rádios (Z-Wave / Zigbee / Matter / Thread / LoRaWAN)",
+      "description": "Gerencie Z-Wave, Zigbee (ZHA), Matter, Thread e LoRaWAN por meio dos comandos de WebSocket e serviços próprios de suas integrações."
     },
     "ha_manage_security_policy": {
       "title": "Gerenciar Política de Segurança",

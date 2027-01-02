@@ -191,7 +191,7 @@
     "features.enable_mandatory_bps.label": "寫入時附加最佳實踐技能",
     "features.enable_mandatory_bps.help": "寫入工具技能內容傳遞功能的主開關（issue #1182）。啟用時（預設），六個設定寫入工具（自動化、指令碼、場景、輔助程式、儀表板、原始 YAML）會在每次成功寫入時，於 `skill_content` 下方附加標準的 Home Assistant 最佳實踐參考檔案，並自動嵌入最佳實踐警告所引用的任何參考章節。每個工具也公開了每次呼叫皆有的 `MandatoryBPS` 參數，一旦代理程式取得內容，便可在後續呼叫中將其設定為 false。當此主開關關閉時，無論每次呼叫的參數或最佳實踐警告為何，都不會發出任何 skill_content。建議作為首選保持「開啟」；僅對上下文視窗非常小的模型進行停用。關閉此功能可能會降低寫入準確度。需要重新啟動才能生效。",
     "features.enable_strict_mandatory_bps.label": "嚴格最佳實踐模式",
-    "features.enable_strict_mandatory_bps.help": "嚴格模式：防止客戶端在使用工具前無法證明已閱讀最佳實務。啟用時，其涵蓋的工具（自動化、腳本、場景、輔助程式、儀表板、原始 YAML、服務呼叫與 Assist 管理，下方排除者除外）將被封鎖並傳回錯誤，引導客戶端透過 ha_get_skill_guide 閱讀最佳實務技能並傳回其取得的確認金鑰。啟用時，ha_get_skill_guide 工具會被鎖定為啟用狀態——它是確認金鑰的唯一發布者。上方「[%key:features.enable_mandatory_bps.label%]」選項的子選項，當父選項關閉時無效。需要重新啟動才能生效。",
+    "features.enable_strict_mandatory_bps.help": "嚴格模式：防止客戶端使用工具，直到它證明自己已閱讀最佳實踐。啟用時，它所涵蓋的工具（自動化、腳本、場景、輔助程式、儀表板、原始 YAML、服務呼叫、Assist 管理以及 ha_call_assist 的 LLM API 工具，下方排除的除外）將被封鎖並傳回錯誤，引導客戶端透過 ha_get_skill_guide 讀取最佳實踐技能，並傳回從中取得的確認金鑰。啟用時，ha_get_skill_guide 工具會被鎖定為啟用狀態——它是確認金鑰唯一的發布者。上方「[%key:features.enable_mandatory_bps.label%]」選項的子選項，當該父選項關閉時無效。需要重新啟動才能生效。",
     "features.enable_beta_features.label": "啟用測試版功能 (master)",
     "features.enable_beta_features.help": "⚠ 危險 —— 這些工具可能會永久損壞您的 Home Assistant 安裝。它們會寫入您的 YAML 設定、檔案系統、安裝自訂元件、執行任意沙盒 Python，以及編輯 AI 看到的工具說明字串。沒有保固且不保證支援 —— 您需自行承擔啟用的風險。啟用前請先建立 Home Assistant 備份，且在沒有備份的情況下切勿在生產環境中啟用。下方實驗性子旗標的主開關；當此主開關關閉時，子旗標在執行階段將被忽略，即使明確設定為 true 也是如此。相同的切換開關也顯示在網頁設定 UI 的「[%key:server.sections.beta%]」下方 —— 重新啟動後，任一介面都會反映另一個介面的狀態。",
     "features.enable_yaml_config_editing.label": "啟用 YAML 設定編輯 (beta)",
@@ -574,7 +574,7 @@
     "advanced.extra_yaml_write_keys.label": "額外的 YAML 寫入金鑰",
     "advanced.extra_yaml_write_keys.help": "此安裝中適用於 YAML 優先整合（例如 alert2）的額外頂層鍵，ha_config_set_yaml 除了內建鍵之外亦可寫入這些鍵。每行輸入一個鍵，或以逗號分隔多個鍵。重新定義 Home Assistant 自身信任邊界的鍵永遠無法新增，並會遭到忽略。",
     "advanced.strict_bps_ungated_tools.label": "每個工具的最佳實務金鑰",
-    "advanced.strict_bps_ungated_tools.help": "嚴格模式涵蓋的哪些工具需要確認金鑰。在設定頁面上，取消勾選某個工具即可讓客戶端在沒有金鑰的情況下呼叫它。應用程式（附加元件）選項僅保留被排除的工具，以逗號分隔名稱（例如 ha_call_service）；留空表示每個涵蓋的工具都需要金鑰。ha_call_service 和 ha_manage_pipeline 可以執行並變更自動化，因此將其排除可讓客戶端繞過其他工具的金鑰。",
+    "advanced.strict_bps_ungated_tools.help": "嚴格模式涵蓋的哪些工具需要確認金鑰。在設定頁面上，取消勾選某個工具可讓客戶端在沒有金鑰的情況下呼叫它。應用程式（附加元件）選項僅保留被排除的工具，以逗號分隔的名稱表示（例如 ha_call_service）；留空表示每個涵蓋的工具都需要金鑰。ha_call_service、ha_manage_pipeline 和 ha_call_assist 的 LLM API 呼叫可以執行並變更自動化，因此排除這些工具可讓客戶端繞過其他工具的金鑰。",
     "advanced.redact_app_option_keys.label": "要遮蔽的額外名稱",
     "advanced.redact_app_option_keys.help": "要修訂隱藏的名稱，以逗號或新行分隔。名稱是指要像密碼欄位一樣修訂的 app (add-on) 選項（針對其綱要將機密儲存為純文字的 app，例如 backup_password），以及任何工具回應的欄位（例如 access_token）。針對 app 選項請寫成 app:name，針對單一 app 請寫成 app_slug:name，或針對單一實體寫成 entity_id:name（例如 camera.front_door:access_token）：這適用於回應將欄位保留在該實體自身記錄中的情況，而以其他形狀保留它的回應則維持不變。僅會替換列出的欄位：其他欄位中的相同數值（例如相機 entity_picture 中的權杖）仍然可讀，除非該欄位也被列出。文字內部的欄位（例如 YAML 檔案的內容）不會被匹配。若要隱藏任何地方的文字（包含記錄），請編寫模式：某些文字，然後用 * 表示要隱藏的部分。://*@ 會隱藏 URL 中的使用者名稱和密碼或權杖，除非它們包含空格、雙引號或未進行百分比編碼的斜線。當清單命名欄位或包含模式時，會拒絕發送修訂標記的回傳寫入，因此修訂後的數值絕不會覆蓋真實數值；若要寫入數值，請將該項目從清單中移除並重新讀取。命名選項群組涵蓋其中的每個選項。此清單僅會新增至內建的修訂項目中，這些內建項目無法在此處關閉。僅在 [%key:features.redact_secrets.label%] 開啟時進行修訂；每當列出欄位或模式時，就會拒絕此類寫入。預設為空白。",
     "advanced.sidecar_pin_port.label": "設定 UI sidecar 連接埠",
@@ -621,8 +621,8 @@
   },
   "tools": {
     "ha_call_assist": {
-      "title": "控制裝置",
-      "description": "呼叫 Home Assistant 自身的 Assist 工具來控制裝置：開啟或關閉、開啟或關閉（窗簾等）、鎖定或解鎖、按下按鈕、設定位置或停止，以及設定燈光、空調、風扇、加濕器、媒體播放器、吸塵器和除草機。"
+      "title": "控制裝置與呼叫助理工具",
+      "description": "呼叫 Home Assistant 自身的其中一項 Assist 工具來控制裝置：開或關、開啓或關閉、上鎖或解鎖、按下按鈕、設定位置或停止，以及設定燈光、空調、風扇、加濕器、媒體播放器、吸塵器與除草機。透過 llm_api，呼叫 Home Assistant 或整合功能提供給助理的任何工具。"
     },
     "ha_call_event": {
       "title": "呼叫事件",
@@ -870,11 +870,11 @@
     },
     "ha_manage_pipeline": {
       "title": "管理 Assist",
-      "description": "透過其整合本身的 WebSocket 指令與服務來管理 Assist，並呼叫 Home Assistant 中註冊的 LLM API 工具：管道、對話代理程式、語音引擎、衛星、計時器清單，以及整合賦予助理的工具。"
+      "description": "透過整合功能自身的 WebSocket 指令與服務來管理 Assist：管線、對話代理人、語音引擎、衛星裝置與計時器清單。"
     },
     "ha_manage_radio": {
-      "title": "管理無線電通訊晶片 (Z-Wave / Zigbee / Matter / Thread)",
-      "description": "透過 Z-Wave、Zigbee (ZHA)、Matter 與 Thread 其整合本身的 WebSocket 指令與服務來管理它們。"
+      "title": "管理無線電（Z-Wave / Zigbee / Matter / Thread / LoRaWAN）",
+      "description": "透過整合功能自身的 WebSocket 指令與服務來管理 Z-Wave、Zigbee (ZHA)、Matter、Thread 與 LoRaWAN。"
     },
     "ha_manage_security_policy": {
       "title": "管理安全性政策",
@@ -982,7 +982,7 @@
     "History & Statistics": "歷史與統計資料",
     "Integrations": "整合",
     "Labels & Categories": "標籤與類別",
-    "Matter": "Matter",
+    "LoRaWAN": "LoRaWAN",
     "Scenes": "情境",
     "Scripts": "腳本",
     "Search & Discovery": "搜尋與探索",

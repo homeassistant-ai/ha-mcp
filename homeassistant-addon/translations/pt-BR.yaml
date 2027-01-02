@@ -162,26 +162,26 @@ configuration:
       para ter efeito.'
   enable_strict_mandatory_bps:
     name: Modo de melhores práticas estritas
-    description: 'Modo estrito: impede que o cliente use a ferramenta até que possa
-      provar que leu as melhores práticas. Enquanto ativado, as ferramentas cobertas
+    description: 'Modo restrito: impede que o cliente use a ferramenta até que possa
+      provar que leu as melhores práticas. Enquanto ativado, as ferramentas abrangidas
       por ele (automações, scripts, cenas, helpers, dashboards, YAML bruto, chamadas
-      de serviço e gerenciamento do Assist, exceto as desmarcadas abaixo) são bloqueadas
-      e retornam um erro direcionando o cliente a ler a skill de melhores práticas
-      via ha_get_skill_guide e passar de volta a chave de reconhecimento obtida lá.
-      Enquanto ativado, a ferramenta ha_get_skill_guide permanece habilitada — ela
-      é a única emissora da chave de reconhecimento. Subordinado à opção "Anexar habilidades
-      de melhores práticas em escritas" acima e inativo enquanto o pai estiver desativado.
-      Requer reinicialização para fazer efeito.'
+      de serviço, gerenciamento do Assist e as ferramentas de API de LLM do ha_call_assist,
+      exceto as desmarcadas abaixo) são bloqueadas e retornam um erro direcionando
+      o cliente a ler a skill de melhores práticas via ha_get_skill_guide e a repassar
+      a chave de confirmação obtida lá. Enquanto ativado, a ferramenta ha_get_skill_guide
+      permanece habilitada — ela é a única emissora da chave de confirmação. Subordinado
+      à opção "Anexar habilidades de melhores práticas em escritas" acima e inativo
+      enquanto o item pai estiver desligado. Requer reinicialização para fazer efeito.'
   strict_bps_ungated_tools:
     name: Chave de melhores práticas por ferramenta
-    description: 'Quais das ferramentas cobertas pelo modo estrito precisam da chave
-      de reconhecimento. Na página de configurações, desmarque uma ferramenta para
+    description: 'Quais das ferramentas abrangidas pelo modo restrito precisam da
+      chave de confirmação. Na página de configurações, desmarque uma ferramenta para
       permitir que os clientes a chamem sem a chave. A opção do aplicativo (add-on)
-      armazena apenas as ferramentas removidas, como nomes separados por vírgula (ex:
-      ha_call_service); vazio significa que todas as ferramentas cobertas precisam
-      da chave. ha_call_service e ha_manage_pipeline podem executar e alterar automações,
-      portanto, removê-las oferece aos clientes uma forma de contornar a chave nas
-      outras ferramentas.'
+      armazena apenas as ferramentas retiradas, como nomes separados por vírgula (ex:
+      ha_call_service); vazio significa que todas as ferramentas abrangidas precisam
+      da chave. ha_call_service, ha_manage_pipeline e as chamadas de API de LLM do
+      ha_call_assist podem executar e alterar automações, portanto, retirar essas
+      ferramentas dá aos clientes uma forma de contornar a chave nas outras ferramentas.'
   enable_auto_backup:
     name: Auto-backup de edições
     description: Salva um snapshot de uma entidade antes que cada chamada de ferramenta
