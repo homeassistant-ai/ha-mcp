@@ -49,7 +49,12 @@ def storage_fields(
     top_level: dict[str, Any] = {"name": name, "icon": icon}
     for key, given in top_level.items():
         top_level[key] = _merge_top_level_field(helper_type, key, given, fields)
-    return top_level["name"], clear_or_keep(top_level["icon"], "icon"), fields
+    final_icon = (
+        clear_or_keep(top_level["icon"], "icon")
+        if top_level["icon"] is None or isinstance(top_level["icon"], str)
+        else top_level["icon"]
+    )
+    return top_level["name"], final_icon, fields
 
 
 def _merge_top_level_field(
@@ -62,7 +67,10 @@ def _merge_top_level_field(
         return given
     in_config = fields.pop(key)
     if key == "icon":
-        in_config = "" if in_config is None else clear_or_keep(in_config, "icon")
+        if in_config is None:
+            in_config = ""
+        elif isinstance(in_config, str):
+            in_config = clear_or_keep(in_config, "icon")
         given = clear_or_keep(given, "icon")
     if given is not None and given != in_config:
         _reject(
@@ -99,8 +107,9 @@ def merged_update(
     """The stored item plus the changes: Core's update writes the whole item.
 
     A field set to null is removed from it, as the helper's dialog drops a
-    box that is emptied. A cleared icon ('') is left out, since Core rejects
-    an empty icon. A tag's
+    box that is emptied (except ``tag`` and ``person``, which merge into the
+    stored item and receive explicit null values directly). A cleared icon
+    ('') is left out, since Core rejects an empty icon. A tag's
     name lives in the entity registry, and Core's tag update writes the name
     it is sent there: the listed one is not echoed, or a tag that was never
     named would get its default "Tag <id>" pinned as a registry override.
@@ -116,7 +125,7 @@ def merged_update(
         else:
             body.pop("icon", None)
     for key, value in fields.items():
-        if value is None:
+        if value is None and helper_type not in ("tag", "person"):
             body.pop(key, None)
         else:
             body[key] = value

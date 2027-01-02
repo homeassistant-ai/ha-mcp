@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -27,6 +28,8 @@ from ha_mcp.tools.config_helpers.core_payload import (
 )
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
+from .._helper_tool_core import create_item, fresh_name, set_up, stored_item
+from .._helper_tool_core import tools as tools
 from .._tool_errors import error_of
 
 
@@ -75,18 +78,9 @@ def test_config_reaches_core_as_written_with_name_and_icon_lifted() -> None:
 
 
 def test_config_null_icon_clears_icon_and_checks_contradictions() -> None:
-    """Setting ``icon`` to null in ``config`` clears it like ``icon=""`` and
+    """Setting ``icon`` to null in ``config`` normalizes like ``icon=""`` and
     rejects conflicting top-level parameters instead of silently ignoring null."""
-    name, icon, fields = storage_fields("input_boolean", {"icon": None}, None, None)
-    assert (name, icon, fields) == (None, "", {})
-    body = merged_update(
-        "input_boolean",
-        {"id": "b", "name": "B", "icon": "mdi:star"},
-        name,
-        icon,
-        fields,
-    )
-    assert body == {"name": "B"}
+    assert storage_fields("input_boolean", {"icon": None}, None, None) == (None, "", {})
 
     # Agreeing clear forms (icon="" with config={"icon": None}) succeed.
     assert storage_fields("input_boolean", {"icon": None}, None, "") == (None, "", {})
@@ -94,6 +88,12 @@ def test_config_null_icon_clears_icon_and_checks_contradictions() -> None:
     with pytest.raises(ToolError) as exc_info:
         storage_fields("input_boolean", {"icon": None}, None, "mdi:star")
     assert "different values" in error_of(exc_info)["message"]
+
+    # Non-string config icon still hits structured contradiction rejection, not AttributeError.
+    with pytest.raises(ToolError) as exc_info:
+        storage_fields("input_boolean", {"icon": 7}, None, "mdi:star")
+    assert "different values" in error_of(exc_info)["message"]
+    assert storage_fields("input_boolean", {"icon": 7}, None, None) == (None, 7, {})
 
     with pytest.raises(ToolError) as exc_info:
         storage_fields("input_boolean", {"name": None}, "Lamp", None)
@@ -104,6 +104,96 @@ def test_config_null_icon_clears_icon_and_checks_contradictions() -> None:
         None,
         {"name": None},
     )
+
+
+async def test_config_null_icon_clears_stored_icon_in_core(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    entity_registry: er.EntityRegistry,
+    tools: HelperConfigTools,
+) -> None:
+    """Updating an input_boolean with config={'icon': None} clears Core's stored icon."""
+    await set_up(hass, "input_boolean")
+    item_id = await create_item(core_client, "input_boolean", {"icon": "mdi:star"})
+    entity_id = entity_registry.async_get_entity_id(
+        "input_boolean", "input_boolean", item_id
+    )
+    assert entity_id is not None
+    assert (await stored_item(core_client, "input_boolean", item_id))[
+        "icon"
+    ] == "mdi:star"
+
+    await tools.ha_config_set_helper(
+        helper_type="input_boolean",
+        helper_id=entity_id,
+        config={"icon": None},
+        wait=False,
+    )
+
+    stored = await stored_item(core_client, "input_boolean", item_id)
+    assert "icon" not in stored
+    entry = entity_registry.async_get(entity_id)
+    assert entry is not None
+    assert entry.icon is None
+
+
+async def test_tag_and_person_forward_explicit_nulls_to_core(
+    hass: HomeAssistant,
+    core_client: HomeAssistantClient,
+    tools: HelperConfigTools,
+) -> None:
+    """Core merges tag/person updates, so explicit None must be sent rather than dropped."""
+    await set_up(hass, "tag")
+    await set_up(hass, "person")
+
+    tag = await core_client.run_ws_command(
+        {
+            "type": "tag/create",
+            "tag_id": "",
+            "name": fresh_name(),
+            "description": "door",
+        }
+    )
+    tag_id = str(tag["id"])
+
+    person = await core_client.run_ws_command(
+        {"type": "person/create", "name": fresh_name(), "picture": "/local/avatar.png"}
+    )
+    person_id = str(person["id"])
+
+    with pytest.raises(ToolError):
+        await tools.ha_config_set_helper(
+            helper_type="tag",
+            helper_id=tag_id,
+            config={"name": None},
+            wait=False,
+        )
+    with pytest.raises(ToolError):
+        await tools.ha_config_set_helper(
+            helper_type="tag",
+            helper_id=tag_id,
+            config={"description": None},
+            wait=False,
+        )
+    with pytest.raises(ToolError):
+        await tools.ha_config_set_helper(
+            helper_type="person",
+            helper_id=person_id,
+            config={"name": None},
+            wait=False,
+        )
+
+    await tools.ha_config_set_helper(
+        helper_type="person",
+        helper_id=person_id,
+        config={"picture": None},
+        wait=False,
+    )
+    listed_people = await core_client.run_ws_command({"type": "person/list"})
+    updated_person = next(
+        item for item in listed_people["storage"] if item["id"] == person_id
+    )
+    assert updated_person.get("picture") is None
 
 
 def test_a_list_is_not_a_storage_helpers_config() -> None:
