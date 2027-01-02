@@ -96,7 +96,7 @@ For an accepted inline finding, implement the fix, reply with evidence, resolve 
 Testing behavior belongs in this root because it applies to every code change:
 
 - Complete applicable live testing before merge per the [live-review procedure](docs/agents/github-workflow.md#live-testing-in-pr-reviews); static review and CI cannot replace it.
-- Only current stable HA is officially supported; the next beta may be, with a fallback to stable. While a beta is out, test every change on it and on stable. Releases down to the `hacs.json` minimum run but get no new fallbacks or tests; test an older release only for an update path. A configuration HA cannot load is unsupported: report HA's error; no workarounds.
+- Only current stable HA is officially supported; the next beta may be, with a fallback to stable unless `hacs.json` needs it. Test changes on both, or on the needed beta. Releases down to the `hacs.json` minimum run but get no new fallbacks or tests; test an older release only for an update path. A configuration HA cannot load is unsupported: report HA's error; no workarounds.
 - Bug fixes need a failing regression test first, then the minimal fix, unless it would restate a freely chosen configuration value ([rule 4](tests/AGENTS.md)).
 - New MCP tools, and existing tools without tests, need [E2E coverage](tests/AGENTS.md#what-an-e2e-test-is), also for a tool outside this pull request. Core changes in `client/`, `server.py`, or `errors.py` need focused coverage.
 - Refactors with strong existing coverage, documentation-only changes, minor parameters on well-tested tools, and utilities whose behaviour an existing test already asserts may not need a new test; assess live testing separately.

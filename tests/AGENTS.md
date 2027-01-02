@@ -224,8 +224,9 @@ needs an empty `__init__.py`; a path built from `__file__` needs one more
 ## Unit Tests Run on Real Home Assistant Core
 
 `tests/src/unit/` and `tests/addon/` import Core from the dev group
-(`homeassistant`, pinned with `pytest-homeassistant` to the e2e image's Core)
-and run under Core's own test plugin, which their `conftest.py` loads; its
+(`homeassistant`, pinned with `pytest-homeassistant` to the e2e image's Core; a
+[newer minimum](../docs/agents/custom-component.md#a-minimum-ahead-of-the-pinned-core)
+takes the pin's place in both) and run under Core's own test plugin, which their `conftest.py` loads; its
 entry point is blocked in `pyproject.toml`, so E2E sessions never load it.
 Test code that drives Core lives in one of these two trees, the only ones the
 checks below scan. A new directory under `tests/` goes inside a tree CI runs in

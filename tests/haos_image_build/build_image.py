@@ -109,8 +109,8 @@ SSH_HOST_PORT = int(os.environ.get("HAOS_BUILD_SSH_PORT", "12222"))
 # Arch under /usr/share/edk2-ovmf).
 OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 
-# Stable uses the tracked Supervisor minimum and exact Core pin. Supervisor
-# may self-update past that minimum; beta lanes supply their channel's values.
+# Stable uses the tracked Supervisor minimum and the Core core_version.py picks.
+# Supervisor may self-update past its minimum; beta lanes supply their channel's.
 SUPERVISOR_CHANNEL = os.environ.get("HAOS_BUILD_SUPERVISOR_CHANNEL", "stable")
 SUPERVISOR_MIN_VERSION = os.environ.get(
     "HAOS_BUILD_SUPERVISOR_MIN_VERSION", STABLE_SUPERVISOR_VERSION

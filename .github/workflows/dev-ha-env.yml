@@ -37,7 +37,7 @@ on:
         type: boolean
         default: true
       ha_image:
-        description: "docker only: HA container image (empty = current stable; accepts version or beta tags)"
+        description: "docker only: HA container image (empty = current stable, or the branch's minimum while that is newer; accepts version or beta tags)"
         default: ""
       minutes:
         description: How long to keep the instance up (max 330)
@@ -143,7 +143,7 @@ jobs:
             | grep -v '\.md$' | sha256sum | cut -d' ' -f1 | head -c16)
           echo "cache-key=haos-image-$hash" >> "$GITHUB_OUTPUT"
           tree() { git ls-tree -r HEAD "$@" | grep -v '\.md$' | sha256sum | cut -d' ' -f1 | head -c16; }
-          base=$(tree tests/haos_image_build tests/initial_test_state homeassistant-addon-webhook-proxy)
+          base=$(tree tests/haos_image_build tests/initial_test_state homeassistant-addon-webhook-proxy hacs.json)
           component=$(tree custom_components/ha_mcp_tools)
           echo "base-prefix=haos-image-devenv-$base-" >> "$GITHUB_OUTPUT"
           echo "devenv-key=haos-image-devenv-$base-$component" >> "$GITHUB_OUTPUT"
@@ -251,7 +251,14 @@ jobs:
             esac
           else
             # Dev sessions follow stable independently of the E2E fixture pin.
-            export HA_TEST_IMAGE="${HA_IMAGE:-ghcr.io/home-assistant/home-assistant:stable}"
+            # A branch that needs a newer beta gets its minimum (core_to_test;
+            # branches from before it have none).
+            if [ -z "$HA_IMAGE" ]; then
+              stable=$(curl -fsSL https://version.home-assistant.io/stable.json | jq -er .homeassistant.default)
+              HA_IMAGE="ghcr.io/home-assistant/home-assistant:$(python3 -c \
+                'import runpy, sys; print(runpy.run_path("src/tests/test_constants.py").get("core_to_test", str)(sys.argv[1]))' "$stable")"
+            fi
+            export HA_TEST_IMAGE="$HA_IMAGE"
             if [ "$SERVER" = embedded ]; then export E2E_BACKEND=embedded; fi
           fi
           # Anyone can read a public fork's logs and artifacts, and anyone with a

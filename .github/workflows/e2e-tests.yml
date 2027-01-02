@@ -63,6 +63,10 @@ jobs:
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
+
     - name: Cache HA Docker image
       id: cache-ha-image
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -147,6 +151,10 @@ jobs:
       run: |
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
+
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -241,6 +249,10 @@ jobs:
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
+
     - name: Cache HA Docker image
       id: cache-ha-image
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -326,6 +338,10 @@ jobs:
       run: |
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
+
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
 
     - name: Cache HA Docker image
       id: cache-ha-image
@@ -421,6 +437,10 @@ jobs:
       run: |
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
+
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
 
     - name: Cache HA Docker image
       id: cache-ha-image

@@ -105,9 +105,15 @@ jobs:
 
           CONFIG_PATH="${{ inputs.config_path }}"
           yq -i ".version = \"$VERSION\"" "$CONFIG_PATH"
-          # Supervisor reads the minimum from master, for the version installed
-          # from there: the stable app takes a raised one with its release.
-          MINIMUM=$(jq -er .homeassistant hacs.json)
+          # The stable app's minimum is its release's own: master can need a
+          # newer Core by now. Dev versions have no tag and are master.
+          SOURCE=HEAD
+          if [[ "$VERSION" != *dev* ]]; then
+            SOURCE="v$VERSION"
+            git fetch -q --depth=1 origin "refs/tags/$SOURCE:refs/tags/$SOURCE"
+          fi
+          MINIMUM=$(git show "$SOURCE:hacs.json" | jq -er .homeassistant)
+          echo "Minimum Home Assistant version at $SOURCE: $MINIMUM"
           yq -i ".homeassistant = \"$MINIMUM\"" "$CONFIG_PATH"
 
           git config user.name "github-actions[bot]"

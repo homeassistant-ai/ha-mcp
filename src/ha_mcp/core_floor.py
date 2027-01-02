@@ -26,7 +26,7 @@ def core_floor_warning(version: Any) -> str | None:
             return None
     except InvalidVersion:
         return None
-    # A beta minimum only lets the betas in: most users update to the release.
+    # Names the release, not the beta: most users never install a beta.
     release = minimum.base_version
     return (
         f"Home Assistant {version} is older than {release}, the oldest this "

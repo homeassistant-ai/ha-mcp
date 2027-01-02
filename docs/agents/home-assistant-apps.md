@@ -15,10 +15,11 @@ flavors are independent:
 Each has its own `config.yaml`. Stable's version must match the released
 package version sourced from `pyproject.toml`.
 
-Release automation synchronizes only the version and changelog into the stable
-flavor: the `update-addon-config` job owns the version, and
-`semver-release.yml`'s `Write app changelog from root changelog` step owns the
-changelog. It does not synchronize functional configuration. When a non-beta
+Release automation synchronizes only the version, the
+[minimum Home Assistant version](custom-component.md#a-minimum-ahead-of-the-pinned-core)
+and the changelog into the stable flavor: the `update-addon-config` job owns the
+version and the minimum, and `semver-release.yml`'s
+`Write app changelog from root changelog` step owns the changelog. It does not synchronize functional configuration. When a non-beta
 capability should exist in both flavors, edit both `config.yaml` files in the
 same pull request. This includes `ingress`, `ports` and `host_network`.
 Issue #2083 is the precedent: assuming the release pipeline would mirror

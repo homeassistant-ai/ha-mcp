@@ -291,6 +291,34 @@
       "groupName": "uv"
     },
     {
+      "description": "uv.lock holds the dev group's uv_build pin, so the update re-locks; uv lock --check fails without it",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "astral-sh/uv"
+      ],
+      "matchFileNames": [
+        "pyproject.toml"
+      ],
+      "constraints": {
+        "python": ">=3.14.2,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv lock"
+        ],
+        "fileFilters": [
+          "uv.lock"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {},
+          "uv": {}
+        }
+      }
+    },
+    {
       "description": "Hourly scans open stable Core, Supervisor, and HAOS updates immediately; beta lanes independently resolve the beta channel at run time.",
       "matchDepNames": [
         "ghcr.io/home-assistant/home-assistant",

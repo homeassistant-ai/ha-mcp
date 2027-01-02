@@ -259,7 +259,7 @@ async def test_a_delete_with_a_hash_deletes_only_that_version(
         assert await item.stored_name() is None
     else:
         body = await _refused(call)
-        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
+        assert "Read it again" in body["error"]["message"]
         assert await item.stored_name() == "Theirs"
 
 

@@ -9,6 +9,8 @@ The dev channel gives early access to features, bug fixes, and improvements as s
 
 **Important:** Dev releases (`.devN`) may contain bugs. For production, use stable releases.
 
+**Home Assistant version:** while a Home Assistant beta is out, the dev channel can need that beta. The Marketplace and the app store then name the version they need instead of installing.
+
 ## Release Schedule
 
 | Channel | When Updated | Package/Tag |

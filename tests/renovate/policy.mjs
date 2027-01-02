@@ -72,6 +72,19 @@ try {
     assert.equal(checkMinimumReleaseAge(config, age(1)).isPending, true,
       'Automerge must not bypass ordinary age gates');
   }
+  // uv.lock records the dev group's uv_build: bumped alone, `uv lock --check`
+  // fails and the update waits for a hand.
+  for (const [packageFile, commands] of [
+    ['pyproject.toml', ['uv lock']],
+    ['.github/workflows/pr.yml', []],
+  ]) {
+    const config = await applyPackageRules({
+      ...getConfig(), ...repository, depName: 'astral-sh/uv', packageName: 'astral-sh/uv',
+      datasource: 'github-releases', manager: 'custom.regex', packageFile,
+    });
+    assert.equal(config.groupName, 'uv');
+    assert.deepEqual(config.postUpgradeTasks.commands, commands, `${packageFile}: re-lock`);
+  }
   // Core raises the schema its Z-Wave client asks for: the mock must follow.
   assert.ok(repository.enabledManagers.includes('npm'));
   for (const [folder, enabled] of [['tests/zwave_mock', true], ['tests/js', false]]) {

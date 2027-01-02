@@ -16,7 +16,7 @@ Thank you for your interest in contributing!
 
 GitHub waits for a maintainer to approve CI runs on your first pull request. Get CI green on your fork first, so a run that fails does not take a maintainer's time:
 
-1. Install the commit hooks once: `uv run lefthook install`. After that, every commit runs lint, the type checks and the unit tests on your machine.
+1. Install the commit hooks once: `uv run lefthook install`. After that, every commit runs lint, the type checks and the unit tests on your machine. When they say that the installed Core is too old, [install the one they need](docs/agents/development.md#test-commands).
 2. Turn on Actions in your fork: open its **Actions** tab and enable workflows.
 3. Run the PR workflow on your branch: `gh workflow run pr.yml --repo <you>/ha-mcp --ref <branch>`, or **Actions > PR Validation Pipeline > Run workflow**. Do this again after every push.
 

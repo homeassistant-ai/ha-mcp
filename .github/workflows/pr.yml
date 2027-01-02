@@ -552,7 +552,9 @@ jobs:
     # the unit tests run more of Home Assistant Core's own integrations.
     # 12 → 15 for #3509: pytest alone takes up to 9 min, and one `uv sync`
     # took 3 min instead of 40 s, which cancelled a shard that had passed.
-    timeout-minutes: 15
+    # 15 → 20 for #3615: pytest took 12 min on a slow runner, which cancelled
+    # another one.
+    timeout-minutes: 20
 
     steps:
     - name: Restore apt download cache
@@ -692,10 +694,10 @@ jobs:
   # The unit suite, on two runners, and the app (add-on) suite, on the first
   # of them, against the current beta Core, the same beta e2e-beta-tests.yml
   # resolves. Not a required check, so a beta Core change reports here without
-  # blocking a merge. While beta equals the dev group's Core pin, which Unit
-  # Tests just ran, every step after the resolver is skipped (a manual
-  # dispatch always runs); unlike the beta Docker job below, a stable release
-  # ahead of that pin still runs here.
+  # blocking a merge. While beta equals the Core that Unit Tests just ran (the
+  # pin, or a newer hacs.json minimum), every step after the resolver is skipped
+  # (a manual dispatch always runs); unlike the beta Docker job below, a stable
+  # release ahead of that Core still runs here.
   unit-tests-beta:
     name: Unit Tests (beta Core, ${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -734,7 +736,7 @@ jobs:
       id: beta
       run: |
         python3 - <<'PY'
-        import json, os, re, tomllib, urllib.request
+        import json, os, re, runpy, urllib.request
 
         # The endpoint refuses urllib's default User-Agent with a 403.
         request = urllib.request.Request(
@@ -746,19 +748,10 @@ jobs:
         if not re.fullmatch(r"\d{4}\.\d{1,2}\.\d+([.]dev\d+|b\d+)?", beta):
             print(f"::error::Unexpected beta Core version: {beta}")
             raise SystemExit(1)
-        with open("pyproject.toml", "rb") as project:
-            dev = tomllib.load(project)["dependency-groups"]["dev"]
-        pins = [
-            entry.split("==", 1)[1]
-            for entry in dev
-            if isinstance(entry, str) and entry.startswith("homeassistant==")
-        ]
-        if len(pins) != 1:
-            print(f"::error::Expected one homeassistant== pin in the dev group, found {pins}")
-            raise SystemExit(1)
-        superfluous = beta == pins[0]
+        tested = runpy.run_path("tests/test_constants.py")["TEST_CORE_VERSION"]
+        superfluous = beta == tested
         if superfluous:
-            print(f"::notice::Beta Core {beta} equals the stable pin; skipping the beta unit tests")
+            print(f"::notice::Unit Tests already run on beta Core {beta}; skipping the beta unit tests")
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             out.write(f"version={beta}\nsuperfluous={str(superfluous).lower()}\n")
         PY
@@ -886,6 +879,10 @@ jobs:
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
+
     - name: Cache HA Docker image
       id: cache-ha-image
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -991,6 +988,10 @@ jobs:
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
 
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
+
     - name: Cache HA Docker image
       id: cache-ha-image
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -1095,6 +1096,10 @@ jobs:
       run: |
         uv sync --all-extras --dev
         uv run --no-sync python scripts/bundle_component.py --check --archives build
+
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
 
     - name: Cache HA Docker image
       id: cache-ha-image

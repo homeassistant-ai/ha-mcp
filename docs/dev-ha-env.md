@@ -33,8 +33,8 @@ new URL; start a new run.
 `no_component=true` removes the component's File & YAML Tools entry, like the
 no-tools E2E lanes. `strict_bps` (default on, as agents meet it) sets strict
 best-practices mode for the standalone and embedded servers. `ha_image`
-overrides the Docker image (default: `ghcr.io/home-assistant/home-assistant:stable`).
-Pass an explicit version tag to test an older Core release, or `:beta` to test
+overrides the Docker image (default: the current stable release, or the branch's
+`hacs.json` minimum while that is a newer beta). Pass an explicit version tag to test an older Core release, or `:beta` to test
 the current beta. This dev default is independent of the branch's E2E pin. `minutes`
 defaults to and is capped at 330. On HAOS, `cpu_max` caps the VM's CPU once Home
 Assistant is up (cgroup `cpu.max`, e.g. `25000 100000` for a quarter of a host

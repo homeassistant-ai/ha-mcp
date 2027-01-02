@@ -80,10 +80,13 @@ test that uses the bundled server from an older build fails at teardown and
 names the command (`tests/stale_bundle_guard.py`).
 
 While the `hacs.json` minimum is a beta newer than the pinned Core, the unit
-tests and mypy need that beta. After `uv sync`, run
-`uv run --no-sync python scripts/install_test_core.py`, then use
-`uv run --no-sync` for both, as CI does; a plain `uv run` puts the pinned Core
-back.
+tests, mypy and the commit hooks that run them need that beta. Install it after
+`uv sync` and keep `uv run`, which would put the pinned Core back, from syncing:
+
+```bash
+uv run --no-sync python scripts/install_test_core.py
+export UV_NO_SYNC=1  # In the shell you test and commit from.
+```
 
 Locally, `-n2` limits the number of simultaneous Home Assistant containers;
 more workers usually add memory pressure without proportional speed. CI uses
