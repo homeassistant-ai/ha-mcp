@@ -2721,6 +2721,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             Field(
                 description="Proxy mode only. HTTP: skip this many items in a JSON array response.",
                 default=0,
+                ge=0,
             ),
         ] = 0,
         limit: Annotated[
@@ -2728,6 +2729,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             Field(
                 description="Proxy mode only. HTTP: return at most this many items from a JSON array response.",
                 default=None,
+                ge=0,
             ),
         ] = None,
         websocket: Annotated[
@@ -2747,9 +2749,8 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             bool,
             Field(
                 description="Proxy mode only. WebSocket: True waits for the server to close a "
-                "run-to-completion stream. False returns after the first response "
-                "batch; use for one-shot command/response or bounded capture on a "
-                "channel that stays open.",
+                "run-to-completion stream. False returns after the first response batch; use for "
+                "one-shot command/response or bounded capture on a channel that stays open.",
                 default=True,
             ),
         ] = True,
@@ -2757,8 +2758,7 @@ def register_addon_tools(mcp: Any, client: HomeAssistantClient, **kwargs: Any) -
             int | None,
             Field(
                 description="Proxy mode only. WebSocket: cap on messages collected from the wire, "
-                "bounded by an internal safety ceiling. None = collect up to the "
-                "ceiling.",
+                "bounded by an internal safety ceiling. None = collect up to the ceiling.",
                 default=None,
                 ge=0,
             ),
