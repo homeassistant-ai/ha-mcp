@@ -184,8 +184,8 @@ def _with_file_newlines(text: str, crlf: bool) -> str:
 def _line_endings(content: str) -> str:
     """``crlf``, ``lf`` or ``mixed``: how the lines of ``content`` end."""
     has_crlf = "\r\n" in content
-    has_lf = "\n" in content.replace("\r\n", "")
-    if has_crlf and has_lf:
+    rest = content.replace("\r\n", "")
+    if has_crlf and ("\n" in rest or "\r" in rest):
         return "mixed"
     return "crlf" if has_crlf else "lf"
 

@@ -150,6 +150,19 @@ class TestUntouchedContentPreserved:
         written = before + "utility_meter:\n" + indent(UTILITY_METER_CONTENT, "  ")
         assert cfg.read_bytes() == written.replace("\n", newline).encode()
 
+    @pytest.mark.parametrize("other", ["\n", "\r"], ids=["lf", "cr"])
+    async def test_a_file_with_mixed_line_endings_is_written_with_lf(
+        self, tmp_path: Path, edit_yaml: EditYaml, other: str
+    ) -> None:
+        """The edited text no longer says which line had which ending."""
+        cfg = tmp_path / "configuration.yaml"
+        cfg.write_bytes(f"# saved by hand\r\ndefault_config:{other}".encode())
+
+        result = await edit_yaml(ADD_UTILITY_METER)
+
+        assert result["success"] is True, result
+        assert b"\r" not in cfg.read_bytes()
+
 
 class TestRoundTripGuard:
     """If re-serialization would alter parsed content anywhere in the file,
