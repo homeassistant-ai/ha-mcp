@@ -295,6 +295,49 @@ class TestSetDashboardMetadataUpdate:
             "my-dashboard/edited-elsewhere"
         )
 
+    @pytest.mark.usefixtures("lovelace")
+    async def test_a_write_without_config_is_verified_on_an_empty_dashboard(
+        self, core_client: HomeAssistantClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Core holds no config until one is saved: that is not a failed check
+        of the dashboard just created or renamed."""
+        created = await _set_tool(core_client)(url_path="toy-panel", title="Toy")
+        renamed = await _set_tool(core_client)(url_path="toy-panel", title="Toy 2")
+
+        assert (created["action"], renamed["action"]) == ("create", "update")
+        for result in (created, renamed):
+            assert result["post_write_verified"] is True
+            assert result["stored_config"] is False
+            assert result["config_hash"] is None
+            assert "warnings" not in result
+        assert "Could not fetch canonical render paths" not in caplog.text
+
+    @pytest.mark.usefixtures("my_dashboard")
+    async def test_a_saved_config_core_no_longer_holds_is_not_verified(
+        self, hass: HomeAssistant, core_client: HomeAssistantClient
+    ) -> None:
+        """Another client deletes the config right after the save: the answer
+        does not call the submitted config verified."""
+        await _save(core_client, "my-dashboard", {"views": []})
+        deletes: list[str] = []
+
+        async def delete_elsewhere(event: Event) -> None:
+            if event.data["url_path"] == "my-dashboard" and not deletes:
+                deletes.append("done")
+                await hass.data[LOVELACE_DATA].dashboards["my-dashboard"].async_delete()
+
+        unsubscribe = hass.bus.async_listen(EVENT_LOVELACE_UPDATED, delete_elsewhere)
+        try:
+            result = await _set_tool(core_client)(
+                url_path="my-dashboard", config=_REPLACEMENT, force_replace=True
+            )
+        finally:
+            unsubscribe()
+
+        assert result["post_write_verified"] is False
+        assert "stored_config" not in result
+        assert any("No config found" in warning for warning in result["warnings"])
+
 
 class TestSetDashboardListCallDedup:
     """When the pre-resolver fires (internal-id branch), the existence check
@@ -543,10 +586,7 @@ class TestSetDashboardUrlPathCreationContract:
             url_path="no-config", title="No Config"
         )
         assert create_result["action"] == "create"
-        assert any(
-            "No config found" in warning
-            for warning in create_result.get("warnings", [])
-        )
+        assert create_result["stored_config"] is False
 
         update_result = await _set_tool(core_client)(
             url_path="no-config", config=replacement
