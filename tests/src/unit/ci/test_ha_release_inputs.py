@@ -1,5 +1,6 @@
 """Exercise release metadata and image inputs without starting a VM or network."""
 
+import importlib.metadata
 import json
 import os
 import re
@@ -139,6 +140,8 @@ def test_the_test_core_comes_with_its_integrations(
         return subprocess.CompletedProcess(command, 0, stdout="zha==9.9\n")
 
     monkeypatch.setattr(subprocess, "run", run)
+    # Core itself is there already, as after an interrupted run.
+    monkeypatch.setattr(importlib.metadata, "version", lambda _package: core)
     monkeypatch.setattr(sys, "argv", ["install_test_core.py", core])
     monkeypatch.setenv("GITHUB_ENV", str(tmp_path / "env"))
 
