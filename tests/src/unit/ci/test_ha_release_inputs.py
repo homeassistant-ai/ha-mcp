@@ -73,17 +73,18 @@ def test_the_lanes_test_a_core_that_ha_mcp_installs_on(
     tmp_path: Path, pin: str, minimum: str, tested: str
 ) -> None:
     (tmp_path / "tests").mkdir()
-    constants = shutil.copy(_ROOT / "tests/test_constants.py", tmp_path / "tests")
+    constants = tmp_path / "tests/test_constants.py"
+    shutil.copy(_ROOT / "tests/test_constants.py", constants)
     (tmp_path / "hacs.json").write_text(json.dumps({"homeassistant": minimum}))
 
-    assert runpy.run_path(constants)["core_to_test"](pin) == tested
+    assert runpy.run_path(str(constants))["core_to_test"](pin) == tested
 
 
 def test_a_release_raises_the_minimum_of_the_app_it_publishes(tmp_path: Path) -> None:
     """Supervisor reads the stable app's minimum from master: raised before the
     release, it blocks an install of the version that is still out."""
     job = load_workflow("_update-addon-config.yml")["jobs"]["update-addon-config"]
-    script = next(s["run"] for s in job["steps"] if "config.yaml" in s["name"])
+    script = next(s["run"] for s in job["steps"] if "yq -i" in s.get("run", ""))
     script = script.replace("${{ inputs.version }}", "9.9.9")
     script = script.replace("${{ inputs.config_path }}", "config.yaml")
     script = re.sub(r"\$\{\{.*?\}\}", "", script)
