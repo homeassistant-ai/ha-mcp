@@ -276,12 +276,15 @@ def _cut_lines_below(data: CommentedMap, key: str) -> list[str]:
 
 
 @contextmanager
-def keep_comments_below(data: Any, path: tuple[str, ...]) -> Iterator[None]:
+def keep_comments_below(
+    data: Any, path: tuple[str, ...], adding: bool = False
+) -> Iterator[None]:
     """Edit the value at ``path`` and keep the comment lines below it.
 
     ruamel keeps the lines above a key, and those that end a file, at the end
     of the value before them. There they would go with a value that is replaced
-    or deleted, and an addition would land below them.
+    or deleted, and an addition would land below them. A replacement read from
+    the file ends with them already, items that are ``adding`` to it never do.
     """
     taken = []
     node = data
@@ -308,10 +311,10 @@ def keep_comments_below(data: Any, path: tuple[str, ...]) -> Iterator[None]:
         below = lines if taken and taken[-1][0].get(taken[-1][1]) is not node else []
         if below or not lines:
             continue
-        if key in node:
+        if key in node and not adding:
             comments, ending = _comments(lines), _comments(_Ending(node, key).lines)
             if ending[-len(comments) :] == comments:
-                continue  # Text read back from the file ends with them already.
+                continue
         block = [
             CommentToken(f"{text}\n", CommentMark(len(line) - len(text)))
             for line in lines

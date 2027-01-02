@@ -273,11 +273,12 @@ async def test_edit_of_an_alias_keeps_the_comment_below_its_anchor(
     assert await _read(hass, "configuration.yaml") == edited
 
 
+@pytest.mark.parametrize("indent", ["", "  "])
 async def test_an_added_item_may_end_with_the_text_of_the_next_heading(
-    hass: HomeAssistant, tool: YamlConfigTools
+    hass: HomeAssistant, tool: YamlConfigTools, indent: str
 ) -> None:
     items = "template:\n- sensor: []\n"
-    new = "- sensor:\n  - name: B\n    state: '2'\n  # Notifications\n"
+    new = f"- sensor:\n  - name: B\n    state: '2'\n{indent}# Notifications\n"
     below = "# Notifications\n" + NOTIFY
     await write_config_files(hass, {"configuration.yaml": HEAD + items + below})
 

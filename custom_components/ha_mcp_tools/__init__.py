@@ -1722,7 +1722,7 @@ def _apply_edit_action(
 ) -> dict[str, Any] | None:
     """Apply the requested edit action to ``data`` in place, returning an error or None."""
     label = "Theme" if kind == "theme" else "Key"
-    with keep_comments_below(data, path_parts):
+    with keep_comments_below(data, path_parts, adding=action == "add"):
         if kind == "lovelace_dashboard":
             name = path_parts[2]
             return _apply_lovelace_dashboard_edit(data, action, name, parsed_content)
