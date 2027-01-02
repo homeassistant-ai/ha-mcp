@@ -244,7 +244,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
                 ge=0,
                 description=(
                     "When `group_by_domain=True`, cap entity-registry results "
-                    "per domain to this number. Ignored otherwise."
+                    "per domain to this number. Leave it out for no cap; 0 "
+                    "returns empty `by_domain` lists. Ignored otherwise."
                 ),
             ),
         ] = None,
