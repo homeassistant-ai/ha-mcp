@@ -46,19 +46,34 @@ def storage_fields(
             f"config keys {', '.join(reserved)} address the request, not a "
             f"field of the {helper_type}.",
         )
-    top_level = {"name": name, "icon": icon}
+    top_level: dict[str, Any] = {"name": name, "icon": icon}
     for key, given in top_level.items():
-        in_config = fields.pop(key, None)
-        if in_config is None:
-            continue
-        if given is not None and given != in_config:
-            _reject(
-                helper_type,
-                f"'{key}' was passed both as a parameter and in config with "
-                "different values.",
-            )
-        top_level[key] = in_config
+        top_level[key] = _merge_top_level_field(helper_type, key, given, fields)
     return top_level["name"], clear_or_keep(top_level["icon"], "icon"), fields
+
+
+def _merge_top_level_field(
+    helper_type: str,
+    key: str,
+    given: str | None,
+    fields: dict[str, Any],
+) -> Any:
+    if key not in fields:
+        return given
+    in_config = fields.pop(key)
+    if key == "icon":
+        in_config = "" if in_config is None else clear_or_keep(in_config, "icon")
+        given = clear_or_keep(given, "icon")
+    if given is not None and given != in_config:
+        _reject(
+            helper_type,
+            f"'{key}' was passed both as a parameter and in config with "
+            "different values.",
+        )
+    if in_config is None:
+        fields[key] = None
+        return None
+    return in_config
 
 
 def with_create_defaults(helper_type: str, fields: dict[str, Any]) -> dict[str, Any]:

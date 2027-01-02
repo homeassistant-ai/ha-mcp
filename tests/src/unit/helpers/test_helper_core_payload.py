@@ -74,6 +74,38 @@ def test_config_reaches_core_as_written_with_name_and_icon_lifted() -> None:
     assert (name, icon, fields) == ("Laps", "mdi:run", {"minimum": "0"})
 
 
+def test_config_null_icon_clears_icon_and_checks_contradictions() -> None:
+    """Setting ``icon`` to null in ``config`` clears it like ``icon=""`` and
+    rejects conflicting top-level parameters instead of silently ignoring null."""
+    name, icon, fields = storage_fields("input_boolean", {"icon": None}, None, None)
+    assert (name, icon, fields) == (None, "", {})
+    body = merged_update(
+        "input_boolean",
+        {"id": "b", "name": "B", "icon": "mdi:star"},
+        name,
+        icon,
+        fields,
+    )
+    assert body == {"name": "B"}
+
+    # Agreeing clear forms (icon="" with config={"icon": None}) succeed.
+    assert storage_fields("input_boolean", {"icon": None}, None, "") == (None, "", {})
+
+    with pytest.raises(ToolError) as exc_info:
+        storage_fields("input_boolean", {"icon": None}, None, "mdi:star")
+    assert "different values" in error_of(exc_info)["message"]
+
+    with pytest.raises(ToolError) as exc_info:
+        storage_fields("input_boolean", {"name": None}, "Lamp", None)
+    assert "different values" in error_of(exc_info)["message"]
+
+    assert storage_fields("input_boolean", {"name": None}, None, None) == (
+        None,
+        None,
+        {"name": None},
+    )
+
+
 def test_a_list_is_not_a_storage_helpers_config() -> None:
     """A list answers a flow's forms; a storage helper has no flow."""
     with pytest.raises(ToolError) as exc_info:
