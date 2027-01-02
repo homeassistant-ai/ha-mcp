@@ -55,6 +55,7 @@ from .resource_patch import (
     apply_resource_edits,
     check_config_hash,
     find_resource,
+    inline_type,
     load_inline_resource,
 )
 from .response_helpers import build_pagination_metadata
@@ -309,13 +310,15 @@ class ResourceTools:
             Field(description="URL of the resource."),
         ] = None,
         resource_type: Annotated[
-            _RESOURCE_TYPE,
+            _RESOURCE_TYPE | None,
             Field(
                 description="Resource type, validated by Home Assistant: 'module' for ES6 "
                 "modules (modern cards), 'js' for legacy JavaScript (older custom cards), "
-                "'css' for stylesheets (themes, global styles), 'html' for HTML imports"
+                "'css' for stylesheets (themes, global styles), 'html' for HTML imports. "
+                "Omitted, a new resource is a 'module' and an update keeps the stored type, "
+                "except that content= turns a stored 'js' or 'html' into a 'module'"
             ),
-        ] = "module",
+        ] = None,
         resource_id: Annotated[
             str | None,
             Field(
@@ -377,7 +380,9 @@ class ResourceTools:
         - Update: ha_config_set_dashboard_resource(url="/local/my-card-v2.js", resource_type="module", resource_id="abc123")
         - Patch: ha_config_set_dashboard_resource(resource_id="abc123", edits=[{"old": "color: red", "new": "color: blue"}], config_hash="<_config_hash from the list>")
 
-        Inline writes return the stored content's config_hash.
+        `resource` is the resource as Home Assistant stored it, with the url of
+        an inline one shown as "[inline]". Inline writes also return the stored
+        content's config_hash.
 
         After adding a resource, a browser cache clear or hard refresh
         (Ctrl+Shift+R) is needed to load it.
@@ -456,7 +461,7 @@ class ResourceTools:
         return await self._set_url_resource(url, resource_type, resource_id)
 
     def _raise_ha_config_yaml_misroute(
-        self, detected_yaml: str, resource_type: str
+        self, detected_yaml: str, resource_type: str | None
     ) -> NoReturn:
         """Raise the structured error for HA-config YAML misrouted as inline resource content."""
         right_tool = HA_CONFIG_YAML_MARKERS[detected_yaml]
@@ -488,7 +493,7 @@ class ResourceTools:
     async def _set_inline_resource(
         self,
         content: str,
-        resource_type: _RESOURCE_TYPE,
+        resource_type: _RESOURCE_TYPE | None,
         resource_id: str | None,
         *,
         check_preview: bool = True,
@@ -508,7 +513,7 @@ class ResourceTools:
                 )
             )
 
-        if resource_type not in _DATA_URI_MIME:
+        if resource_type is not None and resource_type not in _DATA_URI_MIME:
             raise_tool_error(
                 create_error_response(
                     code=ErrorCode.VALIDATION_INVALID_PARAMETER,
@@ -545,15 +550,16 @@ class ResourceTools:
                 )
             )
 
+        stored: dict[str, Any] | None = None
         if resource_id is not None and check_preview:
-            await self._reject_truncated_preview_resave(content, resource_id)
-
-        resource_url = _data_uri_for(content, resource_type)
+            stored = await self._reject_truncated_preview_resave(content, resource_id)
 
         try:
+            if resource_type is None:
+                resource_type = await inline_type(self._client, resource_id, stored)
             result, action = await self._upsert_resource(
                 resource_id,
-                resource_url,
+                _data_uri_for(content, resource_type),
                 resource_type,
                 {"resource_id": resource_id},
             )
@@ -569,7 +575,8 @@ class ResourceTools:
                 "success": True,
                 "action": action,
                 "resource_id": new_resource_id,
-                "resource_type": resource_type,
+                "resource_type": result.get("type"),
+                "resource": {**result, "url": "[inline]"},
                 "size": content_size,
                 "config_hash": _stored_content_hash(result),
                 "note": "Clear browser cache or hard refresh to load changes",
@@ -652,8 +659,10 @@ class ResourceTools:
 
     async def _reject_truncated_preview_resave(
         self, content: str, resource_id: str
-    ) -> None:
+    ) -> dict[str, Any] | None:
         """Refuse to overwrite an inline resource with its own truncated preview.
+
+        Returns the stored row when the check read one.
 
         The list tool's default output carries ``_preview`` — the first
         ``_PREVIEW_LENGTH`` characters plus ``"..."``. An agent that re-saves
@@ -669,7 +678,7 @@ class ResourceTools:
         ``success: True``.
         """
         if not _looks_like_preview(content):
-            return
+            return None
 
         def _unverifiable(detail: str) -> NoReturn:
             logger.warning(
@@ -701,8 +710,8 @@ class ResourceTools:
         except HomeAssistantError as e:
             _unverifiable(f"listing the resources failed: {failure_text(e)}")
         if found is None:
-            return
-        stored = found[1]
+            return None
+        row, stored = found
         if stored and _is_preview_of(content, stored):
             raise_tool_error(
                 create_error_response(
@@ -717,11 +726,12 @@ class ResourceTools:
                     ],
                 )
             )
+        return row
 
     async def _set_url_resource(
         self,
         url: str | None,
-        resource_type: _RESOURCE_TYPE,
+        resource_type: _RESOURCE_TYPE | None,
         resource_id: str | None,
     ) -> dict[str, Any]:
         """Create or update an external URL dashboard resource."""
@@ -737,15 +747,16 @@ class ResourceTools:
 
             logger.info(
                 f"Dashboard resource {action}: id={new_resource_id}, "
-                f"type={resource_type}, url={url}"
+                f"type={result.get('type')}, url={url}"
             )
 
             return {
                 "success": True,
                 "action": action,
                 "resource_id": new_resource_id,
-                "resource_type": resource_type,
-                "url": url,
+                "resource_type": result.get("type"),
+                "url": result.get("url"),
+                "resource": result,
                 "note": "Clear browser cache or hard refresh to load changes",
             }
         except ToolError:
@@ -827,16 +838,20 @@ class ResourceTools:
         self,
         resource_id: str | None,
         url: str | None,
-        resource_type: _RESOURCE_TYPE,
+        resource_type: _RESOURCE_TYPE | None,
         context: dict[str, Any],
     ) -> tuple[dict[str, Any], str]:
         """Create or update a lovelace resource. Returns (stored item, action);
         Core's refusal is raised with ``context``.
 
         Callers validate ``resource_id`` first: None creates, anything else
-        updates.
+        updates. Core keeps the stored type of an update sent without one.
         """
-        fields = {"url": url, "res_type": resource_type}
+        if resource_type is None and resource_id is None:
+            resource_type = "module"
+        fields = {"url": url}
+        if resource_type is not None:
+            fields["res_type"] = resource_type
         if resource_id is not None:
             action = "updated"
             message = {
