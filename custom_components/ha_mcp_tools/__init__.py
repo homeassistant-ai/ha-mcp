@@ -84,7 +84,7 @@ from .file_ops import (
     run_file_job,
     run_locked,
     write_bytes_atomic,
-    write_text_atomic,
+    write_keeping_newlines,
 )
 from .file_post_action import (
     after_file_delete,
@@ -2012,7 +2012,7 @@ async def _write_edit(
     await hass.async_add_executor_job(
         lambda: target_file.parent.mkdir(parents=True, exist_ok=True)
     )
-    await hass.async_add_executor_job(write_text_atomic, target_file, new_content)
+    await hass.async_add_executor_job(write_keeping_newlines, target_file, new_content)
     if theme is not None and (
         unread := await theme_unread(hass, theme[0], theme[1], [theme[2]])
     ):

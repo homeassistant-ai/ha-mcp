@@ -124,6 +124,16 @@ def write_text_atomic(target_file: Path, content: str) -> None:
     write_bytes_atomic(target_file, content.encode("utf-8"))
 
 
+def write_keeping_newlines(target_file: Path, content: str) -> None:
+    """Write an edit of ``target_file``, whose text was read with LF line
+    endings, back with the CRLF ones of a file that has no others."""
+    stored = ""
+    if target_file.exists():
+        stored = target_file.read_text(encoding="utf-8", newline="")
+    crlf = _line_endings(stored) == "crlf"
+    write_text_atomic(target_file, _with_file_newlines(content, crlf))
+
+
 def write_bytes_atomic(target_file: Path, data: bytes) -> None:
     """Write ``data`` as given, swapping an existing file in atomically.
 

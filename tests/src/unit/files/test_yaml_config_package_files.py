@@ -170,7 +170,7 @@ async def test_a_write_that_fails_is_no_refusal(
     def _fail(*_args: Any) -> None:
         raise failure
 
-    monkeypatch.setattr("custom_components.ha_mcp_tools.write_text_atomic", _fail)
+    monkeypatch.setattr("custom_components.ha_mcp_tools.write_keeping_newlines", _fail)
     with pytest.raises(ToolError) as failed:
         await tool.ha_config_set_yaml(
             yaml_path="shell_command", action="add", content="ring: echo ring\n"

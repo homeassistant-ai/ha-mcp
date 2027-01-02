@@ -19,6 +19,7 @@ The service runs on a real ``hass`` whose config directory is the test's
 
 from io import StringIO
 from pathlib import Path
+from textwrap import indent
 from typing import Any
 
 import pytest
@@ -132,6 +133,22 @@ class TestUntouchedContentPreserved:
         assert (
             ".strftime('%a %h %d') == now().strftime('%a %h %d') %}" in cfg.read_text()
         ), "long folded-scalar line was re-wrapped on disk"
+
+    @pytest.mark.parametrize("newline", ["\r\n", "\n"], ids=["crlf", "lf"])
+    async def test_every_line_keeps_the_line_ending_of_the_file(
+        self, tmp_path: Path, edit_yaml: EditYaml, newline: str
+    ) -> None:
+        """An edit used to turn a file saved on Windows into LF, every line of
+        it, and the diff did not say so."""
+        cfg = tmp_path / "configuration.yaml"
+        before = "# saved by hand\ndefault_config:\n"
+        cfg.write_text(before, newline=newline)
+
+        result = await edit_yaml(ADD_UTILITY_METER)
+
+        assert result["success"] is True, result
+        written = before + "utility_meter:\n" + indent(UTILITY_METER_CONTENT, "  ")
+        assert cfg.read_bytes() == written.replace("\n", newline).encode()
 
 
 class TestRoundTripGuard:

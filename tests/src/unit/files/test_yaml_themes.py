@@ -138,7 +138,7 @@ class TestThemeEditHandler:
             write_text_atomic(path, text)
 
         monkeypatch.setattr(
-            "custom_components.ha_mcp_tools.write_text_atomic", _blocked_write
+            "custom_components.ha_mcp_tools.write_keeping_newlines", _blocked_write
         )
         edit = asyncio.ensure_future(
             edit_yaml(
