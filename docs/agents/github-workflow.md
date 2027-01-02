@@ -461,9 +461,11 @@ or on manual dispatch.
 
 Renovate enables GitHub-native squash auto-merge for minor, patch, and digest
 updates, and for its ungrouped vulnerability-alert fixes. Ordinary major
-upgrades remain manual. This does not bypass creation schedules or release-age
-gates. Once eligible PRs exist, GitHub merges only when the repository's required
-checks and reviews are satisfied, including required E2E checks.
+upgrades remain manual, except Core's and Supervisor's: they number releases by
+year, so each January's update counts as major. This does not bypass creation
+schedules or release-age gates. Once eligible PRs exist, GitHub merges only when
+the repository's required checks and reviews are satisfied, including required
+E2E checks.
 
 The approval workflow mirrors Dependabot's separate-account, exact-head
 approval boundary: Renovate's app token enables auto-merge, and the existing

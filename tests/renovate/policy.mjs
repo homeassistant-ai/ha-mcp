@@ -38,6 +38,11 @@ try {
     for (const limit of ['prHourlyLimit', 'prConcurrentLimit', 'branchConcurrentLimit']) {
       assert.equal(calcLimit([config], limit), 0, `${depName}: ${limit}`);
     }
+    // 2026.12 to 2027.1 is a major update by its number. Unmerged, it holds up
+    // the stable release that the new Core starts.
+    const january = await applyPackageRules({ ...config, updateType: 'major' });
+    assert.equal(january.automerge, depName !== 'home-assistant/operating-system',
+      `${depName}: a new year's first release`);
   }
 
   const ordinary = await applyPackageRules({
