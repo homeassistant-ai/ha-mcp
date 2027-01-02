@@ -20,6 +20,7 @@ from .component_advice import raise_component_unusable
 from .component_api import ask_component, write_through_component
 from .core_refusals import failure_warning
 from .helpers import raise_tool_error
+from .no_component import no_component_only
 
 _COMMAND = "config_editor"
 
@@ -62,6 +63,7 @@ class SavedItem(NamedTuple):
             result.setdefault("warnings", []).append(warning)
 
 
+@no_component_only
 async def _rest_item(client: Any, domain: str, key: str) -> StoredItem | None:
     try:
         config = await client._request("GET", client.config_path(domain, key))

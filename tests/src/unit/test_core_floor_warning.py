@@ -6,6 +6,7 @@ server runs on it, so the agent is told in ``ha_get_overview`` and
 ``/api/config`` reports, so a test sets it to the release before the minimum's.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -25,8 +26,9 @@ _OLD = "2026.12.4"
 def _floor_warnings(result: dict[str, object]) -> list[str]:
     warnings = result.get("warnings") or []
     assert isinstance(warnings, list)
-    advice = f"Update Home Assistant to {MIN_HOME_ASSISTANT_VERSION}"
-    return [w for w in warnings if advice in w]
+    # A release, also when the minimum is a beta the stable channel lacks.
+    advice = re.compile(r"Update Home Assistant to [\d.]+ or newer")
+    return [w for w in warnings if advice.search(w)]
 
 
 @pytest.mark.parametrize("version", [_OLD, MIN_HOME_ASSISTANT_VERSION, None])

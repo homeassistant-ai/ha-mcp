@@ -298,7 +298,7 @@ class ConfigScriptTools:
 
         Raises ToolError when a bare ``script_id`` resolved to another script's
         key, or when the stored version is not ``config_hash`` (conflict); a
-        ``set`` leaves that comparison to Core's editor where there is one.
+        ``set`` with the component leaves that comparison to Core's editor.
         """
         stored, resolved_id = await self._read_script(script_id)
         actual_config = stored.config

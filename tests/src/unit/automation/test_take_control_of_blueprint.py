@@ -299,10 +299,10 @@ async def test_take_control_does_not_wait_on_the_blueprint_usage_index(
 ) -> None:
     """No usage-index lookup is made, because the conversion need not clear it.
 
-    Verified live: while the converted config runs exactly as the blueprint's
-    did, the blueprint still counts the automation as a user, and a reload does
-    not change that. A wait here would then always time out. The default
-    ``wait=True`` is where it would live.
+    Verified live against Home Assistant 2027.1: while the converted config
+    runs exactly as the blueprint's did, the blueprint still counts the
+    automation as a user, and a reload does not change that. A wait here would
+    then always time out. The default ``wait=True`` is where it would live.
     """
     with patch.object(
         component_core_client,

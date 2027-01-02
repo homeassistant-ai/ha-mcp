@@ -1,7 +1,7 @@
 """Shared config hash utility for optimistic locking.
 
 Dashboards and the energy settings detect concurrent modifications with it, and
-automations, scripts and scenes where Core's config editor gives no version
+automations, scripts and scenes on an installation without the component
 (``tools/stored_items.py``).
 """
 

@@ -136,6 +136,21 @@ async def test_a_calendar_core_does_not_have_is_refused_in_cores_words(
     assert "calendar.nowhere" in error_of(exc)["message"]
 
 
+async def test_without_any_calendar_the_error_says_the_integration_is_not_loaded(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Core registers its calendar view with the integration, so asking that
+    instead gave a bare 404."""
+    await set_up_core_apis(hass)
+
+    with pytest.raises(ToolError) as exc:
+        await CalendarTools(component_core_client).ha_config_get_calendar_events(
+            "calendar.family"
+        )
+
+    assert error_of(exc)["message"] == "The calendar integration is not loaded"
+
+
 async def test_without_the_component_the_events_come_with_a_warning(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:

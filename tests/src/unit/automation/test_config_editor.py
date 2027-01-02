@@ -18,6 +18,7 @@ from homeassistant import config as conf_util
 from homeassistant.components import automation, scene, script
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import load_yaml
 from pytest_homeassistant.common import async_capture_events
 
@@ -196,7 +197,7 @@ def _another_save_waiting(item: _Item) -> Iterator[None]:
     from homeassistant.helpers import config_editor as core_editor
 
     editor = _MODULES[item.domain].async_get_config_editor(item.hass)
-    validate, write = editor.async_validate, core_editor.write_utf8_file_atomic
+    validate = editor.async_validate
     theirs = item.body("Theirs")
     waiting = threading.Event()
     queued = False
@@ -217,7 +218,7 @@ def _another_save_waiting(item: _Item) -> Iterator[None]:
                 item.hass.async_create_task, editor.async_save(_KEY, theirs)
             )
             assert waiting.wait(5)
-        write(path, content)
+        write_utf8_file_atomic(path, content)
 
     with (
         patch.object(editor, "async_validate", validate_then_wait),

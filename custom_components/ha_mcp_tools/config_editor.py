@@ -131,11 +131,12 @@ async def _config_editor(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, 
     editor = _editor(hass, msg["domain"])
     match msg["action"]:
         case "save":
-            return await _save(hass, editor, msg)
+            answer = await _save(hass, editor, msg)
         case "delete":
-            return await _delete(editor, msg)
+            answer = await _delete(editor, msg)
         case _:
-            return {"stored": await _stored(editor, msg["key"])}
+            answer = {"stored": await _stored(editor, msg["key"])}
+    return answer
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

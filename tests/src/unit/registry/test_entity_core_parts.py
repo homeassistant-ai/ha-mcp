@@ -232,12 +232,17 @@ async def test_without_the_component_the_entry_comes_with_the_install_advice(
 async def test_an_entity_core_does_not_know_at_all_stays_not_found(
     tools: EntityTools,
 ) -> None:
+    """A bare not-found would read as "nothing uses it", so it says that Core
+    could not answer that either."""
     with pytest.raises(ToolError) as exc:
         await tools.ha_get_entity(
             "light.nowhere", include=["details"], related_type="all"
         )
 
     assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
+    details, related = error_body(exc)["warnings"]
+    assert details.startswith("details unavailable")
+    assert related.startswith("related_items unavailable")
 
 
 async def test_an_entity_not_found_with_nothing_to_ask_core_keeps_its_error(

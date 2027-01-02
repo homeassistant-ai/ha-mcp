@@ -21,13 +21,12 @@ class CoreCall(NamedTuple):
 
 
 class CoreAnswer(NamedTuple):
-    """Core's data, whole, or why there is none. ``unavailable``: the tool
-    could not be asked (no component, an integration not loaded); otherwise the
-    problem is Core's own refusal."""
+    """Core's data, whole, or why there is none. ``no_component``: nothing was
+    there to ask Core."""
 
     data: dict[str, Any] | None
     problem: str = ""
-    unavailable: bool = False
+    no_component: bool = False
 
 
 def core_answer(reply: dict[str, Any]) -> CoreAnswer:
@@ -35,8 +34,7 @@ def core_answer(reply: dict[str, Any]) -> CoreAnswer:
     if "answer" in reply:
         return CoreAnswer(reply["answer"])
     if integration := reply.get("not_loaded"):
-        not_loaded = f"The {integration} integration is not loaded"
-        return CoreAnswer(None, not_loaded, unavailable=True)
+        return CoreAnswer(None, f"The {integration} integration is not loaded")
     error = reply["error"]
     return CoreAnswer(None, str(error.get("error_text") or error.get("error")))
 
@@ -54,7 +52,7 @@ async def ask_core_tools(
         caps = await get_component_caps(client)
         without = f"{', '.join(calls)} could not be read"
         problem = component_unusable_warning(caps, without)
-        return dict.fromkeys(calls, CoreAnswer(None, problem, unavailable=True))
+        return dict.fromkeys(calls, CoreAnswer(None, problem, no_component=True))
     return {
         key: core_answer(answer)
         for key, answer in zip(calls, reply["answers"], strict=True)

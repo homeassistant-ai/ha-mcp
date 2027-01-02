@@ -281,7 +281,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
 
         Raises ``ToolError`` when a bare ``scene_id`` resolved to another scene's
         key, or when the stored version is not ``config_hash`` (conflict); a
-        ``set`` leaves that comparison to Core's editor where there is one.
+        ``set`` with the component leaves that comparison to Core's editor.
         """
         stored, resolution = await self._read_scene(scene_id)
         actual_config, current_hash = stored.config, stored.version
@@ -852,8 +852,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         )
         problems: list[dict[str, Any]] = []
         id_unchecked = False
-        # A supplied ``config_hash`` is verified: by Core's editor as it saves,
-        # where there is one, else by ``_fetch_and_verify_hash``, which raises
+        # A supplied ``config_hash`` is verified: with the component by Core's
+        # editor as it saves, else by ``_fetch_and_verify_hash``, which raises
         # ToolError on a mismatch. Its read supplies ``resolved_id``, so the
         # save and the response use the storage key.
         #

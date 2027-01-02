@@ -213,7 +213,7 @@ Run it **from your fork only**. The job refuses to run in
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run
-   `ha core update --version 2026.12.0` in the Advanced SSH app's terminal;
+   `ha core update --version <version>` in the Advanced SSH app's terminal;
    apps, integrations and the component install and uninstall as usual. IPv6
    is under Settings → System → Network; the HAOS VM's LAN address is in
    `fec0::/64`. Docker
