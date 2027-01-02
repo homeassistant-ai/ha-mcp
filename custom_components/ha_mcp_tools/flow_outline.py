@@ -4,9 +4,8 @@ Core's flow endpoints answer one step at a time, so a form after the first is
 only seen by answering the ones before it. Most helper flows are declared as
 a mapping of steps (``SchemaConfigFlowHandler.config_flow`` and
 ``options_flow``), which this command reads from the loaded handler class on
-every call and serializes the way Core serializes a form it shows (on
-Home Assistant 2026.12, as Core's flow formatter presents it: each field's
-``label``, help ``description`` and lifted ``suggested_value``). A form or
+every call and serializes as Core's flow formatter presents a form it shows:
+each field's ``label``, help ``description`` and lifted ``suggested_value``. A form or
 a next step that Core computes from the answers given so far is reported as
 such, not evaluated. No flow is started and nothing here is a copy: a Core
 update changes the answer.

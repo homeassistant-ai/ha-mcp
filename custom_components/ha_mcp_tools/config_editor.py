@@ -39,14 +39,11 @@ RELOAD_TIMEOUT_S = 10
 
 
 def _editor(hass: HomeAssistant, domain: str) -> Any:
-    """Core's editor of the domain. None on Core 2026.12, which has none: that
-    case (``editor: False`` in the answer) is only for the 2027.1 beta, remove
-    it once 2027.1 is released."""
+    """Core's editor of the domain."""
     from homeassistant.components import automation, scene, script
 
     module = {"automation": automation, "script": script, "scene": scene}[domain]
-    get = getattr(module, "async_get_config_editor", None)
-    return get(hass) if get is not None else None
+    return module.async_get_config_editor(hass)
 
 
 async def _stored(editor: Any, key: str) -> dict[str, Any] | None:
@@ -131,16 +128,14 @@ async def _delete(editor: Any, msg: dict[str, Any]) -> dict[str, Any]:
 
 
 async def _config_editor(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:
-    if (editor := _editor(hass, msg["domain"])) is None:
-        return {"editor": False}
+    editor = _editor(hass, msg["domain"])
     match msg["action"]:
         case "save":
-            answer = await _save(hass, editor, msg)
+            return await _save(hass, editor, msg)
         case "delete":
-            answer = await _delete(editor, msg)
+            return await _delete(editor, msg)
         case _:
-            answer = {"stored": await _stored(editor, msg["key"])}
-    return {"editor": True, **answer}
+            return {"stored": await _stored(editor, msg["key"])}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

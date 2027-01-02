@@ -26,7 +26,6 @@ from ...utilities.assertions import (
     parse_mcp_result,
     safe_call_tool,
 )
-from ...utilities.core_tools import core_tools_expected
 from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
@@ -575,14 +574,10 @@ class TestSystemTools:
         logger.info(f"System health with Z-Wave: {zwave['count']} nodes found")
 
     @pytest.mark.asyncio
-    async def test_get_system_health_dialog_sections(
-        self,
-        mcp_client,
-        ha_client,
-    ):
+    async def test_get_system_health_dialog_sections(self, mcp_client):
         """
         Test: the baseline labels and the System information, Integration
-        startup and Storage (2026.12+) sections come from Core.
+        startup and Storage sections come from Core.
 
         Supervisor runs only on a Supervisor install, so on other backends the
         section reports its absence.
@@ -601,14 +596,13 @@ class TestSystemTools:
                 },
             )
 
-        # Core's own tools serve these from 2027.1, through the component.
-        expected = await core_tools_expected(ha_client)
+        # Core's own tools serve these, through the component.
         for section, key in _CORE_TOOL_SECTIONS.items():
-            if expected:
+            if component_surface_available():
                 assert key in data[section], (section, data[section])
             else:
                 unread = data[section]["error"]
-                assert "2027.1" in unread or "ha_mcp_tools" in unread, unread
+                assert "ha_mcp_tools" in unread, unread
 
         usage = data["database_usage"]
         assert usage["total_bytes"] > 0

@@ -1,5 +1,5 @@
 """``ha_get_system_health(include=["database_usage"])`` reads Core's
-``recorder/database_usage``, the report behind the Storage card (2026.12).
+``recorder/database_usage``, the report behind the Storage card.
 
 Core's own recorder writes the rows and analyzes its database.
 """

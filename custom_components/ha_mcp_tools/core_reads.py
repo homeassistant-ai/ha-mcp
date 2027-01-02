@@ -1,7 +1,7 @@
 """Several calls of Core's own Home Assistant LLM API tools.
 
-``ha_mcp_tools/core_tools`` answers each call on its own, so one tool that this
-Home Assistant lacks or that refuses leaves the others their answers.
+``ha_mcp_tools/core_tools`` answers each call on its own, so one tool whose
+integration is not loaded or that refuses leaves the others their answers.
 """
 
 from __future__ import annotations
@@ -35,8 +35,8 @@ async def _answer(
 ) -> dict[str, Any]:
     """``{answer}`` with Core's data whole, ``{error}`` with what Core or the
     tool refused, ``{refused}`` for a tool HA-MCP refuses on every route or the
-    command holds back, or ``{missing}`` when the API has no such tool:
-    ``loaded`` says whether the integration it belongs to is set up."""
+    command holds back, or ``{not_loaded}`` with the integration whose tool it
+    is when that one is not set up."""
     import probatio
     from homeassistant.exceptions import HomeAssistantError
     from homeassistant.helpers import llm
@@ -47,11 +47,10 @@ async def _answer(
         return {"refused": "credentials"}
     if reason := held_back(named, msg):
         return {"refused": reason}
-    if not named:
-        # Core names a tool "<integration>__<tool>".
-        integration = name.partition("__")[0]
-        loaded = integration in hass.config.components
-        return {"missing": {"integration": integration, "loaded": loaded}}
+    # Core names a tool "<integration>__<tool>".
+    integration = name.partition("__")[0]
+    if not named and integration not in hass.config.components:
+        return {"not_loaded": integration}
     try:
         result = await instance.async_call_tool(
             llm.ToolInput(tool_name=name, tool_args=call["args"])

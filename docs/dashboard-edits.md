@@ -51,8 +51,8 @@ Update metadata in a separate `ha_config_set_dashboard` call without `patch`,
 
 `config_hash` covers the whole dashboard, so a change to any view makes it
 stale. An edit of one view is checked against that view alone. It needs the
-`ha_mcp_tools` component and Home Assistant 2027.1 or newer, whose own dashboard
-tools read and save the view.
+`ha_mcp_tools` component, which reads and saves the view with Home Assistant's
+own dashboard tools.
 
 Read the view with `ha_config_get_dashboard(url_path=..., view_index=1)`. The
 reply lists every view with its `index` and `config_version`, and `view_config`

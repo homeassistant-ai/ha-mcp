@@ -15,7 +15,7 @@ import re
 from typing import Any
 
 # --- Core: helpers/entity_registry.py and helpers/device_registry.py --------
-# _validate_area_and_labels (2026.12) raises ValueError "Area '<id>' not found.";
+# _validate_area_and_labels raises ValueError "Area '<id>' not found.";
 # config/entity_registry/update and config/device_registry/update answer it
 # ``invalid_info``, the code of every other ValueError an update raises.
 

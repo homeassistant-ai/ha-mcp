@@ -5,10 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from ..client.rest_client import HomeAssistantError
-from .component_api import component_absent
 from .config_write_helpers import config_reload_waiter
 from .helpers import read_or_warn, step_error
-from .scene_checks import not_one_scene_warnings
 from .stored_items import read_stored, save_stored
 
 
@@ -22,9 +20,6 @@ async def _save_over_rest(
             config, scene_id, resolved_id=key
         )
         reloaded = await wait_for_reload()
-    # With the component, Core's scene schema refused such a body unwritten.
-    if component_absent(client) and (warnings := not_one_scene_warnings(config, key)):
-        result["warnings"] = warnings
     return result, bool(reloaded)
 
 

@@ -16,7 +16,7 @@ from ...utilities.assertions import (
     parse_mcp_result,
 )
 from ...utilities.cleanup import CleanupSteps
-from ...utilities.core_tools import core_tools_expected
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -295,7 +295,7 @@ class TestDeviceList:
 class TestDeviceGet:
     """Test ha_get_device functionality."""
 
-    async def test_get_device_details(self, mcp_client, ha_client):
+    async def test_get_device_details(self, mcp_client):
         """
         Test: Get detailed information about a specific device
         """
@@ -319,13 +319,12 @@ class TestDeviceGet:
         get_data = parse_mcp_result(get_result)
 
         assert get_data.get("success"), f"Failed to get device: {get_data}"
-        # Core has the tool from 2027.1; before, a warning says so.
-        if await core_tools_expected(ha_client):
+        if component_surface_available():
             assert "related_items" in get_data, get_data
         else:
             assert any(
                 warning.startswith("related_items unavailable")
-                and ("2027.1" in warning or "ha_mcp_tools" in warning)
+                and "ha_mcp_tools" in warning
                 for warning in get_data["warnings"]
             ), get_data
         assert "device" in get_data, "Response should contain device details"

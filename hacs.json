@@ -1,6 +1,6 @@
 {
   "name": "HA-MCP — Manage Home Assistant with AI",
-  "homeassistant": "2026.12.1",
+  "homeassistant": "2027.1.0b0",
   "render_readme": true,
   "zip_release": true,
   "filename": "ha_mcp_tools.zip",

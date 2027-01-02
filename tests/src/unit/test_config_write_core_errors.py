@@ -1,5 +1,5 @@
-"""Core 2026.12's config views list each error of a refused automation or
-script with its path; the set tools pass that list through as ``errors``.
+"""Core's config views list each error of a refused automation or script with
+its path; the set tools pass that list through as ``errors``.
 
 Core's own config views refuse the config on a real ``hass``.
 """

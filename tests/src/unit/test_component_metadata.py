@@ -40,8 +40,8 @@ def test_hacs_requires_supported_home_assistant_version() -> None:
     const = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(const)
     assert metadata["homeassistant"] == const.MIN_EMBEDDED_HOME_ASSISTANT_VERSION
-    # Supervisor holds back an app install or update below its minimum, so a
-    # 2026.11 install does not get a server that relies on 2026.12.
+    # Supervisor holds back an app install or update below its minimum, so an
+    # older install does not get a server that relies on a newer Core.
     # A Docker or pip server warns below the same minimum.
     assert metadata["homeassistant"] == MIN_HOME_ASSISTANT_VERSION
     for app in ("homeassistant-addon", "homeassistant-addon-dev"):

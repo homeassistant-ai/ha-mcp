@@ -1365,8 +1365,8 @@ class EntityTools:
 
         CORE'S OWN TOOLS: include and related_type add Home Assistant's own
         answers for one entity, also for one without a registry entry; related_type
-        also finds what still uses a removed entity. They need Home Assistant
-        2027.1 and the ha_mcp_tools component; warnings name a part that is missing.
+        also finds what still uses a removed entity. They need the ha_mcp_tools
+        component; warnings name a part that is missing.
 
         RELATED TOOLS: ha_set_entity() to modify these properties; ha_get_state()
         for current state/attributes; ha_search() to find entities.

@@ -15,7 +15,7 @@ from .client.exceptions import HomeAssistantError
 logger = logging.getLogger(__name__)
 
 # Level with hacs.json (test_component_metadata.py).
-MIN_HOME_ASSISTANT_VERSION = "2026.12.1"
+MIN_HOME_ASSISTANT_VERSION = "2027.1.0b0"
 
 
 def core_floor_warning(version: Any) -> str | None:

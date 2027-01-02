@@ -28,7 +28,6 @@ from ha_mcp.tools.tools_call_assist import CallAssistTools, register_call_assist
 from ha_mcp.utils.usage_logger import get_recent_logs
 
 from ._client_spies import sent_messages
-from ._core_llm_tools import since_2027_1
 from ._llm_api_helpers import (
     LooseTool,
     SpoiledTool,
@@ -285,7 +284,6 @@ async def test_a_tool_that_calls_actions_is_held_to_the_backup_controls(
     spy.assert_not_awaited()
 
 
-@since_2027_1
 @pytest.mark.parametrize(
     ("control", "value", "held", "called"),
     [

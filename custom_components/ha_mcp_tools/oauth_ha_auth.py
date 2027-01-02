@@ -652,9 +652,8 @@ def rewrite_token_response_body(
 ) -> bytes:
     """Replace a core token response's ``refresh_token`` with an envelope.
 
-    Returned unchanged for anything without a string ``refresh_token`` to wrap
-    (before 2027.1, core's refresh response had none). Applied to EVERY
-    server-side-forwarded 200, the refresh leg included.
+    Returned unchanged for anything without a string ``refresh_token`` to wrap.
+    Applied to EVERY server-side-forwarded 200, the refresh leg included.
     """
     try:
         parsed = json.loads(body)
@@ -679,7 +678,6 @@ def rewrite_token_response_body(
         return body
     core_refresh_token = parsed.get("refresh_token")
     if not isinstance(core_refresh_token, str):
-        # Expected on the refresh leg before 2027.1: nothing to wrap.
         return body
     parsed["refresh_token"] = wrap_refresh_token(
         signing_key, core_refresh_token, forward_client_id, presented_client_id

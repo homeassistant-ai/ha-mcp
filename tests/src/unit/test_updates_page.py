@@ -50,19 +50,13 @@ async def template_update(hass: HomeAssistant, name: str) -> str:
     flow = hass.config_entries.flow
     result = await flow.async_init("template", context={"source": "user"})
     result = await flow.async_configure(result["flow_id"], {"next_step_id": "update"})
-    form = result["data_schema"]
-    assert form is not None
-    install = {"install": [{"event": "lamp_installed"}]}
-    # Since 2027.1 the form keeps the install action in a section (always
-    # so once 2027.1 is released).
-    in_section = "install_options" in form.schema
     result = await flow.async_configure(
         result["flow_id"],
         {
             "name": name,
             "installed_version": "1.0",
             "latest_version": "2.0",
-            **({"install_options": install} if in_section else install),
+            "install_options": {"install": [{"event": "lamp_installed"}]},
         },
     )
     assert result["type"] == FlowResultType.CREATE_ENTRY

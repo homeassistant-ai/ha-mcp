@@ -23,7 +23,6 @@ from ha_mcp.tools.tools_entities import EntityTools
 
 from .._backup_core import backup_settings as backup_settings
 from .._backup_core import manage_backup
-from .._core_llm_tools import before_2027_1, since_2027_1
 from .._core_setup import add_test_entry
 from .._llm_api_helpers import set_up_core_apis
 from .._tool_errors import error_body, error_of
@@ -67,7 +66,6 @@ def _mapping(registry: er.EntityRegistry, entity_id: str) -> Any:
     return options.get("vacuum", {}).get("area_mapping")
 
 
-@since_2027_1
 async def test_the_rooms_and_the_areas_set_for_them_are_read_back(
     tools: EntityTools, vacuum: str, kitchen: str
 ) -> None:
@@ -84,7 +82,6 @@ async def test_the_rooms_and_the_areas_set_for_them_are_read_back(
     assert rooms["areas"] == areas
 
 
-@since_2027_1
 async def test_an_empty_list_clears_the_mapping(
     tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
 ) -> None:
@@ -110,7 +107,6 @@ async def test_a_mapping_for_a_list_of_entities_is_refused(
     assert _mapping(entity_registry, vacuum) is None
 
 
-@since_2027_1
 async def test_a_room_the_vacuum_does_not_have_changes_nothing(
     tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
 ) -> None:
@@ -126,7 +122,6 @@ async def test_a_room_the_vacuum_does_not_have_changes_nothing(
     assert _mapping(entity_registry, vacuum) is None
 
 
-@since_2027_1
 async def test_a_refused_rename_names_the_mapping_saved_before_it(
     tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
 ) -> None:
@@ -144,7 +139,6 @@ async def test_a_refused_rename_names_the_mapping_saved_before_it(
     assert saved["area_mapping"] == {kitchen: ["1"]}
 
 
-@since_2027_1
 async def test_an_option_core_refuses_names_the_mapping_saved_before_it(
     tools: EntityTools, vacuum: str, kitchen: str
 ) -> None:
@@ -161,7 +155,6 @@ async def test_an_option_core_refuses_names_the_mapping_saved_before_it(
     assert saved["area_mapping"] == {kitchen: ["1"]}
 
 
-@since_2027_1
 async def test_options_for_the_same_domain_are_named_as_left_out(
     tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
 ) -> None:
@@ -175,7 +168,6 @@ async def test_options_for_the_same_domain_are_named_as_left_out(
     assert _mapping(entity_registry, vacuum) == {kitchen: ["1"]}
 
 
-@since_2027_1
 @pytest.mark.parametrize("before", [None, {"hall": ["2"]}], ids=["unset", "set"])
 async def test_the_backup_restores_the_mapping_there_was(
     hass: HomeAssistant,
@@ -202,21 +194,6 @@ async def test_the_backup_restores_the_mapping_there_was(
     )
 
     assert _mapping(entity_registry, vacuum) == before
-
-
-@before_2027_1
-async def test_an_older_core_writes_nothing_and_names_the_version_it_needs(
-    tools: EntityTools, vacuum: str, kitchen: str, entity_registry: er.EntityRegistry
-) -> None:
-    with pytest.raises(ToolError) as exc:
-        await tools.ha_set_entity(
-            vacuum,
-            name="Robot",
-            vacuum_areas=[{"area_id": kitchen, "segment_ids": ["1"]}],
-        )
-
-    assert "2027.1" in error_of(exc)["message"]
-    assert stored_entry(entity_registry, vacuum).name is None
 
 
 async def test_without_the_component_nothing_is_written(

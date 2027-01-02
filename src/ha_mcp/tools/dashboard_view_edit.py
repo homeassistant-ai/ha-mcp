@@ -30,7 +30,7 @@ ReadViewIndexParam = Annotated[
         description="Get mode: Home Assistant's overview of the dashboard's views "
         "(index, title, path, card counts, config_version) with the full config "
         "of the view at this index (from 0) in view_config. Needs the "
-        "ha_mcp_tools component and Home Assistant 2027.1."
+        "ha_mcp_tools component."
     ),
 ]
 ViewActionParam = Annotated[
@@ -39,7 +39,7 @@ ViewActionParam = Annotated[
         description="Edit one view, whatever changed in the others. 'save' (the "
         "default with view_index) replaces the view at view_index, or without "
         "it adds config as the last view; 'delete' removes the view at "
-        "view_index. Needs the ha_mcp_tools component and Home Assistant 2027.1."
+        "view_index. Needs the ha_mcp_tools component."
     ),
 ]
 ViewIndexParam = Annotated[
@@ -114,10 +114,7 @@ async def read_dashboard_view(
         "Failed to read the dashboard view",
         [
             "Use ha_config_get_dashboard(list_only=True) to see available dashboards",
-            (
-                "On Home Assistant older than 2027.1 one view cannot be read; "
-                "without view_index the whole dashboard is returned"
-            ),
+            "Without view_index the whole dashboard is returned",
         ],
     )
     if answer is None:

@@ -1285,8 +1285,7 @@ class AutomationConfigTools:
 
         A disabled automation is removed too. The returned `automation_id` is
         the resolved entity_id, falling back to the input; `deleted_config` is
-        the config that was stored (from Home Assistant 2027.1 on, with the
-        ha_mcp_tools component).
+        the config that was stored (with the ha_mcp_tools component).
 
         EXAMPLES:
         - Delete automation: ha_config_remove_automation("automation.old_automation")
@@ -1312,10 +1311,6 @@ class AutomationConfigTools:
                 deleted = await delete_stored(
                     self._client, "automation", target.config_id, config_hash
                 )
-                if deleted is None and config_hash is not None:
-                    await self._get_automation_config_internal(
-                        entity_id, config_hash, "delete"
-                    )
                 result: dict[str, Any] = (
                     {"unique_id": target.config_id, "deleted_config": deleted}
                     if deleted is not None

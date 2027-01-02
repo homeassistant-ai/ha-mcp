@@ -1,12 +1,7 @@
-"""One dashboard view read and edited on its own version, through Core's tools.
-
-Core has these tools since 2027.1. The tests marked ``CORE_HAS_VIEW_TOOLS`` run
-on such a Core only; on an older one the edit names the version it needs.
-"""
+"""One dashboard view read and edited on its own version, through Core's tools."""
 
 from __future__ import annotations
 
-from importlib.util import find_spec
 from typing import Any
 from unittest.mock import patch
 
@@ -38,11 +33,6 @@ HOME: dict[str, Any] = {"title": "Home", "cards": []}
 OFFICE: dict[str, Any] = {"title": "Office", "cards": []}
 LAB: dict[str, Any] = {"title": "Lab", "cards": []}
 TWO_VIEWS: dict[str, Any] = {"title": "Mine", "views": [HOME, OFFICE]}
-
-_SERVED = find_spec("homeassistant.components.lovelace.llm") is not None
-CORE_HAS_VIEW_TOOLS = pytest.mark.skipif(
-    not _SERVED, reason="this Core has no tools for one dashboard view"
-)
 
 
 @pytest.fixture
@@ -80,7 +70,6 @@ async def save_by_another(
     )
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_read_has_every_version_and_one_config(
     client: HomeAssistantClient,
 ) -> None:
@@ -93,7 +82,6 @@ async def test_a_view_read_has_every_version_and_one_config(
     assert len(set(versions)) == 2
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_is_read_by_the_dashboards_internal_id(
     client: HomeAssistantClient,
 ) -> None:
@@ -105,7 +93,6 @@ async def test_a_view_is_read_by_the_dashboards_internal_id(
     assert (result["url_path"], result["resolved_from"]) == (URL, internal_id)
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_read_says_it_does_not_reload_the_dashboard(
     client: HomeAssistantClient,
 ) -> None:
@@ -126,7 +113,6 @@ async def test_a_list_or_search_says_it_reads_no_view(
     assert "view_index ignored" in " ".join(result["warnings"])
 
 
-@CORE_HAS_VIEW_TOOLS
 @pytest.mark.parametrize(
     "edit",
     [
@@ -153,7 +139,6 @@ async def test_a_change_to_another_view_does_not_block_an_edit(
     assert result["views"][1]["config_version"] == await version_of(client, 1)
 
 
-@CORE_HAS_VIEW_TOOLS
 @pytest.mark.parametrize(
     "edit",
     [
@@ -177,7 +162,6 @@ async def test_an_edit_of_a_view_changed_since_the_read_is_refused(
     assert await stored(client) == current
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_is_added_then_deleted_with_the_version_the_reply_gave(
     client: HomeAssistantClient,
 ) -> None:
@@ -197,7 +181,6 @@ async def test_a_view_is_added_then_deleted_with_the_version_the_reply_gave(
     assert (await stored(client))["views"] == [OFFICE, LAB]
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_cores_refusal_of_a_dashboard_without_editable_views_is_passed_on(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -215,7 +198,6 @@ async def test_cores_refusal_of_a_dashboard_without_editable_views_is_passed_on(
     assert await stored(client) == generated
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_shown_but_not_written_to_disk_is_not_reported_as_refused(
     hass: HomeAssistant, client: HomeAssistantClient
 ) -> None:
@@ -235,7 +217,6 @@ async def test_a_view_shown_but_not_written_to_disk_is_not_reported_as_refused(
     assert "disk full" in body["error"]["message"]
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_edit_core_cannot_read_back_says_so_and_checks_the_saved_view(
     hass: HomeAssistant, client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -258,22 +239,6 @@ async def test_a_view_edit_core_cannot_read_back_says_so_and_checks_the_saved_vi
     assert (await stored(client))["views"] == [HOME, OFFICE, view]
 
 
-@pytest.mark.skipif(_SERVED, reason="this Core has the tools")
-async def test_an_older_core_says_which_version_a_view_edit_needs(
-    client: HomeAssistantClient,
-) -> None:
-    """Delete once 2027.1 is released."""
-    saved = await refused(client, view_action="save", config=LAB)
-    read = await rejected_call_body(read_view(client, 0))
-
-    assert saved["reason"] == "view_tools_missing"
-    assert saved["write_committed"] is False
-    for body in (saved, read):
-        assert "2027.1" in advice(body)
-    assert await stored(client) == TWO_VIEWS
-
-
-@CORE_HAS_VIEW_TOOLS
 @pytest.mark.parametrize(
     ("edit", "named"),
     [
@@ -299,7 +264,6 @@ async def test_what_a_view_edit_lacks_is_refused_by_core_and_writes_nothing(
     assert await stored(client) == TWO_VIEWS
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_version_without_its_view_index_adds_no_view(
     client: HomeAssistantClient,
 ) -> None:
@@ -314,7 +278,6 @@ async def test_a_version_without_its_view_index_adds_no_view(
     assert await stored(client) == TWO_VIEWS
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_transform_of_a_view_that_is_not_there_is_the_edits_refusal(
     client: HomeAssistantClient,
 ) -> None:
@@ -328,7 +291,6 @@ async def test_a_transform_of_a_view_that_is_not_there_is_the_edits_refusal(
     assert await stored(client) == TWO_VIEWS
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_that_is_not_there_is_not_read(
     client: HomeAssistantClient,
 ) -> None:
@@ -338,7 +300,6 @@ async def test_a_view_that_is_not_there_is_not_read(
     assert "no view with index 9" in body["error"]["message"]
 
 
-@CORE_HAS_VIEW_TOOLS
 @pytest.mark.parametrize("url_path", [None, "default"])
 async def test_a_view_of_the_default_dashboard_is_read_under_cores_name_for_it(
     client: HomeAssistantClient, url_path: str | None
@@ -348,7 +309,6 @@ async def test_a_view_of_the_default_dashboard_is_read_under_cores_name_for_it(
     assert (result["url_path"], result["configured"]) == ("lovelace", False)
 
 
-@CORE_HAS_VIEW_TOOLS
 @pytest.mark.parametrize(
     "edit",
     [
@@ -368,7 +328,6 @@ async def test_section_cards_that_are_no_list_are_not_saved_in_a_view(
     assert await stored(client) == TWO_VIEWS
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_edit_says_when_the_card_check_is_turned_off(
     client: HomeAssistantClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -385,7 +344,6 @@ async def test_a_view_edit_says_when_the_card_check_is_turned_off(
     assert (await stored(client))["views"] == [HOME, OFFICE, view]
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_card_searchs_path_in_a_view_transform_says_what_to_leave_out(
     client: HomeAssistantClient,
 ) -> None:
@@ -404,7 +362,6 @@ async def test_a_card_searchs_path_in_a_view_transform_says_what_to_leave_out(
     assert await stored(client) == TWO_VIEWS
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_view_edit_names_the_parameters_it_did_not_use(
     client: HomeAssistantClient,
 ) -> None:
@@ -420,7 +377,6 @@ async def test_a_view_edit_names_the_parameters_it_did_not_use(
     assert "ignored" not in " ".join(clean.get("warnings", []))
 
 
-@CORE_HAS_VIEW_TOOLS
 async def test_a_deleted_view_does_not_report_a_transform_it_never_ran(
     client: HomeAssistantClient,
 ) -> None:

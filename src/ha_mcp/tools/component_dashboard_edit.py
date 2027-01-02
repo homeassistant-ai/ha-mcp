@@ -224,10 +224,7 @@ async def edit_view_via_component(
         _raise_malformed_reply(url_path, label, ["result"])
     if not result["ok"]:
         error, committed = result["error"], result["write_committed"]
-        if committed is None:
-            reason = "write_outcome_unknown"
-        else:
-            reason = "core_refused" if result["offered"] else "view_tools_missing"
+        reason = "write_outcome_unknown" if committed is None else "core_refused"
         said = error.get("error_text") or error["error"]
         raise_dashboard_edit_error(url_path, reason, said, committed, label)
     return result

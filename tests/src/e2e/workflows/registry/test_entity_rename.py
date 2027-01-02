@@ -186,8 +186,8 @@ class TestEntityRename:
     async def test_auto_id_follows_the_name_the_call_sets(
         self, mcp_client, cleanup_tracker
     ):
-        """new_entity_id='auto' with a new name: Core 2026.12 generates the id
-        from that name."""
+        """new_entity_id='auto' with a new name: Core generates the id from that
+        name."""
         suffix = uuid.uuid4().hex[:8]
         original_entity_id = final_entity_id = f"input_boolean.auto_rename_{suffix}"
         async with MCPAssertions(mcp_client) as mcp:

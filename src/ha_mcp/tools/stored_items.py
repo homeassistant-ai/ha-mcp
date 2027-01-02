@@ -4,11 +4,6 @@ The component's ``config_editor`` command runs Core's own config editor, which
 compares that version and writes under one lock, and waits for the reload a save
 starts. ``config_hash`` is then Core's ``config_version``. Core's REST config
 API, with this server's own hash, serves an installation without the component.
-
-Core 2026.12 has no config editor and takes the REST route with the component
-too. That case (``editor: False`` in the component's answer) is only for the
-2027.1 beta: remove it once 2027.1 is released. The REST route itself stays, for
-installations without the component.
 """
 
 from __future__ import annotations
@@ -22,7 +17,7 @@ from ..client.rest_client import HomeAssistantAPIError, HomeAssistantError
 from ..errors import ErrorCode, create_error_response
 from ..utils.config_hash import compute_config_hash
 from .component_advice import raise_component_unusable
-from .component_api import ask_component, component_serves, write_through_component
+from .component_api import ask_component, write_through_component
 from .core_refusals import failure_warning
 from .helpers import raise_tool_error
 
@@ -80,7 +75,7 @@ async def _rest_item(client: Any, domain: str, key: str) -> StoredItem | None:
 async def read_stored(client: Any, domain: str, key: str) -> StoredItem | None:
     """The item stored under ``key``; None when there is none."""
     reply = await ask_component(client, _COMMAND, action="read", domain=domain, key=key)
-    if reply is None or not reply["editor"]:
+    if reply is None:
         return await _rest_item(client, domain, key)
     stored = reply["stored"]
     if stored is None:
@@ -109,15 +104,15 @@ def _raise_changed(domain: str, key: str, message: str, action: str) -> NoReturn
 async def _edit(
     client: Any, domain: str, key: str, version: str | None, **fields: Any
 ) -> dict[str, Any] | None:
-    """The editor's answer to a write; None when no editor was there to ask.
-    Core's refusal of a version that is no longer the stored one is raised."""
+    """The editor's answer to a write; None when no component answers. Core's
+    refusal of a version that is no longer the stored one is raised."""
     if version is not None:
         fields["config_version"] = version
     context = {"action": fields["action"], f"{domain}_id": key}
     reply = await write_through_component(
         client, _COMMAND, context, domain=domain, key=key, **fields
     )
-    if reply is None or not reply["editor"]:
+    if reply is None:
         return None
     if "changed" in reply:
         _raise_changed(domain, key, reply["changed"], fields["action"])
@@ -128,7 +123,7 @@ async def save_stored(
     client: Any, domain: str, key: str, config: dict[str, Any], version: str | None
 ) -> SavedItem | None:
     """Save ``config`` under ``key`` through Core's editor, over ``version`` alone
-    when one is given. None when there is no editor: nothing was written."""
+    when one is given. None when no component answers: nothing was written."""
     reply = await _edit(client, domain, key, version, action="save", config=config)
     if reply is None:
         return None
@@ -149,9 +144,9 @@ async def delete_stored(
 ) -> dict[str, Any] | None:
     """Delete the item through Core's editor, only at ``version`` when one is
     given, and return its config; a 404 when nothing is stored under ``key``,
-    with or without a version. None when there is no editor: nothing was
-    deleted, and ``version`` is the caller's to compare. Without the component
-    nothing can compare a ``version``, and the delete is refused."""
+    with or without a version. None when no component answers: nothing was
+    deleted, and a delete with a ``version``, which nothing can compare then, is
+    refused."""
     reply = await _edit(client, domain, key, version, action="delete")
     if reply is not None:
         deleted: dict[str, Any] | None = reply["deleted"]
@@ -160,6 +155,6 @@ async def delete_stored(
                 f"{domain.capitalize()} not found: {key}", status_code=404
             )
         return deleted
-    if version is not None and not await component_serves(client):
+    if version is not None:
         raise_component_unusable(None, "config_hash cannot be checked on a delete")
     return None

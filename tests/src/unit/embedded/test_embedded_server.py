@@ -61,7 +61,7 @@ async def test_a_start_without_a_secret_path_fails_before_anything_else(
     ("version", "message"),
     [
         (
-            "2026.11.3",
+            "2026.12.4",
             rf"requires Home Assistant {re.escape(MIN_EMBEDDED_HOME_ASSISTANT_VERSION)} or newer",
         ),
         ("custom-build", "could not determine whether Home Assistant custom-build"),

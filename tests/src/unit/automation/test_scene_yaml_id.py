@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from homeassistant.components import scene as core_scene
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -543,11 +542,9 @@ async def test_a_stored_scenes_own_key_costs_no_extra_config_read(
     hass: HomeAssistant, routed_client: HomeAssistantClient, call: str
 ) -> None:
     """The component, or without it the registry entry of ``scene.mykey``,
-    names ``mykey``'s own scene: resolving it reads no config. Core's config
-    editor, which 2026.12 lacks, serves the reads of the call itself; only the
-    set's existence check stays on the REST API."""
+    names ``mykey``'s own scene: resolving it reads no config. Through the
+    component Core's config editor serves the reads of the call itself; only
+    the set's existence check stays on the REST API."""
     reads = await _config_reads_by_own_key(hass, routed_client, call)
-    by_editor = hasattr(core_scene, "async_get_config_editor") and not (
-        component_absent(routed_client)
-    )
-    assert reads == (int(call == "set") if by_editor else _OWN_READS[call])
+    over_rest = component_absent(routed_client)
+    assert reads == (_OWN_READS[call] if over_rest else int(call == "set"))

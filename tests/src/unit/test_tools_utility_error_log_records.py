@@ -52,7 +52,7 @@ async def journal_client(
     aiohttp_client: Any,
     monkeypatch: pytest.MonkeyPatch,
 ) -> HomeAssistantClient:
-    """Core 2026.12 reads the journal over its own Supervisor client, the app
+    """Core reads the journal over its own Supervisor client, the app
     directly: both reach the same fake journal."""
     supervisor = Supervisor(TargetApp())
     app = web.Application()

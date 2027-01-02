@@ -73,14 +73,6 @@ _EDIT_SUGGESTIONS = {
     ],
     "view_not_read": [
         "Read the current views with ha_config_get_dashboard(view_index=...)",
-        (
-            "On Home Assistant older than 2027.1 one view cannot be edited: edit "
-            "the whole dashboard with its config_hash instead"
-        ),
-    ],
-    "view_tools_missing": [
-        "Editing one view needs Home Assistant 2027.1 or newer",
-        "Edit the whole dashboard with its config_hash instead",
     ],
     "core_refused": [
         "Read the current views with ha_config_get_dashboard(view_index=...)",
@@ -130,7 +122,6 @@ def raise_dashboard_edit_error(
         "invalid_format": ErrorCode.VALIDATION_FAILED,
         "write_not_sent": ErrorCode.CONNECTION_FAILED,
         "core_refused": ErrorCode.VALIDATION_FAILED,
-        "view_tools_missing": ErrorCode.VALIDATION_FAILED,
         "view_index_needed": ErrorCode.VALIDATION_FAILED,
         "view_not_read": ErrorCode.RESOURCE_NOT_FOUND,
     }.get(code, ErrorCode.SERVICE_CALL_FAILED)

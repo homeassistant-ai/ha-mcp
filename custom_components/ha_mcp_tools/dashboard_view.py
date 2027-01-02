@@ -13,16 +13,15 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.file import WriteError
 from homeassistant.util.json import SerializationError
 
 from .component_command import ComponentCommand
-from .core_tool import call_core_tool, llm_context
+from .core_tool import call_core_tool
 from .dashboard_edit import _card_warnings, async_read_back, unverified_warnings
 
 if TYPE_CHECKING:
-    from homeassistant.core import Context, HomeAssistant
+    from homeassistant.core import HomeAssistant
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,32 +33,17 @@ _TOOLS = {
 _NOT_PERSISTED = {WriteError.__name__, SerializationError.__name__}
 
 
-async def _offers(hass: HomeAssistant, context: Context, tool: str) -> bool:
-    """Whether this Core has ``tool``; True when its API cannot be asked, so
-    that Core's error for the call stands on its own."""
-    from homeassistant.helpers import llm
-
-    try:
-        api = await llm.async_get_api(
-            hass, llm.LLM_API_HOME_ASSISTANT, llm_context(hass, context)
-        )
-    except HomeAssistantError:
-        return True
-    return any(offered.name == tool for offered in api.tools)
-
-
 async def _dashboard_view_edit(
     hass: HomeAssistant, msg: dict[str, Any]
 ) -> dict[str, Any]:
     """Core's answer with the saved dashboard read back beside it, or Core's
     refusal with whether the write happened (None: unknown)."""
-    tool, args, context = _TOOLS[msg["action"]], msg["args"], msg["ha_mcp_context"]
-    ok, answer = await call_core_tool(hass, context, tool, args)
+    tool, args = _TOOLS[msg["action"]], msg["args"]
+    ok, answer = await call_core_tool(hass, msg["ha_mcp_context"], tool, args)
     if not ok:
         return {
             "ok": False,
             "error": answer,
-            "offered": await _offers(hass, context, tool),
             "write_committed": None if answer["error"] in _NOT_PERSISTED else False,
         }
     saved = {"ok": True, "answer": answer, "write_committed": True}

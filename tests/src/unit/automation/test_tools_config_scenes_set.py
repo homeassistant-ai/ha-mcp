@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-from homeassistant.components import scene as core_scene
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -369,12 +368,9 @@ class TestConfigValidation:
 
 class TestConfigWrite:
     @pytest.mark.parametrize("transform", [False, True])
-    async def test_a_write_core_no_longer_loads_as_the_scene_says_so(
+    async def test_a_list_of_scenes_under_a_scenes_key_is_refused_and_the_scene_stays(
         self, hass: HomeAssistant, tools: ConfigSceneTools, transform: bool
     ) -> None:
-        """Core before 2027.1 accepts a list of scenes under a scene's key, and
-        then the scene that was there is gone; 2027.1 refuses it, and the scene
-        stays."""
         before = await stored_scenes(hass)
         stanza = {"platform": "homeassistant", "states": []}
         if transform:
@@ -385,21 +381,12 @@ class TestConfigWrite:
         else:
             change = {"config": {"name": "x", **stanza}, "force_replace": True}
 
-        # Always so once 2027.1 is released.
-        if hasattr(core_scene, "async_get_config_editor"):
-            with pytest.raises(ToolError, match="platform"):
-                await tools.ha_config_set_scene(
-                    scene_id="test_scene", MandatoryBPS=False, **change
-                )
-            assert await stored_scenes(hass) == before
-            return
+        with pytest.raises(ToolError, match="platform"):
+            await tools.ha_config_set_scene(
+                scene_id="test_scene", MandatoryBPS=False, **change
+            )
 
-        result = await tools.ha_config_set_scene(
-            scene_id="test_scene", MandatoryBPS=False, **change
-        )
-
-        assert result["success"] is True
-        assert any("is not one scene" in w for w in result["warnings"]), result
+        assert await stored_scenes(hass) == before
 
     async def test_new_scene_is_created_without_a_precheck_read(
         self,

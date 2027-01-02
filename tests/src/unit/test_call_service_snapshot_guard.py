@@ -29,7 +29,6 @@ from ha_mcp.config import Settings, get_global_settings
 from ha_mcp.tools.tools_service import ServiceTools
 
 from ._code_mode import run_custom_tool
-from ._core_llm_tools import since_2027_1
 from ._supervisor_core import load_supervisor_api, supervisor_requests
 from ._tool_errors import error_of
 
@@ -407,7 +406,6 @@ class TestCodeModeBridges:
         sent.ws.assert_awaited_once_with({"type": "backup/info"})
         assert result["success"] is True
 
-    @since_2027_1
     async def test_ws_send_holds_cores_backup_tools_to_the_controls(
         self,
         hass: HomeAssistant,

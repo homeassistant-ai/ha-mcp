@@ -28,7 +28,6 @@ from ._calendars import (
     remote_calendar,
     write_event,
 )
-from ._core_llm_tools import before_2027_1, since_2027_1
 from ._error_log_core import expired_token_client
 from ._ha_timezone import unresolvable_zone
 from ._llm_api_helpers import set_up_core_apis
@@ -67,7 +66,6 @@ async def test_the_default_window_is_the_next_seven_days(
     assert [event["summary"] for event in listed["events"]] == ["Soon", "Late"]
 
 
-@since_2027_1
 async def test_the_answer_says_which_edits_the_calendar_takes(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -94,7 +92,6 @@ async def test_the_answer_says_which_edits_the_calendar_takes(
     assert "warnings" not in editable
 
 
-@since_2027_1
 async def test_a_window_core_cuts_short_says_so_and_a_shorter_one_is_whole(
     hass: HomeAssistant,
     component_core_client: HomeAssistantClient,
@@ -125,7 +122,6 @@ async def test_a_window_core_cuts_short_says_so_and_a_shorter_one_is_whole(
     assert whole["events"] == cut["events"][: len(whole["events"])]
 
 
-@since_2027_1
 async def test_a_calendar_core_does_not_have_is_refused_in_cores_words(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
@@ -138,22 +134,6 @@ async def test_a_calendar_core_does_not_have_is_refused_in_cores_words(
         )
 
     assert "calendar.nowhere" in error_of(exc)["message"]
-
-
-@before_2027_1
-async def test_an_older_core_reads_the_events_and_names_the_version_the_flags_need(
-    hass: HomeAssistant, component_core_client: HomeAssistantClient
-) -> None:
-    """Delete once 2027.1 is released."""
-    await set_up_core_apis(hass)
-    await local_calendar(hass, "Test")
-
-    listed = await CalendarTools(component_core_client).ha_config_get_calendar_events(
-        "calendar.test"
-    )
-
-    assert listed["events"] == []
-    assert "2027.1" in listed["warnings"][0]
 
 
 async def test_without_the_component_the_events_come_with_a_warning(

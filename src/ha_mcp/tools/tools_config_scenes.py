@@ -1008,8 +1008,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         ha_config_set_scene write them) or one made by ``scene.create``
         (through Core's ``scene.delete``); a scene defined elsewhere in YAML or
         by an integration is CONFIG_NOT_FOUND. ``deleted_config`` is the config
-        that was stored (from Home Assistant 2027.1 on, with the ha_mcp_tools
-        component).
+        that was stored (with the ha_mcp_tools component).
 
         The scene is deleted even when automations or scripts reference it;
         they are listed in ``referenced_by``. Without the
@@ -1120,8 +1119,6 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             raise
         if deleted is not None:
             return {"scene_id": key, "deleted_config": deleted}
-        if config_hash is not None:
-            await self._fetch_and_verify_hash(scene_id, config_hash, "delete")
         return cast(
             dict[str, Any],
             await self._client.delete_scene_config(scene_id, resolution=target),
