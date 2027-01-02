@@ -319,7 +319,27 @@ def summarize_ws_messages(
     }
 
 
-def _message(frame: Frame) -> Any:
+def _without_escapes(value: Any) -> Any:
+    """Parsed JSON with terminal escape sequences stripped from its strings:
+    JSON text carries the escape character as ``\\u001b``."""
+    # The decoder can read deeper JSON than a recursive walk. Wrap the root
+    # so a top-level string is cleaned just like a value inside a container.
+    root = [value]
+    pending: list[Any] = [root]
+    while pending:
+        container = pending.pop()
+        items = (
+            container.items() if isinstance(container, dict) else enumerate(container)
+        )
+        for key, item in items:
+            if isinstance(item, str):
+                container[key] = ANSI_ESCAPE_RE.sub("", item)
+            elif isinstance(item, (list, dict)):
+                pending.append(item)
+    return root[0]
+
+
+def _message(frame: Frame, *, received: bool) -> Any:
     """A text frame as parsed JSON or text; a binary one as its UTF-8 text or,
     failing that, base64. Terminal escape sequences are stripped from text."""
     if isinstance(frame, bytes):
@@ -329,15 +349,17 @@ def _message(frame: Frame) -> Any:
             return {"binary_base64": base64.b64encode(frame).decode()}
     text = ANSI_ESCAPE_RE.sub("", frame)
     try:
-        return json.loads(text)
+        value = json.loads(text)
     except ValueError:
         return text
+    # The debug output shows the JSON body as sent, including its colours.
+    return _without_escapes(value) if received else value
 
 
 def _shaped_messages(session: WsSession, call: WsCall) -> tuple[Any, dict[str, Any]]:
     """The messages to return, and the result fields saying how they were cut."""
     sliced, pagination = slice_ws_messages(
-        [_message(frame) for frame in session.frames],
+        [_message(frame, received=True) for frame in session.frames],
         offset=call.message_offset,
         limit=call.message_limit,
     )
@@ -452,7 +474,9 @@ def build_ws_result(
         result["_debug"] = {
             "ws_url": ws_url,
             "request_headers": dict(headers),
-            "initial_message": None if call.body is None else _message(call.body),
+            "initial_message": None
+            if call.body is None
+            else _message(call.body, received=False),
             "total_bytes_collected": sum(len(frame) for frame in session.frames),
             "collection_cap": call.collection_cap,
         }
