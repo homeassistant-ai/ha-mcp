@@ -12,7 +12,7 @@
   "src/ha_mcp/tools/tools_addons.py": 3042,
   "src/ha_mcp/tools/tools_bug_report.py": 1003,
   "src/ha_mcp/tools/tools_code.py": 1417,
-  "src/ha_mcp/tools/tools_config_automations.py": 1356,
+  "src/ha_mcp/tools/tools_config_automations.py": 1355,
   "src/ha_mcp/tools/tools_config_dashboards.py": 3517,
   "src/ha_mcp/tools/tools_config_scenes.py": 1179,
   "src/ha_mcp/tools/tools_config_scripts.py": 1086,
