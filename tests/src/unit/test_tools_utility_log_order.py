@@ -240,6 +240,34 @@ async def test_system_log_level_and_search_keep_only_matching_entries(
     assert result["total_entries"] == 1
 
 
+@pytest.mark.parametrize(
+    "search",
+    [
+        "'dict object' has no attribute 'power'",
+        "C:\\temp",
+        "line one\nline two",
+    ],
+    ids=["quotes", "backslash", "line-break"],
+)
+async def test_system_log_search_finds_a_message_by_the_text_it_shows(
+    hass: HomeAssistant, core_client: HomeAssistantClient, search: str
+) -> None:
+    """Core sends the messages of an entry as a list. A phrase copied from one
+    finds it, whatever quotes, backslashes or line breaks the message holds."""
+    await set_up_system_log(hass)
+    log_record(
+        "search_probe",
+        "'dict object' has no attribute 'power' when rendering "
+        "'{{ value_json[\"power\"] }}' from C:\\temp: line one\nline two",
+    )
+    log_record("other_probe", "another 'message' with \"quotes\"")
+
+    result = await get_logs(core_client, source="system", search=search)
+
+    (entry,) = result["entries"]
+    assert search in entry["message"][0]
+
+
 async def test_error_log_newest_reverses_recent_records(
     error_log_file: object, component_core_client: HomeAssistantClient
 ) -> None:

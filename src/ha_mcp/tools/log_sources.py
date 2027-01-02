@@ -223,6 +223,13 @@ def _source_file(entry: dict[str, Any]) -> str:
     return str(source[0]) if isinstance(source, (list, tuple)) and source else ""
 
 
+def _message_text(entry: dict[str, Any]) -> str:
+    """The messages of a ``system_log`` entry as logged. Core sends a list, whose
+    own text form escapes quotes, backslashes and line breaks."""
+    message = entry.get("message", "")
+    return "\n".join(map(str, message)) if isinstance(message, list) else str(message)
+
+
 def _integration_counts(entries: list[Any]) -> dict[str, dict[str, int]]:
     counts: dict[str, dict[str, int]] = {}
     for entry in entries:
@@ -333,7 +340,7 @@ class CoreLogSourcesMixin:
                     for e in entries
                     if isinstance(e, dict)
                     and (
-                        search_lower in str(e.get("message", "")).lower()
+                        search_lower in _message_text(e).lower()
                         or search_lower in str(e.get("name", "")).lower()
                         or search_lower in str(e.get("exception", "")).lower()
                         or search_lower in _source_file(e).lower()
