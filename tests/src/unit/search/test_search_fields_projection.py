@@ -67,9 +67,16 @@ def test_project_fields_keeps_requested_keys_and_success(fields: Any) -> None:
     assert result == {"success": True, "results": [1, 2], "count": 2}
 
 
-def test_project_fields_empty_list_keeps_only_success() -> None:
+@pytest.mark.parametrize("fields", [[], "", " , ", "[]"])
+def test_project_fields_naming_no_key_says_so(fields: Any) -> None:
     data = {"success": True, "results": [], "count": 0}
-    assert project_fields(data, []) == {"success": True}
+    result = project_fields(data, fields)
+    (warning,) = result.pop("warnings")
+    assert warning == (
+        "fields [] matched no record keys — records came out empty. "
+        "Available keys: ['count', 'results']"
+    )
+    assert result == {"success": True}
 
 
 def test_project_fields_does_not_strip_the_callers_response() -> None:
@@ -204,6 +211,21 @@ async def test_fields_never_hides_success_and_pagination_keys(search: Any) -> No
 async def test_fields_typo_is_reported_not_an_empty_answer(search: Any) -> None:
     data = await search(query="kitchen", fields=["frobnicate"])
     assert _warned(data, "frobnicate")
+
+
+@pytest.mark.usefixtures("config", "home")
+@pytest.mark.parametrize("fields", [[], ""])
+async def test_fields_naming_no_key_is_reported(search: Any, fields: Any) -> None:
+    data = await search(query="kitchen", fields=fields)
+    assert "entities" not in data
+    assert _warned(data, "fields [] matched no")
+    assert _warned(data, "'entities'")
+
+
+@pytest.mark.usefixtures("config", "home")
+async def test_named_fields_are_not_reported(search: Any) -> None:
+    for fields in (None, ["entities"], ["success"]):
+        assert not _warned(await search(query="kitchen", fields=fields), "fields")
 
 
 @pytest.mark.usefixtures("config", "home")

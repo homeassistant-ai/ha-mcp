@@ -791,16 +791,20 @@ async def test_fields_narrow_history_data_to_the_requested_keys(
 
 
 @pytest.mark.usefixtures("recorded")
-async def test_unknown_field_is_reported_outside_data(
-    core_client: HomeAssistantClient,
+@pytest.mark.parametrize(
+    ("fields", "reported"),
+    [(["nonexistent"], "nonexistent"), ([], "fields [] matched no")],
+)
+async def test_unusable_fields_are_reported_outside_data(
+    core_client: HomeAssistantClient, fields: list[str], reported: str
 ) -> None:
     result = await _history(
-        core_client, entity_ids="sensor.temp", fields=["nonexistent"], **_window(1)
+        core_client, entity_ids="sensor.temp", fields=fields, **_window(1)
     )
 
     assert result["data"]["success"] is True
     assert "warnings" not in result["data"]
-    assert any("nonexistent" in warning for warning in result["warnings"])
+    assert any(reported in warning for warning in result["warnings"])
 
 
 @pytest.mark.usefixtures("recorded")

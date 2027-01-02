@@ -782,9 +782,8 @@ def _filter_trace_sections(result: dict[str, Any], sections: str) -> dict[str, A
     requested = _requested_sections(sections)
     if not requested:
         return result
+    always_keep = _TRACE_METADATA_KEYS
     if "logbook_entries" in result:
         # The tool's name for the fetched ``logbook_*`` fields, always kept.
-        requested.discard("logbook")
-    return project_fields(
-        result, sorted(requested), extra_always_keep=_TRACE_METADATA_KEYS
-    )
+        always_keep |= {"logbook"}
+    return project_fields(result, sorted(requested), extra_always_keep=always_keep)

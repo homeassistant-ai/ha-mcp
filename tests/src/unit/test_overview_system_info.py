@@ -324,17 +324,22 @@ async def test_mixed_projection_keeps_only_the_requested_sections(
     assert "area_analysis" not in result
 
 
-async def test_a_name_that_is_no_key_is_answered_with_the_replys_own_keys(
-    tools: SearchTools, answering: None
+@pytest.mark.parametrize(
+    ("fields", "named"), [(["domains"], "'domains'"), ([], "fields []")]
+)
+async def test_fields_that_name_no_key_are_answered_with_the_replys_own_keys(
+    tools: SearchTools, answering: None, fields: list[str], named: str
 ) -> None:
     """``domains`` is a parameter, not a key of the reply."""
-    result = await tools.ha_get_overview(fields=["domains"])
+    full = await tools.ha_get_overview()
+
+    result = await tools.ha_get_overview(fields=fields)
 
     assert result["success"] is True
-    assert "domains" not in result
-    [warning] = [w for w in result["warnings"] if "'domains'" in w]
-    for name in ("domain_stats", "system_info", "notifications", "repairs"):
-        assert name in warning
+    assert "domain_stats" not in result
+    [warning] = [w for w in result["warnings"] if named in w]
+    for name in full.keys() - {"success", "warnings"}:
+        assert f"'{name}'" in warning
 
 
 async def test_disabled_notifications_are_not_read(
