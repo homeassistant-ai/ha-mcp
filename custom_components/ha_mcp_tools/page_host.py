@@ -29,7 +29,6 @@ from homeassistant.util.json import json_loads
 
 from . import page_scripts
 from .card_page import _SETTLE_SECONDS, LOCALIZE, PAGE_MEMORY, FrontendPage
-from .error_wording import stopped_at_time_limit
 from .runtime_holders import RuntimeHolder
 
 if TYPE_CHECKING:
@@ -424,22 +423,6 @@ class HostedPage(FrontendPage):
 
     def call(self, name: str, argument: Any = None) -> Any:
         return self._run("call", {"name": name, "argument": argument})
-
-    def call_until(self, deadline: float, name: str, argument: Any) -> Any:
-        """Stop the call at ``deadline`` (``time.monotonic``). QuickJS counts the
-        process's CPU time, so a busy host can move the stop either way."""
-        import quickjs  # installed at runtime
-
-        self._context_call("set_time_limit", remaining(deadline))
-        try:
-            return self.call(name, argument)
-        except quickjs.JSException as err:
-            if stopped_at_time_limit(err):
-                raise TimeoutError from err
-            raise
-        finally:
-            # Off again: under a limit QuickJS refuses the calls that ask Core.
-            self._context_call("set_time_limit", -1)
 
     def load(self, script: str) -> None:
         """Run ``script``, which defines what reads the page."""

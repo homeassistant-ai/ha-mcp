@@ -671,6 +671,22 @@ async def test_what_the_action_does_not_pass_on_stops_no_call(
     assert seen["ok"] is True
 
 
+async def test_a_number_under_a_lights_entity_id_stops_no_call(
+    hass: HomeAssistant, component_ws: Any
+) -> None:
+    """Only a collection under ``entity_id`` names members; the call failed on
+    any other value an entity keeps there."""
+    lights = await set_up_devices(hass, {"light.a": "on"})
+    label = _labelled(hass, "light.a")
+    await hass.async_block_till_done()
+    hass.states.async_set("light.a", "on", {"entity_id": 5})
+
+    seen = await _run(component_ws, action="light.turn_off", target={"label_id": label})
+
+    assert seen["ok"] is True
+    assert lights.targets() == ["light.a"]
+
+
 async def test_a_group_left_out_for_a_hidden_member_stops_no_call(
     hass: HomeAssistant, component_ws: Any, room: Devices
 ) -> None:

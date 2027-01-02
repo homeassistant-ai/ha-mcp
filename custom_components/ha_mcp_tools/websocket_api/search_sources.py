@@ -3,7 +3,8 @@
 A copy of the frontend's quick bar search (``quick_bar_search``) decides typos
 and order. Core's name search adds what the quick bar does not know: aliases,
 disabled entities, and the devices, areas, floors and labels whose entities
-belong to the answer.
+belong to the answer. A group's members are read from Core; only the Entities
+page's filters run the frontend's code.
 """
 
 from __future__ import annotations
@@ -14,11 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
 from homeassistant.components.search import ItemType
+from homeassistant.const import ATTR_ENTITY_ID, ATTR_GROUP_ENTITIES
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
+from homeassistant.helpers.group import get_group_entities
 from homeassistant.helpers.translation import async_get_translations
 
 from .. import card_definitions as cd
@@ -104,38 +107,33 @@ async def _in_frontend[T](
             raise HomeAssistantError(str(err)) from err
 
 
-async def group_members(
-    hass: HomeAssistant,
-    view: _RegistryView,
-    entity_ids: Collection[str],
-    deadline: float,
+def group_members(
+    hass: HomeAssistant, view: _RegistryView, entity_ids: Collection[str]
 ) -> dict[str, list[str] | None]:
-    """The members the frontend shows for each entity, None for no group."""
-    states = _state_json([s for i in entity_ids if (s := hass.states.get(i))])
-    items = [
-        [
-            states.get(entity_id, {"attributes": {}}),
-            {
-                "capabilities": getattr(
-                    view.entity.async_get(entity_id), "capabilities", None
-                )
-            },
-        ]
-        for entity_id in entity_ids
-    ]
-    return dict(
-        zip(
-            entity_ids,
-            await _in_frontend(
-                hass,
-                deadline,
-                lambda build: shared_page(build).use(
-                    SearchPage, deadline, lambda page: page.members(items, deadline)
-                ),
-            ),
-            strict=True,
+    """The members Core lists for each entity, None for no group.
+
+    Core's group helper holds the groups it has loaded. One it has unloaded,
+    such as a group disabled since Home Assistant started, still has them in
+    its registry entry. A group the helper does not hold lists them in its state
+    under ``entity_id``, where Core's ``get_entity_ids`` reads them; a scene
+    lists its entities there too.
+    """
+    loaded = get_group_entities(hass)
+    found: dict[str, list[str] | None] = {}
+    for entity_id in entity_ids:
+        entity = loaded.get(entity_id)
+        if entity is not None and entity.group is not None:
+            found[entity_id] = list(entity.group.member_entity_ids)
+            continue
+        kept = getattr(view.entity.async_get(entity_id), "capabilities", None) or {}
+        ids = kept.get(ATTR_GROUP_ENTITIES)
+        if ids is None and (state := hass.states.get(entity_id)):
+            ids = state.attributes.get(ATTR_ENTITY_ID)
+        # Other entities keep a single value of their own under ``entity_id``.
+        found[entity_id] = (
+            list(ids) if isinstance(ids, (list, tuple, set, frozenset)) else None
         )
-    )
+    return found
 
 
 def core_matches(

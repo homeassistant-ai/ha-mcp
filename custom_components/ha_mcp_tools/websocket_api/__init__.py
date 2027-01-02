@@ -50,8 +50,8 @@ server uses them only when the component's version equals its own.
   template blueprint, the domains Core keeps blueprint stores for, and a
   blueprint as Core has loaded it (Core's dump: ``!include`` and ``!env_var``
   already resolved, unlike ``blueprint_get``). See ``blueprint_checks.py``.
-* ``ha_mcp_tools/blueprint_take_control`` — the config the UI's "Take control"
-  leaves in the installed frontend's automation or script editor. See
+* ``ha_mcp_tools/blueprint_take_control`` — Core's own rendering of a stored
+  blueprint automation or script into a standalone config. See
   ``blueprint_take_control.py``.
 * ``ha_mcp_tools/config_entry_lookup`` — Core's own lookup of a config entry by
   ``<domain>:<id>``; see ``flow_step.py``.

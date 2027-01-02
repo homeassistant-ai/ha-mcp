@@ -1,8 +1,8 @@
 """``ha_config_set_automation(take_control_of_blueprint=True)`` on real Core (#2329).
 
-Core renders the blueprint with the automation's own inputs, the installed
-frontend's automation editor takes control of it, and the tool saves what the
-editor holds. Core keeps the automation in ``automations.yaml`` and the
+Core's own check of the stored automation renders the blueprint with the
+automation's inputs under what the automation sets itself, and the tool saves
+that rendering. Core keeps the automation in ``automations.yaml`` and the
 blueprint under ``blueprints/automation``.
 """
 
@@ -16,8 +16,6 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.util.yaml import dump
 
-from custom_components.ha_mcp_tools.blueprint_take_control import take_control
-from custom_components.ha_mcp_tools.frontend_build import FrontendBuild
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
 from ha_mcp.backup_manager import get_backup_manager
 from ha_mcp.client.rest_client import HomeAssistantClient
@@ -25,7 +23,6 @@ from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import automation_save, stored_items
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
-from .._card_definitions_core import real_definitions
 from .._config_dir_yaml import (
     core_config_editor,
     setup_from_configuration,
@@ -138,24 +135,43 @@ async def test_identity_and_labels_survive_the_conversion(
     assert stored["description"] == "written by a human, must survive"
 
 
-async def test_a_mode_the_automation_sets_itself_goes_as_in_the_ui(
+async def test_a_mode_the_automation_sets_itself_is_kept(
     hass: HomeAssistant, component_core_client: HomeAssistantClient
 ) -> None:
-    """The editor keeps the rendering's ``mode``, not the automation's own."""
+    """Core runs the automation with its own ``mode``, not the blueprint's, so
+    taking control must not change how it runs."""
     await _automations(hass, {**_BLUEPRINT_AUTOMATION, "mode": "single"})
 
     await AutomationConfigTools(component_core_client).ha_config_set_automation(
         entity_id=_ID, take_control_of_blueprint=True, wait=False
     )
 
-    assert (await _stored(component_core_client))["mode"] == "restart"
+    assert (await _stored(component_core_client))["mode"] == "single"
+
+
+async def test_actions_the_automation_sets_under_the_old_key_replace_the_blueprints(
+    hass: HomeAssistant, component_core_client: HomeAssistantClient
+) -> None:
+    """Core reads an automation's own ``action`` as ``actions`` before it renders
+    the blueprint under it. Rendered as stored, the config held both keys and
+    Core refused to save it."""
+    own = [{"action": "light.turn_off", "target": {"entity_id": "light.kitchen"}}]
+    await _automations(hass, {**_BLUEPRINT_AUTOMATION, "action": own})
+
+    await AutomationConfigTools(component_core_client).ha_config_set_automation(
+        entity_id=_ID, take_control_of_blueprint=True, wait=False
+    )
+
+    stored = await _stored(component_core_client)
+    assert stored["actions"] == own
+    assert "action" not in stored
 
 
 async def test_without_the_component_nothing_is_written(
     hass: HomeAssistant, core_client: HomeAssistantClient
 ) -> None:
-    """Only the frontend, which the component runs, says what the automation
-    keeps."""
+    """Only Core's rendering of the stored config, which the component asks
+    for, says what the automation keeps."""
     await _automations(hass, _BLUEPRINT_AUTOMATION)
 
     with _spy_save() as upsert, pytest.raises(ToolError) as exc:
@@ -165,31 +181,6 @@ async def test_without_the_component_nothing_is_written(
 
     assert error_of(exc)["code"] == "COMPONENT_NOT_INSTALLED"
     upsert.assert_not_awaited()
-
-
-async def test_a_frontend_without_the_editor_is_an_error_not_a_guess(
-    tools: AutomationConfigTools,
-    component_core_client: HomeAssistantClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(FrontendBuild, "module_at", lambda _build, _source: None)
-
-    with (
-        _spy_save() as upsert,
-        pytest.raises(ToolError) as exc,
-    ):
-        await tools.ha_config_set_automation(
-            entity_id=_ID, take_control_of_blueprint=True, wait=False
-        )
-
-    assert "ha-automation-editor.ts" in error_of(exc)["message"]
-    upsert.assert_not_awaited()
-
-
-def test_a_config_without_a_blueprint_has_no_take_control() -> None:
-    """The editor's menu offers it for a blueprint config only."""
-    with pytest.raises(ValueError, match="offers no Take control"):
-        take_control(real_definitions(), "automation", {"alias": "x"}, {})
 
 
 async def test_response_names_the_blueprint_it_detached_from(

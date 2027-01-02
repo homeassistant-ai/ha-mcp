@@ -1,12 +1,11 @@
 """Rendering a blueprint plus its inputs into a standalone config.
 
-``blueprint/substitute`` is the single core command behind two user-facing
-shapes: ``ha_manage_blueprints(action="substitute")``, which returns the
-rendered config and writes nothing, and ``take_control_of_blueprint=True`` of
-``ha_config_set_automation`` and ``ha_config_set_script``, which has the
-installed frontend's editor take control of an existing one with its rendering
-and saves the result over it. Both go through here so the frame and the failure
-classification stay identical.
+``ha_manage_blueprints(action="substitute")`` returns Core's
+``blueprint/substitute`` rendering of a blueprint and inputs and writes nothing.
+``take_control_of_blueprint=True`` of ``ha_config_set_automation`` and
+``ha_config_set_script`` asks that command only for its refusal, and saves the
+component's rendering of the stored item, which keeps what the item sets
+itself. Both go through here so the failure classification stays identical.
 """
 
 from __future__ import annotations
@@ -161,18 +160,20 @@ async def take_control_config(
     the config no longer references, so it is read here rather than by each
     tool re-deriving it.
 
-    What it keeps of its own is the UI's to say: the component runs the
-    installed editor's own "Take control" on Core's rendering.
+    What it keeps of its own is Core's to say: the component answers the
+    rendering of Core's own check of the stored config. ``blueprint/substitute``
+    is asked first, for its refusal of a config that cannot be rendered.
+    ``identifier`` is the item's key in the domain's config file.
     """
     path, blueprint_input = _blueprint_reference(current_config)
-    substituted = await substitute_blueprint(client, domain, path, blueprint_input)
+    await substitute_blueprint(client, domain, path, blueprint_input)
 
     taken = await ask_component(
         client,
         "blueprint_take_control",
         domain=domain,
+        key=identifier,
         config=current_config,
-        substituted_config=substituted,
     )
     if taken is None:
         raise_component_unusable(
@@ -232,9 +233,9 @@ def validate_write_modes(
                         "a second call"
                     ),
                     (
-                        "Preview the rendering with ha_manage_blueprints"
+                        "Preview the rendering of the blueprint alone with ha_manage_blueprints"
                         f'(action="substitute", domain="{domain}", path=..., input=...) if you only '
-                        "want to see it"
+                        f"want to see it; what the {domain} sets itself is not in it"
                     ),
                 ],
                 context={"action": "take_control", id_param: id_value},

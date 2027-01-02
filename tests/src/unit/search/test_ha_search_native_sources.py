@@ -13,7 +13,6 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.auth.models import User
@@ -30,7 +29,7 @@ from homeassistant.helpers.translation import async_get_translations
 from homeassistant.setup import async_setup_component
 from homeassistant.util.json import json_loads
 
-from custom_components.ha_mcp_tools import quick_bar_search, search_page
+from custom_components.ha_mcp_tools import quick_bar_search
 from custom_components.ha_mcp_tools.page_host import (
     CoreAnswers,
     HostedPage,
@@ -414,25 +413,6 @@ async def test_the_filters_take_the_pages_own_reading(
     assert _ids(source) == ["light.sourced"]
 
 
-async def test_a_described_card_leaves_the_group_members_readable(
-    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The build holds the group rule in several files, each copy with its own
-    short names, and the file loaded first decides the copy: after a tile card's
-    editor it is one whose rule is called ``i``."""
-    members = ["light.a", "light.b"]
-    hass.states.async_set("group.lamps", "on", {"entity_id": members})
-    build = real_definitions()
-    build.describe("tile")
-    monkeypatch.setattr(cd, "async_get_definitions", AsyncMock(return_value=build))
-
-    result = await search(
-        query="group.lamps", result_fields=["is_group", "member_entity_ids"]
-    )
-
-    assert result["entities"] == [{"is_group": True, "member_entity_ids": members}]
-
-
 async def test_a_label_finds_the_entities_core_reaches_through_it(
     hass: HomeAssistant,
     search: Search,
@@ -529,43 +509,30 @@ async def test_an_exact_entity_id_needs_no_close_spellings(
 async def test_a_text_search_needs_no_frontend(
     hass: HomeAssistant, search: Search, card_index: CardIndex
 ) -> None:
-    """Close spellings came from the frontend's code, which an entity search
-    then waited for after a start and failed without."""
-    hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
+    """Close spellings and a group's members came from the frontend's code,
+    which an entity search then waited for after a start and failed without."""
+    hass.states.async_set(
+        "light.lamp", "on", {"friendly_name": "Lamp", "entity_id": ["light.bulb"]}
+    )
     card_index.frontend.unreadable()
 
-    assert _ids(await search(query="lampp")) == ["light.lamp"]
+    result = await search(
+        query="lampp", result_fields=["entity_id", "member_entity_ids"]
+    )
+
+    assert result["entities"] == [
+        {
+            "entity_id": "light.lamp",
+            "is_group": True,
+            "member_entity_ids": ["light.bulb"],
+        }
+    ]
 
 
-async def test_a_frontend_without_the_group_rule_is_the_searchs_error(
-    hass: HomeAssistant,
-    search: Search,
-    search_definitions: cd.CardDefinitions,
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_stopped_filter_lists_no_entity_and_names_the_timeouts(
+    hass: HomeAssistant, search: Search, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    hass.states.async_set("light.lamp", "on")
-    # A file that exports no such rule.
-    monkeypatch.setattr(search_page, "GROUP_SOURCE", "src/data/system_log.ts")
-    monkeypatch.setattr(search_definitions, "shared_page", None)
-
-    with pytest.raises(ToolError, match="could not be read"):
-        await search(query="light.lamp", result_fields=["is_group"])
-
-
-@pytest.mark.parametrize(
-    ("filters", "listed"),
-    [({}, ["light.lamp"]), ({"status_filter": "available"}, [])],
-    ids=["search", "filter"],
-)
-async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
-    hass: HomeAssistant,
-    search: Search,
-    monkeypatch: pytest.MonkeyPatch,
-    filters: dict[str, str],
-    listed: list[str],
-) -> None:
-    """A stopped group read leaves the entities found; an entity no filter saw
-    is not listed."""
+    """An entity no filter saw is not listed."""
     hass.states.async_set("light.lamp", "on", {"friendly_name": "Lamp"})
     deadlines: list[float] = []
 
@@ -576,14 +543,9 @@ async def test_a_stopped_frontend_leaves_what_core_found_and_names_the_timeouts(
     monkeypatch.setattr(search_sources.asyncio, "timeout_at", late)
     before = hass.loop.time()
 
-    result = await search(
-        query="lamp",
-        result_fields=["entity_id", "is_group"],
-        search_timeout=100,
-        **filters,
-    )
+    result = await search(query="lamp", search_timeout=100, status_filter="available")
 
-    assert _ids(result) == listed
+    assert _ids(result) == []
     assert result["partial"] is True
     assert "Raise search_timeout and reply_timeout" in result["partial_reason"]
     assert len(deadlines) == 1
