@@ -73,8 +73,11 @@ os.environ["HA_MCP_DISABLE_SETTINGS_UI"] = "1"
 
 def pytest_configure(config: pytest.Config) -> None:
     installed = version("homeassistant")
-    if (needed := core_to_test(installed)) != installed:
-        # Otherwise test modules fail on names that Core does not have.
+    # Test modules would fail on names that an older Core does not have. The E2E
+    # session's recorder seed (RECORDER_SEED_OUT) needs none: its environment
+    # holds the pinned Core.
+    writes_seed = "RECORDER_SEED_OUT" in os.environ
+    if not writes_seed and (needed := core_to_test(installed)) != installed:
         raise pytest.UsageError(
             f"The installed Core {installed} is too old: the tests need {needed}. "
             "Run `uv run --no-sync python scripts/install_test_core.py`, then set "
