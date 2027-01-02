@@ -489,6 +489,10 @@ dev = [
     "homeassistant==2027.1.0b0",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
     "pytest-homeassistant==2027.1.0b0",
+    # The build backend of [build-system]: Core brings its own uv, which builds
+    # this project's wheel offline only with the backend installed.
+    # renovate: datasource=github-releases depName=astral-sh/uv
+    "uv_build==0.13.8",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not

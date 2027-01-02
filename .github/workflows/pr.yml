@@ -781,8 +781,6 @@ jobs:
         fi
         uv run --no-sync python -c \
           'import os; from homeassistant.const import __version__ as v; assert v == os.environ["BETA_CORE"], v'
-        # Core brings its own uv, which builds offline only with the pinned backend.
-        uv pip install "$(python3 -c 'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["build-system"]["requires"])')"
 
     - name: Set up Node.js
       if: github.event_name == 'workflow_dispatch' || steps.beta.outputs.superfluous != 'true'
