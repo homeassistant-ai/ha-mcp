@@ -51,10 +51,9 @@ def _core_order(version: str) -> tuple[int, ...]:
     return (*map(int, release), 0 if beta else 1, int(beta or 0))
 
 
-TEST_CORE_VERSION = core_to_test(_DEFAULT_HA_TEST_IMAGE.rpartition(":")[2])
-HA_TEST_IMAGE = os.environ.get(
-    "HA_TEST_IMAGE", f"ghcr.io/home-assistant/home-assistant:{TEST_CORE_VERSION}"
-)
+_image, _, _pin = _DEFAULT_HA_TEST_IMAGE.rpartition(":")
+TEST_CORE_VERSION = core_to_test(_pin)
+HA_TEST_IMAGE = os.environ.get("HA_TEST_IMAGE", f"{_image}:{TEST_CORE_VERSION}")
 
 # Node image that runs the Z-Wave JS servers on zwave-js's mock controller
 # (tests/zwave_mock packages) and the matter.js lights, in a dev environment
