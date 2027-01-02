@@ -265,6 +265,31 @@ async def test_a_created_subentry_is_named_by_its_id_beside_an_existing_one(
     assert parent.subentries[created["subentry_id"]].title == "Local Model"
 
 
+@pytest.mark.parametrize(
+    "params",
+    [["helper_id"], ["area_id", "category", "helper_id", "icon", "labels"]],
+    ids=["helper_id", "all"],
+)
+async def test_the_parameters_of_a_helper_create_no_second_subentry(
+    parent: MockConfigEntry, client: HomeAssistantClient, params: list[str]
+) -> None:
+    """Named by helper_id, an existing subentry used to get a second one beside
+    it; the registry settings were left out without a word."""
+    body = await rejected_call_body(
+        _set_subentry(
+            client,
+            parent,
+            "model",
+            config={"name": "Existing", "max_tokens": 8},
+            **dict.fromkeys(params, _EXISTING),
+        )
+    )
+
+    assert body["inapplicable_params"] == params
+    assert "subentry_id" in body["error"]["suggestions"][0]
+    assert list(parent.subentries) == [_EXISTING]
+
+
 async def test_concurrent_creates_each_return_their_own_subentry(
     parent: MockConfigEntry, any_client: HomeAssistantClient
 ) -> None:
