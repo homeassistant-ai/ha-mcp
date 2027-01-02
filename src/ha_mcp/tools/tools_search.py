@@ -771,10 +771,8 @@ class SearchTools(ComponentSearchMixin, OverviewMixin, StateMixin):
             raise_tool_error(create_validation_error(str(exc), parameter="domains"))
 
         requested_fields = set(parsed_fields or [])
-        if (
-            parsed_fields is not None
-            and requested_fields <= OVERVIEW_INDEPENDENT_FIELDS
-        ):
+        # An empty ``fields`` takes the full read, whose keys the warning lists.
+        if requested_fields and requested_fields <= OVERVIEW_INDEPENDENT_FIELDS:
             result = await self._collect_independent_overview(
                 requested_fields=requested_fields,
                 detail_level=detail_level,

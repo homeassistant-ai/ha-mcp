@@ -210,9 +210,9 @@ def project_fields(
     was collected narrowly. It affects typo diagnostics only; projection still
     returns only keys present in *data*.
 
-    Typo guard: if any requested key does not exist in *data* (excluding the
-    always-retained keys), a diagnostic is appended to ``result["warnings"]``
-    listing the unknown keys and the available ones.  This mirrors the
+    Typo guard: if *fields* names no key at all, or any requested key does not
+    exist in *data* (excluding the always-retained keys), a diagnostic is
+    appended to ``result["warnings"]`` listing the available keys.  This mirrors the
     per-record ``result_fields_warning`` guard and ensures callers get a
     signal rather than a mysteriously empty response.
     """
@@ -228,8 +228,13 @@ def project_fields(
     # Exclude the always-retained sentinels so fields=["success"] never warns.
     known_fields = set(available_fields) if available_fields is not None else set(data)
     unknown = sorted(set(parsed) - known_fields - always_keep)
+    available = sorted(known_fields - always_keep)
+    if not parsed:
+        nothing_named = result_fields_warning(
+            [dict.fromkeys(available)], [{}], parsed, "fields"
+        )
+        result.setdefault("warnings", []).append(nothing_named)
     if unknown:
-        available = sorted(k for k in known_fields if k not in always_keep)
         warn_ignored(
             result,
             [repr(name) for name in unknown],
