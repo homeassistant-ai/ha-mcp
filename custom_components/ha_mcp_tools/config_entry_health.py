@@ -1,9 +1,10 @@
 """Config entry health, for ``ha_mcp_tools/config_entry_health``.
 
-An integration entry's health dialog in the frontend rates its state, its enabled entities that are unavailable, its Repairs issues, its log
-errors and warnings, the flows that need attention and its setup time. Only
-the frontend computes that (``src/data/config_entry_health.ts``), so the
-installed frontend's own function rates it here, on a page host (``page_host``).
+An integration entry's health dialog rates its state, its enabled entities that
+are unavailable, its Repairs issues, its log errors and warnings, the flows
+that need attention and its setup time. Only the frontend computes that
+(``src/data/config_entry_health.ts``), so the installed frontend's own function
+rates it here, on a page host (``page_host``).
 The Repairs issues, system log, flows in progress and setup times arrive as
 Core's WebSocket commands return them and go through the frontend's own fetch
 helpers; the entry, its entity registry rows, their states and the

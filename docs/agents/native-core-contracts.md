@@ -335,11 +335,12 @@ make a tool work around it.
 
 HA-MCP estimates recorder scans as a safety policy. Core aligns calendar
 periods inside its query and exposes per-entity and per-statistic row counts
-through `recorder/database_usage`: whole-table counts, not counts for a time window, so they do not replace the estimate.
-Keep this conservative model explicit, fail closed for periods it cannot
-estimate, and compare it against live Core queries. Do not disguise it as a
-complete list of valid Core periods. Disabling this operator-controlled guard
-still leaves Core responsible for request validity.
+through `recorder/database_usage`: whole-table counts, not counts for a time
+window, so they do not replace the estimate. Keep this conservative model
+explicit, fail closed for periods it cannot estimate, and compare it against
+live Core queries. Do not disguise it as a complete list of valid Core periods.
+Disabling this operator-controlled guard still leaves Core responsible for
+request validity.
 
 Without the component, retain native endpoints and disclose what cannot be
 discovered or prevalidated. An energy dry run without the bridge is

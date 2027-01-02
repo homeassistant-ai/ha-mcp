@@ -278,9 +278,9 @@ class CalendarTools:
         plus the uid, recurrence_id and rrule when the calendar provides them
         (the edit and remove tools use uid and recurrence_id). With the
         ha_mcp_tools component, the events come from Home Assistant's own
-        calendar tool, and can_update_events and
-        can_delete_events tell whether the calendar takes those edits. That tool
-        returns only part of a window with many events and then sets truncated
+        calendar tool, and can_update_events and can_delete_events tell whether
+        the calendar takes those edits. That tool returns only part of a window
+        with many events and then sets truncated
         (total_available counts what it returned): ask for a shorter window. To
         find calendar entities, use ha_search(domain_filter='calendar').
 

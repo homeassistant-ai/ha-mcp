@@ -58,7 +58,7 @@ async def write_vacuum_areas(
         raise_component_unusable(
             await get_component_caps(client), "the vacuum's areas were not set"
         )
-    answer = core_answer(_TOOL, reply["answers"][0])
+    answer = core_answer(reply["answers"][0])
     if answer.data is None:
         raise_tool_error(
             create_error_response(

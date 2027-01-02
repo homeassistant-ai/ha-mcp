@@ -1,11 +1,12 @@
 """The energy meters Settings > Energy suggests, for ``ha_mcp_tools/energy_suggestions``.
 
-Settings > Energy lists the meters that are not in the Energy dashboard yet. Only the frontend decides which, so its Energy page is
-shown on a page host (``page_host``) with Core's data, tab by tab, and the
-suggestions are read from it. ``editors`` names the editor and the field each
-suggested slot fills, from the page's own "Add" links. Dismissals belong to each
-Home Assistant user's own Settings > Energy, so this read reports the list of the
-account the connection runs as and never changes it.
+Settings > Energy lists the meters that are not in the Energy dashboard yet.
+Only the frontend decides which, so its Energy page is shown on a page host
+(``page_host``) with Core's data, tab by tab, and the suggestions are read from
+it. ``editors`` names the editor and the field each suggested slot fills, from
+the page's own "Add" links. Dismissals belong to each Home Assistant user's own
+Settings > Energy, so this read reports the list of the account the connection
+runs as and never changes it.
 """
 
 from __future__ import annotations

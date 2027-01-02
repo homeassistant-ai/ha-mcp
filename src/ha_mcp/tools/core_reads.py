@@ -30,7 +30,7 @@ class CoreAnswer(NamedTuple):
     unavailable: bool = False
 
 
-def core_answer(tool: str, reply: dict[str, Any]) -> CoreAnswer:
+def core_answer(reply: dict[str, Any]) -> CoreAnswer:
     """The component's reply to one call."""
     if "answer" in reply:
         return CoreAnswer(reply["answer"])
@@ -56,6 +56,6 @@ async def ask_core_tools(
         problem = component_unusable_warning(caps, without)
         return dict.fromkeys(calls, CoreAnswer(None, problem, unavailable=True))
     return {
-        key: core_answer(call.tool, answer)
-        for (key, call), answer in zip(calls.items(), reply["answers"], strict=True)
+        key: core_answer(answer)
+        for key, answer in zip(calls, reply["answers"], strict=True)
     }

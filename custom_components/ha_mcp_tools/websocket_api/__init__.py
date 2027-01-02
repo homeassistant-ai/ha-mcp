@@ -128,8 +128,8 @@ server uses them only when the component's version equals its own.
   config or options flow (most helper flows): each form's fields as Core
   serializes a form it shows, and the step that follows it, read from the
   loaded flow handler on every call. A form or next step Core computes from
-  earlier answers is marked, not evaluated. Each declared form's fields carry Core's labels and help text, from Core's flow
-  formatter. See ``flow_outline.py``.
+  earlier answers is marked, not evaluated. Each declared form's fields carry
+  Core's labels and help text, from Core's flow formatter. See ``flow_outline.py``.
 * ``ha_mcp_tools/flow_step`` — starts, inspects, answers or aborts a config,
   options, reconfigure, subentry or Repairs fix flow through Core's own flow
   tools of its Home Assistant LLM API, called in process as the connection's
@@ -147,7 +147,8 @@ server uses them only when the component's version equals its own.
   ``core_tool.py``.
 * ``ha_mcp_tools/core_tools`` — several calls of the tools of Core's Home
   Assistant LLM API, each with its own answer, refusal or word that its
-  integration is not loaded. It refuses the same user and token tools. See ``core_reads.py``.
+  integration is not loaded. It refuses the same user and token tools. See
+  ``core_reads.py``.
 * ``ha_mcp_tools/update_entities`` — every update state, restored ones
   included, with its integration, the names of its ``UpdateEntityFeature``
   flags and, for a loaded hassio entity, the kind its Core class gives it,

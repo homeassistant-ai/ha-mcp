@@ -1178,20 +1178,21 @@ class AutomationConfigTools:
         self,
         entity_id: str,
         config_hash: str | None = None,
-        action: str = "python_transform",
     ) -> tuple[dict[str, Any], str, _Target]:
         """Resolve and read an existing automation: (stored body, its hash, target).
 
         Raises when nothing is stored under it (see _raise_automation_not_found),
-        or when it is not at ``config_hash``: a transform runs on, and a delete
-        over REST removes, only the version the caller read.
+        or when it is not at ``config_hash``: a transform runs only on the version
+        the caller read.
         """
         target = await self._resolve_target(entity_id)
         stored = await read_stored(self._client, "automation", target.config_id)
         if stored is None:
             await self._raise_automation_not_found(entity_id, target)
         if config_hash is not None:
-            self._verify_hash(stored.version, config_hash, entity_id, action)
+            self._verify_hash(
+                stored.version, config_hash, entity_id, "python_transform"
+            )
         return stored.config, stored.version, target
 
     @staticmethod
