@@ -1685,9 +1685,8 @@ def _apply_single_key_edit(
         if yaml_key in data:
             existing = data[yaml_key]
             # Merge: list extends list, dict merges dict
-            if isinstance(existing, list) and isinstance(parsed_content, list):
-                yaml_rt.add_items(data, yaml_key, parsed_content)
-            elif isinstance(existing, dict) and isinstance(parsed_content, dict):
+            shape = list if isinstance(existing, list) else dict
+            if isinstance(existing, shape) and isinstance(parsed_content, shape):
                 yaml_rt.add_items(data, yaml_key, parsed_content)
             else:
                 return {
