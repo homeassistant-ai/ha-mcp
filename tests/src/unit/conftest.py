@@ -20,12 +20,15 @@ import sys
 import tempfile
 import threading
 from collections.abc import Iterator
+from importlib.metadata import version
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.typing import WebSocketGenerator
+
+from tests.test_constants import core_to_test
 
 if TYPE_CHECKING:
     from ha_mcp.client.rest_client import HomeAssistantClient
@@ -69,6 +72,17 @@ os.environ["HA_MCP_DISABLE_SETTINGS_UI"] = "1"
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    installed = version("homeassistant")
+    # Test modules would fail on names that an older Core does not have. The E2E
+    # session's recorder seed (RECORDER_SEED_OUT) needs none: its environment
+    # holds the pinned Core.
+    writes_seed = "RECORDER_SEED_OUT" in os.environ
+    if not writes_seed and (needed := core_to_test(installed)) != installed:
+        raise pytest.UsageError(
+            f"The installed Core {installed} is too old: the tests need {needed}. "
+            "Run `uv run --no-sync python scripts/install_test_core.py`, then set "
+            "UV_NO_SYNC=1 (docs/agents/development.md, Test commands)."
+        )
     # Core's test plugin turns DEBUG on for a verbose run only, so a quiet and
     # a verbose run would log at different levels. INFO for both: pytest keeps
     # every test's captured log until the run ends, and a test that reads a

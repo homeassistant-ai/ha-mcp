@@ -76,9 +76,8 @@ async def redacting_mcp(ha_container_with_fresh_config, monkeypatch, tmp_path):
     get_data_dir.cache_clear()
 
 
-async def _assert_options(client, entry_id, stored) -> dict | None:
-    """The read returns ``stored``, or says that only the component reads it.
-    Returns all options read."""
+async def _assert_options(client, entry_id, stored) -> None:
+    """The read returns ``stored``, or says that only the component reads it."""
     async with MCPAssertions(client) as mcp:
         body = await mcp.call_tool_success("ha_get_integration", {"entry_id": entry_id})
     warnings = body.get("warnings") or []
@@ -88,7 +87,6 @@ async def _assert_options(client, entry_id, stored) -> dict | None:
     else:
         assert "options" not in body["entry"], body
         assert any("ha_mcp_tools" in w for w in warnings), body
-    return body["entry"].get("options")
 
 
 @pytest.mark.asyncio
@@ -128,11 +126,9 @@ async def test_options_whose_forms_mark_no_password_are_shown(redacting_mcp):
         )
     entry_id = created["entry_id"]
     try:
-        options = await _assert_options(client, entry_id, {"name": "redact e2e tod"})
-        # Core 2027.1 stores each time inside its boundary's mapping: pass
-        # that layout once 2027.1 is released.
-        if options is not None:
-            assert all(time in json.dumps(options) for time in times.values()), options
+        # Core stores each time inside its boundary's mapping.
+        stored = {"after": {"time": "08:00:00"}, "before": {"time": "17:00:00"}}
+        await _assert_options(client, entry_id, {"name": "redact e2e tod", **stored})
     finally:
         await safe_call_tool(
             client,

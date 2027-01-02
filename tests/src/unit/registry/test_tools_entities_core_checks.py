@@ -1,4 +1,4 @@
-"""ha_set_entity leaves every check to Core and the UI: Core 2026.12's refusal
+"""ha_set_entity leaves every check to Core and the UI: Core's refusal
 of an unknown area reaches the caller; with the component Core's own settings
 tool writes a sensor's options and the choices Core gives the UI's entity settings
 judge the others; an option nothing judges is read back from what the entity shows.

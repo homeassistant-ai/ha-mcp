@@ -1,4 +1,4 @@
-"""A config write whose reload Core refuses, since 2027.1."""
+"""A config write whose reload Core refuses."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from homeassistant.exceptions import HomeAssistantError
 
 
 def allow_refused_reload(hass: HomeAssistant) -> None:
-    """Core reloads after a write in a task it never awaits. Since 2027.1 a
-    refused reload raises there, asyncio reports it as never retrieved, and the
-    ``hass`` fixture would fail the test with it at teardown."""
+    """Core reloads after a write in a task it never awaits. A refused reload
+    raises there, asyncio reports it as never retrieved, and the ``hass``
+    fixture would fail the test with it at teardown."""
     report = hass.loop.get_exception_handler()
 
     def handle(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:

@@ -204,7 +204,6 @@ class TestSceneLifecycle:
         )
         assert (
             "Read it again" in refused["error"]["message"]
-            or "modified since last read" in refused["error"]["message"]
             or refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
         ), refused
         await MCPAssertions(mcp_client).call_tool_success(

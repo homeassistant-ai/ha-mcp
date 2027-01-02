@@ -135,9 +135,8 @@ async def test_a_network_backup_restores_as_core_returned_it(
 async def test_a_topology_scan_core_has_not_answered_is_unverified(
     hass: HomeAssistant, radio: RadioTools, zha_entry: MockConfigEntry
 ) -> None:
-    """Core answers ``zha/topology/update`` when the scan is done (2026.12
-    never does): once the wait ends it may be running, so the outcome is
-    unverified."""
+    """Core answers ``zha/topology/update`` when the scan is done: once the wait
+    ends it may be running, so the outcome is unverified."""
     done = asyncio.Event()
     with (
         patch.object(Topology, "scan", AsyncMock(side_effect=done.wait)) as scan,

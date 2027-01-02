@@ -127,13 +127,14 @@ async def test_validation_reports_what_cores_repair_issue_says(
 
     got = await _command(component_ws, action="validate", config=_BAD_TRIGGER)
 
-    # Core also lists each error with its path (tested below), and since 2027.1
-    # the repair issue names the file and line, which a proposal does not have.
-    # Always so once 2027.1 is released.
+    # Core also lists each error with its path (tested below), and the repair
+    # issue names the file and line, which a proposal does not have.
     in_file = r" \(automations\.yaml, line \d+\)"
+    error, named = re.subn(in_file, "", issue.translation_placeholders["error"])
+    assert named
     assert {key: got[key] for key in ("status", "error")} == {
         "status": "failed_triggers",
-        "error": re.sub(in_file, "", issue.translation_placeholders["error"]),
+        "error": error,
     }
 
 

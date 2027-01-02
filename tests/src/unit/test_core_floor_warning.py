@@ -3,9 +3,10 @@
 The component and the app refuse such a Home Assistant; a Docker, pip or stdio
 server runs on it, so the agent is told in ``ha_get_overview`` and
 ``ha_get_system_health``. ``core_config.__version__`` is what Core's
-``/api/config`` reports, so a test sets it to the last November release.
+``/api/config`` reports, so a test sets it to the release before the minimum's.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -14,21 +15,24 @@ from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
 
 from ha_mcp.client.rest_client import HomeAssistantClient
+from ha_mcp.core_floor import MIN_HOME_ASSISTANT_VERSION
 from ha_mcp.tools.tools_system import SystemTools
 
 from ._search_tool import search_tools_on
 
-_OLD = "2026.11.3"
+_OLD = "2026.12.4"
 
 
 def _floor_warnings(result: dict[str, object]) -> list[str]:
     warnings = result.get("warnings") or []
     assert isinstance(warnings, list)
-    return [w for w in warnings if "Update Home Assistant to 2026.12" in w]
+    # A release, also when the minimum is a beta the stable channel lacks.
+    advice = re.compile(r"Update Home Assistant to [\d.]+ or newer")
+    return [w for w in warnings if advice.search(w)]
 
 
-@pytest.mark.parametrize("version", [_OLD, None])
-async def test_overview_warns_on_a_home_assistant_below_2026_12(
+@pytest.mark.parametrize("version", [_OLD, MIN_HOME_ASSISTANT_VERSION, None])
+async def test_overview_warns_on_a_home_assistant_below_the_minimum(
     core_client: HomeAssistantClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -45,7 +49,7 @@ async def test_overview_warns_on_a_home_assistant_below_2026_12(
     assert bool(_floor_warnings(overview)) is (version == _OLD)
 
 
-async def test_system_health_warns_on_a_home_assistant_below_2026_12(
+async def test_system_health_warns_on_a_home_assistant_below_the_minimum(
     hass: HomeAssistant,
     core_client: HomeAssistantClient,
     tmp_path: Path,

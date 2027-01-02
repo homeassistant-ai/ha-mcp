@@ -615,13 +615,10 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
     # The skip compares against the image the E2E fixtures actually build
     # from (tests/test_constants.HA_TEST_IMAGE's default), not stable.json:
     # while the Renovate bump lags a release, beta equals the new stable and
-    # this lane is the only container lane on it. The resolver reads that
-    # literal with sed and aborts on an empty result, so a reformatted pin
-    # can never reach the comparison; pinning the extraction here surfaces
-    # such a reformat on the pull request instead of as a failed resolver on
-    # the next push or nightly.
-    assert "tests/test_constants.py" in resolve["run"]
+    # this lane is the only container lane on it.
+    assert "python3 tests/test_constants.py" in resolve["run"]
     assert "superfluous=$superfluous" in resolve["run"]
+    # semver-release.yml reads the pin with a pattern of this form.
     constants = (_REPO_ROOT / "tests" / "test_constants.py").read_text(encoding="utf-8")
     pins = re.findall(
         r'^_DEFAULT_HA_TEST_IMAGE = "ghcr\.io/home-assistant/home-assistant:(.*)"$',
@@ -629,12 +626,18 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
         flags=re.MULTILINE,
     )
     assert len(pins) == 1 and re.fullmatch(r"\d{4}\.\d{1,2}\.\d+(?:b\d+)?", pins[0]), (
-        f"the resolver's sed over tests/test_constants.py would not find one pin: {pins}"
+        f"tests/test_constants.py does not hold one pin in that form: {pins}"
     )
-    # The workflow-level pins are pre-pull and cache-key inputs for the same
-    # image; Renovate moves all four together, and the skip's premise (the
-    # stable lanes ran exactly this image) holds only while they agree.
+    # Renovate moves all four pins together. Each job that pulls the image first
+    # names the one the fixtures run, which can be a newer minimum: any other
+    # leaves the real pull without the cache and the Docker Hub fallback.
     for pinned_workflow in ("pr.yml", "e2e-tests.yml", "performance-tests.yml"):
+        for job_id, job in _workflow(_WORKFLOW_DIR / pinned_workflow)["jobs"].items():
+            ids = [step.get("id") for step in _job_steps(job)]
+            if "cache-ha-image" in ids:
+                before = _job_steps(job)[ids.index("cache-ha-image") - 1]
+                assert "$(python3 tests/test_constants.py)" in before["run"], job_id
+                assert "HA_IMAGE_GHCR=" in before["run"], job_id
         text = (_WORKFLOW_DIR / pinned_workflow).read_text(encoding="utf-8")
         workflow_pins = re.findall(
             r'^  HA_IMAGE_GHCR: "ghcr\.io/home-assistant/home-assistant:(.*)"$',
@@ -642,15 +645,16 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
             flags=re.MULTILINE,
         )
         assert workflow_pins == pins, (
-            f"{pinned_workflow} pins {workflow_pins} but the fixtures run {pins}"
+            f"{pinned_workflow} pins {workflow_pins}, tests/test_constants.py {pins}"
         )
     checkout = _job_steps(resolver)[0]
     assert str(checkout.get("uses", "")).startswith("actions/checkout@")
-    assert checkout["with"]["sparse-checkout"] == "tests/test_constants.py"
+    assert checkout["with"]["sparse-checkout"].split() == [
+        "tests/test_constants.py",
+        "/hacs.json",
+    ]
     # A single-file pattern needs non-cone mode; actions/checkout defaults
-    # cone mode to true, which would leave the file out of the checkout, the
-    # sed would find nothing, and the resolver's empty-pin check would abort
-    # the job. The pin protects the job, not the comparison.
+    # cone mode to true, which would leave the files out of the checkout.
     assert checkout["with"]["sparse-checkout-cone-mode"] is False
 
     image_ref = "${{ needs.resolve-beta.outputs.image }}"
@@ -681,17 +685,25 @@ def test_container_beta_lane_resolves_the_beta_core_image_once() -> None:
 
 
 @pytest.mark.parametrize(
-    ("channel", "pin", "active", "duplicate"),
+    ("channel", "pin", "minimum", "active", "duplicate"),
     [
-        ("2026.12.0b1", "2026.11.3", "true", "false"),
-        ("2026.12.0", "2026.11.3", "false", "false"),
-        ("2026.12.0", "2026.12.0", "false", "true"),
-        ("2027.1.0b1", "2026.12.0", "true", "false"),
-        ("2027.1.0.dev202612010300", "2026.12.0", "true", "false"),
+        ("2026.12.0b1", "2026.11.3", "2026.11.0", "true", "false"),
+        ("2026.12.0", "2026.11.3", "2026.11.0", "false", "false"),
+        ("2026.12.0", "2026.12.0", "2026.11.0", "false", "true"),
+        ("2027.1.0b1", "2026.12.0", "2026.11.0", "true", "false"),
+        ("2027.1.0.dev202612010300", "2026.12.0", "2026.11.0", "true", "false"),
+        # The stable lanes run a minimum that is newer than the pin.
+        ("2027.1.0b0", "2026.12.4", "2027.1.0b0", "true", "true"),
+        ("2027.1.0b1", "2026.12.4", "2027.1.0b0", "true", "false"),
     ],
 )
 def test_container_beta_resolver_across_stable_promotion(
-    tmp_path: Path, channel: str, pin: str, active: str, duplicate: str
+    tmp_path: Path,
+    channel: str,
+    pin: str,
+    minimum: str,
+    active: str,
+    duplicate: str,
 ) -> None:
     """Pull requests run the beta Docker job only for an actual beta, and the
     full lanes skip only the image the stable lanes already run, through the
@@ -700,9 +712,12 @@ def test_container_beta_resolver_across_stable_promotion(
     steps = _job_steps(workflow["jobs"]["resolve-beta"])
     resolver = next(step["run"] for step in steps if step.get("id") == "versions")
     (tmp_path / "tests").mkdir()
+    constants = (_REPO_ROOT / "tests/test_constants.py").read_text(encoding="utf-8")
     (tmp_path / "tests/test_constants.py").write_text(
-        f'_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:{pin}"\n'
+        re.sub(r"(home-assistant/home-assistant:)[^\"]+", rf"\g<1>{pin}", constants),
+        encoding="utf-8",
     )
+    (tmp_path / "hacs.json").write_text(json.dumps({"homeassistant": minimum}))
     output = tmp_path / "output"
     subprocess.run(
         ["bash", "-ec", 'curl() { echo "$CHANNEL"; }\n' + resolver],
@@ -811,8 +826,8 @@ def test_container_beta_jobs_a_pull_request_and_a_full_run_start(
 def test_pr_unit_beta_lane_runs_the_suites_on_the_beta_core() -> None:
     """The beta unit lane tests the beta Core, and only while it differs.
 
-    One resolver step reads the beta Core and compares it with the dev group's
-    Core pin; every later step is gated on that comparison and installs or
+    One resolver step reads the beta Core and compares it with the Core that
+    Unit Tests run on; every later step is gated on that comparison and installs or
     runs against the resolved version. The suites run with --no-sync: a plain
     `uv run` re-syncs the venv to the lock and would test the stable Core
     again while reporting a beta run.
@@ -821,8 +836,8 @@ def test_pr_unit_beta_lane_runs_the_suites_on_the_beta_core() -> None:
     steps = _job_steps(job)
     resolve = next(step for step in steps if step.get("id") == "beta")
     assert "version.home-assistant.io/beta.json" in resolve["run"]
-    assert "pyproject.toml" in resolve["run"], (
-        "the skip compares with the dev group's pin"
+    assert "TEST_CORE_VERSION" in resolve["run"], (
+        "the skip compares with the Core Unit Tests run on"
     )
 
     later = steps[steps.index(resolve) + 1 :]
@@ -833,8 +848,7 @@ def test_pr_unit_beta_lane_runs_the_suites_on_the_beta_core() -> None:
     install = next(step for step in later if step.get("id") == "install")
     assert install["if"] == skip_guard
     assert install["env"]["BETA_CORE"] == "${{ steps.beta.outputs.version }}"
-    for package in ("homeassistant", "pytest-homeassistant"):
-        assert f'"{package}==$BETA_CORE"' in install["run"], package
+    assert 'scripts/install_test_core.py "$BETA_CORE"' in install["run"]
 
     suites = [step for step in later if "pytest tests/" in str(step.get("run", ""))]
     assert {step["run"].split()[4] for step in suites} == {

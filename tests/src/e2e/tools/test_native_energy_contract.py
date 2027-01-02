@@ -191,7 +191,7 @@ async def test_history_schema_does_not_warn_when_core_describes_it_completely(
 async def test_energy_suggestions_come_from_the_frontend_through_the_component(
     mcp_client: Client,
 ) -> None:
-    """From Core 2026.12 the component runs the installed frontend's
+    """The component runs the installed frontend's
     suggestions and names whose dismissals they reflect. Without the
     component the read reports that suggestions are unavailable."""
     raw = assert_mcp_success(

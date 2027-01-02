@@ -52,7 +52,7 @@ TOOLS_ENTRY_LEGACY_TITLE = "HA MCP Tools"
 SERVER_ENTRY_TITLE = "HA-MCP Server"
 # Minimum Core version the server entry starts on. ``hacs.json`` carries the
 # same value for the Marketplace (test_component_metadata keeps them equal).
-MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2026.12.1"
+MIN_EMBEDDED_HOME_ASSISTANT_VERSION = "2027.1.0b0"
 
 # Allowed directories for file operations (relative to config dir).
 # "blueprints" is read-only BY DEFAULT — in ALLOWED_READ_DIRS but not

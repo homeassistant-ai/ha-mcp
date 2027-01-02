@@ -291,6 +291,34 @@
       "groupName": "uv"
     },
     {
+      "description": "uv.lock holds the dev group's uv_build pin, so the update re-locks; uv lock --check fails without it",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchDepNames": [
+        "astral-sh/uv"
+      ],
+      "matchFileNames": [
+        "pyproject.toml"
+      ],
+      "constraints": {
+        "python": ">=3.14.2,<3.15"
+      },
+      "postUpgradeTasks": {
+        "commands": [
+          "uv lock"
+        ],
+        "fileFilters": [
+          "uv.lock"
+        ],
+        "executionMode": "branch",
+        "installTools": {
+          "python": {},
+          "uv": {}
+        }
+      }
+    },
+    {
       "description": "Hourly scans open stable Core, Supervisor, and HAOS updates immediately; beta lanes independently resolve the beta channel at run time.",
       "matchDepNames": [
         "ghcr.io/home-assistant/home-assistant",
@@ -304,6 +332,17 @@
       "prCreation": "immediate",
       "prHourlyLimit": 0,
       "prConcurrentLimit": 0
+    },
+    {
+      "description": "Core and Supervisor number releases by year, so January's update is a major one and not a breaking one. The new monthly Core starts the stable release once it merges.",
+      "matchDepNames": [
+        "ghcr.io/home-assistant/home-assistant",
+        "home-assistant/supervisor"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": true
     },
     {
       "description": "When the dev group's Core pins move, in the same update: sync_dev_integration_pins.py rewrites the dev group's integration pins and their Dependabot ignores from the new Core's manifests, uv lock takes the new Core's requirement pins, and --sync-lock moves the runtime packages Core pins only in package_constraints.txt (pydantic, httpx).",

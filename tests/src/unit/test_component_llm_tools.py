@@ -23,7 +23,6 @@ from custom_components.ha_mcp_tools import llm_api
 from custom_components.ha_mcp_tools.const import DOMAIN
 
 from ._component_core import ws_result
-from ._core_llm_tools import since_2027_1
 from ._llm_api_helpers import (
     LooseTool,
     SpoiledTool,
@@ -293,7 +292,6 @@ async def test_a_tool_that_lists_users_is_marked_and_not_called_under_any_name(
     }
 
 
-@since_2027_1
 @pytest.mark.usefixtures("core_apis")
 async def test_cores_user_and_session_tools_are_refused(
     hass: HomeAssistant, component_ws: Any, hass_read_only_user: Any
@@ -323,7 +321,6 @@ async def test_cores_user_and_session_tools_are_refused(
     }
 
 
-@since_2027_1
 @pytest.mark.usefixtures("core_apis")
 async def test_both_commands_hold_back_the_tools_of_an_integration_they_name(
     hass: HomeAssistant, component_ws: Any

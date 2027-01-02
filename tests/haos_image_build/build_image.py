@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from websockets.sync.client import ClientConnection
 if TYPE_CHECKING or __package__:  # imported by the unit tests (and mypy)
+    from .core_version import CORE_VERSION_RE, core_to_install
     from .dev_addon_tree import stage_dev_addon_tree
     from .python_base import copy_addon_tree
     from .store_calls import (
@@ -47,6 +48,7 @@ if TYPE_CHECKING or __package__:  # imported by the unit tests (and mypy)
     )
     from .supervisor_logs import log_supervisor_tail
 else:  # python3 tests/haos_image_build/build_image.py
+    from core_version import CORE_VERSION_RE, core_to_install
     from dev_addon_tree import stage_dev_addon_tree
     from python_base import copy_addon_tree
     from store_calls import (
@@ -107,13 +109,13 @@ SSH_HOST_PORT = int(os.environ.get("HAOS_BUILD_SSH_PORT", "12222"))
 # Arch under /usr/share/edk2-ovmf).
 OVMF_CODE_PATH = os.environ.get("HAOS_BUILD_OVMF", "/usr/share/OVMF/OVMF_CODE_4M.fd")
 
-# Stable uses the tracked Supervisor minimum and exact Core pin. Supervisor
-# may self-update past that minimum; beta lanes supply their channel's values.
+# Stable uses the tracked Supervisor minimum and the Core core_version.py picks.
+# Supervisor may self-update past its minimum; beta lanes supply their channel's.
 SUPERVISOR_CHANNEL = os.environ.get("HAOS_BUILD_SUPERVISOR_CHANNEL", "stable")
 SUPERVISOR_MIN_VERSION = os.environ.get(
     "HAOS_BUILD_SUPERVISOR_MIN_VERSION", STABLE_SUPERVISOR_VERSION
 )
-CORE_VERSION = os.environ.get("HAOS_BUILD_CORE_VERSION", STABLE_CORE_VERSION)
+CORE_VERSION = core_to_install(STABLE_CORE_VERSION)
 
 
 @dataclass(frozen=True)
@@ -1648,9 +1650,6 @@ def install_screenshot_engine(ws: HAWebSocket) -> str:
     return slug
 
 
-_CORE_VERSION_RE = re.compile(r"^\d{4}\.\d{1,2}\.\d+(?:\.dev\d+|b\d+)?$")
-
-
 def _supervisor_version_key(version: object) -> tuple[int, int, int, int, int]:
     """Return a comparable key for Supervisor's calendar version."""
     if not isinstance(version, str):
@@ -2103,7 +2102,7 @@ def _configure_supervisor_image_variant(
         raise ValueError(f"Unsupported Supervisor channel: {channel!r}")
     if minimum_version is not None:
         _supervisor_version_key(minimum_version)
-    if core_version is not None and _CORE_VERSION_RE.fullmatch(core_version) is None:
+    if core_version is not None and CORE_VERSION_RE.fullmatch(core_version) is None:
         raise ValueError(f"Invalid Core version: {core_version!r}")
     if core_version is not None and base_url is None:
         raise ValueError("A Core image variant requires the Home Assistant base URL")

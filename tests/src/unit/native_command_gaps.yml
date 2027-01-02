@@ -544,7 +544,7 @@ omitted:
   - reason: "Core's Supervisor system health section carries it (ha_get_system_health)."
     commands:
       - GET /info
-  - reason: "From 2027.1, ha_get_system_health and ha_get_entity read it through Core's own LLM tool for it."
+  - reason: "ha_get_system_health and ha_get_entity read it through Core's own LLM tool for it."
     commands:
       - dhcp/subscribe_discovery
       - http/config

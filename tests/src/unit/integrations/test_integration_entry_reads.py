@@ -4,9 +4,7 @@ ha_config_set_helper, and the config flow sections of ha_get_system_health.
 
 Every flow, entry and registry row is Core's, set up on the test integrations
 of ``_integration_flow_steps_core``. An entry's health is rated by the
-installed frontend's own function, which the component runs: the integration
-health dialog arrives with Home Assistant 2026.12, so the stable lane's
-frontend has none.
+installed frontend's own function, which the component runs.
 """
 
 from __future__ import annotations

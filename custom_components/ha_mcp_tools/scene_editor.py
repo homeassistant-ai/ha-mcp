@@ -15,8 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.const import ATTR_DEVICE_ID, CONF_PLATFORM
-from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
+from homeassistant.const import ATTR_DEVICE_ID
 from homeassistant.core import split_entity_id
 from homeassistant.helpers import target
 from homeassistant.loader import IntegrationNotFound, async_get_integration
@@ -67,30 +66,12 @@ async def _scene_check(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, An
 
     config = msg["config"]
     try:
-        if (editor := getattr(scene, "async_get_config_editor", None)) is not None:
-            # The editor Core's config API and its own scene tools save through.
-            await editor(hass).async_validate(hass, "", config)
-        else:
-            _check_before_2027_1(config)
+        # The editor Core's config API and its own scene tools save through.
+        await scene.async_get_config_editor(hass).async_validate(hass, "", config)
     except _INVALID_ERRORS as err:
         error = {"error": type(err).__name__, "error_text": str(err)}
         return {"ok": False, "error": error}
     return {"ok": True, "answer": {}}
-
-
-def _check_before_2027_1(config: dict[str, Any]) -> None:
-    """Core 2026.12 has no scene editor, and its config API stores a whole
-    ``platform`` stanza; any other body it refuses is left to its own answer.
-    Only for the 2027.1 beta: remove once 2027.1 is released."""
-    from homeassistant.components.homeassistant.scene import PLATFORM_SCHEMA
-    from homeassistant.components.scene import PLATFORM_SCHEMA as VIEW_SCHEMA
-    from homeassistant.components.scene import STATES
-
-    try:
-        VIEW_SCHEMA(config)
-    except _INVALID_ERRORS:
-        return
-    PLATFORM_SCHEMA({CONF_PLATFORM: HOMEASSISTANT_DOMAIN, STATES: config})
 
 
 async def _scene_config(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str, Any]:

@@ -33,8 +33,8 @@ new URL; start a new run.
 `no_component=true` removes the component's File & YAML Tools entry, like the
 no-tools E2E lanes. `strict_bps` (default on, as agents meet it) sets strict
 best-practices mode for the standalone and embedded servers. `ha_image`
-overrides the Docker image (default: `ghcr.io/home-assistant/home-assistant:stable`).
-Pass an explicit version tag to test an older Core release, or `:beta` to test
+overrides the Docker image (default: the current stable release, or the branch's
+`hacs.json` minimum while that is a newer beta). Pass an explicit version tag to test an older Core release, or `:beta` to test
 the current beta. This dev default is independent of the branch's E2E pin. `minutes`
 defaults to and is capped at 330. On HAOS, `cpu_max` caps the VM's CPU once Home
 Assistant is up (cgroup `cpu.max`, e.g. `25000 100000` for a quarter of a host
@@ -213,7 +213,7 @@ Run it **from your fork only**. The job refuses to run in
 
    The instance is a normal HA you can change. On HAOS, change the Core
    version from Settings → System → Updates, or run
-   `ha core update --version 2026.12.0` in the Advanced SSH app's terminal;
+   `ha core update --version <version>` in the Advanced SSH app's terminal;
    apps, integrations and the component install and uninstall as usual. IPv6
    is under Settings → System → Network; the HAOS VM's LAN address is in
    `fec0::/64`. Docker

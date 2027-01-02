@@ -6,7 +6,11 @@ on:
     paths:
       - 'src/ha_mcp/tools/**'
       - 'scripts/extract_tools.py'
-      - 'hacs.json'
+  # A stable release can raise the minimum Home Assistant version the docs state.
+  workflow_run:
+    workflows: ["SemVer Release"]
+    types: [completed]
+    branches: [master]
   # Allow a manual resync against the current master tip — e.g. to recover
   # after a push race dropped a sync commit — without having to land an
   # unrelated tool change just to re-trigger.

@@ -877,12 +877,11 @@ data, also those Home Assistant has no device for.
 
 ### Devices on the network, serial ports and the web server
 
-From Home Assistant 2027.1 and with `ha_mcp_tools`, `ha_get_system_health` also
-reads what Home Assistant's own tools say about these. Ask for a section in
-`include`: `dhcp_devices`, `ssdp_devices` and `zeroconf_services` (what Home
-Assistant has seen on the local network, set up or not), `serial_ports`,
-`network_adapters`, `http_config`, `ip_bans` and `webhooks` (without their
-secret IDs).
+With `ha_mcp_tools`, `ha_get_system_health` also reads what Home Assistant's
+own tools say about these. Ask for a section in `include`: `dhcp_devices`,
+`ssdp_devices` and `zeroconf_services` (what Home Assistant has seen on the
+local network, set up or not), `serial_ports`, `network_adapters`,
+`http_config`, `ip_bans` and `webhooks` (without their secret IDs).
 
 ### Entity visibility filter (opt-in)
 

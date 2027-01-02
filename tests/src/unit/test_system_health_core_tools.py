@@ -12,7 +12,6 @@ from zeroconf import DNSCache, DNSPointer
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_system import SystemTools
 
-from ._core_llm_tools import before_2027_1, since_2027_1
 from ._llm_api_helpers import set_up_core_apis
 
 _HAP = "_hap._tcp.local."
@@ -35,7 +34,6 @@ async def _unused(*_: object) -> None:
     """A webhook handler no test calls."""
 
 
-@since_2027_1
 async def test_the_web_server_and_its_webhooks_are_read_without_the_secret_ids(
     hass: HomeAssistant, health: SystemTools
 ) -> None:
@@ -64,7 +62,6 @@ async def test_the_web_server_and_its_webhooks_are_read_without_the_secret_ids(
     assert result["dhcp_devices"] == {"error": "The dhcp integration is not loaded"}
 
 
-@since_2027_1
 async def test_the_next_page_of_discovered_services_is_read_by_offset(
     hass: HomeAssistant, health: SystemTools, mock_async_zeroconf: MagicMock
 ) -> None:
@@ -103,17 +100,6 @@ async def test_an_offset_with_no_section_to_page_is_not_ignored_silently(
     result = await health.ha_get_system_health(discovery_offset=50)
 
     assert any("discovery_offset ignored" in said for said in result["warnings"])
-
-
-@before_2027_1
-async def test_an_older_core_names_the_version_a_section_needs(
-    health: SystemTools,
-) -> None:
-    result = await health.ha_get_system_health(include=["network_adapters"])
-
-    assert result["network_adapters"] == {
-        "error": "network__get_adapters needs Home Assistant 2027.1 or newer"
-    }
 
 
 async def test_without_the_component_a_section_carries_the_install_advice(

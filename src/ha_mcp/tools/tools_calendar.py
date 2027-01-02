@@ -32,6 +32,7 @@ from .helpers import (
     register_tool_methods,
     validate_identifier_not_empty,
 )
+from .no_component import no_component_only
 from .related_items import unavailable
 from .response_helpers import require_ha_timezone
 from .tool_hints import read_only_hints, write_hints
@@ -237,6 +238,18 @@ class CalendarTools:
         )
         return datetime.now(local_tz)
 
+    @no_component_only
+    async def _events_over_rest(
+        self, entity_id: str, start: str, end: str
+    ) -> list[dict[str, Any]]:
+        # The client adds the /api prefix to Core's calendar view.
+        response = await self._client._request(
+            "GET",
+            f"/calendars/{self._client.path_segment(entity_id)}",
+            params={"start": start, "end": end},
+        )
+        return response if isinstance(response, list) else []
+
     @tool(
         name="ha_config_get_calendar_events",
         tags={"Calendar"},
@@ -276,11 +289,11 @@ class CalendarTools:
 
         Returns each event's summary, start, end, description and location,
         plus the uid, recurrence_id and rrule when the calendar provides them
-        (the edit and remove tools use uid and recurrence_id). From Home
-        Assistant 2027.1, with the ha_mcp_tools component, the events come from
-        Home Assistant's own calendar tool, and can_update_events and
-        can_delete_events tell whether the calendar takes those edits. That tool
-        returns only part of a window with many events and then sets truncated
+        (the edit and remove tools use uid and recurrence_id). With the
+        ha_mcp_tools component, the events come from Home Assistant's own
+        calendar tool, and can_update_events and can_delete_events tell whether
+        the calendar takes those edits. That tool returns only part of a window
+        with many events and then sets truncated
         (total_available counts what it returned): ask for a shorter window. To
         find calendar entities, use ha_search(domain_filter='calendar').
 
@@ -306,14 +319,14 @@ class CalendarTools:
                     end = (now + timedelta(days=7)).isoformat()
 
             # Core's own tool lists the events and says which edits the calendar
-            # takes. Its REST view serves an installation without the tool.
+            # takes. Its REST view serves an installation without the component.
             window = {"entity_id": entity_id, "start_time": start, "end_time": end}
             call = {_WRITE_FLAGS: CoreCall(_CORE_TOOL, window)}
             listed = (await ask_core_tools(self._client, call))[_WRITE_FLAGS]
             if listed.data is not None:
                 found: dict[str, Any] = listed.data
                 events = found["events"]
-            elif not listed.unavailable:
+            elif not listed.no_component:
                 raise_tool_error(
                     create_error_response(
                         ErrorCode.SERVICE_CALL_FAILED,
@@ -323,13 +336,7 @@ class CalendarTools:
                     )
                 )
             else:
-                # The client adds the /api prefix to Core's calendar view.
-                response = await self._client._request(
-                    "GET",
-                    f"/calendars/{self._client.path_segment(entity_id)}",
-                    params={"start": start, "end": end},
-                )
-                events = response if isinstance(response, list) else []
+                events = await self._events_over_rest(entity_id, start, end)
                 found = {"warnings": [unavailable(_WRITE_FLAGS, listed.problem)]}
             limited_events = events[:max_results]
 

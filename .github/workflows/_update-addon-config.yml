@@ -105,6 +105,16 @@ jobs:
 
           CONFIG_PATH="${{ inputs.config_path }}"
           yq -i ".version = \"$VERSION\"" "$CONFIG_PATH"
+          # The stable app's minimum is its release's own: master can need a
+          # newer Core by now. Dev versions have no tag and are master.
+          SOURCE=HEAD
+          if [[ "$VERSION" != *dev* ]]; then
+            SOURCE="v$VERSION"
+            git fetch -q --depth=1 origin "refs/tags/$SOURCE:refs/tags/$SOURCE"
+          fi
+          MINIMUM=$(git show "$SOURCE:hacs.json" | jq -er .homeassistant)
+          echo "Minimum Home Assistant version at $SOURCE: $MINIMUM"
+          yq -i ".homeassistant = \"$MINIMUM\"" "$CONFIG_PATH"
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

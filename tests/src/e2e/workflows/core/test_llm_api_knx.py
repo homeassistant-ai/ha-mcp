@@ -26,7 +26,7 @@ async def test_another_integrations_llm_api_is_listed_described_and_called(
     agent or Home Assistant's MCP server (#3405). Core's KNX integration
     registers one; in routing mode it sets up without a gateway, and its data
     point tools need no bus."""
-    describe_dpt = {"llm_api": "knx", "tool": "describe_dpt"}
+    describe_dpt = {"llm_api": "knx", "tool": "knx__describe_dpt"}
     flow = {"domain": "knx"}
     entry_id: str | None = None
     try:
@@ -58,11 +58,7 @@ async def test_another_integrations_llm_api_is_listed_described_and_called(
                 "llm_api"
             ]
             assert api["api_prompt"]
-            # Core 2027.1 prefixes the tool names with the integration's domain:
-            # name the tool once 2027.1 is released.
-            (describe_dpt["tool"],) = (
-                name for name in api["tools"] if name.endswith("describe_dpt")
-            )
+            assert describe_dpt["tool"] in api["tools"]
 
             described = await mcp.call_tool_success("ha_call_assist", describe_dpt)
             (row,) = described["llm_api"]["tools"]

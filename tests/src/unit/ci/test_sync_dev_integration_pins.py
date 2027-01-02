@@ -28,6 +28,8 @@ import yaml
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
+from tests.test_constants import TEST_CORE_VERSION
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "scripts"))
 
 import sync_dev_integration_pins as sync
@@ -114,7 +116,9 @@ def stable_core_pin() -> str:
         (_REPO / "pyproject.toml").read_text("utf-8")
     )
     installed = installed_version("homeassistant")
-    if installed != version and os.environ.get("BETA_CORE") == installed:
+    # install_test_core.py put it there; the beta lane names its version.
+    meant = {os.environ.get("BETA_CORE"), TEST_CORE_VERSION}
+    if installed != version and installed in meant:
         pytest.skip("The committed pins follow the stable dev group")
     assert installed == version
     return version

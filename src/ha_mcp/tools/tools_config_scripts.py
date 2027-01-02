@@ -298,7 +298,7 @@ class ConfigScriptTools:
 
         Raises ToolError when a bare ``script_id`` resolved to another script's
         key, or when the stored version is not ``config_hash`` (conflict); a
-        ``set`` leaves that comparison to Core's editor where there is one.
+        ``set`` with the component leaves that comparison to Core's editor.
         """
         stored, resolved_id = await self._read_script(script_id)
         actual_config = stored.config
@@ -1022,8 +1022,8 @@ class ConfigScriptTools:
         Deletes a script from Home Assistant's editable script storage
         (``scripts.yaml``, as the UI and ha_config_set_script write it); a
         script defined elsewhere in YAML is refused, naming its file.
-        ``deleted_config`` is the config that was stored (from Home Assistant
-        2027.1 on, with the ha_mcp_tools component).
+        ``deleted_config`` is the config that was stored (with the ha_mcp_tools
+        component).
 
         WARNING: Deleting a script that is used by automations may cause those automations to fail.
         """
@@ -1049,10 +1049,6 @@ class ConfigScriptTools:
                 self._client, script_id, key, unverified, "Deletion not verified"
             )
             deleted = await delete_stored(self._client, "script", key, config_hash)
-            if deleted is None and config_hash is not None:
-                _, key = await self._fetch_and_verify_hash(
-                    script_id, config_hash, "delete"
-                )
             result: dict[str, Any] = (
                 {"script_id": key, "deleted_config": deleted}
                 if deleted is not None

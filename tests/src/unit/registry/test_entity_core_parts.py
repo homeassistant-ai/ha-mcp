@@ -24,7 +24,6 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_entities import EntityTools
 from ha_mcp.tools.tools_registry import RegistryTools
 
-from .._core_llm_tools import before_2027_1, since_2027_1
 from .._llm_api_helpers import set_up_core_apis
 from .._tool_errors import error_body, error_of
 from ._entity_tools_core import registry_entity
@@ -98,7 +97,6 @@ async def unreachable(
     ).entity_id
 
 
-@since_2027_1
 async def test_details_say_why_an_entity_is_unavailable(
     tools: EntityTools, unreachable: str
 ) -> None:
@@ -112,7 +110,6 @@ async def test_details_say_why_an_entity_is_unavailable(
     assert result["entity_entry"]["entity_id"] == unreachable
 
 
-@since_2027_1
 async def test_details_also_come_for_an_entity_without_a_registry_entry(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
@@ -124,7 +121,6 @@ async def test_details_also_come_for_an_entity_without_a_registry_entry(
     assert result["details"]["result"]["entity"]["state"] == "unavailable"
 
 
-@since_2027_1
 async def test_a_list_of_one_entity_gets_the_parts_too(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
@@ -136,7 +132,6 @@ async def test_a_list_of_one_entity_gets_the_parts_too(
     assert "warnings" not in result
 
 
-@since_2027_1
 async def test_the_parts_come_for_the_entity_a_unique_id_finds(
     tools: EntityTools,
 ) -> None:
@@ -145,7 +140,6 @@ async def test_the_parts_come_for_the_entity_a_unique_id_finds(
     assert result["details"]["result"]["entity"]["entity_id"] == LAMP
 
 
-@since_2027_1
 async def test_the_automations_using_an_entity_come_in_pages(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
@@ -164,7 +158,6 @@ async def test_the_automations_using_an_entity_come_in_pages(
     }
 
 
-@since_2027_1
 async def test_what_still_uses_a_removed_entity_is_found(
     hass: HomeAssistant, tools: EntityTools
 ) -> None:
@@ -177,7 +170,6 @@ async def test_what_still_uses_a_removed_entity_is_found(
     }
 
 
-@since_2027_1
 @pytest.mark.parametrize("unknown", ["dashboard", ""], ids=["dashboard", "blank"])
 async def test_a_type_core_does_not_know_keeps_the_entry(
     tools: EntityTools, unknown: str
@@ -190,7 +182,6 @@ async def test_a_type_core_does_not_know_keeps_the_entry(
     assert result["entity_entry"]["entity_id"] == LAMP
 
 
-@since_2027_1
 async def test_a_device_names_the_automations_that_use_it(
     hass: HomeAssistant,
     _core: None,
@@ -214,32 +205,6 @@ async def test_a_device_names_the_automations_that_use_it(
         "automation.uses_00": "Uses 00"
     }
     assert result["device"]["related"]["automation"] == ["automation.uses_00"]
-
-
-@before_2027_1
-async def test_an_older_core_answers_the_entry_and_names_the_version_it_needs(
-    tools: EntityTools,
-) -> None:
-    result = await tools.ha_get_entity(LAMP, include=["details"], related_type="all")
-
-    assert result["entity_entry"]["entity_id"] == LAMP
-    needs = "needs Home Assistant 2027.1 or newer"
-    assert result["warnings"] == [
-        f"details unavailable: config__get_entity_details {needs}",
-        f"related_items unavailable: search__get_related {needs}",
-    ]
-
-
-@before_2027_1
-async def test_an_older_core_says_why_it_cannot_tell_what_uses_a_removed_entity(
-    tools: EntityTools,
-) -> None:
-    """The bare not-found read as "nothing uses it"."""
-    with pytest.raises(ToolError) as exc:
-        await tools.ha_get_entity("light.removed", related_type="automation")
-
-    assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
-    assert "needs Home Assistant 2027.1" in str(exc.value)
 
 
 async def test_an_offset_without_its_type_is_not_ignored_silently(
@@ -267,12 +232,17 @@ async def test_without_the_component_the_entry_comes_with_the_install_advice(
 async def test_an_entity_core_does_not_know_at_all_stays_not_found(
     tools: EntityTools,
 ) -> None:
+    """A bare not-found would read as "nothing uses it", so it says that Core
+    could not answer that either."""
     with pytest.raises(ToolError) as exc:
         await tools.ha_get_entity(
             "light.nowhere", include=["details"], related_type="all"
         )
 
     assert error_of(exc)["code"] == "ENTITY_NOT_FOUND"
+    details, related = error_body(exc)["warnings"]
+    assert details.startswith("details unavailable")
+    assert related.startswith("related_items unavailable")
 
 
 async def test_an_entity_not_found_with_nothing_to_ask_core_keeps_its_error(

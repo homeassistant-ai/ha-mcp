@@ -96,19 +96,19 @@ async def test_startup_check_never_raises(
     assert "Startup admin-token check failed" in caplog.text
 
 
-async def test_startup_logs_a_home_assistant_older_than_2026_12(
+async def test_startup_logs_a_home_assistant_older_than_the_minimum(
     hass_access_token: str,
     point_server_at: Callable[[str, str | None], None],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """``core_config.__version__`` is what Core's ``/api/config`` reports."""
-    monkeypatch.setattr(core_config, "__version__", "2026.11.3")
+    monkeypatch.setattr(core_config, "__version__", "2026.12.4")
     point_server_at(hass_access_token, None)
 
     await server_lifespan.warn_if_core_below_floor()
 
-    assert "Home Assistant 2026.11.3 is older than 2026.12" in caplog.text
+    assert "Home Assistant 2026.12.4 is older than" in caplog.text
 
 
 async def test_lifespan_runs_the_hacs_nudge_and_cancels_the_startup_tasks() -> None:

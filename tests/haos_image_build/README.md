@@ -44,7 +44,8 @@ back to a local build on a miss.
 - `STABLE_SUPERVISOR_VERSION`: the promoted Supervisor version from
   `https://version.home-assistant.io/stable.json`, used as a minimum.
 - `STABLE_CORE_VERSION`: the exact Core version, updated together with the
-  container E2E pins.
+  container E2E pins. A newer `hacs.json` minimum takes its place
+  (`core_version.py`).
 
 All three dependencies bypass Renovate's ordinary seven-day age gate and
 Tuesday window. The scanner runs hourly. A builder-input change invalidates

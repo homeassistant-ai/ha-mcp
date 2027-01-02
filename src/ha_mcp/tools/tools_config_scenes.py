@@ -281,7 +281,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
 
         Raises ``ToolError`` when a bare ``scene_id`` resolved to another scene's
         key, or when the stored version is not ``config_hash`` (conflict); a
-        ``set`` leaves that comparison to Core's editor where there is one.
+        ``set`` with the component leaves that comparison to Core's editor.
         """
         stored, resolution = await self._read_scene(scene_id)
         actual_config, current_hash = stored.config, stored.version
@@ -852,8 +852,8 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         )
         problems: list[dict[str, Any]] = []
         id_unchecked = False
-        # A supplied ``config_hash`` is verified: by Core's editor as it saves,
-        # where there is one, else by ``_fetch_and_verify_hash``, which raises
+        # A supplied ``config_hash`` is verified: with the component by Core's
+        # editor as it saves, else by ``_fetch_and_verify_hash``, which raises
         # ToolError on a mismatch. Its read supplies ``resolved_id``, so the
         # save and the response use the storage key.
         #
@@ -1008,8 +1008,7 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
         ha_config_set_scene write them) or one made by ``scene.create``
         (through Core's ``scene.delete``); a scene defined elsewhere in YAML or
         by an integration is CONFIG_NOT_FOUND. ``deleted_config`` is the config
-        that was stored (from Home Assistant 2027.1 on, with the ha_mcp_tools
-        component).
+        that was stored (with the ha_mcp_tools component).
 
         The scene is deleted even when automations or scripts reference it;
         they are listed in ``referenced_by``. Without the
@@ -1120,8 +1119,6 @@ class ConfigSceneTools(SceneEntityResolutionMixin):
             raise
         if deleted is not None:
             return {"scene_id": key, "deleted_config": deleted}
-        if config_hash is not None:
-            await self._fetch_and_verify_hash(scene_id, config_hash, "delete")
         return cast(
             dict[str, Any],
             await self._client.delete_scene_config(scene_id, resolution=target),

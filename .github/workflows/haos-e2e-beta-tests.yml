@@ -57,7 +57,7 @@ jobs:
   # Decide once whether beta is currently distinct from stable. The gate checks
   # one thing: whether beta.json and stable.json name the same OS, Supervisor,
   # and Core. When they do, the stable HAOS lanes' image (baked from
-  # Renovate-managed stable pins; keyed on the bake inputs, so it is rebaked
+  # Renovate-managed stable pins, or a newer hacs.json minimum for Core; keyed on the bake inputs, so it is rebaked
   # whenever those change and
   # otherwise lives until cache eviction) is taken to cover it, and
   # both lanes below are skipped on push and nightly; a manual dispatch

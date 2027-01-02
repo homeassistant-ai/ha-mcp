@@ -56,6 +56,10 @@ jobs:
       with:
         persist-credentials: false
 
+    - name: Name the image the tests run
+      # The pin above, or a newer hacs.json minimum.
+      run: echo "HA_IMAGE_GHCR=ghcr.io/home-assistant/home-assistant:$(python3 tests/test_constants.py)" >> "$GITHUB_ENV"
+
     - name: Cache HA Docker image
       id: cache-ha-image
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6

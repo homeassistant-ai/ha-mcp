@@ -41,7 +41,7 @@ async def test_nested_unsupported_validator_cannot_be_marked_complete(
     recorder_mock: Recorder, hass: HomeAssistant
 ) -> None:
     """Core's energy sources are a tagged union whose grid alternative ends in
-    a plain validator function (its power-config check), which has no JSON
+    a plain validator function (its rate-config check), which has no JSON
     Schema form: the description keeps the union but is never complete."""
     from custom_components.ha_mcp_tools import core_contract as module
 
@@ -50,17 +50,12 @@ async def test_nested_unsupported_validator_cannot_be_marked_complete(
     assert result["status"] == "available"
     assert result["description_complete"] is False
     assert result["warnings"]
-    # Core 2027.1 renamed the list, and the field with the plain validator:
-    # drop the old names once 2027.1 is released.
-    fields = result["schema"]["properties"]
-    listed = fields.get("sources") or fields["energy_sources"]
-    sources = _alternatives(listed["items"])
+    sources = _alternatives(result["schema"]["properties"]["sources"]["items"])
     assert len(sources) > 1
     configs = [
-        source["properties"][name]
+        source["properties"]["rate_config"]
         for source in sources
-        for name in ("power_config", "rate_config")
-        if name in source["properties"]
+        if "rate_config" in source["properties"]
     ]
     assert configs
     assert all("properties" in config for config in configs)

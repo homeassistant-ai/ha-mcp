@@ -367,10 +367,9 @@ async def test_config_hash_stable_across_reads(mcp_client, ha_client):
 async def test_legacy_keys_read_back_as_core_stores_them(mcp_client, ha_client):
     """A config written with legacy keys reads back as Core stored it.
 
-    The tools rewrite the body on neither side. Core 2026.12 renames the
-    singular root keys and ``service`` while it validates the write; since
-    2027.1 it stores what was sent. The hash is stable across reads, and
-    python_transform edits the body the automation actually has.
+    The tools rewrite the body on neither side, and Core stores what was sent.
+    The hash is stable across reads, and python_transform edits the body the
+    automation actually has.
     """
     mcp = MCPAssertions(mcp_client)
 
@@ -396,28 +395,22 @@ async def test_legacy_keys_read_back_as_core_stores_them(mcp_client, ha_client):
     )
     assert read1["config_hash"] == read2["config_hash"]
     stored = read1["config"]
-    # Only the second form is left once 2027.1 is released.
-    trigger, action, service = (
-        ("triggers", "actions", "action")
-        if "triggers" in stored
-        else ("trigger", "action", "service")
-    )
-    assert stored[trigger] == [{"platform": "time", "at": "17:00:00"}], stored
-    assert stored[action][0][service] == "light.turn_on", stored
+    assert stored["trigger"] == [{"platform": "time", "at": "17:00:00"}], stored
+    assert stored["action"][0]["service"] == "light.turn_on", stored
 
     await mcp.call_tool_success(
         "ha_config_set_automation",
         {
             "entity_id": entity_id,
             "config_hash": read1["config_hash"],
-            "python_transform": f"config['{action}'][0]['data'] = {{'brightness': 10}}",
+            "python_transform": "config['action'][0]['data'] = {'brightness': 10}",
         },
     )
     verify = await mcp.call_tool_success(
         "ha_config_get_automation", {"entity_id": entity_id}
     )
-    assert verify["config"][action][0]["data"] == {"brightness": 10}, verify
-    assert verify["config"][trigger][0]["platform"] == "time", verify
+    assert verify["config"]["action"][0]["data"] == {"brightness": 10}, verify
+    assert verify["config"]["trigger"][0]["platform"] == "time", verify
 
 
 @pytest.mark.asyncio

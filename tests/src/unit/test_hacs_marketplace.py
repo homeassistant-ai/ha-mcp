@@ -503,7 +503,7 @@ class TestInfo:
         tools: HacsTools,
     ) -> None:
         """A pending upgrade's info carries the notes as text, as the update
-        entity shows them; Core 2026.12 wraps them in an object."""
+        entity shows them; Core wraps them in an object."""
         serve_repository(
             aioclient_mock,
             CARD,

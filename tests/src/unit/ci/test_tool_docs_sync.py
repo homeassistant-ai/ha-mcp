@@ -126,8 +126,8 @@ class TestToolDocsSync:
         added (#3525): the generator writes each one, so the sync that updates
         tools.json updates them with it.
 
-        The minimum version is the one the README states, not ``hacs.json``:
-        a pull request that raises it passes, and the sync writes the docs."""
+        The minimum version is the one the README states, not the stable app's:
+        a release raises that one, and the sync then writes the docs."""
         stated_minimum = re.search(
             tool_count_sites.MINIMUM_SITES["README.md"][0],
             extract_tools.README_PATH.read_text(encoding="utf-8"),

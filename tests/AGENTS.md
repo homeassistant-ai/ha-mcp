@@ -224,8 +224,9 @@ needs an empty `__init__.py`; a path built from `__file__` needs one more
 ## Unit Tests Run on Real Home Assistant Core
 
 `tests/src/unit/` and `tests/addon/` import Core from the dev group
-(`homeassistant`, pinned with `pytest-homeassistant` to the e2e image's Core)
-and run under Core's own test plugin, which their `conftest.py` loads; its
+(`homeassistant`, pinned with `pytest-homeassistant` to the e2e image's Core; a
+[newer minimum](../docs/agents/custom-component.md#a-minimum-ahead-of-the-pinned-core)
+takes the pin's place in both) and run under Core's own test plugin, which their `conftest.py` loads; its
 entry point is blocked in `pyproject.toml`, so E2E sessions never load it.
 Test code that drives Core lives in one of these two trees, the only ones the
 checks below scan. A new directory under `tests/` goes inside a tree CI runs in
@@ -604,7 +605,7 @@ await mcp.call_tool("ha_config_get_script", {})
 await mcp.call_tool("ha_config_get_script", {"script_id": "nonexistent"})
 ```
 
-**Automation configs come back as Core stores them:** the automation tools send the config to Core as written and `ha_config_get_automation` returns Core's stored body verbatim, so `python_transform` operates on that body. Core 2026.12 renames the singular root keys `trigger`/`condition`/`action` to the plural forms and `service` to `action` while it validates a write; since 2027.1 it stores what was sent. Either refuses a config holding both forms of one key, so `test_data_factory.automation_config`'s singular `trigger`/`action` defaults must be overridden with the same singular keys, never the plural ones, and a test reads whichever form Core stored.
+**Automation configs come back as Core stores them:** the automation tools send the config to Core as written and `ha_config_get_automation` returns Core's stored body verbatim, so `python_transform` operates on that body. Core stores what was sent, the old singular root keys `trigger`/`condition`/`action` and `service` included. It refuses a config holding both forms of one key, so `test_data_factory.automation_config`'s singular `trigger`/`action` defaults must be overridden with the same singular keys, never the plural ones.
 An automation or script Core has loaded but its config API answers "Resource not found" for (defined in YAML or a package) is read from Core's loaded definition on get (`source.kind` is `yaml`) and is CONFIG_NOT_FOUND on set and remove. The component's lookup reports `loaded`; while Core has not loaded the automation, `references` holds at most the blueprint it names and the get tool warns. The reference validator reads Core's verdict from the component's `config_references`; without the component it reports `validation.references_unchecked`.
 
 **Poll after creating entities.** After creating an entity (automation, script, helper, etc.), HA needs time to register it. Never search/query immediately — use polling helpers from `tests/src/e2e/utilities/wait_helpers.py`:

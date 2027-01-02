@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_editor as core_config_editor
 from homeassistant.util.yaml import dump
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -23,11 +24,7 @@ from ha_mcp.config import get_global_settings, reset_global_settings
 from ha_mcp.tools import automation_save, stored_items
 from ha_mcp.tools.tools_config_automations import AutomationConfigTools
 
-from .._config_dir_yaml import (
-    core_config_editor,
-    setup_from_configuration,
-    write_config_files,
-)
+from .._config_dir_yaml import setup_from_configuration, write_config_files
 from .._tool_errors import error_of
 
 _ID = "automation.motion_light_kitchen"
@@ -302,7 +299,7 @@ async def test_take_control_does_not_wait_on_the_blueprint_usage_index(
 ) -> None:
     """No usage-index lookup is made, because the conversion need not clear it.
 
-    Verified live against Home Assistant 2026.12: while the converted config
+    Verified live against Home Assistant 2027.1: while the converted config
     runs exactly as the blueprint's did, the blueprint still counts the
     automation as a user, and a reload does not change that. A wait here would
     then always time out. The default ``wait=True`` is where it would live.
@@ -337,7 +334,7 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
     automation in ``automations.yaml`` after the tool's first read; without the
     tool's own hash that edit would be silently overwritten.
     """
-    editor = core_config_editor()
+    editor: Any = core_config_editor
     load_yaml = editor.load_yaml
     edited = {**_BLUEPRINT_AUTOMATION, "alias": "renamed by someone else"}
     reads: list[str] = []

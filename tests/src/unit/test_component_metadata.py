@@ -15,19 +15,13 @@ _REPO_ROOT = Path(__file__).parents[3]
 
 
 def test_hacs_requires_supported_home_assistant_version() -> None:
-    """The floor must be one every manifest requirement can resolve on.
+    """The floor must be a Core that has what the component calls.
 
-    Core installs a custom integration's requirements under its own
-    ``package_constraints.txt``, so a requirement the constraints contradict
-    fails to install and the integration does not load at all -- tools-only
-    entries included, since requirements are installed before the entry type
-    is known.
-
-    Across all 106 release tags from 2024.11.0 to 2026.9.0, ``2026.7.0`` is
-    the first whose pin -- ``voluptuous-openapi==0.4.1`` -- the manifest
-    requirement resolves against; every earlier release pins a lower version,
-    and from 2026.9.0 Core has no such pin at all, having moved to
-    ``probatio`` (#2361).
+    ``2027.1.0b0`` is the first with the config editors
+    (``async_get_config_editor`` of automation, script and scene) and with
+    ``parse_datetime_as_utc`` and ``async_resolve_short_config_entry_id`` in
+    ``homeassistant.helpers.llm``. On an older one every automation, script and
+    scene edit, log time window and flow step fails.
     """
     metadata = json.loads((_REPO_ROOT / "hacs.json").read_text(encoding="utf-8"))
 
@@ -40,15 +34,20 @@ def test_hacs_requires_supported_home_assistant_version() -> None:
     const = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(const)
     assert metadata["homeassistant"] == const.MIN_EMBEDDED_HOME_ASSISTANT_VERSION
-    # Supervisor holds back an app install or update below its minimum, so a
-    # 2026.11 install does not get a server that relies on 2026.12.
+    # Supervisor holds back an app install or update below its minimum, so an
+    # older install does not get a server that relies on a newer Core.
     # A Docker or pip server warns below the same minimum.
     assert metadata["homeassistant"] == MIN_HOME_ASSISTANT_VERSION
-    for app in ("homeassistant-addon", "homeassistant-addon-dev"):
-        config = yaml.safe_load((_REPO_ROOT / app / "config.yaml").read_text())
-        assert config["homeassistant"] == metadata["homeassistant"], app
+    dev, stable = (
+        yaml.safe_load((_REPO_ROOT / app / "config.yaml").read_text())["homeassistant"]
+        for app in ("homeassistant-addon-dev", "homeassistant-addon")
+    )
+    assert dev == metadata["homeassistant"]
+    # Supervisor reads the stable app's from master too, so a raised minimum
+    # waits there for the release that needs it.
+    assert AwesomeVersion(stable) <= AwesomeVersion(dev)
 
-    assert AwesomeVersion(metadata["homeassistant"]) >= AwesomeVersion("2026.7.0")
+    assert AwesomeVersion(metadata["homeassistant"]) >= AwesomeVersion("2027.1.0b0")
 
 
 def test_core_has_no_requirements_to_install_for_either_entry() -> None:

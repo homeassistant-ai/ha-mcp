@@ -151,8 +151,9 @@ in the release ZIP. The [dev environment](../dev-ha-env.md) builds the
 archives on its runner when the embedded server's switch ref moves.
 Native wheels target CPython 3.14 on musl x86-64 and ARM64.
 The scheduled compatibility workflow boots the released and master components
-on both the stable and beta images and checks every preinstalled distribution
-against its version before Core loaded the integration.
+on both the stable and beta images (master on a newer minimum instead of stable)
+and checks every preinstalled distribution against its version before Core
+loaded the integration.
 
 The dashboard card checks, and every read that shows a frontend page on the
 page host (`page_host`), run on two npm builds the bundle carries too
@@ -173,6 +174,22 @@ The `hacs.json` minimum is the oldest Core that HA-MCP installs and runs on, not
 a supported or tested version: support, fallbacks and tests follow the
 [repository's Home Assistant version policy](../../AGENTS.md#testing-and-verification).
 A user who keeps an older Home Assistant can install an older HA-MCP release.
+
+### A minimum ahead of the pinned Core
+
+Master, and so the development channel, can need a beta before Core releases it.
+Name the beta itself (`2027.1.0b0`): the Marketplace and Supervisor count a beta
+as older than its release, so a minimum of `2027.1.0` refuses it. Raise
+`hacs.json`, the dev app's `homeassistant:`, `const.py` and `core_floor.py`,
+after the scheduled stable release on the 1st. Leave two things alone:
+
+- **The Core pins** are Renovate's. Until its update reaches them, the tested
+  Core is the minimum instead of the pin (`core_to_test` in
+  `tests/test_constants.py`), in the lanes and in
+  [local unit tests and mypy](development.md#test-commands).
+- **The stable app's `homeassistant:`**, which Supervisor reads from `master`
+  too. The stable release raises it (`_update-addon-config.yml`). Renovate's
+  update to the new monthly Core starts that release.
 
 ## Two entries, one command surface
 

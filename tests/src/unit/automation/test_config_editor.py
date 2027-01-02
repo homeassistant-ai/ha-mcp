@@ -1,9 +1,5 @@
 """Automations, scripts and scenes written at the version the caller read,
-through Core's own config editor.
-
-Core 2026.12 has no config editor, so the tests that need it are skipped there:
-drop ``since_2027_1`` once 2027.1 is released.
-"""
+through Core's own config editor."""
 
 from __future__ import annotations
 
@@ -22,6 +18,7 @@ from homeassistant import config as conf_util
 from homeassistant.components import automation, scene, script
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
+from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import load_yaml
 from pytest_homeassistant.common import async_capture_events
 
@@ -38,11 +35,6 @@ from .._receipt_faults import on_receipt
 from .._switched_states import set_up_call_action
 from .._tool_errors import error_body
 from ._refused_reload import allow_refused_reload
-
-since_2027_1 = pytest.mark.skipif(
-    not hasattr(automation, "async_get_config_editor"),
-    reason="Core 2026.12 has no config editor",
-)
 
 _KEY = "morning"
 _EDITOR = "ha_mcp_tools/config_editor"
@@ -147,7 +139,6 @@ async def _refused(call: Awaitable[dict[str, Any]]) -> dict[str, Any]:
     return error_body(exc)
 
 
-@since_2027_1
 async def test_the_hash_is_cores_own_version_of_the_stored_config(item: _Item) -> None:
     """A version read with Home Assistant's own tools is the one this takes."""
     from homeassistant.helpers.config_editor import config_hash
@@ -171,7 +162,6 @@ def _named(item: _Item) -> dict[str, str]:
     return {"entity_id" if item.domain == "automation" else f"{item.domain}_id": _KEY}
 
 
-@since_2027_1
 @pytest.mark.parametrize("mode", ["config", "python_transform"])
 async def test_an_edit_made_after_the_tools_read_is_not_overwritten(
     item: _Item, mode: str
@@ -207,7 +197,7 @@ def _another_save_waiting(item: _Item) -> Iterator[None]:
     from homeassistant.helpers import config_editor as core_editor
 
     editor = _MODULES[item.domain].async_get_config_editor(item.hass)
-    validate, write = editor.async_validate, core_editor.write_utf8_file_atomic
+    validate = editor.async_validate
     theirs = item.body("Theirs")
     waiting = threading.Event()
     queued = False
@@ -228,7 +218,7 @@ def _another_save_waiting(item: _Item) -> Iterator[None]:
                 item.hass.async_create_task, editor.async_save(_KEY, theirs)
             )
             assert waiting.wait(5)
-        write(path, content)
+        write_utf8_file_atomic(path, content)
 
     with (
         patch.object(editor, "async_validate", validate_then_wait),
@@ -237,7 +227,6 @@ def _another_save_waiting(item: _Item) -> Iterator[None]:
         yield
 
 
-@since_2027_1
 async def test_a_save_replaced_by_one_that_was_waiting_returns_no_hash(
     item: _Item,
 ) -> None:
@@ -270,13 +259,10 @@ async def test_a_delete_with_a_hash_deletes_only_that_version(
         assert await item.stored_name() is None
     else:
         body = await _refused(call)
-        assert body["error"]["code"] == "SERVICE_CALL_FAILED"
-        # HA-MCP's own refusal (Core 2026.12) names what was asked for.
-        assert body.get("action", "delete") == "delete"
+        assert "Read it again" in body["error"]["message"]
         assert await item.stored_name() == "Theirs"
 
 
-@since_2027_1
 async def test_a_delete_returns_the_config_it_deleted(item: _Item) -> None:
     result = await item.remove(_KEY, wait=False)
 
@@ -307,7 +293,6 @@ async def _break_another_file(item: _Item) -> None:
     await write_config_files(item.hass, {path.name: broken})
 
 
-@since_2027_1
 async def test_a_save_home_assistant_could_not_load_says_so(item: _Item) -> None:
     """The entity still runs the previous version, which a plain success hid."""
     current = await item.get(_KEY)
@@ -324,7 +309,6 @@ async def test_a_save_home_assistant_could_not_load_says_so(item: _Item) -> None
     assert await item.stored_name() == "Evening"
 
 
-@since_2027_1
 @pytest.mark.parametrize(
     ("item", "act", "done"),
     [
@@ -351,7 +335,6 @@ async def test_what_home_assistant_could_not_load_is_not_run(
     assert "missing.yaml" in str(result)
 
 
-@since_2027_1
 @pytest.mark.parametrize("item", ["script"], indirect=True)
 async def test_a_key_core_refuses_is_named_as_what_failed(item: _Item) -> None:
     body = await _refused(item.set(script_id="Bad-Key", config=item.body()))
@@ -404,7 +387,6 @@ def _slow_config_read() -> Iterator[None]:
         yield
 
 
-@since_2027_1
 @pytest.mark.parametrize("item", ["automation", "scene"], indirect=True)
 @pytest.mark.parametrize("outlasts_the_wait", [False, True])
 async def test_a_write_that_acts_on_its_entity_acts_on_what_it_wrote(
@@ -458,7 +440,6 @@ async def test_a_write_that_acts_on_its_entity_acts_on_what_it_wrote(
         assert tv.state == "on"
 
 
-@since_2027_1
 @pytest.mark.parametrize("item", ["script"], indirect=True)
 async def test_a_save_whose_reload_is_still_running_is_saved_with_a_warning(
     item: _Item, monkeypatch: pytest.MonkeyPatch
@@ -480,7 +461,6 @@ async def test_a_save_whose_reload_is_still_running_is_saved_with_a_warning(
     assert await item.stored_name() == "Evening"
 
 
-@since_2027_1
 @pytest.mark.parametrize("item", ["automation"], indirect=True)
 async def test_a_new_automation_home_assistant_could_not_load_is_named_by_its_id(
     item: _Item,

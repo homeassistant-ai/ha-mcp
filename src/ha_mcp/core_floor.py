@@ -15,20 +15,22 @@ from .client.exceptions import HomeAssistantError
 logger = logging.getLogger(__name__)
 
 # Level with hacs.json (test_component_metadata.py).
-MIN_HOME_ASSISTANT_VERSION = "2026.12.1"
+MIN_HOME_ASSISTANT_VERSION = "2027.1.0b0"
 
 
 def core_floor_warning(version: Any) -> str | None:
     """The warning for a Home Assistant ``version`` below the minimum, else None."""
+    minimum = Version(MIN_HOME_ASSISTANT_VERSION)
     try:
-        if Version(str(version)) >= Version(MIN_HOME_ASSISTANT_VERSION):
+        if Version(str(version)) >= minimum:
             return None
     except InvalidVersion:
         return None
+    # Names the release, not the beta: most users never install a beta.
+    release = minimum.base_version
     return (
-        f"Home Assistant {version} is older than {MIN_HOME_ASSISTANT_VERSION}, the "
-        "oldest this ha-mcp release supports. Update Home Assistant to "
-        f"{MIN_HOME_ASSISTANT_VERSION} or newer."
+        f"Home Assistant {version} is older than {release}, the oldest this "
+        f"ha-mcp release supports. Update Home Assistant to {release} or newer."
     )
 
 

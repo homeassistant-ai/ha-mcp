@@ -940,7 +940,7 @@ def test_rewrite_token_response_body_wraps_a_string_refresh_token():
 @pytest.mark.parametrize(
     "body",
     [
-        b'{"access_token":"x","token_type":"Bearer"}',  # core's refresh response
+        b'{"access_token":"x","token_type":"Bearer"}',
         b'{"error":"invalid_grant"}',
         b'{"refresh_token":null}',
         b'{"refresh_token":42}',

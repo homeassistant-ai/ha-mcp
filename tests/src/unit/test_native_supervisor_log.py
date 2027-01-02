@@ -1,4 +1,4 @@
-"""The 2026.12 bridge reads a since-start app log through Core's own client."""
+"""The component reads a since-start app log through Core's own client."""
 
 from unittest.mock import AsyncMock, patch
 

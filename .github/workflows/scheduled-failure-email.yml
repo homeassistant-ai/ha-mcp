@@ -24,6 +24,7 @@ on:
       - SemVer Release
       - "🤖 Stale PR Reminders"
       - Sync Integration Mirror
+      - Sync Tool Documentation
       - Validate
     types: [completed]
     branches: [master]

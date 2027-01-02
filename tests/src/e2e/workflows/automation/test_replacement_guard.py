@@ -80,7 +80,6 @@ async def test_replacing_an_existing_automation_requires_its_hash(
     )
     assert (
         "Read it again" in refused["error"]["message"]
-        or "modified since last read" in refused["error"]["message"]
         or refused["error"]["code"] == "COMPONENT_NOT_INSTALLED"
     ), refused
     kept = await mcp.call_tool_success(

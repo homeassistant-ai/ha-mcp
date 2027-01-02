@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_editor as core_config_editor
 from homeassistant.util.yaml import dump
 
 from ha_mcp._vendor.fastmcp.exceptions import ToolError
@@ -21,11 +22,7 @@ from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools import script_write_finalize, stored_items
 from ha_mcp.tools.tools_config_scripts import ConfigScriptTools
 
-from .._config_dir_yaml import (
-    core_config_editor,
-    setup_from_configuration,
-    write_config_files,
-)
+from .._config_dir_yaml import setup_from_configuration, write_config_files
 from .._tool_errors import error_of
 
 _SID = "notify_on_door"
@@ -208,7 +205,7 @@ async def test_a_concurrent_edit_between_read_and_write_is_caught(
     tool supplies the hash the caller could not. Here another writer renames
     the script in ``scripts.yaml`` after the tool's first read.
     """
-    editor = core_config_editor()
+    editor: Any = core_config_editor
     load_yaml = editor.load_yaml
     edited = {**_BLUEPRINT_SCRIPT, "alias": "renamed by someone else"}
     reads: list[str] = []

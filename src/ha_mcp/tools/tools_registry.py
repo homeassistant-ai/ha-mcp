@@ -747,9 +747,9 @@ class RegistryTools:
         - By device_id: ha_get_device(device_id="abc123")
         - By entity_id: ha_get_device(entity_id="light.living_room")
         Also returns `related` (what uses the device: automations, scripts,
-        scenes, areas..., as full lists of IDs; related_type adds their names, from
-        Home Assistant 2027.1 with the ha_mcp_tools component) and `device_automations`
-        (its device triggers, conditions and actions), as the device page shows them.
+        scenes, areas..., as full lists of IDs; related_type adds their names, with
+        the ha_mcp_tools component) and `device_automations` (its device triggers,
+        conditions and actions), as the device page shows them.
 
         **Zigbee:** integration="zha" or "zigbee2mqtt". Returns ieee_address; a single
         lookup returns ZHA's record of the device (zha_device).

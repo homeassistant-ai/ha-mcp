@@ -90,25 +90,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          # Only the E2E fixtures' image pin is read here.
-          sparse-checkout: tests/test_constants.py
+          # What decides the image the E2E fixtures run.
+          sparse-checkout: |
+            tests/test_constants.py
+            /hacs.json
           sparse-checkout-cone-mode: false
 
       - name: Resolve current beta Core version
         id: versions
         # ``superfluous`` is true when the beta Core equals the image the E2E
         # fixtures build their container from: HA_TEST_IMAGE's default in
-        # tests/test_constants.py, the literal the stable lanes run (the
-        # workflow-level HA_IMAGE_GHCR pins are pre-pull and cache-key inputs;
-        # a unit guard keeps all of them equal). The stable lanes run that
+        # tests/test_constants.py, which is the Core pin or a newer hacs.json
+        # minimum. The stable lanes run that
         # exact image on every pull request, so the jobs below are skipped on
         # push and nightly -- the nightly therefore does
-        # not run while beta and stable agree. A manual dispatch always runs:
+        # not run while the two agree. A manual dispatch always runs:
         # it is a deliberate request, often a targeted one via
-        # pytest_args/pytest_paths. Compared against the pin rather than
-        # stable.json on purpose: while the Renovate bump lags a release,
-        # beta equals the new stable and this lane is the only container
-        # lane on it.
+        # pytest_args/pytest_paths. Not compared with stable.json on purpose:
+        # while the Renovate bump lags a release, beta equals the new stable
+        # and this lane is the only container lane on it.
         run: |
           metadata=$(curl --fail --silent --show-error \
             https://version.home-assistant.io/beta.json)
@@ -119,12 +119,7 @@ jobs:
             echo "::error::Unexpected beta Core version: $core_version"
             exit 1
           fi
-          stable_pin=$(sed -n 's#^_DEFAULT_HA_TEST_IMAGE = "ghcr.io/home-assistant/home-assistant:\(.*\)"$#\1#p' \
-            tests/test_constants.py)
-          if [ -z "$stable_pin" ]; then
-            echo "::error::Could not read the stable HA image pin from tests/test_constants.py"
-            exit 1
-          fi
+          tested=$(python3 tests/test_constants.py)
           active_beta=false
           if [[ "$core_version" =~ (b|[.]dev)[0-9]+$ ]]; then
             active_beta=true
@@ -133,9 +128,9 @@ jobs:
           fi
           echo "active_beta=$active_beta" >> "$GITHUB_OUTPUT"
           superfluous=false
-          if [ "$core_version" = "$stable_pin" ]; then
+          if [ "$core_version" = "$tested" ]; then
             superfluous=true
-            echo "::notice::Beta Core $core_version equals the stable lane pin; skipping the beta jobs"
+            echo "::notice::The stable lanes already run beta Core $core_version; skipping the beta jobs"
           fi
           echo "core_version=$core_version" >> "$GITHUB_OUTPUT"
           echo "image=ghcr.io/home-assistant/home-assistant:$core_version" >> "$GITHUB_OUTPUT"

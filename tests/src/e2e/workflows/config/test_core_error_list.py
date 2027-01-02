@@ -1,6 +1,6 @@
-"""Core 2026.12 lists each error of a refused automation or script config with
-its path; ha_config_set_automation and ha_config_set_script pass the list
-through as ``errors``."""
+"""Core lists each error of a refused automation or script config with its path;
+ha_config_set_automation and ha_config_set_script pass the list through as
+``errors``."""
 
 import pytest
 

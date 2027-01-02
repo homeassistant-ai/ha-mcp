@@ -171,9 +171,9 @@ follow_imports = "skip"
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-# Core 2026.11 installs probatio as ``voluptuous`` at import; the component and
-# the webhook proxy run on Core versions before and after that switch, so
-# voluptuous schemas stay untyped rather than typed as either library.
+# Core 2026.11 installs probatio as ``voluptuous`` at import; the webhook proxy
+# runs on Core versions before and after that switch, so voluptuous schemas
+# stay untyped rather than typed as either library.
 module = ["voluptuous", "voluptuous.*"]
 follow_imports = "skip"
 
@@ -489,6 +489,10 @@ dev = [
     "homeassistant==2026.12.4",
     # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
     "pytest-homeassistant==2026.12.4",
+    # The build backend of [build-system]: Core 2027.1 brings its own uv, which
+    # builds this project's wheel offline only with the backend installed.
+    # renovate: datasource=github-releases depName=astral-sh/uv
+    "uv_build==0.13.8",
     # Test infrastructure imports the SHARED websockets directly (the HAOS
     # runtime harness, the image bake, wait_helpers) to talk to Home
     # Assistant's own WebSocket API — that is test tooling driving HA, not

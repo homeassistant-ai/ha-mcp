@@ -1,7 +1,7 @@
 """One step of a Home Assistant flow, for ``ha_mcp_tools/flow_step``.
 
-Home Assistant 2026.12 serves its config, options, reconfigure, subentry and
-Repairs fix flows to an LLM as tools of its Home Assistant LLM API
+Home Assistant serves its config, options, reconfigure, subentry and Repairs
+fix flows to an LLM as tools of its Home Assistant LLM API
 (``config__start_flow``, ``config__configure_flow``,
 ``repairs__start_fix_flow``, ``repairs__configure_fix_flow``). This command
 calls them in process as the connection's user, so the step, its texts and
@@ -33,7 +33,6 @@ import voluptuous as vol
 from homeassistant.data_entry_flow import FlowResultType
 
 from .component_command import ComponentCommand
-from .core_names import short_entry_resolver
 from .core_tool import call_core_tool
 from .flow_record import flow_manager, flow_record
 from .flow_strings import flow_domain, flow_strings, translations
@@ -148,11 +147,12 @@ def _resolved_flow_id(hass: HomeAssistant, short_id: str) -> str | None:
 
 def _created_entry_id(hass: HomeAssistant, step: dict[str, Any]) -> str | None:
     from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers.llm import async_resolve_short_config_entry_id
 
     if not isinstance(step.get("entry_id"), str):
         return None
     try:
-        return short_entry_resolver()(hass, step["entry_id"]).entry_id
+        return async_resolve_short_config_entry_id(hass, step["entry_id"]).entry_id
     except HomeAssistantError:
         return None
 
@@ -160,13 +160,14 @@ def _created_entry_id(hass: HomeAssistant, step: dict[str, Any]) -> str | None:
 def _entry(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
     """The entry a full id, or one of Core's short ids, names."""
     from homeassistant.exceptions import HomeAssistantError
+    from homeassistant.helpers.llm import async_resolve_short_config_entry_id
 
     if not entry_id:
         return None
     if (entry := hass.config_entries.async_get_entry(entry_id)) is not None:
         return entry
     try:
-        return short_entry_resolver()(hass, entry_id)
+        return async_resolve_short_config_entry_id(hass, entry_id)
     except HomeAssistantError:
         return None
 
@@ -479,8 +480,9 @@ async def async_flow_step(hass: HomeAssistant, msg: dict[str, Any]) -> dict[str,
     from homeassistant.components.config.llm import (  # noqa: F401
         _resolve_short_flow_id,
     )
-
-    short_entry_resolver()
+    from homeassistant.helpers.llm import (  # noqa: F401
+        async_resolve_short_config_entry_id,
+    )
 
     managers = (_REPAIRS,) if msg["kind"] == "repair" else _CONFIG_MANAGERS
     if msg["action"] == "record":
@@ -552,7 +554,10 @@ async def _config_entry_lookup(
 ) -> dict[str, Any]:
     """The entry ``<domain>:<id>`` names. Core raises its own "not found" for
     an entry that is not of that domain."""
-    return {"entry_id": short_entry_resolver()(hass, msg["entry_id"]).entry_id}
+    from homeassistant.helpers.llm import async_resolve_short_config_entry_id
+
+    entry = async_resolve_short_config_entry_id(hass, msg["entry_id"])
+    return {"entry_id": entry.entry_id}
 
 
 COMMANDS: tuple[ComponentCommand, ...] = (

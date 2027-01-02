@@ -121,34 +121,25 @@ async def test_the_device_a_replaced_node_leaves_behind_gets_cores_answer(
     tools: RegistryTools,
     zwave_js: MockConfigEntry,
 ) -> None:
-    """Such a device keeps only the hardware identifier. Core up to 2026.12.2
-    resolves it to the node now at that id; Core 2026.12.3 answers that it has
-    no node. Whichever Core answers is what the device shows."""
+    """Such a device keeps only the hardware identifier, and Core answers that
+    it has no node: the device shows none, with Core's answer as the warning."""
     dev = dr.async_get(hass).async_get_or_create(
         config_entry_id=zwave_js.entry_id,
         identifiers={("zwave_js", f"{HOME_ID}-{NODE_ID}-134:3:100")},
     )
-    refusal: HomeAssistantCommandError | None = None
-    try:
-        core = await core_client.run_ws_command(
+    with pytest.raises(HomeAssistantCommandError) as refused:
+        await core_client.run_ws_command(
             {"type": "zwave_js/node_status", "device_id": dev.id}
         )
-    except HomeAssistantCommandError as err:
-        refusal = err
 
     result = await tools.ha_get_device(device_id=dev.id)
 
     device = result["device"]
     assert device["integration_type"] == "zwave_js"
-    if refusal is None:
-        assert device["node_id"] == NODE_ID
-        assert device["node_status"] == core
-        assert "warnings" not in result
-    else:
-        assert device.keys().isdisjoint({"node_id", "node_status"})
-        assert result["warnings"] == [
-            f"Z-Wave node status unavailable: {failure_text(refusal)}"
-        ]
+    assert device.keys().isdisjoint({"node_id", "node_status"})
+    assert result["warnings"] == [
+        f"Z-Wave node status unavailable: {failure_text(refused.value)}"
+    ]
 
 
 # A SmartStart DSK: eight dash-separated five-digit blocks, as on a QR code.

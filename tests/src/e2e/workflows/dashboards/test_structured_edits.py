@@ -375,8 +375,7 @@ async def test_native_concurrent_dashboard_edits_have_one_winner(
 
 
 async def _edit_two_views_at_once(mcp_client, path, config_hash):
-    """Edits of different views, from the same read, both land; Core older than
-    2027.1 has no such edit and says so."""
+    """Edits of different views, from the same read, both land."""
     mcp = MCPAssertions(mcp_client)
     write = {"url_path": path, "MandatoryBPS": False}
     views = [{"title": "Left", "cards": []}, {"title": "Right", "cards": []}]
@@ -384,19 +383,9 @@ async def _edit_two_views_at_once(mcp_client, path, config_hash):
         "ha_config_set_dashboard",
         {**write, "config_hash": config_hash, "config": {"views": views}},
     )
-    try:
-        raw = await mcp_client.call_tool(
-            "ha_config_get_dashboard", {"url_path": path, "view_index": 0}
-        )
-    except ToolError as exc:
-        assert "2027.1" in str(exc)
-        refused = await mcp.call_tool_failure(
-            "ha_config_set_dashboard",
-            {**write, "view_action": "save", "config": views[0]},
-        )
-        assert refused["reason"] == "view_tools_missing"
-        return
-    read = parse_mcp_result(raw)
+    read = await mcp.call_tool_success(
+        "ha_config_get_dashboard", {"url_path": path, "view_index": 0}
+    )
     await asyncio.gather(
         *(
             mcp.call_tool_success(

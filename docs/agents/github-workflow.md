@@ -267,14 +267,14 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `renovate-validation.yml` | Relevant pull request or manual | Validate configuration with the scanner’s pinned Renovate engine, without credentials. |
 | `renovate-auto-merge.yml` | Renovate enables auto-merge or updates its PR | Approve the verified current head with the separate maintainer account; GitHub enforces merge requirements. |
 | `mirror-python-base.yml` | Push touching a Dockerfile or the workflow, weekly, or manual | Copy the Dockerfiles' pinned `python` base digests unchanged to `ghcr.io/homeassistant-ai/ha-mcp-python-base`, which CI image builds and the HAOS bake pull first. |
-| `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the pinned stable Core image, including the whole-run no-component and server-entry-only lanes that pull requests cover in a combined lane. |
-| `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core and check that installation preserves every image package version. Compare the recorded image pins with the Core image. |
+| `e2e-tests.yml` | Push to `master` touching code, or manual | Full container-backend E2E validation on the [tested Core](custom-component.md#a-minimum-ahead-of-the-pinned-core), including the whole-run no-component and server-entry-only lanes that pull requests cover in a combined lane. |
+| `embedded-component-compatibility.yml` | Nightly or manual | Boot the latest released and master components on stable and beta Core (master on a newer `hacs.json` minimum instead of stable) and check that installation preserves every image package version. Compare the recorded image pins with the Core image. |
 | `native-command-coverage.yml` | Weekly or manual | Report, in the job summary, the commands of the current stable Core, frontend and Supervisor that no dedicated tool sends ([development reference](development.md#code-quality)). A gap does not fail it. |
 | `haos-e2e-tests.yml` | Pull request or manual | External, embedded and app HAOS lanes against a baked qcow2; embedded and app cover both tool-entry states. A dispatch picks one `lane` and can keep the tools entry absent (`topology: without-tools`). |
 | `stdio-unit-tests.yml` | Manual | Run the frozen Local stdio tests in `tests/src/manual_stdio/`, kept for reference. |
 | `haos-e2e-stdio.yml` | Manual | Optional diagnostics for deprecated Local stdio over the installed `ha-mcp` command's stdio transport. |
 | `haos-e2e-beta-tests.yml` | Push to `master`, nightly, or manual | The inaddon and embedded HAOS lanes against the current beta OS, Supervisor, and Core; skipped on push and nightly only when all three equal stable. |
-| `e2e-beta-tests.yml` | PR validation (external Docker lane), push to `master`, nightly, or manual | The container-backend E2E jobs against the current beta Core image; skipped on push and nightly when beta equals the stable lane's pin. |
+| `e2e-beta-tests.yml` | PR validation (external Docker lane), push to `master`, nightly, or manual | The container-backend E2E jobs against the current beta Core image; skipped on push and nightly when the stable lanes already run it. |
 | `publish-dev.yml` | Push to `master`, or manual; this repository only | Publish `ha-mcp-dev` and a Marketplace pre-release whose component ZIP is built from the same source. The `dev-version` artifact names that build for the mirror. |
 | `sync-integration-mirror.yml` | `workflow_run` after SemVer Release or Publish Dev Channel; docs pushes; manual | Publish the stable Marketplace snapshot after semantic-release. It can reach the mirror before the standalone package reaches PyPI. Dev snapshots wait for the matching pre-release, whose ZIP the mirror's release copies. |
 | `notify-dev-channel.yml` | Push to `master` touching `src/` | Development-testing notices. |
@@ -282,7 +282,7 @@ missing required live-testing evidence blocks merging, not requesting review.
 | `release-publish.yml` | `workflow_run` after SemVer Release, or manual | Stable container images and MCP registry. |
 | `addon-publish.yml` | Called by `semver-release.yml`, or manual | Home Assistant app publishing. |
 | `deploy.yml` | `workflow_run` after SemVer Release; push to `master` touching the workflow; weekly; or manual with a `ref` | Build the docs site from the `stable` tag (or the dispatched `ref`) and deploy it to GitHub Pages. |
-| `sync-tool-docs.yml` | Push to `master` touching tool sources, `scripts/extract_tools.py` or `hacs.json`, or manual; this repository only | Regenerate `tools.json`, README, app `DOCS.md`, the tool count wherever the docs and the site state it, and the minimum Home Assistant version from `hacs.json` wherever the docs state it. |
+| `sync-tool-docs.yml` | Push to `master` touching tool sources or `scripts/extract_tools.py`; `workflow_run` after SemVer Release; or manual; this repository only | Regenerate `tools.json`, README, app `DOCS.md`, the tool count wherever the docs and the site state it, and the stable release's minimum Home Assistant version wherever the docs state it. |
 | `sync-ratchet-baselines.yml` | Push to `master` touching counted sources, `pyproject.toml`, `uv.lock` or `tests/src/unit/native_contract_exceptions.yml`, or manual; this repository only | Lower the module-size, duplicate-code and native-contract baselines, which pull requests only check. |
 | `locale-sync.yml` | Daily or manual | Post-merge translations pushed directly to `master`. |
 | `dev-ha-env.yml` | Manual, forks only | Live throwaway HA (Docker or HAOS) running a branch's server standalone, embedded or as the app, behind encrypted-URL tunnels; see [`docs/dev-ha-env.md`](../dev-ha-env.md). |
@@ -418,7 +418,7 @@ accepted pin-only update. The credential-free vendoring fixture exercises the
 pinned Renovate executor for both generators.
 
 The dev group pins `homeassistant` and `pytest-homeassistant` to the e2e
-image's Core version (`tests/test_constants.py`). Both carry the image's
+image's pinned Core version (`tests/test_constants.py`). Both carry the image's
 `# renovate:` annotation, so the Core image update changes all three in one
 pull request. Its post-upgrade tasks run
 `scripts/sync_dev_integration_pins.py`, which rewrites the dev group's Core
@@ -449,21 +449,23 @@ Core from `beta.json`, installs that `homeassistant` and `pytest-homeassistant`
 with the integration requirements of its manifests over the locked
 environment, and runs the unit suite on two runners, split the way the stable
 unit job is, and the app suite on the first. It is not a required check, so a
-beta Core change reports without blocking a merge, and it skips while beta
-equals the dev group's pin.
+beta Core change reports without blocking a merge, and it skips while `Unit
+Tests` already run on that beta.
 
 For code changes, `pr.yml`'s `Beta Docker` job also calls
 `e2e-beta-tests.yml` with `pr_lane: true`, which runs only its external Docker
 `E2E Tests` job, and only while `beta.json` names a beta (`b` or `.dev`) that
-differs from the E2E image pin. It is not required either and is not part of
+the other E2E jobs do not run. It is not required either and is not part of
 the `E2E Validation Gate`. The other beta E2E lanes run after merge, nightly,
 or on manual dispatch.
 
 Renovate enables GitHub-native squash auto-merge for minor, patch, and digest
 updates, and for its ungrouped vulnerability-alert fixes. Ordinary major
-upgrades remain manual. This does not bypass creation schedules or release-age
-gates. Once eligible PRs exist, GitHub merges only when the repository's required
-checks and reviews are satisfied, including required E2E checks.
+upgrades remain manual, except Core's and Supervisor's: they number releases by
+year, so each January's update counts as major. This does not bypass creation
+schedules or release-age gates. Once eligible PRs exist, GitHub merges only when
+the repository's required checks and reviews are satisfied, including required
+E2E checks.
 
 The approval workflow mirrors Dependabot's separate-account, exact-head
 approval boundary: Renovate's app token enables auto-merge, and the existing

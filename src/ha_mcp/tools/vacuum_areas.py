@@ -25,8 +25,8 @@ VacuumAreas = Annotated[
             "Vacuums only: the segments (rooms) that belong to each area, as "
             '[{"area_id": "kitchen", "segment_ids": ["3"]}]. Replaces the whole '
             "mapping, so also give the areas that stay the same; "
-            "ha_get_entity(include=['vacuum_segments']) reads both. Needs Home "
-            "Assistant 2027.1 and the ha_mcp_tools component."
+            "ha_get_entity(include=['vacuum_segments']) reads both. Needs the "
+            "ha_mcp_tools component."
         ),
         default=None,
     ),
@@ -58,7 +58,7 @@ async def write_vacuum_areas(
         raise_component_unusable(
             await get_component_caps(client), "the vacuum's areas were not set"
         )
-    answer = core_answer(_TOOL, reply["answers"][0])
+    answer = core_answer(reply["answers"][0])
     if answer.data is None:
         raise_tool_error(
             create_error_response(

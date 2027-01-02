@@ -15,7 +15,7 @@ from ...utilities.assertions import (
 from ...utilities.cleanup import (
     TestEntityCleaner as EntityCleaner,
 )
-from ...utilities.core_tools import core_tools_expected
+from ...utilities.topology import component_surface_available
 
 logger = logging.getLogger(__name__)
 
@@ -419,7 +419,7 @@ class TestEntityManagement:
         # Cleanup
         await cleaner.cleanup_all()
 
-    async def test_get_entity_single(self, mcp_client, ha_client, cleanup_tracker):
+    async def test_get_entity_single(self, mcp_client, cleanup_tracker):
         """Test ha_get_entity with single entity lookup and full field verification."""
         cleaner = EntityCleaner(mcp_client)
 
@@ -477,15 +477,14 @@ class TestEntityManagement:
         )
         get_data = assert_mcp_success(get_result, "Get single entity")
 
-        # Core has these tools from 2027.1; before, a warning names each.
-        expected = await core_tools_expected(ha_client)
+        # Without the component a warning names each.
         for part in ("details", "related_items"):
-            if expected:
+            if component_surface_available():
                 assert part in get_data, get_data
             else:
                 assert any(
                     warning.startswith(f"{part} unavailable")
-                    and ("2027.1" in warning or "ha_mcp_tools" in warning)
+                    and "ha_mcp_tools" in warning
                     for warning in get_data["warnings"]
                 ), get_data
 
@@ -750,26 +749,21 @@ class TestSetEntityNegativeInputs:
         assert not data.get("success", False)
         assert data["error"]["code"] == "VALIDATION_INVALID_PARAMETER"
 
-    async def test_a_vacuum_room_mapped_to_an_area_reads_back(
-        self, mcp_client, ha_client
-    ) -> None:
-        """Core has the tools from 2027.1, reached through the component; without
-        either, the refusal says which is missing and nothing is written."""
+    async def test_a_vacuum_room_mapped_to_an_area_reads_back(self, mcp_client) -> None:
+        """Core's tools are reached through the component; without it, the
+        refusal says so and nothing is written."""
         vacuum = "vacuum.demo_vacuum_0_ground_floor"
         areas = [{"area_id": "kitchen", "segment_ids": ["kitchen"]}]
         rooms = {"entity_id": vacuum, "include": ["vacuum_segments"]}
         write = {"entity_id": vacuum, "vacuum_areas": areas}
         async with MCPAssertions(mcp_client) as mcp:
             before = await mcp.call_tool_success("ha_get_entity", rooms)
-            if not await core_tools_expected(ha_client):
+            if not component_surface_available():
                 # Beside what the entry read itself warns of without the component.
                 [reason] = [w for w in before["warnings"] if "vacuum_segments" in w]
-                assert "2027.1" in reason or "ha_mcp_tools" in reason
+                assert "ha_mcp_tools" in reason
                 error = (await mcp.call_tool_failure("ha_set_entity", write))["error"]
-                assert (
-                    "2027.1" in error["message"]
-                    or error["code"] == "COMPONENT_NOT_INSTALLED"
-                ), error
+                assert error["code"] == "COMPONENT_NOT_INSTALLED", error
                 return
             try:
                 await mcp.call_tool_success("ha_set_entity", write)

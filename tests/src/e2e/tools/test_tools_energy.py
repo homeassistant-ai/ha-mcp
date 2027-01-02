@@ -42,10 +42,8 @@ async def test_energy_prefs_get_returns_expected_shape(mcp_client):
     # Native defaults are available through the component; without it an
     # unconfigured Core returns no prefs and the tool reports an empty config.
     if config:
-        # Core may add lists; its sources and devices must be there, which Core
-        # 2027.1 renamed (drop the old names once 2027.1 is released).
-        before_2027_1 = {"energy_sources", "device_consumption"}
-        assert before_2027_1 <= config.keys() or {"sources", "devices"} <= config.keys()
+        # Core may add lists; its sources and devices must be there.
+        assert {"sources", "devices"} <= config.keys()
         assert all(isinstance(value, list) for value in config.values())
     else:
         assert data["warnings"]
@@ -58,10 +56,9 @@ async def test_energy_prefs_get_returns_expected_shape(mcp_client):
     int(config_hash, 16)  # raises if not hex
 
     logger.info(
-        "energy prefs get returned %d sources, %d devices, %d water devices; hash=%s",
-        len(config.get("energy_sources", [])),
-        len(config.get("device_consumption", [])),
-        len(config.get("device_consumption_water", [])),
+        "energy prefs get returned %d sources, %d devices; hash=%s",
+        len(config.get("sources", [])),
+        len(config.get("devices", [])),
         config_hash,
     )
 

@@ -395,30 +395,6 @@ async def test_a_transform_reads_its_hash_back_without_the_registry(
     assert result["config_hash"] == stored["config_hash"]
 
 
-async def test_a_transform_returns_the_hash_of_the_config_core_stored(
-    tools: ConfigScriptTools,
-) -> None:
-    """Core before 2027.1 stores a ``service:`` step as ``action:``: the transform
-    returns the hash of what Core stored, which the next hash-checked write must
-    match. 2027.1 stores what was sent: delete this test once 2027.1 is released."""
-    current = await tools.ha_config_get_script(script_id=KEY)
-
-    result = await tools.ha_config_set_script(
-        script_id=KEY,
-        python_transform=(
-            "config['sequence'].append({'service': 'homeassistant.update_entity',"
-            " 'target': {'entity_id': 'script.storage_key'}})"
-        ),
-        config_hash=current["config_hash"],
-        wait=False,
-        MandatoryBPS=False,
-    )
-
-    stored = await tools.ha_config_get_script(script_id=KEY)
-    assert {"action", "service"} & stored["config"]["sequence"][-1].keys()
-    assert result["config_hash"] == stored["config_hash"]
-
-
 async def test_write_without_alias_keeps_the_callers_name(
     hass: HomeAssistant,
     tools: ConfigScriptTools,
