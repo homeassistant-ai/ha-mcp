@@ -61,6 +61,7 @@ from .config_helpers.registry import validate_registry_ids
 from .config_replace_guard import (
     ForceReplaceParam,
     reject_force_without_config,
+    reject_second_copy,
     require_replace_hash,
 )
 from .config_write_helpers import (
@@ -400,7 +401,8 @@ class AutomationConfigTools:
                 description="Config hash from ha_config_get_automation for optimistic locking. "
                 "Required for python_transform and for replacing an existing "
                 "automation with config (unless force_replace). Omit it when "
-                "creating: a hash for an unused id is refused as not found.",
+                "creating: it is refused without an entity_id, and as not found "
+                "for an unused id.",
             ),
         ] = None,
         force_replace: ForceReplaceParam = False,
@@ -654,7 +656,9 @@ class AutomationConfigTools:
             # a malformed config rejects without spending them. (The
             # auto-backup wrapper may take its pre-write snapshot first on
             # updates; that read is outside this tool's control.)
-            self._check_input_guards(config_dict, entity_id)
+            reject_second_copy(
+                config_dict, entity_id, config_hash, force_replace=force_replace
+            )
 
             target: _Target | None = None
             operation = "created"
@@ -674,7 +678,7 @@ class AutomationConfigTools:
                 config_dict,
                 entity_id,
                 target,
-                config_hash,
+                config_hash if entity_id is not None else None,
                 operation,
                 effective_category,
                 wait,
@@ -920,7 +924,6 @@ class AutomationConfigTools:
         )
         effective_category = requested_category(category, transformed_config)
 
-        self._check_input_guards(transformed_config, entity_id)
         bp_warnings = _check_best_practices(transformed_config)
         references = await ref_check(self._client, transformed_config, "automation")
         await self._check_before_write(
@@ -1193,25 +1196,6 @@ class AutomationConfigTools:
         if config_hash is not None:
             self._verify_hash(stored.version, config_hash, entity_id, action)
         return stored.config, stored.version, target
-
-    @staticmethod
-    def _check_input_guards(config_dict: dict[str, Any], entity_id: str | None) -> None:
-        """Reject the duplicate creation HA-MCP guards against.
-
-        Core validates the automation itself; these are HA-MCP's own checks.
-        """
-        # Prevent duplicate creation when config contains an existing automation id
-        if entity_id is None and "id" in config_dict:
-            existing_id = config_dict["id"]
-            raise_tool_error(
-                create_validation_error(
-                    f"Config contains 'id' field ('{existing_id}') but no entity_id was provided. "
-                    "This would create a duplicate automation instead of updating the existing one.",
-                    parameter="entity_id",
-                    details=f"To update, pass entity_id='{existing_id}' (or the automation's entity_id). "
-                    "To create a genuinely new automation, remove the 'id' field from the config.",
-                )
-            )
 
     @staticmethod
     def _parse_and_validate_config(config: str | dict[str, Any]) -> dict[str, Any]:

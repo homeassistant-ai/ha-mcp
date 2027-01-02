@@ -200,6 +200,25 @@ async def test_an_edit_made_after_the_tools_read_is_not_overwritten(
     assert await item.stored_name() == "Theirs"
 
 
+@since_2027_1
+@pytest.mark.parametrize("force_replace", [False, True])
+async def test_an_empty_hash_is_refused_for_a_stored_item(
+    item: _Item, force_replace: bool
+) -> None:
+    """It is a hash that does not match, not a missing one."""
+    body = await _refused(
+        item.set(
+            config=item.body("Mine"),
+            config_hash="",
+            force_replace=force_replace,
+            **_named(item),
+        )
+    )
+
+    assert "Read it again" in body["error"]["message"]
+    assert await item.stored_name() == "Morning"
+
+
 @contextmanager
 def _another_save_waiting(item: _Item) -> Iterator[None]:
     """Another save of the item, as the Home Assistant editor sends one, is
