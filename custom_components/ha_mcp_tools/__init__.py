@@ -84,7 +84,7 @@ from .file_ops import (
     run_file_job,
     run_locked,
     write_bytes_atomic,
-    write_text_atomic,
+    write_keeping_newlines,
 )
 from .file_post_action import (
     after_file_delete,
@@ -491,11 +491,11 @@ def _unified_diff(before: str, after: str, rel_path: str, max_lines: int = 200) 
 
 
 def _confirm_token(normalized: str, new_content: str) -> str:
-    """Stateless confirm token: hash of target path + exact bytes to write.
+    """Stateless confirm token: hash of target path + text to write.
 
-    Re-derived on the confirm call from CURRENT disk state, so any change
-    to the file between preview and confirm invalidates the token
-    (optimistic locking, same philosophy as utils/config_hash.py).
+    Re-derived on the confirm call from CURRENT disk state, so any change of
+    the text between preview and confirm invalidates the token, a change of the
+    line endings alone doesn't (optimistic locking, as in utils/config_hash.py).
     """
     return hashlib.sha256(f"{normalized}\n{new_content}".encode()).hexdigest()[:16]
 
@@ -2012,7 +2012,7 @@ async def _write_edit(
     await hass.async_add_executor_job(
         lambda: target_file.parent.mkdir(parents=True, exist_ok=True)
     )
-    await hass.async_add_executor_job(write_text_atomic, target_file, new_content)
+    await hass.async_add_executor_job(write_keeping_newlines, target_file, new_content)
     if theme is not None and (
         unread := await theme_unread(hass, theme[0], theme[1], [theme[2]])
     ):
