@@ -23,7 +23,7 @@ def helper_backup_id(kwargs: dict[str, Any]) -> str:
     if kwargs.get("helper_type") == "config_subentry":
         entry_id, subentry_id = kwargs.get("entry_id"), kwargs.get("subentry_id")
         return f"{entry_id}/{subentry_id}" if entry_id and subentry_id else ""
-    return str(kwargs.get("helper_id") or kwargs.get("entry_id") or "")
+    return str(kwargs.get("helper_id") or "")
 
 
 async def flow_helper_entry_target(client: Any, domain: str, helper_id: str) -> str:

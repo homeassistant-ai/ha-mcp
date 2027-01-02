@@ -14,23 +14,26 @@ from ..helpers import (
 from .schemas import _simple_helper_error_context
 
 
-def _reject_flow_params_on_storage_helper(
-    helper_type: str, flow_args: dict[str, Any]
+def _reject_inapplicable_params(
+    helper_type: str, params: dict[str, Any], applies_to: str, *hints: str
 ) -> None:
-    """A storage helper is written in one call; it has no flow to continue."""
-    given = sorted(name for name, value in flow_args.items() if value is not None)
+    """Refuse the given ones of ``params``, which this helper_type does not use.
+
+    Left out without a word, a parameter that names an existing helper would
+    turn the update the caller asked for into a create.
+    """
+    given = sorted(name for name, value in params.items() if value)
     if not given:
         return
     raise_tool_error(
         create_error_response(
             ErrorCode.VALIDATION_INVALID_PARAMETER,
             f"{', '.join(given)} {'applies' if len(given) == 1 else 'apply'} "
-            "only to flow helpers and config subentries; "
-            f"helper_type='{helper_type}' is written in one call.",
+            f"only to {applies_to}",
             context=_simple_helper_error_context(
                 helper_type, inapplicable_params=given
             ),
-            suggestions=[f"Drop {', '.join(given)}"],
+            suggestions=[*hints, f"Drop {', '.join(given)}"],
         )
     )
 

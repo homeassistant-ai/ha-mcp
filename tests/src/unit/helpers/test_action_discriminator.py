@@ -12,16 +12,21 @@ input_booleans.
 from __future__ import annotations
 
 from collections.abc import Awaitable
+from pathlib import Path
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
+from ha_mcp import config
 from ha_mcp.client.rest_client import HomeAssistantClient
 from ha_mcp.tools.tools_config_helpers import HelperConfigTools
 
+from .._backup_core import backup_settings as backup_settings
 from .._helper_tool_core import create_item, fresh_name, set_up, stored_item
+from .._template_helper_core import create_template_sensor
 from .._tool_errors import rejected_call_body
 
 
@@ -57,6 +62,10 @@ async def _existing(
     )
     assert entity_id is not None
     return item_id, entity_id
+
+
+def _snapshots(settings: config.Settings) -> list[Path]:
+    return list(Path(settings.auto_backup_dir).rglob("*.yaml"))
 
 
 def _hints(error: dict[str, Any]) -> str:
@@ -171,3 +180,71 @@ async def test_a_blank_name_on_create_is_refused_by_core(
     assert error["message"].startswith("Failed to create helper:")
     assert "name" in error["message"]
     assert await _stored(core_client) == []
+
+
+async def test_a_flow_helper_named_by_entry_id_is_not_created_a_second_time(
+    hass: HomeAssistant,
+    flow_step_client: HomeAssistantClient,
+    backup_settings: config.Settings,
+) -> None:
+    """The create reply and the helper list call a flow helper's id entry_id. An
+    update that names it so used to run the create flow. The refused call leaves
+    no snapshot either."""
+    entry = await create_template_sensor(hass, "before")
+    template = {"helper_type": "template", "config": {"state": "{{ 'after' }}"}}
+    tool = HelperConfigTools(flow_step_client).ha_config_set_helper
+
+    refused = (await rejected_call_body(tool(entry_id=entry.entry_id, **template)))[
+        "error"
+    ]
+
+    assert (
+        refused["message"] == "entry_id applies only to helper_type='config_subentry'."
+    )
+    assert "helper_id" in refused["suggestions"][0]
+    assert hass.config_entries.async_entries("template") == [entry]
+    assert hass.config_entries.flow.async_progress() == []
+    assert _snapshots(backup_settings) == []
+
+    await tool(helper_id=entry.entry_id, **template)
+
+    assert entry.options["state"] == "{{ 'after' }}"
+    assert len(_snapshots(backup_settings)) == 1
+
+
+@pytest.mark.parametrize("param", ["entry_id", "subentry_type", "subentry_id"])
+async def test_a_storage_helper_refuses_the_ids_of_a_config_subentry(
+    core_client: HomeAssistantClient, param: str
+) -> None:
+    error = await _refusal(core_client, name=fresh_name(), **{param: "abc123"})
+
+    assert error["message"].startswith(f"{param} applies only to")
+    assert await _stored(core_client) == []
+
+
+async def test_an_unknown_helper_type_is_named_before_the_ids_it_cannot_use(
+    hass: HomeAssistant, core_client: HomeAssistantClient
+) -> None:
+    """helper_id would not help the caller: there is no such helper."""
+    assert await async_setup_component(hass, "config", {})
+
+    error = (
+        await rejected_call_body(
+            HelperConfigTools(core_client).ha_config_set_helper(
+                helper_type="mqtt", entry_id="abc123"
+            )
+        )
+    )["error"]
+
+    assert error["message"].startswith("Unknown helper_type")
+
+
+async def test_blank_ids_of_a_config_subentry_do_not_block_a_create(
+    core_client: HomeAssistantClient,
+) -> None:
+    """Some clients send every optional parameter, the unused ones empty."""
+    result = await _set(
+        core_client, name=fresh_name(), entry_id="", subentry_type="", subentry_id=""
+    )
+
+    assert result["action"] == "create"
