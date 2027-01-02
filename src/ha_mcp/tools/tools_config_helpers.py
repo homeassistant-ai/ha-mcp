@@ -539,13 +539,17 @@ class HelperConfigTools:
                         "subentry_id": subentry_id,
                     },
                     "helper_type='config_subentry'.",
-                    "Name an existing helper with helper_id; a flow helper's config "
-                    "entry id goes there too",
+                    (
+                        "Name an existing helper with helper_id; a flow helper's "
+                        "config entry id goes there too"
+                    ),
                 ),
                 (
                     {} if has_flow else flow_args,
-                    "flow helpers and config subentries; "
-                    f"helper_type='{helper_type}' is written in one call.",
+                    (
+                        "flow helpers and config subentries; "
+                        f"helper_type='{helper_type}' is written in one call."
+                    ),
                     None,
                 ),
             )
