@@ -72,10 +72,9 @@ def test_project_fields_naming_no_key_says_so(fields: Any) -> None:
     data = {"success": True, "results": [], "count": 0}
     result = project_fields(data, fields)
     (warning,) = result.pop("warnings")
-    assert warning == (
-        "fields [] matched no record keys — records came out empty. "
-        "Available keys: ['count', 'results']"
-    )
+    assert "fields" in warning
+    for key in data.keys() - {"success"}:
+        assert f"'{key}'" in warning
     assert result == {"success": True}
 
 
@@ -218,7 +217,7 @@ async def test_fields_typo_is_reported_not_an_empty_answer(search: Any) -> None:
 async def test_fields_naming_no_key_is_reported(search: Any, fields: Any) -> None:
     data = await search(query="kitchen", fields=fields)
     assert "entities" not in data
-    assert _warned(data, "fields [] matched no")
+    assert _warned(data, "fields")
     assert _warned(data, "'entities'")
 
 

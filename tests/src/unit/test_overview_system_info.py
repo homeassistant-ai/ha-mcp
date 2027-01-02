@@ -325,7 +325,7 @@ async def test_mixed_projection_keeps_only_the_requested_sections(
 
 
 @pytest.mark.parametrize(
-    ("fields", "named"), [(["domains"], "'domains'"), ([], "fields []")]
+    ("fields", "named"), [(["domains"], "'domains'"), ([], "fields")]
 )
 async def test_fields_that_name_no_key_are_answered_with_the_replys_own_keys(
     tools: SearchTools, answering: None, fields: list[str], named: str

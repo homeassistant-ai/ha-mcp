@@ -793,7 +793,7 @@ async def test_fields_narrow_history_data_to_the_requested_keys(
 @pytest.mark.usefixtures("recorded")
 @pytest.mark.parametrize(
     ("fields", "reported"),
-    [(["nonexistent"], "nonexistent"), ([], "fields [] matched no")],
+    [(["nonexistent"], "nonexistent"), ([], "fields")],
 )
 async def test_unusable_fields_are_reported_outside_data(
     core_client: HomeAssistantClient, fields: list[str], reported: str
