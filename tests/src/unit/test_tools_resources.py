@@ -511,6 +511,45 @@ class TestSetInlineResource:
         commands = [c.args[0]["type"] for c in sent.call_args_list]
         assert commands == ["lovelace/resources/update"]
 
+    async def test_inline_update_without_a_type_keeps_the_stored_type(
+        self, tools: ResourceTools, ws: MockHAClientWebSocket
+    ) -> None:
+        """A stylesheet saved as a module no longer styles the dashboard. The
+        last id is a legacy worker's row, which the list tool says to re-save
+        by its content and id alone."""
+        styles = [
+            (
+                await tools.ha_config_set_dashboard_resource(
+                    content="body { color: red }", resource_type="css"
+                )
+            )["resource_id"],
+            await _seed(ws, legacy_url("body { color: red }", "css"), "css"),
+        ]
+
+        for resource_id in styles:
+            result = await tools.ha_config_set_dashboard_resource(
+                content="body { color: blue }", resource_id=resource_id
+            )
+            assert result["resource_type"] == "css"
+
+        for row in await _rows(ws):
+            assert row["type"] == "css"
+            assert row["url"].startswith("data:text/css")
+            assert _stored_content(row["url"]) == "body { color: blue }"
+
+    async def test_inline_content_over_a_type_it_cannot_carry_is_a_module(
+        self, tools: ResourceTools, ws: MockHAClientWebSocket
+    ) -> None:
+        """A data: URI carries no 'js' resource, so the stored type is not kept."""
+        resource_id = await _seed(ws, "/local/legacy.js", "js")
+
+        result = await tools.ha_config_set_dashboard_resource(
+            content="var x = 1;", resource_id=resource_id
+        )
+
+        (row,) = await _rows(ws)
+        assert result["resource_type"] == row["type"] == "module"
+
     async def test_preview_shaped_content_that_is_not_the_preview_is_saved(
         self, tools: ResourceTools, ws: MockHAClientWebSocket, sent: AsyncMock
     ) -> None:
@@ -655,6 +694,26 @@ class TestSetUrlResource:
         assert await _rows(ws) == [
             {"id": resource_id, "type": "module", "url": "/local/card-v2.js"}
         ]
+
+    @pytest.mark.parametrize(
+        ("given", "stored"), [({}, "css"), ({"resource_type": "module"}, "module")]
+    )
+    async def test_url_update_changes_the_type_only_when_one_is_given(
+        self,
+        tools: ResourceTools,
+        ws: MockHAClientWebSocket,
+        given: dict[str, str],
+        stored: str,
+    ) -> None:
+        resource_id = await _seed(ws, "/local/theme.css", "css")
+
+        result = await tools.ha_config_set_dashboard_resource(
+            url="/local/theme-v2.css", resource_id=resource_id, **given
+        )
+
+        (row,) = await _rows(ws)
+        assert row["url"] == "/local/theme-v2.css"
+        assert result["resource_type"] == row["type"] == stored
 
     async def test_legacy_js_type_is_accepted_for_url_resources(
         self, tools: ResourceTools, ws: MockHAClientWebSocket

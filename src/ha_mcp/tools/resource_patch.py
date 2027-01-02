@@ -170,6 +170,19 @@ async def find_resource(
     return None
 
 
+async def inline_type(
+    client: Any, resource_id: str | None, row: dict[str, Any] | None
+) -> str:
+    """The type of inline content saved without one: that of the stored resource
+    (``row``, read here when not given) if a ``data:`` URI can carry it, else
+    ``module``."""
+    if row is None and resource_id is not None:
+        found = await find_resource(client, resource_id)
+        row = found[0] if found else None
+    stored = (row or {}).get("type")
+    return stored if stored in _DATA_URI_MIME else "module"
+
+
 async def load_inline_resource(client: Any, resource_id: str) -> tuple[str, str]:
     """Fetch an inline resource and return ``(decoded_content, resource_type)``.
 
