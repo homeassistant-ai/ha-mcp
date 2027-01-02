@@ -1468,7 +1468,7 @@ wheels = [
 
 [[package]]
 name = "ha-mcp"
-version = "10.1.0"
+version = "10.2.0.dev4392"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },
